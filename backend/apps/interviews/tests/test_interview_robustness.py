@@ -8,6 +8,8 @@ These lock in fixes for production-down bugs:
 All interview/hint logic is FREE and rule-based (no paid/OpenAI APIs).
 """
 
+import sys
+
 from django.test import TestCase
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
@@ -319,6 +321,10 @@ class PracticalValidationTest(TestCase):
             format="json",
         )
         self.assertEqual(ok.status_code, 200, ok.content)
+        if sys.platform == "win32":  # Python cannot be confined here, so it must be refused, not run
+            self.assertFalse(ok.data["validated"], ok.data)
+            self.assertIn("cannot confine", ok.data["feedback"])
+            return
         self.assertTrue(ok.data["validated"], ok.data)
         self.assertEqual(ok.data["method"], "code")
 

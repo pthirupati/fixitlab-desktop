@@ -591,7 +591,7 @@ class QuestionGeneratorUnitTest(TestCase):
 
         import apps.interviews.services.question_generator as gen
 
-        src = open(gen.__file__).read()
+        src = open(gen.__file__, encoding="utf-8").read()
         # Strip the module docstring + comments so we only inspect real code.
         code = _re.sub(r'""".*?"""', "", src, flags=_re.DOTALL)
         code = "\n".join(

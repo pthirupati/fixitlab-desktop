@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+from contextlib import closing
 import subprocess
 import sys
 import tempfile
@@ -89,13 +90,14 @@ class ParentWatchTests(SimpleTestCase):
 class UpgradeCopyTests(_Scratch, SimpleTestCase):
     def test_a_new_version_copies_the_database_first_and_only_once(self):
         database = self.data / "fixitlab.sqlite3"
-        with sqlite3.connect(database) as db:
+        # closing(): a sqlite3 connection's own `with` commits but leaves the file open, which Windows cannot delete.
+        with closing(sqlite3.connect(database)) as db, db:
             db.execute("create table progress(n)")
             db.execute("insert into progress values (7)")
         with override_settings(DATABASES={"default": {"NAME": database}}, FIXITLAB_APP_VERSION="9.0.0"):
             copy = lifecycle.backup_before_upgrade()
             self.assertIsNone(lifecycle.backup_before_upgrade())
-        with sqlite3.connect(copy) as db:
+        with closing(sqlite3.connect(copy)) as db:
             self.assertEqual(db.execute("select n from progress").fetchone(), (7,))
         self.assertEqual(config_store.load()["app_version"], "9.0.0")
 
