@@ -140,7 +140,7 @@ from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 DESKTOP_MODE = True
 # Fixed, never from the environment: a rebound DNS name must not be accepted.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
-FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "0.1.6")
+FIXITLAB_APP_VERSION = os.environ.get("FIXITLAB_APP_VERSION", "1.0.0")
 
 # Desktop-only app (local session, system probe, wizard settings, scheduler) and
 # its URLconf (= the full server routes + /api/desktop/).

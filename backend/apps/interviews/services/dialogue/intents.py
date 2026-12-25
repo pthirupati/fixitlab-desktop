@@ -8,28 +8,55 @@ are answers, and treating them as requests lost what the candidate had said.
 from __future__ import annotations
 
 import re
+import unicodedata
 
-_END = r"(?: (?:please|sir|madam|ma am|maam|again|sorry|though|na|जी|सर|प्लीज़|प्लीज|అండి|సార్|ప్లీజ్))*"
+_END = r"(?: (?:please|sir|madam|ma am|maam|again|sorry|though|na|जी|सर|ना|प्लीज|कृपया|అండి|సార్|ప్లీజ్))*"
 _YOU = r"(?:(?:can|could|would|will) (?:you )?(?:please )?|please )?"
 _QUESTION = r"(?:that|it|this|the question|your question|the last question|that question|this question)"
 _AGAIN = r"(?: (?:again|once more|one more time))?"
 
+# Hindi: polite words and "the question" around the request, "again", and only request forms of the verb,
+# so that "फिर बताऊँगा" (I will tell you later) stays an answer.
+_HI_AROUND = (r"(?:(?:क्या|कृपया|प्लीज|ज़रा|आप|मुझे|वो|वह|यह|ये|अपना|अपने|उसे|इसे|सवाल|प्रश्न|क्वेश्चन|question|please|एक बार|को) )*")
+_HI_AGAIN = r"(?:फिर से एक बार|एक बार फिर से|एक बार फिर|फिर एक बार|फिर से|दोबारा|दुबारा|एक बार और|एक और बार|वापस|फिर)"
+_HI_VERB = (r"(?:बोलिए|बोलिये|बोलें|बोलेंगे|बोलेंगी|बोलो|बोल|पूछिए|पूछिये|पूछें|पूछेंगे|पूछो|पूछ|कहिए|कहिये|कहें|कहो|कह|"
+            r"बताइए|बताइये|बताएं|बताएंगे|बताएंगी|बताओ|बता|सुनाइए|सुनाइये|सुनाएं|सुनाओ|सुना|समझाइए|समझाएं)")
+_HI_REPEAT = r"(?:दोहराइए|दोहराइये|दोहराएं|दोहराएंगे|दोहराओ|दोहरा|दुहराइए|दुहराएं|दुहरा|रिपीट|repeat)"
+_HI_TAIL = (r"(?: (?:कर )?(?:सकते|सकती|सकेंगे|सकेंगी|पाएंगे|पाएंगी)(?: (?:हैं|है))?|"
+            r" (?:कर )?(?:दीजिए|दीजिये|दीजिएगा|दें|दो|देंगे|देंगी|कीजिए|कीजिये|करें|करो|करेंगे|करेंगी))?(?: क्या)?")
+# Telugu, the same way.
+_TE_AROUND = r"(?:(?:దయచేసి|మీరు|ఆ|ఈ|అది|ప్రశ్న|ప్రశ్నను|ప్రశ్నని|question|కొంచెం|నాకు|ఒకసారి) )*"
+_TE_AGAIN = r"(?:మళ్ళీ|మళ్లీ|ఇంకోసారి|ఇంకొకసారి|ఇంకో సారి|మరోసారి|మరొకసారి)(?: (?:ఒకసారి|ఇంకోసారి))?"
+_TE_VERB = (r"(?:చెప్పండి|చెప్పు|చెప్పగలరా|చెప్పగలుగుతారా|చెబుతారా|చెప్తారా|చెప్పవచ్చా|అడగండి|అడగగలరా|అడుగుతారా|అనండి|"
+            r"అంటారా)(?: (?:గలరా|దయచేసి))?")
+
 _PATTERNS = {
     "repeat": [
-        rf"(?:(?:can|could|would|will) you )?(?:please )?repeat(?: {_QUESTION})?{_AGAIN}(?: for me)?",
-        rf"{_YOU}say (?:that|it) (?:again|once more|one more time)",
+        rf"(?:(?:can|could|would|will) you )?(?:please )?repeat(?: {_QUESTION})?{_AGAIN}(?: for me)?(?: once more| one more time)?",
+        rf"{_YOU}(?:say|ask|read|read out|go over|tell me) (?:(?:{_QUESTION}|me {_QUESTION}) )?(?:again|once more|one more time)(?: for me)?",
+        r"(?:can|could|may) i (?:hear|have|get) (?:that|it|the question) (?:again|once more|one more time)",
+        r"(?:once more|one more time|again|say again)",
+        r"i missed (?:that|it|the question|your question|what you said|the last part)",
+        r"(?:i )?(?:can t|cannot|couldn t|could not) hear you(?: properly| clearly)?",
+        r"(?:your voice|you) (?:broke|broke up|is breaking|is breaking up|cut out|got cut off|were cut off)",
+        r"what (?:did you (?:say|ask)|was your question)(?: again)?",
         r"(?:can|could) you (?:please )?come again|come again",
         r"pardon(?: me)?",
         r"(?:(?:can|could) you )?(?:say |ask )?(?:that )?one more time",
         rf"i (?:didn t|did not|couldn t|could not) (?:quite )?(?:catch|hear|get)(?: {_QUESTION}| you| what you said)?(?: properly| clearly)?",
         r"what (?:was|is) (?:that|the question)(?: again)?",
-        r"(?:क्या )?(?:आप )?(?:कृपया )?(?:(?:यह|वह|अपना) )?(?:(?:सवाल|प्रश्न) )?(?:एक बार )?(?:फिर से|दोबारा|फिर एक बार)"
-        r"(?: (?:सवाल|प्रश्न))?(?: (?:बोल|पूछ|कह|बता|दोहरा)\S*)?(?: (?:सकते|सकती) (?:हैं|है))?(?: क्या)?",
-        r"(?:सवाल |प्रश्न )?रिपीट(?: (?:कर|कीजिए|करें|करो)\S*)?(?: (?:सकते|सकती) (?:हैं|है))?",
-        r"(?:मुझे )?(?:ठीक से )?(?:सुनाई नहीं दिया|सुन नहीं (?:पाया|पाई))",
-        r"(?:ఆ )?(?:ప్రశ్న )?(?:ఇంకోసారి|ఒకసారి )?(?:మళ్ళీ|మళ్లీ|ఇంకోసారి)(?: ఒకసారి)?(?: (?:చెప్ప|అడగ|అనండి)\S*)?(?: (?:గలరా|రా))?",
-        r"(?:ప్రశ్న )?రిపీట్(?: చే\S*)?",
-        r"(?:నాకు )?(?:సరిగ్గా )?(?:వినపడలేదు|వినిపించలేదు)",
+        # "again", with or without a verb: "फिर से", "एक बार और बताइए", "क्या आप दोबारा बोल सकते हैं"
+        rf"{_HI_AROUND}(?!फिर$){_HI_AGAIN}(?: {_HI_AROUND}(?:{_HI_VERB}|{_HI_REPEAT}){_HI_TAIL})?(?: क्या)?",
+        rf"{_HI_AROUND}(?:{_HI_AGAIN} )?{_HI_REPEAT}{_HI_TAIL}",   # "दोहरा सकते हैं", "सवाल रिपीट कीजिए"
+        r"(?:(?:मुझे|मैं) )?(?:(?:आपकी (?:बात|आवाज)|सवाल|प्रश्न) )?(?:(?:ठीक से|साफ) )?"
+        r"(?:सुनाई नहीं (?:दिया|दे रहा|पड़ा)|सुन(?:ाई)? नहीं (?:पाया|पाई|सका|सकी)|आवाज नहीं (?:आई|आ रही))(?: है)?",
+        r"(?:(?:आपने|आप) )?क्या (?:कहा|बोला|पूछा|बोले|बोली)(?: आपने)?",
+        r"(?:कैन|कुड) यू (?:प्लीज )?रिपीट(?: (?:द )?क्वेश्चन)?(?: (?:अगेन|प्लीज))?|वन्स मोर",
+        rf"{_TE_AROUND}{_TE_AGAIN}(?: {_TE_AROUND}{_TE_VERB})?",
+        rf"{_TE_AROUND}(?:{_TE_AGAIN} )?(?:రిపీట్|repeat)(?: (?:చేయండి|చెయ్యండి|చేయి|చేస్తారా|చేయగలరా))?",
+        r"(?:నాకు )?(?:(?:మీ (?:మాట|గొంతు)|ప్రశ్న) )?(?:(?:సరిగ్గా|సరిగా) )?"
+        r"(?:వినపడలేదు|వినబడలేదు|వినిపించలేదు|వినలేదు|వినపడటం లేదు|వినిపించడం లేదు)",
+        r"(?:మీరు )?(?:ఏమన్నారు|ఏమి అన్నారు|ఏం అన్నారు|ఏమి అడిగారు|ఏం అడిగారు)",
     ],
     "rephrase": [
         rf"{_YOU}(?:rephrase|simplify|clarify|explain)(?: {_QUESTION}| what you mean)?(?: a (?:bit|little))?",
@@ -57,8 +84,10 @@ _PATTERNS = {
         r"(?:(?:నన్ను )?(?:కొంచెం )?ఆలోచించనివ్వండి|(?:నేను )?ఆలోచిస్తున్నాను|ఆగండి)",
     ],
     "unsure": [
-        r"(?:i )?(?:really |actually )?(?:don t|do not|dont) (?:really )?know(?: (?:that|this|it|the answer|"
+        # "don" alone: recognisers often drop the t of "don't"
+        r"(?:i )?(?:really |actually )?(?:don t|don|do not|dont) (?:really )?know(?: (?:that|this|it|the answer|"
         r"(?:much )?about (?:this|that|it)|how to (?:do|answer) (?:that|this|it)))?(?: (?:one|yet))?",
+        r"(?:i )?(?:don t|don|do not|dont) know (?:much|anything|a lot)(?: about [\w+-]+)?",
         r"(?:i have )?no idea(?: (?:about|on) (?:this|that|it))?",
         r"(?:(?:i am|i m) )?not (?:really |too |very |so )?sure(?: (?:about|of) (?:this|that|it))?(?: one)?",
         r"i (?:have |ve )?never (?:used|worked(?: with| on)?|done|tried) (?:it|that|this|[\w+-]+)(?: before)?",
@@ -83,15 +112,47 @@ _NO = [
 _FILLER = re.compile(
     r"^(?:um+|uh+|hm+|erm|sorry|excuse me|okay|ok|so|well|actually|yes|yeah|sir|madam|please|hey|hi|right|sure|thank you|thanks|"
     r"thank you so much|no|जी|सर|मैडम|अच्छा|माफ़ कीजिए|माफ कीजिए|माफ़ करें|हाँ|धन्यवाद|शुक्रिया|సరే|క్షమించండి|సార్|మేడం|అండి|అవును|ధన్యవాదాలు)(?:\s+|$)")
-_COMPILED = {name: [re.compile(rf"(?:{p}){_END}") for p in patterns] for name, patterns in _PATTERNS.items()}
-_COMPILED_NO = [re.compile(rf"(?:{p}){_END}") for p in _NO]
+
+
+def _fold(text: str) -> str:
+    """One spelling for what recognisers write several ways: nukta, chandrabindu and zero-width joiners."""
+    out = unicodedata.normalize("NFD", text)
+    for old, new in (("\u093c", ""), ("\u0901", "\u0902"), ("\u200c", ""), ("\u200d", "")):
+        out = out.replace(old, new)
+    return unicodedata.normalize("NFC", out)
+
+
+def _compile(pattern: str) -> re.Pattern:
+    return re.compile(_fold(pattern))
+
+
+_FILLER = _compile(_FILLER.pattern)
+_COMPILED = {name: [_compile(rf"(?:{p}){_END}") for p in patterns] for name, patterns in _PATTERNS.items()}
+_COMPILED_NO = [_compile(rf"(?:{p}){_END}") for p in _NO]
 ORDER = ("repeat", "rephrase", "think", "unsure")
+
+# Questions about the interviewer, the team, the job or how the interview went, not about the question on the table.
+_ASKS = [_compile(p) for p in (
+    # It has to open like a question, and be about them or the job ("What I would do is ask the team" is neither).
+    r"(?:and )?(?!(?:what|how|when|where|why|which) (?:i|we)\b)"
+    r"(?=(?:what|which|how|who|where|when|why|do|does|did|is|are|will|can|could|would|may i (?:ask|know)|"
+    r"i (?:wanted|want|would like|d like) to (?:ask|know))\b)(?!.*\bin mind\b).*?"
+    r"\b(?:your (?:team|company|organi[sz]ation|product|stack|role|name|culture|manager|work)\b|"
+    r"(?:do|does|are|did) you(?: guys)?(?: all)? (?:work|use|do|have|follow|run|deploy|offer)\b|you guys\b|"
+    r"the (?:team|role|company|position|salary|package|work culture|interview process)\b(?! of\b)|next (?:round|steps?)\b|"
+    r"are you (?:a |an )?(?:real|human|ai|bot|robot|machine)\b|who are you\b|"
+    r"(?:will|do) i (?:hear|get (?:the )?(?:result|feedback))\b|did i (?:do|perform)\b).*",
+    r"(?!.*(?:मैं|हम) )(?=.*(?:क्या|किस|कैसे|कैसा|कौन|कितन|कहां|कब))(?=.*(?:आप(?:की|के|का)? (?:टीम|कंपनी|team|company)|"
+    r"आप (?:कौन|असली|इंसान)|आपका नाम|अगला (?:राउंड|round)|सैलरी|वेतन)).*",
+    r"(?!.*(?:నేను|మేము) )(?=.*(?:ఏం|ఏమి|ఎలా|ఎవరు|దేని|ఎంత|ఎక్కడ|ఎప్పుడు|పేరు ఏమిటి|మనిషా))"
+    r"(?=.*(?:మీ (?:టీమ్|కంపెనీ|team|company|పేరు)|మీరు (?:ఎవరు|నిజమైన|మనిషా)|తర్వాతి (?:రౌండ్|round)|జీతం)).*",
+)]
 
 
 def clauses(text: str) -> list[str]:
     """Lower-case clauses without punctuation."""
     out = []
-    for part in re.split(r"[.?!।,;:…]+|\s[-–—]\s|\s(?=but |और |కానీ )", (text or "").lower()):
+    for part in re.split(r"[.?!।,;:…]+|\s[-–—]\s|\s(?=but |और |కానీ )", _fold((text or "").lower())):
         part = re.sub(r"[’'`\"“”\-()]", " ", part)
         part = re.sub(r"\s+", " ", part).strip()
         if part:
@@ -134,6 +195,14 @@ def intent(text: str) -> str:
         elif not _only_filler(clause):
             return "answer"
     return next((n for n in ORDER if n in found), "answer")
+
+
+def asks_interviewer(text: str) -> bool:
+    """The whole utterance is a question for the interviewer. An answer that merely mentions a team is not."""
+    if len((text or "").split()) > 30:
+        return False
+    parts = [c for c in clauses(text) if not _only_filler(c)]
+    return bool(parts) and all(_match(c, _ASKS) for c in parts)
 
 
 def is_no(text: str) -> bool:

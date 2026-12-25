@@ -38,22 +38,23 @@ make test
 
 ## Build installers
 
-Releases are built by CI (`.github/workflows/release.yml`): push a tag like `v0.1.0` and macOS arm64,
+Releases are built by CI (`.github/workflows/release.yml`): push a tag like `v1.0.0` and macOS arm64,
 macOS x64, Windows x64 and Linux x64 installers are attached to a GitHub Release (with SHA256SUMS).
 Locally: `make app-mac` on a Mac, `make app-win` on Windows.
 
 Installers are **unsigned** (no paid certificates). First launch needs one confirmation:
-Requirements: macOS 13 or newer (0.1.3 and earlier ran on macOS 11), Windows 10/11 64-bit, or 64-bit Linux. 4 GB RAM, 8 GB recommended.
+Requirements: macOS 13 or newer, Windows 10/11 64-bit, or 64-bit Linux. 4 GB RAM, 8 GB recommended.
 
 macOS: right-click the app, Open (or System Settings, Privacy & Security, Open Anyway).
 Windows: SmartScreen, More info, Run anyway.
 If macOS says FixItLab "is damaged", run `xattr -cr /Applications/FixItLab.app` once and open it again (the app is ad-hoc signed; this only clears the download quarantine flag).
 
-**Updates install in place on macOS and Linux.** From 0.1.5 the app downloads the new version, checks it against the signed update list,
+**Updates install in place on macOS and Linux.** The app downloads the new version, checks it against the signed update list,
 replaces itself, restarts, and puts the previous version back if the new one does not start (log: `logs/update.log` in
 the data folder). Progress is untouched. A copy run from the disk image or from a folder it cannot write to opens the
-installer instead. On Windows the app downloads and verifies the installer and opens it for you to run (an unattended
-install has not been proven against SmartScreen on a real machine). Scenario packs also update in place. Moving from 0.1.4 to 0.1.5 is still a manual install.
+installer instead. On Windows a copy set up by the installer runs the verified installer silently and opens again, with no
+roll back (not yet proven on a real machine); any other copy opens the installer for you to run. Scenario packs also
+update in place.
 
 ## Which labs run where
 
@@ -87,7 +88,7 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 ## Publishing updates
 
 Updates are described by `manifest.json` served over HTTPS from the project site. It **must be signed** with your
-Ed25519 key (`~/.fixitlab-release-keys/manifest-signing.pem`, back it up; never commit it): from 0.1.5 the app
+Ed25519 key (`~/.fixitlab-release-keys/manifest-signing.pem`, back it up; never commit it): the app
 ignores an unsigned list. The signature covers each installer's and pack's SHA-256.
 
 New or changed scenarios:

@@ -121,6 +121,7 @@ export default function AiHall({ hall, onAction, onClose, lab = null, goal = nul
     if (res?.reward) audio.play(res.reward)
     return res
   }, [onAction, audio])
+  const save = useCallback((host, path, content) => onAction('aihall_write', { host, path, content }), [onAction])
 
   const goRoom = (room) => {
     if (ROOMS[room].secure && !hall.badge) {
@@ -313,7 +314,7 @@ export default function AiHall({ hall, onAction, onClose, lab = null, goal = nul
             WASD walk · click to look (Esc frees the mouse) · E use · Shift run <span data-testid="aih-fps" ref={fpsRef} />
           </div>
           {notice?.text && <div className={`aih-notice ${notice.ok ? '' : 'bad'}`} role="status">{notice.text}</div>}
-          {deskOpen && <Workstation hall={hall} exec={exec} act={act} busy={busy} session={session} setSession={setSession} onClose={closeDesk} />}
+          {deskOpen && <Workstation hall={hall} exec={exec} save={save} act={act} busy={busy} session={session} setSession={setSession} onClose={closeDesk} />}
         </div>
         <aside className="aih-panel">
           {!hall.badge && (

@@ -406,28 +406,30 @@ export default function Scenarios() {
         <InterestsStrip to={(slug) => `/scenarios?technology=${slug}`} />
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap mb-2" role="group" aria-label="Scoring">
-        {[
-          { key: '', label: 'All', count: scoringCounts && scoringCounts.scored + scoringCounts.practice },
-          { key: 'scored', label: 'Scored', count: scoringCounts?.scored },
-          { key: 'practice', label: 'Practice', count: scoringCounts?.practice },
-        ].map(({ key, label, count }) => (
-          <button
-            key={label}
-            type="button"
-            aria-pressed={filters.scoring === key}
-            onClick={() => setFilter('scoring', key)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
-              filters.scoring === key
-                ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20'
-                : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
-            }`}
-          >
-            {label}{count != null && <span> ({count})</span>}
-          </button>
-        ))}
-        <span className="text-[11px] text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
-      </div>
+      {(scoringCounts?.practice > 0 || filters.scoring) && (
+        <div className="flex items-center gap-2 flex-wrap mb-2" role="group" aria-label="Scoring">
+          {[
+            { key: '', label: 'All', count: scoringCounts && scoringCounts.scored + scoringCounts.practice },
+            { key: 'scored', label: 'Scored', count: scoringCounts?.scored },
+            { key: 'practice', label: 'Practice', count: scoringCounts?.practice },
+          ].map(({ key, label, count }) => (
+            <button
+              key={label}
+              type="button"
+              aria-pressed={filters.scoring === key}
+              onClick={() => setFilter('scoring', key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all ${
+                filters.scoring === key
+                  ? 'bg-accent-cyan/10 text-accent-cyan border-accent-cyan/20'
+                  : 'bg-surface-800 text-surface-400 hover:text-white border-surface-700'
+              }`}
+            >
+              {label}{count != null && <span> ({count})</span>}
+            </button>
+          ))}
+          <span className="text-[11px] text-surface-500">Practice labs run like any lab but are not auto-scored.</span>
+        </div>
+      )}
 
       <StickyPageToolbar hidden={toolbarHidden} toolbarRef={toolbarRef} className="mb-2">
         <div className="flex items-center justify-end gap-1.5 flex-wrap mb-2">

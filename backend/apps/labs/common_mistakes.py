@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import re
 
-from . import expected_output
+from . import expected_output, shown_solution
 from .common_mistakes_data import DATA
 
 HEADING = "Common mistakes and how to fix them"
@@ -82,11 +82,13 @@ def section(technology: str, slug: str, title: str = "", solution: str = "") -> 
 
 
 def with_common_mistakes(scenario, explanation: str | None = None) -> str | None:
-    """`scenario`'s solution explanation, its recorded expected output (terminal labs) and its common mistakes.
+    """`scenario`'s solution explanation (with its commands set out to be typed), its recorded expected output (terminal
+    labs) and its common mistakes.
 
     Every place a solution is revealed comes through here, so neither section can appear earlier than the solution.
     """
     text = scenario.solution_explanation if explanation is None else explanation
+    text = shown_solution.render(scenario, text)
     recorded = expected_output.section(scenario)
     if recorded and expected_output.HEADING not in (text or ""):
         text = f"{text.rstrip()}\n\n{recorded}" if text else recorded

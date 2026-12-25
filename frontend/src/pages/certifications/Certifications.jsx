@@ -43,7 +43,7 @@ export default function Certifications() {
 
   usePageTitle(
     'Certification Prep Tracks',
-    'Objective-mapped, hands-on preparation for RHCSA and more — every exam objective backed by live break-fix labs and a timed practice exam.',
+    'Objective-mapped practice for RHCSA and more: hands-on break-fix labs and a timed practice exam. Some objectives have no lab yet.',
   )
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export default function Certifications() {
       <MarketingPageShell
         eyebrow="Practice tracks"
         title="Certification Prep Tracks"
-        subtitle="Each track maps every published exam objective to live, hands-on labs you already have access to — then a timed practice exam scores you the way the real one does."
+        subtitle="Each track lists published exam objectives and maps hands-on labs to them; some objectives have no lab yet. The timed practice exam is not the vendor's exam."
       >
         <FixitPanel className="mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" padding="p-5">
           <div className="flex items-start gap-3">

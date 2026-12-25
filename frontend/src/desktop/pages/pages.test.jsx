@@ -7,7 +7,7 @@ vi.mock('../api', () => ({
   desktopApi: {
     status: vi.fn(() => Promise.resolve({ version: '9.9.9' })),
     diagnostics: vi.fn(() => Promise.resolve({ version: '9.9.9', os: 'TestOS 1', lab_runtime: 'simulation', recent_errors: ['ERROR boom'] })),
-    exportBackup: vi.fn(), restoreBackup: vi.fn(() => Promise.resolve({ scenarios: 2, tutorials: 0, achievements: 0, bookmarks: 1, notes: 0, skipped: 3 })),
+    exportBackup: vi.fn(), restoreBackup: vi.fn(() => Promise.resolve({ scenarios: 2, tutorials: 0, achievements: 0, bookmarks: 1, notes: 0, lab_sessions: 4, interviews: 1, certificates: 1, skipped: 3 })),
   },
   errMsg: (e) => e?.message,
 }))

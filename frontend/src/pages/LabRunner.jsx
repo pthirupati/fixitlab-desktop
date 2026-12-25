@@ -81,6 +81,7 @@ import { scenarioTagHaystack } from '../utils/scenarioTags'
 import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative'
 import { isPromptPlaygroundLab } from '../components/promptlab/promptLabKind'
 import { PracticeBanner, PRACTICE_NOTE } from '../components/practice/PracticeLab'
+import SolutionText from '../components/lab/SolutionText'
 
 function formatLabTime(seconds) {
   const m = Math.floor(seconds / 60)
@@ -3122,9 +3123,7 @@ export default function LabRunner() {
                           <h4 className="text-xs font-semibold text-accent-green uppercase mb-2 flex items-center gap-1">
                             <Eye size={12} /> Solution Explanation
                           </h4>
-                          <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-wrap">
-                            {validationResult.solution}
-                          </p>
+                          <SolutionText text={validationResult.solution} />
                         </div>
                       )}
                     </div>
@@ -3185,9 +3184,7 @@ export default function LabRunner() {
                           <h4 className="text-xs font-semibold text-accent-amber uppercase mb-2 flex items-center gap-1">
                             <Eye size={12} /> Solution
                           </h4>
-                          <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-wrap">
-                            {validationResult.solution}
-                          </p>
+                          <SolutionText text={validationResult.solution} />
                         </div>
                       )}
                     </div>

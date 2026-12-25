@@ -1,5 +1,8 @@
 # FixitLab Architecture & Deployment Guide
 
+> This document describes the hosted server product this code came from. The desktop app does not use
+> droplets, PostgreSQL, Celery, Nginx or payments: see [DESKTOP.md](DESKTOP.md) for how it works.
+
 ## Executive Summary
 
 FixitLab is a **modular monolith** — Django backend + React frontend + Celery workers — deployed on **DigitalOcean droplets** using Docker Compose. Cloud lab scenarios run on **separate DO droplets** (not AWS). A built-in Jira simulation provides realistic incident tracking (no external Jira). Razorpay handles INR payments with full audit trail.

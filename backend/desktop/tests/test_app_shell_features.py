@@ -102,6 +102,17 @@ class UpgradeCopyTests(_Scratch, SimpleTestCase):
         self.assertEqual(config_store.load()["app_version"], "9.0.0")
 
 
+class FailedUpgradeCopyTests(_Scratch, SimpleTestCase):
+    def test_a_full_disk_stops_the_upgrade_and_leaves_no_half_copy(self):
+        database = self.data / "fixitlab.sqlite3"
+        database.write_bytes(b"x" * 100)  # the copy fails on it as it would on a full disk
+        with override_settings(DATABASES={"default": {"NAME": database}}, FIXITLAB_APP_VERSION="9.0.0"):
+            with self.assertRaises(SystemExit):
+                lifecycle.backup_before_upgrade()
+        self.assertEqual(list((self.data / "backups").iterdir()), [])
+        self.assertNotEqual(config_store.load()["app_version"], "9.0.0")
+
+
 class WindowsUpdateTests(_Scratch, SimpleTestCase):
     def test_an_installed_windows_app_is_updated_silently_and_restarted(self):
         program = self.data / "FixItLab.exe"

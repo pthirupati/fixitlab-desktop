@@ -554,6 +554,10 @@ _PHRASE_STOPWORDS = {
     "why", "where", "which", "who", "about", "into", "from", "out", "up",
     "down", "over", "after", "before", "because", "thing", "things", "stuff",
     "lot", "bit", "way", "get", "got", "make", "made", "use", "used", "using",
+    # not knowing: "I don't know" must never come back as the term "don know"
+    "know", "knows", "knew", "don", "dont", "doesn", "doesnt", "didn", "didnt", "isn", "isnt", "wasn", "wasnt", "aren",
+    "arent", "haven", "havent", "hasn", "hasnt", "won", "wont", "cant", "cannot", "couldn", "couldnt", "wouldn", "wouldnt",
+    "shouldn", "shouldnt", "sure", "idea", "guess",
 }
 
 
@@ -878,14 +882,15 @@ def _extract_quote_phrase(answer: str) -> str | None:
             return bigram
 
     def is_content(w: str) -> bool:
-        return len(w) >= 3 and w.lower() not in _PHRASE_STOPWORDS
+        # A contraction ("don't", "I'm") is never part of a term.
+        return len(w) >= 3 and "'" not in w and "\u2019" not in w and w.lower() not in _PHRASE_STOPWORDS
 
     # Runs of 2-4 consecutive content words, inside ONE clause: a run that straddles punctuation
     # ("...about forty services. I own SLOs...") reads as a garbled quote.
     best_run: list[str] = []
     for clause in re.split(r"[.,;:!?()\n\u2014]+|\s-\s", answer):
         run: list[str] = []
-        for w in re.findall(r"[a-zA-Z][a-zA-Z\-]+", clause):
+        for w in re.findall(r"[a-zA-Z](?:[a-zA-Z\-]|['\u2019](?=[a-zA-Z]))+", clause):
             if is_content(w):
                 run.append(w)
                 if len(run) > len(best_run):

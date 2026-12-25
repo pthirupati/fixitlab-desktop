@@ -27,6 +27,7 @@ export function vrMenuItems(hall, selection) {
   out.push({ label: device.lid_open ? 'Close lid' : 'Open lid', action: 'aihall_lid', payload: { server: device.id, open: !device.lid_open } })
   out.push({ label: hall.esd ? 'ESD strap off' : 'ESD strap on', action: 'aihall_esd', payload: { on: !hall.esd } })
   out.push({ label: 'Support bundle', action: 'aihall_diag', payload: at })
+  out.push({ label: device.change === 'open' ? 'Close change' : 'Open change', action: 'aihall_change', payload: { ...at, op: device.change === 'open' ? 'close' : 'open' } })
   return out
 }
 

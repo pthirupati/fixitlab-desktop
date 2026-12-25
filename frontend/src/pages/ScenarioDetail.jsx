@@ -8,6 +8,7 @@ import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallSc
 import { jiraApi } from '../api/jira'
 import ScenarioIssueBar from '../components/ScenarioIssueBar'
 import JiraTeamGuide from '../components/JiraTeamGuide'
+import SolutionText from '../components/lab/SolutionText'
 import StickyPageToolbar from '../components/StickyPageToolbar'
 import ScenarioNarrative from '../components/scenarios/ScenarioNarrative'
 import { useAuthStore } from '../store/authStore'
@@ -590,7 +591,7 @@ export default function ScenarioDetail() {
           </button>
           {showSolution && (
             <div className="mt-4 pt-4 border-t border-surface-800">
-              <p className="text-sm text-surface-300 leading-relaxed whitespace-pre-wrap">{scenario.solution_explanation}</p>
+              <SolutionText text={scenario.solution_explanation} />
             </div>
           )}
         </div>

@@ -9,12 +9,15 @@
 ## Data and persistence
 Everything lives in the per-OS app-data folder (override with `FIXITLAB_DATA_DIR`). SQLite runs with `synchronous=FULL`, so progress survives closing the app, a crash or a reboot. `make e2e` proves this by killing and restarting the engine.
 
+## Backup and restore
+Settings → Export backup writes one JSON file: progress, lab history, interview transcripts and reports, certificates, bookmarks, notes and preferences. Resumes and recorded video are not included. Restore only adds what is missing and never changes a record that is already there. Terminal output and recordings beyond 40 MB are left out, oldest sessions first. See `backend/desktop/backup.py` and `backup_history.py`.
+
 ## Online/offline indicator
 The top bar badge is green (Online), red (Offline) or grey (Checking). It polls every 30 s and on the browser online/offline events. `GET /api/desktop/connectivity/` reports `internet` (TCP to public resolvers) and `update_service` (the manifest is reachable) separately, so "internet but update service down" is distinguishable from "no network".
 
 ## Updates
-- **Scenario packs**: Settings & Updates → Check for updates → Install. Pack SHA-256 and size are verified; download URLs must be on this project's GitHub Releases.
-- **App updates**: the app shows current and latest version, downloads the installer with progress, verifies SHA-256 (from the manifest or `SHA256SUMS.txt`), deletes it on mismatch, then opens it. Updating needs a connection; everything else works offline. In-place auto-update is not used because the builds are unsigned.
+- **Scenario packs**: Settings & Updates → Check for updates → Install. Pack SHA-256 and size are verified; the update list is signed and download URLs must be on this project's GitHub Releases.
+- **App updates**: the app downloads the new installer and checks its SHA-256 against the signed update list. macOS (`.app`) and Linux (AppImage) are then swapped by a small helper that restarts the app and rolls back (program and database) if the new version does not start; the log is `logs/update.log` in the data folder. On Windows a copy set up by our installer runs the new one silently, with no roll back (not proven on a real machine). Any copy that cannot replace itself gets the installer opened instead. See `backend/desktop/self_update.py`.
 - Manifest: `https://fixitlab-desktop.vercel.app/manifest.json`.
 
 ## Install
@@ -27,6 +30,6 @@ The top bar badge is green (Online), red (Offline) or grey (Checking). It polls 
 
 ## Known limitations
 - No paid code signing or notarisation, so first-run OS warnings are expected.
-- Of 8,173 catalog scenarios, 2,254 are active; 5,919 are retired because their graders are not trustworthy.
+- Labs run in a simulator that models the tools; it does not reproduce every feature of the real products.
 - Windows, Intel Mac and Linux installers are only smoke-tested in CI, not on physical machines.
 - Fullscreen lab routes show an empty 62 px top bar.

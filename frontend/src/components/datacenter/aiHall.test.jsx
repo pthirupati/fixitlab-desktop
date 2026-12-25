@@ -152,4 +152,29 @@ describe('AiHall panel', () => {
     fireEvent.submit(input.closest('form'))
     await waitFor(() => expect(onAction).toHaveBeenLastCalledWith('aihall_exec', { line: 'hostname', host: 'dgx-01' }))
   })
+
+  it('shows the user and directory of a Linux session in the prompt', () => {
+    expect(promptFor('dgx-01(alice:/home/alice)', [device])).toBe('alice@dgx-01:~$')
+    expect(promptFor('dgx-01(root:/etc)', [device])).toBe('root@dgx-01:/etc#')
+    expect(promptFor('dgx-01', [device])).toBe('root@dgx-01:~#')
+  })
+
+  it('opens the editor the shell asks for and saves the file to the host', async () => {
+    const editor = { host: 'dgx-01', path: '/etc/motd', content: '', readonly: false }
+    const onAction = vi.fn()
+      .mockResolvedValueOnce({ ok: true, output: 'vi: opened /etc/motd', host: 'dgx-01', editor })
+      .mockResolvedValueOnce({ ok: true, message: 'saved' })
+    render(<AiHall hall={hall} onAction={onAction} onClose={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Open workstation' }))
+    const input = screen.getByLabelText('Terminal command')
+    fireEvent.change(input, { target: { value: 'vi /etc/motd' } })
+    fireEvent.submit(input.closest('form'))
+    const box = await screen.findByLabelText('File contents')
+    fireEvent.change(box, { target: { value: 'hello' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByText('Saved')
+    expect(onAction).toHaveBeenLastCalledWith('aihall_write', { host: 'dgx-01', path: '/etc/motd', content: 'hello' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }))
+    expect(screen.getByLabelText('Terminal command')).toBeTruthy()
+  })
 })

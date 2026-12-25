@@ -20,6 +20,7 @@ new app build with a new public key.
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import http.client
 import json
@@ -529,6 +530,8 @@ def download_app(job: Job) -> None:
         raise
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
         part.unlink(missing_ok=True)
+        if getattr(exc, "errno", None) == errno.ENOSPC:
+            raise UpdateError("There is not enough free disk space for the download. Free some space and retry.") from exc
         raise UpdateError(f"The download was interrupted ({exc.__class__.__name__}). Check your connection and retry.") from exc
     (downloads_dir() / "last.json").write_text(json.dumps({"file": name, "version": res["latest"], "sha256": expected}))
     for old in downloads_dir().glob("FixItLab-*"):  # keep only the newest installer

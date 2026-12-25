@@ -1,7 +1,7 @@
 """Back up and restore the learner's progress as a JSON file.
 
 Restore only ever adds or improves: a solved lab stays solved, the higher score
-wins, and existing notes and preferences are left as they are. Content is matched
+wins, and existing notes, preferences and history are left as they are. Content is matched
 by slug, so a backup works on a fresh install; anything this install does not
 have is counted as skipped.
 """
@@ -22,14 +22,12 @@ from apps.progress.models import LearningPathProgress, UserAchievement, UserScen
 from apps.question_bank.models import Bookmark, Scenario, Technology
 from apps.tutorials.models import Tutorial, TutorialProgress
 
+from .backup_history import BackupError, _rows, export_history, restore_history
+
 FORMAT = "fixitlab-desktop-backup"
-VERSION = 1
-MAX_BYTES = 20 * 1024 * 1024
+VERSION = 2  # 2 added lab history, interview transcripts and certificates
+MAX_BYTES = 100 * 1024 * 1024
 _MAX_INT = 1_000_000_000
-
-
-class BackupError(ValueError):
-    pass
 
 
 def _iso(value):
@@ -74,14 +72,8 @@ def export_backup(user, app_version: str) -> dict:
             for n in UserNote.objects.filter(user=user, deleted_at__isnull=True)
         ],
         "preferences": {p.key: p.value for p in UserPreference.objects.filter(user=user)},
+        **export_history(user),
     }
-
-
-def _rows(data: dict, key: str) -> list:
-    rows = data.get(key, [])
-    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
-        raise BackupError(f"The backup file is damaged ({key}).")
-    return rows
 
 
 def _int(value) -> int:
@@ -112,7 +104,7 @@ def restore_backup(user, data) -> dict:
     """Merge a backup into `user`. All or nothing: a damaged file changes nothing."""
     if not isinstance(data, dict) or data.get("format") != FORMAT:
         raise BackupError("This is not a FixItLab backup file.")
-    if data.get("version") != VERSION:
+    if data.get("version") not in (1, VERSION):
         raise BackupError("This backup was made by a newer version of FixItLab. Update the app first.")
 
     skipped = 0
@@ -219,4 +211,5 @@ def restore_backup(user, data) -> dict:
         profile.last_activity_date, profile.daily_streak = last, _int(saved.get("daily_streak"))
     profile.save(update_fields=["xp", "longest_streak", "daily_streak", "last_activity_date"])
 
-    return {**counts, "skipped": skipped}
+    history = restore_history(user, data, scenarios)
+    return {**counts, **history, "skipped": skipped + history["skipped"]}

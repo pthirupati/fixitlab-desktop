@@ -19,6 +19,8 @@ LINES = {
         "cq_learn": "That's worth asking. In a real interview, ask how new people learn the systems and what the first three months look like.",
         "cq_how_good": "You gave some solid answers. The report shows each one with what it covered.",
         "cq_how_more": "You would do better by naming the exact commands and steps you use. The report shows each answer.",
+        "cq_self": "I'm a practice interviewer, a computer program and not a real person.",
+        "back_to_q": ["Now, back to my question:", "Coming back to the question:"],
     },
     "hi": {
         "small_talk": ["आज आप कैसे हैं?", "आपका दिन अब तक कैसा रहा?", "शुरू करने से पहले, आप कैसे हैं?"],
@@ -34,6 +36,8 @@ LINES = {
         "cq_learn": "यह पूछने लायक बात है। असली interview में पूछिए कि नए लोग system कैसे सीखते हैं और पहले तीन महीने कैसे होते हैं।",
         "cq_how_good": "आपके कुछ जवाब अच्छे थे। report में हर जवाब दिखेगा।",
         "cq_how_more": "आप जो commands और steps इस्तेमाल करते हैं उन्हें साफ़ बोलेंगे तो और अच्छा होगा। report में हर जवाब दिखेगा।",
+        "cq_self": "मैं practice interview लेने वाला एक computer program हूँ, कोई असली इंसान नहीं।",
+        "back_to_q": ["अब मेरे सवाल पर वापस:", "चलिए सवाल पर वापस आते हैं:"],
     },
     "te": {
         "small_talk": ["ఈ రోజు ఎలా ఉన్నారు?", "మీ రోజు ఇప్పటివరకు ఎలా గడిచింది?", "మొదలుపెట్టే ముందు, ఎలా ఉన్నారు?"],
@@ -49,6 +53,8 @@ LINES = {
         "cq_learn": "అడగదగిన విషయం. నిజమైన interview లో, కొత్తవారు system ఎలా నేర్చుకుంటారో, మొదటి మూడు నెలలు ఎలా ఉంటాయో అడగండి.",
         "cq_how_good": "మీ కొన్ని సమాధానాలు బాగున్నాయి. report లో ప్రతి సమాధానం కనిపిస్తుంది.",
         "cq_how_more": "మీరు వాడే commands, steps స్పష్టంగా చెబితే ఇంకా బాగుంటుంది. report లో ప్రతి సమాధానం కనిపిస్తుంది.",
+        "cq_self": "నేను practice interview కోసం ఉన్న ఒక computer program ని, నిజమైన మనిషిని కాదు.",
+        "back_to_q": ["ఇక నా ప్రశ్నకి వద్దాం:", "మళ్ళీ ప్రశ్నకి వస్తే:"],
     },
 }
 
@@ -56,6 +62,8 @@ _NERVOUS = re.compile(r"nervous|anxious|tense|scared|stressed|not (?:too |so |ve
 _ASKS_BACK = re.compile(r"how (?:are|about) you|what about you|and you\s*\??$|आप कैसे|आप बताइए|మీరు ఎలా", re.I)
 
 _TOPICS = (
+    ("cq_self", r"who are you|are you (?:a |an )?(?:real|human|ai\b|bot|robot|machine|computer)|your name|"
+                r"आप कौन|आपका नाम|असली इंसान|మీరు ఎవరు|మీ పేరు|మనిషా"),
     ("cq_how", r"how (?:did|have) i (?:do|done|perform)|how was (?:my|it)|my performance|मैंने कैसा|मेरा प्रदर्शन|నేను ఎలా చేశ|నా performance"),
     ("cq_pay", r"salary|package|pay\b|ctc|compensation|सैलरी|वेतन|జీతం|salary"),
     ("cq_next", r"next (?:step|round)|when (?:will|do) (?:i|we)|hear (?:back|from)|result|feedback|अगला (?:round|राउंड|step)|रिज़ल्ट|कब पता|తర్వాతి round|ఫలితం|ఎప్పుడు తెలుస్త"),

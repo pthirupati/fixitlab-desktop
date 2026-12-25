@@ -1,12 +1,19 @@
 import json
 import shutil
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
-from apps.account_data.models import UserNote, UserPreference
+from apps.account_data.models import LabCompletionEvent, UserNote, UserPreference
+from apps.certifications.models import CertEarnedCertificate, CertificationTrack
+from apps.interviews.models import (
+    InterviewCampaign, InterviewCertificate, InterviewMessage, InterviewReport, InterviewRound,
+)
+from apps.labs.models import CommandHistory, LabSession
 from apps.progress.models import UserAchievement, UserScenarioProgress
 from apps.question_bank.models import Bookmark, Scenario, Technology
 from desktop import backup, diagnostics
@@ -81,7 +88,8 @@ class BackupTests(TestCase):
         res = self._restore(data)
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.data, {"scenarios": 1, "tutorials": 0, "achievements": 1,
-                                    "bookmarks": 1, "notes": 1, "skipped": 0})
+                                    "bookmarks": 1, "notes": 1, "lab_sessions": 0,
+                                    "interviews": 0, "certificates": 0, "skipped": 0})
         p = UserScenarioProgress.objects.get(user=self.user)
         self.assertEqual((p.attempts, p.completed, p.best_score, p.best_time), (3, True, 90, 120))
         self.assertIn("<script>", UserNote.objects.get().body)
@@ -106,7 +114,7 @@ class BackupTests(TestCase):
 
     def test_bad_files_are_refused_and_change_nothing(self):
         good = {"slug": "bk-disk-full", "completed": True}
-        for data in ({"format": "something-else"}, {"format": backup.FORMAT, "version": 2},
+        for data in ({"format": "something-else"}, {"format": backup.FORMAT, "version": backup.VERSION + 1},
                      {"format": backup.FORMAT, "version": 1, "scenarios": [good], "notes": "nope"}, [1, 2]):
             self.assertEqual(self._restore(data).status_code, 400, data)
         self.assertFalse(UserScenarioProgress.objects.exists())
@@ -114,3 +122,83 @@ class BackupTests(TestCase):
     def test_cross_site_requests_are_refused(self):
         res = self._restore({"format": backup.FORMAT, "version": 1}, HTTP_ORIGIN="https://evil.example")
         self.assertEqual(res.status_code, 403)
+
+
+@override_settings(ROOT_URLCONF="config.urls_desktop", DATA_DIR=Path(_TMP))
+class HistoryBackupTests(TestCase):
+    """Lab history, interview transcripts and certificates."""
+
+    def setUp(self):
+        self.user = ensure_local_user()
+        self.tech = Technology.objects.create(name="Linux", slug="bk-linux")
+        self.scenario = Scenario.objects.create(technology=self.tech, title="Disk full", slug="bk-disk-full")
+        self.api = APIClient()
+
+        now = timezone.now()
+        self.started = now - timedelta(days=30)
+        self.session = LabSession.objects.create(user=self.user, scenario=self.scenario, status="COMPLETED",
+                                                 validation_passed=True, score=80, ended_at=now)
+        LabSession.objects.filter(pk=self.session.pk).update(started_at=self.started)
+        CommandHistory.objects.create(session=self.session, command="df -h", output="Filesystem")
+        campaign = InterviewCampaign.objects.create(user=self.user, title="Mock", status="completed",
+                                                    primary_technology=self.tech)
+        round_ = InterviewRound.objects.create(campaign=campaign, round_number=1, round_type="technical")
+        InterviewMessage.objects.create(round=round_, role="candidate", content="I would check inodes.")
+        InterviewReport.objects.create(round=round_, passed=True, overall_score=72)
+        InterviewCertificate.objects.create(campaign=campaign, user=self.user, certificate_id="IV-1",
+                                            holder_name="Learner", expires_at=now)
+        track = CertificationTrack.objects.create(slug="bk-track", code="BK", name="Practice track")
+        CertEarnedCertificate.objects.create(user=self.user, track=track, certificate_id="CT-1",
+                                             holder_name="Learner", expires_at=now)
+
+    def _restore(self, data):
+        res = self.api.post("/api/desktop/backup/", data, format="json")
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.data
+
+    def _wipe(self):
+        LabSession.objects.all().delete()
+        LabCompletionEvent.objects.all()._raw_delete("default")
+        InterviewCampaign.objects.all().delete()
+        CertEarnedCertificate.objects.all().delete()
+
+    def test_history_round_trips_onto_a_fresh_install(self):
+        data = self.api.get("/api/desktop/backup/").json()
+        self._wipe()
+
+        counts = self._restore(data)
+        self.assertEqual((counts["lab_sessions"], counts["interviews"], counts["certificates"], counts["skipped"]),
+                         (1, 1, 2, 0))
+        session = LabSession.objects.get(pk=self.session.pk)
+        self.assertEqual((session.status, session.score, session.started_at), ("COMPLETED", 80, self.started))
+        self.assertEqual(session.command_history.get().command, "df -h")
+        self.assertEqual(LabCompletionEvent.objects.count(), 1)
+        self.assertEqual(InterviewMessage.objects.get().content, "I would check inodes.")
+        self.assertEqual(InterviewReport.objects.get().overall_score, 72)
+        self.assertEqual(InterviewCertificate.objects.get().certificate_id, "IV-1")
+        self.assertEqual(CertEarnedCertificate.objects.get().certificate_id, "CT-1")
+
+    def test_restore_keeps_existing_records_and_is_repeatable(self):
+        data = self.api.get("/api/desktop/backup/").json()
+        data["lab_sessions"][0]["score"] = 1
+        data["interviews"][0]["rounds"][0]["messages"][0]["content"] = "changed"
+        for _ in range(2):
+            self.assertEqual(self._restore(data)["lab_sessions"], 0)
+        self.assertEqual(LabSession.objects.get().score, 80)
+        self.assertEqual(InterviewMessage.objects.get().content, "I would check inodes.")
+        self.assertEqual((CommandHistory.objects.count(), InterviewCertificate.objects.count()), (1, 1))
+
+    def test_a_running_session_is_not_restored_as_running(self):
+        data = self.api.get("/api/desktop/backup/").json()
+        data["lab_sessions"][0]["status"] = "RUNNING"
+        self._wipe()
+        self._restore(data)
+        self.assertEqual(LabSession.objects.get().status, "TERMINATED")
+
+    def test_damaged_history_changes_nothing(self):
+        data = self.api.get("/api/desktop/backup/").json()
+        data["interviews"][0]["rounds"] = "nope"
+        self._wipe()
+        self.assertEqual(self.api.post("/api/desktop/backup/", data, format="json").status_code, 400)
+        self.assertFalse(LabSession.objects.exists())
+        self.assertFalse(InterviewCampaign.objects.exists())

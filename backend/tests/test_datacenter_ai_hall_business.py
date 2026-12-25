@@ -33,6 +33,9 @@ class HallCase(SimpleTestCase):
         dc.get_state(self.sid, slug)
 
     def act(self, action, ok=True, **payload):
+        if ok and action == "aihall_part" and payload.get("op") == "remove":
+            # A part is only pulled under a change record; opening a second one is refused and harmless.
+            dc.apply_action(self.sid, "aihall_change", {"server": payload["server"], "op": "open"})
         res = dc.apply_action(self.sid, action, payload)
         self.assertEqual(res.get("ok"), ok, f"{action} {payload}: {res}")
         return res
@@ -231,7 +234,7 @@ class HardwareAndShellTests(HallCase):
         self.assertIn("NVIDIA-SMI 550", self.sh("nvidia-smi", "dgx-02"))
         self.sh("echo nameserver 10.40.0.5 > /etc/resolv.conf", "dgx-02")
         self.assertEqual(self.sh("cat /etc/resolv.conf", "dgx-02"), "nameserver 10.40.0.5")
-        self.assertIn("Permission denied", self.sh("echo x > /etc/../boot/x", "dgx-02"))
+        self.assertIn("No such file or directory", self.sh("echo x > /etc/../boot/x", "dgx-02"))
         self.sh("systemctl stop sshd", "dgx-02")
         self.assertIn("Connection refused", self.sh("ssh 10.40.0.15"))
         self.act("aihall_power", server="dgx-02", op="cycle")

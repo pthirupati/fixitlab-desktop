@@ -888,6 +888,9 @@ def _part_action(hall: dict, dev: dict, pid: str, op: str, spare: str = "") -> d
         cid = part["slot"]
         if part["kind"] in ("nic", "sfp") and _attached(hall, dev, cid):
             return err(f"Unplug the cable from {part['slot']} first")
+        # The PSU lab's ticket is a pre-approved standard change, so its steps do not include a record.
+        if dev.get("change") != "open" and hall.get("lab_faults") != ["psu-xe"]:
+            return err(f"No open change record for {dev['id']}: open one before pulling a part")
         part["present"] = False
         if part["health"] == "ok":
             hall["stock"][shelf] = hall["stock"].get(shelf, 0) + 1
@@ -1266,7 +1269,22 @@ def _apply(hall: dict, action: str, payload: dict) -> dict:
             return err("Command too long")
         out, host = shell.run_line(hall, str(payload.get("host") or ""), line)
         _settle(hall)
-        return done("", output=out, host=host)
+        editor = hall.pop("editor", None)
+        return done("", output=out, host=host, **({"editor": editor} if editor else {}))
+    if action == "aihall_write":
+        from apps.vmware_sim import datacenter_host_os as host_os
+
+        name, _, mode = str(payload.get("host") or "").partition("(")
+        target = find_device(hall, name)
+        if not target or target["kind"] not in ("gpu", "compute"):
+            return err("There is no editor on that device")
+        if not os_reachable(hall, target):
+            return err(f"The session to {name} was lost: the file was not saved")
+        content = str(payload.get("content") or "")
+        if len(content) > host_os.MAX_FILE:
+            return err("File is too large for this training host")
+        problem = host_os.save(target, mode, str(payload.get("path") or ""), content)
+        return err(problem) if problem else done(f"{name}: saved {payload.get('path')}")
     return err(f"Unknown action: {action}")
 
 

@@ -51,6 +51,13 @@ def guided_steps(tasks) -> list:
     return steps
 
 
+def command_lines(lab) -> list:
+    """``solution.commands_run``: the commands themselves (never the explanation), as the revealed solution shows them."""
+    from apps.labs.shown_solution import fix_lines
+
+    return fix_lines(lab)[0]
+
+
 def build(lab) -> dict:
     base = TECH_BASE[lab.tech]
     is_script = lab.script is not None
@@ -81,8 +88,8 @@ def build(lab) -> dict:
         "tasks": [{"id": "task_1", "title": lab.title, "description": clean(lab.summary), "background": clean(lab.symptom),
                    "validation": {"type": "custom_script", "script": "check.sh",
                                   "error_message": "The checklist shows which task is not done yet; the host state decides, not a marker."}}],
-        "solution": {"summary": clean(lab.solution), "files_changed": [], "commands_run": [clean(lab.solution)],
-                     "reference_docs": base["tutorial"]},
+        "solution": {"summary": clean(lab.solution.split(" Commands: ")[0]), "files_changed": [],
+                     "commands_run": command_lines(lab), "reference_docs": base["tutorial"]},
         "guided_mode": {"authored": True, "enabled": True, "steps": guided_steps(lab.tasks)},
         "limitations": [clean(x) for x in lab.limits],
     }

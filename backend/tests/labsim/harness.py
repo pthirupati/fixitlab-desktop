@@ -14,6 +14,7 @@ import asyncio
 import contextlib
 import importlib
 import json
+import re
 import traceback
 
 from asgiref.sync import sync_to_async
@@ -194,6 +195,37 @@ class Runner:
                 await term.close()
         return self.loop.run_until_complete(go())
 
+    # -- the solution the learner is shown ----------------------------------
+    def shown_commands(self, scenario):
+        """The commands in the solution as it is revealed, or None for a lab whose solution shows no command block.
+
+        A lab of the registry (linux, rhel-linux, shell-script) must show one: that is what is typed to verify it.
+        """
+        from apps.labs import shown_solution
+        from apps.labs.provisioner.simulation import linux_labs
+
+        text = shown_solution.render(scenario, scenario.solution_explanation)
+        commands = shown_solution.commands(text)
+        if scenario.slug in linux_labs.LABS:
+            if not commands:
+                raise AssertionError("the shown solution has no commands")
+            return commands
+        # A two-ticket text where one ticket is written as steps, not commands, cannot be typed from the blocks alone.
+        tickets = len(re.findall(r"^Ticket [A-Z] \(", text or "", re.M))
+        if not commands or (text or "").count("Commands, in order:") < max(tickets, 1):
+            return None
+        return commands
+
+    def type_shown(self, sid, commands):
+        """Type the shown commands, filling <IP> and <COUNT> from what the first one prints, as the text says to."""
+        if any("<IP>" in c for c in commands):
+            first, commands = self.terminal(sid, commands[:1])[1:], commands[1:]
+            found = re.search(r"^\s*(\d+)\s+(\d+\.\d+\.\d+\.\d+)\s*$", first[0][1], re.M)
+            assert found, f"the first shown command printed no count and address: {first[0][1][-300:]!r}"
+            commands = [c.replace("<IP>", found[2]).replace("<COUNT>", found[1]) for c in commands]
+            return first + self.terminal(sid, commands)[1:]
+        return self.terminal(sid, commands)[1:]
+
     # -- scored labs --------------------------------------------------------
     def check(self, sid, solution, scenario):
         """Press "check" the way the lab page does. Returns (passed, body, status)."""
@@ -280,7 +312,13 @@ class Runner:
                     return result
                 self.apply_cross(sid, solution, sides[1:])
             else:
-                self.apply(sid, solution)
+                # Terminal labs are solved with the text the learner sees, not with the internal answer key.
+                shown = self.shown_commands(scenario) if solution.kind == "terminal" else None
+                if shown:
+                    result["solution"] = "shown solution"
+                    solution.transcript = self.type_shown(sid, shown)
+                else:
+                    self.apply(sid, solution)
             passed, body, code = self.check(sid, solution, scenario)
             if not passed:
                 why = body.get("output") or body.get("error") or body.get("message")

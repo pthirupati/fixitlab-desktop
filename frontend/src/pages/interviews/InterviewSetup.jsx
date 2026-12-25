@@ -256,6 +256,7 @@ export default function InterviewSetup() {
             />
             <input
               type="file"
+              aria-label="Resume file"
               accept=".pdf,.doc,.docx,.txt"
               onChange={e => { setResumeFile(e.target.files?.[0] || null); setResumeScore(null) }}
               className="text-sm text-surface-400 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-indigo-500/20 file:text-indigo-300"
@@ -442,7 +443,7 @@ export default function InterviewSetup() {
             {form.secondary_technologies?.filter(name => !technologies.some(t => t.name === name)).map(name => (
               <span key={name} className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs border border-cyan-500/40 bg-cyan-500/10 text-cyan-300 mr-1 mb-1">
                 {name}
-                <button type="button" onClick={() => toggleSecondary(name)}><X size={10} /></button>
+                <button type="button" aria-label={`Remove ${name}`} onClick={() => toggleSecondary(name)}><X size={10} /></button>
               </span>
             ))}
             {/* Free-text input for custom technologies */}
@@ -450,6 +451,7 @@ export default function InterviewSetup() {
               <div className="flex gap-2 mt-2">
                 <input
                   value={customTechInput}
+                  aria-label="Other technology"
                   onChange={e => setCustomTechInput(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), addCustomTech())}
                   placeholder="Type a technology (e.g. Ansible, Terraform…)"

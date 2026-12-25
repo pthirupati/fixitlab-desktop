@@ -117,3 +117,20 @@ class VersionTests(SimpleTestCase):
         default = re.search(r'"FIXITLAB_APP_VERSION", "([^"]+)"\)',
                             (root.parent / "backend" / "config" / "settings_desktop.py").read_text()).group(1)
         self.assertEqual((default, lock["version"], lock["packages"][""]["version"]), (shell, shell, shell))
+
+
+class SiteClaimTests(SimpleTestCase):
+    """The website states the voice download sizes; they must match the pinned files."""
+
+    def test_the_voice_sizes_match_the_packs(self):
+        from apps.interviews.services.speech.packs import LANGUAGE_PACKS, PACKS
+
+        sizes = {lang: round(sum(f[2] for pack in packs for f in PACKS[pack][2]) / 1e6)
+                 for lang, packs in LANGUAGE_PACKS.items()}
+        total = round(sum(f[2] for packs in LANGUAGE_PACKS.values() for pack in packs for f in PACKS[pack][2]) / 1e6)
+        root = Path(__file__).resolve().parents[3]
+        for name in ("site-src/src/pages/FAQ.jsx", "site-src/src/pages/Home.jsx",
+                     "tools/site_pages/download.html", "tools/site_pages/mock-interviews.html"):
+            text = (root / name).read_text(encoding="utf-8")
+            for mb in (*sizes.values(), total):
+                self.assertIn(f"{mb} MB", text, name)

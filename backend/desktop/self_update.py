@@ -10,9 +10,11 @@ its database is copied first so a rollback also undoes schema changes.
 
 macOS swaps the .app bundle and Linux the AppImage file. When the app cannot
 replace itself (run from the disk image, a folder without write access, a
-developer checkout) the installer is opened instead. Windows always takes that
-route: a silent install there would have to get past SmartScreen and keep a
-working copy to fall back on, and neither has been proven on a real machine.
+developer checkout) the installer is opened instead.
+
+On Windows a copy set up by our installer runs the new installer silently, which
+replaces the app and starts it again. There is no helper and so no roll back, and
+this has not been proven on a real machine.
 """
 from __future__ import annotations
 
@@ -261,12 +263,19 @@ def _copy_database(source: Path, dest: Path) -> None:
     dest.unlink(missing_ok=True)
     if not source.is_file():
         return
-    src, out = sqlite3.connect(source), sqlite3.connect(dest)
+    # Copy beside it first: a copy cut short (full disk, power loss) must not pass for a backup.
+    part = dest.with_name(dest.name + ".part")
+    part.unlink(missing_ok=True)
     try:
-        src.backup(out)
+        src, out = sqlite3.connect(source), sqlite3.connect(part)
+        try:
+            src.backup(out)
+        finally:
+            out.close()
+            src.close()
+        os.replace(part, dest)
     finally:
-        out.close()
-        src.close()
+        part.unlink(missing_ok=True)
 
 
 def _clean_env() -> dict:

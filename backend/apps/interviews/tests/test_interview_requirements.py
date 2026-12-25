@@ -214,3 +214,122 @@ class RoundTests(TestCase):
         self.assertEqual(_round_hint(other, str(round_obj.id)), "")
         self.assertEqual(_round_hint(self.user, "not-an-id"), "")
         self.assertEqual(_round_hint(self.user, str(uuid.uuid4())), "")
+
+
+class RepeatPhrasingTests(SimpleTestCase):
+    """Ordinary ways of asking to hear the question again, in the three interview languages."""
+
+    REPEAT = (
+        "Repeat please.", "Can you say the question again?", "Could you please ask that once more?", "Say again?", "Once more, please.",
+        "Sorry, what was your question?", "I missed the question.", "Sorry, I couldn't hear you.", "Can I hear that again?",
+        "फिर से बोलिए।", "एक बार और बताइए।", "एक बार फिर से पूछिए।", "दोबारा।", "दुबारा बोलिए", "क्या आप दोहरा सकते हैं?",
+        "सवाल दोहराइए।", "सवाल रिपीट कर दीजिए।", "प्लीज़ repeat कीजिए", "क्या आप फिर से बता सकते हैं?", "ज़रा फिर से बोलिए",
+        "जरा दोबारा बोलिये", "सुनाई नहीं दिया, दोबारा बोलिए।", "आवाज़ नहीं आई।", "आपने क्या कहा?", "कैन यू रिपीट द क्वेश्चन", "वन्स मोर प्लीज़",
+        "మళ్ళీ చెప్పండి.", "ఇంకోసారి చెప్పగలరా?", "ఒకసారి మళ్ళీ చెప్పండి", "దయచేసి ప్రశ్న మళ్ళీ చెప్పండి", "మరోసారి చెప్తారా?",
+        "ప్రశ్న రిపీట్ చేయండి", "నాకు వినబడలేదు.", "వినిపించడం లేదు", "మీరు ఏమన్నారు?",
+    )
+    ANSWERS = (
+        "फिर मैं logs देखूँगा", "फिर बताऊँगा", "दोबारा deploy करने से पहले test करूँगा", "एक बार और check करूँगा",
+        "మళ్ళీ deploy చేస్తాను", "ఇంకోసారి test చేస్తాను", "I would run it again.", "Once more replicas are up I check the logs.",
+    )
+
+    def test_requests_to_repeat(self):
+        for text in self.REPEAT:
+            self.assertEqual(intents.intent(text), "repeat", text)
+
+    def test_answers_that_say_again_are_answers(self):
+        for text in self.ANSWERS:
+            self.assertEqual(intents.intent(text), "answer", text)
+
+    def test_a_recogniser_that_drops_the_t_still_hears_not_knowing(self):
+        for text in ("I don know.", "I don't know much about Kubernetes."):
+            self.assertEqual(intents.intent(text), "unsure", text)
+
+
+class CandidateQuestionTests(SimpleTestCase):
+    def test_questions_for_the_interviewer(self):
+        for text in ("What does your team work on?", "Sorry, what tools do you use?", "Are you a real person?", "Who are you?",
+                     "How did I do?", "Can you tell me about the team?", "आपकी टीम किस पर काम करती है?", "आप कौन हैं?",
+                     "మీ టీమ్ దేనిపై పని చేస్తుంది?"):
+            self.assertTrue(intents.asks_interviewer(text), text)
+
+    def test_answers_and_questions_about_the_question_are_not(self):
+        for text in ("What I would do is ask your team for the logs.", "When the team is paged, I check the logs.",
+                     "How we handle it is that the company has a runbook.", "What is the role of a Service?",
+                     "Should I check the logs first?", "I would restart the pod.", "मैं आपकी टीम को बताऊँगा कि क्या हुआ"):
+            self.assertFalse(intents.asks_interviewer(text), text)
+
+
+class QuotedTermTests(SimpleTestCase):
+    def test_not_knowing_is_never_quoted_back_as_a_term(self):
+        from apps.interviews.services.interview_ai import _extract_quote_phrase
+
+        for answer in ("I don't know.", "I don\u2019t know, I am not sure.", "I dont know that, I didn't try it.", "I don know"):
+            phrase = _extract_quote_phrase(answer) or ""
+            self.assertNotRegex(phrase, r"\b(don|dont|know|didn)\b", answer)
+
+    def test_everyday_words_are_not_said_back(self):
+        self.assertTrue({"project", "problem", "production", "team"} <= brain.EVERYDAY)
+        self.assertIsNone(brain.term_to_follow({}, "I would describe the events and dig in", ["describe", "events"]))
+
+
+class SqliteAndOpenStackTests(SimpleTestCase):
+    def test_each_gets_only_its_own_questions(self):
+        for name, topic in (("SQLite", "sqlite"), ("OpenStack", "openstack")):
+            self.assertEqual(brain.topics_for([name]), [topic])
+            for lang in ("en", "hi", "te"):
+                pool = brain.build_pool(lang=lang, round_type="technical", level=2, tech_names=[name], seed="s", exclude=set())
+                self.assertEqual({q["topic"] for q in pool}, {topic})
+                self.assertGreaterEqual(len(pool), 7)
+
+    def test_database_servers_are_unchanged(self):
+        for name in ("MySQL", "PostgreSQL", "Database Administration", "SQL"):
+            self.assertIn("database", brain.topics_for([name]), name)
+
+
+@override_settings(DESKTOP_MODE=True, INTERVIEW_ENGINE="v1", INTERVIEW_DIALOGUE=True)
+class AskedAndRepeatedInARoundTests(TestCase):
+    def setUp(self):
+        user = get_user_model().objects.create_user("ask", "ask@example.com", "x")
+        campaign = InterviewCampaign.objects.create(user=user, title="t", round_count=3,
+                                                    profile_snapshot={"primary_technology_name": "Kubernetes"})
+        self.rounds = create_campaign_rounds(campaign)
+
+    def start(self, language="en"):
+        round_obj = InterviewRound.objects.get(pk=self.rounds[0].pk)
+        round_obj.status, round_obj.language, round_obj.round_type = "ready", language, "technical"
+        round_obj.save(update_fields=["status", "language", "round_type"])
+        engine.start_round(round_obj)
+        return round_obj
+
+    def say(self, round_obj, text, **meta):
+        round_obj.refresh_from_db()
+        return engine.submit_answer(round_obj, text, {"input_type": "answer", **meta})
+
+    def test_their_question_is_answered_and_ours_stays(self):
+        round_obj = self.start()
+        question = self.say(round_obj, "Good, thanks.")["next_question"].content
+        for meta in ({}, {"input_type": "question"}):
+            out = self.say(round_obj, "What does your team work on?", **meta)
+            self.assertFalse(out["advanced"])
+            self.assertIsNone(out["score"])
+            self.assertIn("practice interviewer", out["reply"])
+            self.assertIn(question, out["reply"])
+
+    def test_their_question_during_small_talk_is_answered(self):
+        round_obj = self.start()
+        out = self.say(round_obj, "What does your team work on?")
+        self.assertIn("practice interviewer", out["reply"])
+        self.assertIsNotNone(out["next_question"])
+
+    def test_repeat_in_hindi_and_telugu_rounds(self):
+        for language, request in (("hi", "एक बार और बताइए"), ("te", "ఇంకోసారి చెప్పగలరా?")):
+            with self.subTest(language=language):
+                round_obj = self.start(language)
+                question = self.say(round_obj, "ठीक" if language == "hi" else "బాగున్నాను")["next_question"].content
+                out = self.say(round_obj, request)
+                self.assertFalse(out["advanced"])
+                self.assertIsNone(out["score"])
+                self.assertIn(question, out["reply"])
+                InterviewRound.objects.filter(pk=round_obj.pk).update(metadata={})
+                round_obj.messages.all().delete()

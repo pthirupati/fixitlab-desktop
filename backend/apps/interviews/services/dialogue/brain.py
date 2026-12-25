@@ -24,14 +24,16 @@ TOPIC_WORDS = {
     "docker": ("docker", "container"),
     "kubernetes": ("kubernetes", "k8s", "service mesh", "gitops", "openshift"),
     "devops": ("devops", "jenkins", "ci/cd", "gitops"),
-    "cloud": ("aws", "azure", "cloud", "gcp", "openstack"),
+    "cloud": ("aws", "azure", "cloud", "gcp"),
+    "openstack": ("openstack",),
     "terraform": ("terraform", "iac"),
     "ansible": ("ansible",),
     "networking": ("network", "wireshark", "nmap"),
     "security": ("security", "soc", "siem", "devsecops", "nmap"),
     "python": ("python",),
     "git": ("git ", "gitops", "github", "gitlab"),
-    "database": ("database", "sql", "postgres", "mysql"),
+    "database": ("database", "sql!", "postgres", "mysql"),   # "sql!" so that "SQLite" is not a database server
+    "sqlite": ("sqlite",),
     "monitoring": ("grafana", "prometheus", "opentelemetry", "observability", "monitoring"),
     "gpu": ("gpu", "nvidia", "cuda", "ai infrastructure", "ai-infra"),
     "baremetal": ("bare metal", "baremetal", "ipmi"),
@@ -139,6 +141,7 @@ def phrase(state: dict, key: str, **values) -> str:
 
 intent = intents.intent
 is_no = intents.is_no
+asks_interviewer = intents.asks_interviewer
 
 
 def matched_keywords(answer: str, keywords: list[str]) -> list[str]:
@@ -151,12 +154,31 @@ def matched_keywords(answer: str, keywords: list[str]) -> list[str]:
 # Tools and ideas specific enough to ask about by name when the candidate brings one up.
 FOLLOWABLE = frozenset((
     "journalctl", "systemctl", "dmesg", "lsof", "inode", "df", "du", "selinux", "acl", "chmod", "vmstat", "swap", "oom",
-    "describe", "events", "probe", "readiness", "rollback", "canary", "selector", "endpoints", "taint", "affinity",
-    "entrypoint", "inspect", "dockerignore", "alpine", "cache", "vault", "nat", "firewall", "autoscaling", "monitoring",
-    "kubectl", "grep", "htop", "netstat", "iptables", "tcpdump", "nslookup", "dig", "traceroute", "curl", "strace", "iostat",
+    "readiness", "rollback", "canary", "selector", "endpoints", "taint", "affinity",
+    "entrypoint", "dockerignore", "alpine", "vault", "nat", "firewall", "autoscaling",
+    "kubectl", "grep", "htop", "netstat", "iptables", "tcpdump", "nslookup", "traceroute", "curl", "strace", "iostat",
     "terraform", "ansible", "jenkins", "docker", "kubernetes", "prometheus", "grafana", "git", "nginx", "snapshot", "replication",
     "raid", "ipmi", "nvidia-smi", "esxtop", "vmotion", "powershell", "wireshark", "splunk", "helm", "argocd",
 ))
+# Keywords that count towards a score but sound wrong said back ("So you would start with problem, project.").
+EVERYDAY = frozenset((
+    "access", "account", "agent", "application", "batch", "built", "cache", "change", "check", "compare", "consistent",
+    "context", "copy", "data", "database", "decision", "describe", "design", "document", "error", "events", "example",
+    "explain", "failure", "file", "format", "host", "improve", "inspect", "instruction", "learn", "library", "list",
+    "listen", "local", "monitor", "monitoring", "output", "password", "permission", "practice", "probe", "problem",
+    "production", "project", "record", "report", "reproduce", "request", "result", "review", "risk", "root", "search",
+    "server", "service", "simple", "source", "state", "system", "team", "test", "type", "update", "user", "verify",
+    "writer",
+))
+
+# What to call a topic aloud; the rest are their own name.
+TOPIC_NAMES = {"aiml": "AI and machine learning", "datascience": "data science", "gpu": "GPUs", "baremetal": "bare metal",
+               "datacenter": "the data center", "vmware": "VMware", "peoplesoft": "PeopleSoft", "javascript": "JavaScript",
+               "devops": "DevOps", "sqlite": "SQLite", "openstack": "OpenStack", "database": "databases", "web": "web work"}
+
+
+def topic_name(topic: str) -> str:
+    return TOPIC_NAMES.get(topic, topic.title())
 
 
 def term_to_follow(state: dict, answer: str, keywords: list[str]) -> str | None:

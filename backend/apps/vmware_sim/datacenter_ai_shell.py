@@ -8,6 +8,7 @@ import re
 import shlex
 
 from apps.vmware_sim import datacenter_ai_hall as hw
+from apps.vmware_sim import datacenter_host_os as host_os
 
 _NET = ("switch", "router")
 _LINUX = ("gpu", "compute")
@@ -20,6 +21,8 @@ def run_line(hall: dict, host: str, line: str) -> tuple[str, str]:
     dev = hw.find_device(hall, name)
     if dev and not hw.os_reachable(hall, dev):
         return f"client_loop: send disconnect: Broken pipe\nConnection to {dev['os_ip']} closed.", "workstation"
+    if dev and dev["kind"] in _LINUX:  # Linux hosts have users, files and their own shell grammar
+        return host_os.run(hall, dev, mode, line, lambda argv: _server(hall, dev, argv))
     stages = line.split("|")
     try:
         argv = shlex.split(stages[0])
@@ -33,8 +36,6 @@ def run_line(hall: dict, host: str, line: str) -> tuple[str, str]:
         out, new_host = _workstation(hall, argv)
     elif dev["kind"] in _NET:
         out, new_host = _network(hall, dev, mode.rstrip(")"), argv)
-    elif dev["kind"] in _LINUX:
-        out, new_host = _server(hall, dev, argv)
     else:
         out, new_host = _appliance(hall, dev, argv)
     for stage in stages[1:]:
@@ -183,6 +184,7 @@ def _workstation(hall: dict, argv: list[str]) -> tuple[str, str]:
     if cmd == "ssh" and args:
         target = args[-1].split("@")[-1]
         dev, which = _by_ip(hall, target)
+        login = args[-1].rpartition("@")[0] or "root"
         if not dev:
             return f"ssh: connect to host {target} port 22: Connection timed out", here
         if which == "bmc":
@@ -193,6 +195,10 @@ def _workstation(hall: dict, argv: list[str]) -> tuple[str, str]:
             return f"ssh: connect to host {target} port 22: Connection refused", here
         banner = (f"{dev['model']}\n{dev['hostname']}> connected. Type help." if dev["kind"] not in _LINUX
                   else f"Welcome to Ubuntu 22.04 LTS ({dev['hostname']})")
+        if dev["kind"] in _LINUX and login != "root":
+            if not host_os.can_login(dev, login):
+                return f"{login}@{target}: Permission denied (publickey,password).", here
+            return banner, host_os.host_string(dev, {"user": login, "cwd": host_os.home_of(dev, login), "back": ""})
         return banner, dev["id"]
     if cmd == "ipmitool":
         opts, rest, i = {}, [], 0
@@ -422,12 +428,16 @@ PACKAGES = {
     "amd": {"amdgpu-dkms": "6.7.0", "rocm": "6.1.2", "amd-smi-lib": "24.5.1"},
     "": {"openssh-server": "8.9p1", "chrony": "4.2"},
 }
+EXTRA_PACKAGES = {"curl": "7.81.0", "git": "2.34.1", "htop": "3.0.5", "jq": "1.6", "nano": "6.2", "net-tools": "1.60",
+                  "nginx": "1.18.0", "tmux": "3.2a", "tree": "2.0.2", "vim": "8.2.3995"}
+PACKAGE_SERVICES = {"nginx": "nginx"}
 DRIVER_PACKAGE = {"nvidia": "nvidia-driver-550", "amd": "amdgpu-dkms"}
 MODULE = {"nvidia": "nvidia", "amd": "amdgpu"}
 
 
 def _installed(dev: dict) -> dict[str, str]:
     base = {**PACKAGES[""], **PACKAGES.get(dev.get("gpu_vendor") or "", {})}
+    base.update({k: EXTRA_PACKAGES[k] for k in dev.get("added_packages", [])})
     return {k: v for k, v in base.items() if k not in dev.get("removed_packages", [])}
 
 
@@ -437,9 +447,9 @@ def _driver_loaded(dev: dict) -> bool:
 
 
 def _software(dev: dict, cmd: str, args: list[str]) -> str | None:
-    """Packages, kernel modules and small configuration files; None when the command is something else."""
+    """Packages and kernel modules; None when the command is something else."""
     vendor = dev.get("gpu_vendor")
-    catalog = {**PACKAGES[""], **PACKAGES.get(vendor or "", {})}
+    catalog = {**EXTRA_PACKAGES, **PACKAGES[""], **PACKAGES.get(vendor or "", {})}
     if cmd in ("apt", "apt-get") and args[:1]:
         names = [a for a in args[1:] if not a.startswith("-")]
         if args[0] == "list":
@@ -451,6 +461,14 @@ def _software(dev: dict, cmd: str, args: list[str]) -> str | None:
             removed = set(dev.get("removed_packages", []))
             removed = removed - set(names) if args[0] == "install" else removed | set(names)
             dev["removed_packages"] = sorted(removed)
+            added = set(dev.get("added_packages", []))
+            extras = set(names) & set(EXTRA_PACKAGES)
+            dev["added_packages"] = sorted(added | extras if args[0] == "install" else added - extras)
+            for package in extras & set(PACKAGE_SERVICES):
+                if args[0] == "install":
+                    dev["services"][PACKAGE_SERVICES[package]] = True
+                else:
+                    dev["services"].pop(PACKAGE_SERVICES[package], None)
             if vendor and DRIVER_PACKAGE[vendor] in names:
                 dev["module_unloaded"] = args[0] != "install"
             hw.log(dev, "info", f"Package {args[0]}: {' '.join(names)}")
@@ -466,21 +484,6 @@ def _software(dev: dict, cmd: str, args: list[str]) -> str | None:
             return f"modprobe: FATAL: Module {args[-1]} not found in directory /lib/modules/5.15.0-112-generic"
         dev["module_unloaded"] = unload
         return ""
-    files = dev.setdefault("files", {})
-    if cmd == "echo" and len(args) >= 2 and args[-2] in (">", ">>"):
-        path, text = args[-1], " ".join(args[:-2])
-        if not re.fullmatch(r"/(etc|tmp|root)/[\w.\-/]{1,60}", path) or ".." in path:
-            return f"bash: {path}: Permission denied"
-        if path not in files and len(files) >= 8:
-            return "bash: write error: No space left on device"
-        files[path] = ((files.get(path, "") + "\n" if args[-2] == ">>" and path in files else "") + text)[:2000]
-        return ""
-    if cmd == "echo":
-        return " ".join(args)
-    if cmd == "cat" and len(args) == 1 and args[0] in files:
-        return files[args[0]]
-    if cmd == "ls" and args[-1:] and args[-1].rstrip("/") in ("/etc", "/tmp", "/root"):
-        return "\n".join(sorted(p.rsplit("/", 1)[1] for p in files if p.startswith(args[-1].rstrip("/") + "/")))
     return None
 
 
@@ -631,8 +634,8 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
                 "ip link, ip -s link, ip link set <if> up|down, ip addr, ip addr add <cidr> dev <if>, ip route,\n"
                 "ethtool <if>, ethtool -i <if>, ping,\n"
                 "apt list --installed, apt-get install|remove <pkg>, dpkg -l, modprobe [-r] <module>,\n"
-                "cat <file>, echo <text> > /etc/<file>, amd-smi list|static,\n"
-                "systemctl status|start|stop|restart <service>, reboot, poweroff, exit  (| grep, wc -l, head, tail)"), here
+                "amd-smi list|static,\n"
+                "systemctl status|start|stop|restart <service>, reboot, poweroff, exit"), here
     if cmd == "hostname":
         return dev["hostname"], here
     soft = _software(dev, cmd, args)
@@ -827,18 +830,9 @@ def _host_info(hall: dict, dev: dict, cmd: str, args: list[str]) -> str | None:
     drives = [(i, p) for i, p in enumerate(x for x in dev["parts"] if x["kind"] == "drive") if p["present"]]
     is_gpu = dev["kind"] == "gpu"
     size = "3.84" if is_gpu else "1.92"
-    if cmd == "whoami":
-        return "root"
     if cmd == "uname":
         full = f"Linux {dev['hostname']} 5.15.0-112-generic #122-Ubuntu SMP x86_64 x86_64 x86_64 GNU/Linux"
         return full if "-a" in args else "5.15.0-112-generic" if "-r" in args else "Linux"
-    if cmd == "cat" and args == ["/etc/os-release"]:
-        return ('PRETTY_NAME="Ubuntu 22.04.4 LTS"\nNAME="Ubuntu"\nVERSION_ID="22.04"\n'
-                'VERSION="22.04.4 LTS (Jammy Jellyfish)"\nID=ubuntu')
-    if cmd == "cat" and args == ["/proc/meminfo"]:
-        total = 64 * hw.good(dev, "dimm") * 1024 * 1024
-        return (f"MemTotal:       {total:>12} kB\nMemFree:        {total - 43000000:>12} kB\n"
-                f"MemAvailable:   {total - 30000000:>12} kB")
     if cmd == "numactl" and args[:1] in (["-H"], ["--hardware"]):
         dimms = [p for p in dev["parts"] if p["kind"] == "dimm" and p["present"] and p["health"] == "ok"]
         half = len([p for p in dev["parts"] if p["kind"] == "dimm"]) // 2

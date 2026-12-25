@@ -28,6 +28,9 @@ class AiHallTests(SimpleTestCase):
         dc.get_state(self.sid, "dc-dimm-ecc-replace")
 
     def act(self, action, ok=True, **payload):
+        if ok and action == "aihall_part" and payload.get("op") == "remove":
+            # A part is only pulled under a change record; opening a second one is refused and harmless.
+            dc.apply_action(self.sid, "aihall_change", {"server": payload["server"], "op": "open"})
         res = dc.apply_action(self.sid, action, payload)
         self.assertEqual(res.get("ok"), ok, f"{action} {payload}: {res}")
         return res

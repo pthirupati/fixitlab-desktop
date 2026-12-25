@@ -5,6 +5,7 @@ in `SVC`; a handler reads the unit text that was loaded at the last `daemon-relo
 
 from __future__ import annotations
 
+import json
 import re
 import time
 
@@ -235,6 +236,53 @@ def c_lsmod(S, args, stdin, env):
     used = {"nvidia": 3 + len(M.gpu_procs(S, 0)), "nvidia_uvm": 0, "nvidia_modeset": 1, "nvidia_drm": 0, "nouveau": 0}
     M.note(S, "lsmod")
     return ok("\n".join(["Module                  Size  Used by"] + [f"{m:<22}{sizes.get(m, 4096):>8}  {used.get(m, 0)}" for m in mods]))
+
+
+@cmd("lsblk")
+def c_lsblk(S, args, stdin, env):
+    fl, val, pos = flags_and_args(args, "o")
+    if "o" in val or fl - {"d", "f", "p"}:
+        return fail("lsblk: this lab supports 'lsblk [-d] [-f] [-p]'")
+    dev = "/dev/" if "p" in fl else ""
+    # (name, major:minor, size, type, mountpoint, filesystem)
+    disks = [[("nvme0n1", "259:0", "894.3G", "disk", "", ""), ("nvme0n1p1", "259:1", "1G", "part", "/boot/efi", "vfat"),
+              ("nvme0n1p2", "259:2", "893.3G", "part", "/", "ext4")],
+             [("nvme1n1", "259:3", "3.5T", "disk", "/data", "xfs")]]
+    rows = [row for disk in disks for row in (disk[:1] if "d" in fl else disk)]
+    if pos:
+        rows = [row for row in rows if pos[0].removeprefix("/dev/") == row[0]]
+        if not rows:
+            return fail(f"lsblk: {pos[0]}: not a block device", 32)
+    if "f" in fl:
+        out = [f"{'NAME':<12}{'FSTYPE':<8}MOUNTPOINTS"] + [f"{dev + n:<12}{fs:<8}{mount}".rstrip() for n, _, _, _, mount, fs in rows]
+    else:
+        out = [f"{'NAME':<12}{'MAJ:MIN':<8}{'RM':>3}{'SIZE':>8} RO TYPE MOUNTPOINTS"]
+        out += [f"{dev + n:<12}{num:<8}{0:>3}{size:>8}  0 {kind:<4} {mount}".rstrip() for n, num, size, kind, mount, _ in rows]
+    return ok("\n".join(out))
+
+
+@cmd("rocm-smi")
+def c_rocm_smi(S, args, stdin, env):
+    # Every modelled node in these labs carries NVIDIA cards, so the tool finds no amdgpu driver.
+    return fail("ERROR: amdgpu not found in modules (this node has NVIDIA GPUs: use nvidia-smi)", 2)
+
+
+@cmd("maas")
+def c_maas(S, args, stdin, env):
+    host, gpus = S["host"], len(S["gpus"])
+    machine = {"system_id": M.h("maas", host["name"])[:6], "hostname": host["name"], "status_name": "Deployed", "power_state": "on",
+               "osystem": "ubuntu", "distro_series": "jammy", "architecture": "amd64/generic", "ip_addresses": [host["ip"]],
+               "tag_names": ["gpu"], "gpu_count": gpus}
+    if args[:1] == ["list"]:
+        return ok("admin http://10.20.40.2:5240/MAAS/api/2.0/ (modelled)")
+    if args[:1] == ["login"]:
+        return ok("You are now logged in to the modelled MAAS server.")
+    if args[:3] == ["admin", "machines", "read"]:
+        return ok(json.dumps([machine], indent=2))
+    if args[:3] == ["admin", "machine", "read"] and len(args) == 4:
+        return ok(json.dumps(machine, indent=2)) if args[3] == machine["system_id"] else fail("No Machine matches the given query.", 2)
+    return fail("maas: in this GPU lab MAAS only reports this node: maas list | maas admin machines read | "
+                "maas admin machine read <system_id>. Commissioning and deployment are practised in the bare-metal labs.", 2)
 
 
 @cmd("modinfo")

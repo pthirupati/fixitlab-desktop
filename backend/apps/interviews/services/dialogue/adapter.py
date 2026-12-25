@@ -188,7 +188,7 @@ def _advance(round_obj, state: dict, lead: list[str], *, after_intro_answer: str
             mentioned = brain.topics_for([brain.to_latin(after_intro_answer) + " "])
             index = next((i for i, q in enumerate(state["pool"]) if q["topic"] in mentioned), 0)
             if index or (mentioned and state["pool"][0]["topic"] in mentioned):
-                term = state["pool"][index]["topic"].title()
+                term = brain.topic_name(state["pool"][index]["topic"])
                 lead = [*lead, brain.phrase(state, "from_intro", term=term)]
         question = state["pool"].pop(index)
         state["current"] = question
@@ -253,7 +253,7 @@ def _ack(state: dict, result: dict, answer: str) -> str:
     flags = result.get("flags") or []
     if "repeated" in flags:
         return brain.phrase(state, "repeated")
-    fresh = [h for h in matched if len(h) > 3 and h.lower() not in state.get("followed", [])]
+    fresh = [h for h in matched if len(h) > 3 and h.lower() not in brain.EVERYDAY and h.lower() not in state.get("followed", [])]
     if fresh and state["count"] % 3 != 2:
         heard = brain.phrase(state, "heard_terms", terms=", ".join(sorted(fresh, key=len, reverse=True)[:2]))
         return f"{brain.phrase(state, 'good')} {heard}" if good and state["count"] % 3 == 0 else heard
@@ -364,11 +364,16 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
 
     said = brain.intent(answer)
     reply, next_q, result, skipped = "", None, None, False
+    # A question of their own for the interviewer ("What does your team work on?") is answered, never scored.
+    asks = said == "answer" and brain.asks_interviewer(answer)
+
+    def answer_them() -> str:
+        return brain.phrase(state, talk.candidate_question(answer, _average_score(round_obj)) or "cq_answer")
 
     if stage == "smalltalk" and said not in ("repeat", "rephrase", "think") and not meta.get("audio_unclear"):
         skipped = bool(meta.get("force_advance") or meta.get("user_skip"))
         cand = record(answer, None, small_talk=True)
-        lead = [] if skipped or said == "silent" else [brain.phrase(state, talk.small_talk_reply(answer))]
+        lead = [] if skipped or said == "silent" else [answer_them() if asks else brain.phrase(state, talk.small_talk_reply(answer))]
         again = round_obj.round_number > 1
         state["stage"] = "warmup"
         state["current"] = {"id": "warmup", "topic": "intro", "level": 1, "q": "", "probe": "", "keywords": []}
@@ -397,6 +402,9 @@ def submit(round_obj, answer_text: str, metadata: dict | None = None) -> dict:
     elif stage == "done":
         cand = record(answer)
         reply = _closing(round_obj, state)
+    elif asks:
+        cand = record(answer, None, message_type="question", input_type="question")
+        reply = f"{answer_them()} {brain.phrase(state, 'back_to_q')} {state['on_table']}"
     elif said in ("repeat", "rephrase", "think") or meta.get("input_type") == "question":
         cand = record(answer, None, message_type="question", input_type="question")
         if said == "think":

@@ -203,9 +203,14 @@ A separate program, run inside the WebAssembly sandbox and not linked with FixIt
 | Berkeley boot loader (riscv-pk) | BSD-3-Clause |
 | BusyBox, tini, vmtouch | GPL-2.0, MIT, BSD-3-Clause |
 | runc | Apache-2.0 |
-| Alpine Linux packages: GNU bash, coreutils, gawk, sed, grep, findutils, tar, gzip, diffutils, util-linux and others | mostly GPL-2.0 and GPL-3.0; the exact list, with each licence, is in `wasm/shell-packages.txt` next to it |
+| GNU C library, statically linked into BusyBox, runc, tini and vmtouch | LGPL-2.1 |
+| Alpine Linux packages: GNU bash, coreutils, gawk, sed, grep, findutils, tar, gzip, diffutils, util-linux and others | mostly GPL-2.0 and GPL-3.0, some LGPL, MPL-2.0 and permissive; the exact list, with each licence, is in `wasm/shell-packages.txt` next to it |
 
-The source of the GPL components is available from their projects: the Alpine packages from
-`https://gitlab.alpinelinux.org/alpine/aports` (branch 3.22-stable) and `https://distfiles.alpinelinux.org`, the kernel
-from `https://github.com/torvalds/linux` (tag v6.1), and the rest at the revisions named in container2wasm 0.8.5's
-Dockerfile (`https://github.com/container2wasm/container2wasm`).
+**Source code.** The complete corresponding source of these binaries, with the scripts that build them, is the file
+`FixItLab-shell-vm-source.tar`, published on the same GitHub Release as the installer:
+<https://github.com/pthirupati/fixitlab-desktop/releases> (open the release matching the version of your app). You may
+copy, modify and redistribute the GPL and LGPL components under their own licences; nothing in FixItLab's licence
+limits those rights.
+
+The texts of GPL-2.0, GPL-3.0, LGPL-2.1, LGPL-3.0 and MPL-2.0 are in the installed app's `licenses` folder (in this
+repository: `packaging/licenses/`).

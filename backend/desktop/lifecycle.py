@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import signal
+import sqlite3
 import sys
 import threading
 import time
@@ -35,7 +36,13 @@ def backup_before_upgrade() -> Path | None:
         folder = Path(settings.DATA_DIR) / "backups"
         folder.mkdir(parents=True, exist_ok=True)
         copy = folder / f"before-{version}.sqlite3"
-        _copy_database(database, copy)
+        try:
+            _copy_database(database, copy)
+        except (OSError, sqlite3.Error) as exc:
+            # Without the copy, do not upgrade the database: stop and say why.
+            logger.error("Could not copy the database before upgrading: %s", exc)
+            raise SystemExit("FixItLab could not save a copy of your data before upgrading. "
+                             "Free some disk space and start it again.") from exc
         for old in sorted(folder.glob("before-*.sqlite3"), key=lambda p: p.stat().st_mtime, reverse=True)[KEPT_COPIES:]:
             old.unlink(missing_ok=True)
         logger.info("Saved a copy of the database before upgrading from %s to %s", previous or "an older version", version)

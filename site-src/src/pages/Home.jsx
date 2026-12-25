@@ -299,10 +299,10 @@ function Certifications({ paths }) {
 
 /* ── Interview studio ─────────────────────────────────── */
 const INTERVIEW_BULLETS = [
-  { icon: Mic2, title: 'Spoken, in your language', desc: 'From version 0.1.5, interviews are held by voice in English, Hindi or Telugu: you listen and answer out loud.' },
+  { icon: Mic2, title: 'Spoken, in your language', desc: 'Interviews are held by voice in English, Hindi or Telugu: you listen and answer out loud.' },
   { icon: Video, title: 'Camera is your choice', desc: 'Every join starts with camera and microphone off. You turn on the microphone to answer; the camera is optional.' },
   { icon: Award, title: 'STAR scoring engine', desc: 'Answers are scored on Situation, Task, Action and Result coverage, with feedback after the round.' },
-  { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Voices are downloaded once (English about 400 MB, Hindi 537 MB, Telugu 265 MB, all about 800 MB). Optional local AI through Ollama runs on your machine.' },
+  { icon: Terminal, title: 'Works offline', desc: 'A built-in interview engine needs no internet. Voices are downloaded once (English about 91 MB, Hindi 537 MB, Telugu 265 MB, all about 892 MB). Optional local AI through Ollama runs on your machine.' },
   { icon: Trophy, title: 'Reports you keep', desc: 'Round reports and practice certificates are records stored on your computer, not accredited qualifications.' },
 ]
 
