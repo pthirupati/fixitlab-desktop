@@ -6,6 +6,7 @@ are statically linked with, and the scripts that build it all. Anything that can
 the build: a binary without its source must not be shipped. Called by build.py.
 """
 import hashlib
+import http.client
 import os
 import re
 import shutil
@@ -20,6 +21,9 @@ HERE = Path(__file__).resolve().parent
 ARCHIVE = "FixItLab-shell-vm-source.tar"
 LICENSES = HERE.parent / "licenses"
 TOOLCHAIN = "fixitlab-c2w-toolchain"
+# The stages of container2wasm's Dockerfile that link programs statically -> where their C library's source is kept.
+# BusyBox, tini and vmtouch are built on Ubuntu; runc is built on Debian (the golang image), with another glibc.
+C_LIBRARIES = {"gcc-riscv64-linux-gnu-base": "ubuntu", "runc-riscv64-dev": "debian"}
 
 GITHUB = "https://github.com"
 VMTOUCH_COMMIT = "af86e27675843b3c7e4ddfee66ddbaf44eff43c4"
@@ -46,14 +50,15 @@ def run(*argv, **kwargs):
 
 
 def fetch(url: str) -> bytes:
-    for attempt in range(1, 5):
+    for attempt in range(1, 6):
         try:
             with urllib.request.urlopen(url, timeout=600) as response:
                 return response.read()
-        except OSError:
-            if attempt == 4:
+        except (OSError, http.client.HTTPException) as error:  # the latter: a download that broke off
+            if attempt == 5:
                 raise
-            time.sleep(10 * attempt)
+            print(f"retrying {url}: {error}", flush=True)
+            time.sleep(15 * attempt)
 
 
 def pinned_dockerfile(text: str) -> str:
@@ -93,30 +98,31 @@ def alpine(image: str, base: str, work: Path, out: Path) -> None:
 
 
 def glibc(dockerfile_dir: Path, out: Path) -> None:
-    """The C library of the cross compiler: BusyBox, runc, tini and vmtouch carry a static copy of it.
+    """The C libraries of the cross compilers: BusyBox, runc, tini and vmtouch carry a static copy of one.
 
-    The toolchain stage comes from the build cache that just compiled them, so its version is the one linked in.
+    Each toolchain stage comes from the build cache that just compiled them, so its version is the one linked in.
     """
-    run("docker", "buildx", "build", "--load", "--target", "gcc-riscv64-linux-gnu-base", "-t", TOOLCHAIN,
-        str(dockerfile_dir))
-    told = run("docker", "run", "--rm", TOOLCHAIN, "dpkg-query", "-W", "-f", "${Version}\n${Built-Using}",
-               "libc6-dev-riscv64-cross", capture_output=True, text=True).stdout
-    package, _, built_using = told.partition("\n")
-    match = re.search(r"\bglibc \(= ([^)]+)\)", built_using)
-    version = match.group(1) if match else re.sub(r"cross[0-9.]*$", "", package.strip())
-    version = version.split(":")[-1]
-    base = f"https://launchpad.net/ubuntu/+archive/primary/+sourcefiles/glibc/{version}"
     out.mkdir()
-    description = fetch(f"{base}/glibc_{version}.dsc")
-    (out / f"glibc_{version}.dsc").write_bytes(description)
-    files = re.findall(r"^ ([0-9a-f]{64}) \d+ (\S+)$", description.decode("utf-8", "replace"), re.MULTILINE)
-    if not files:
-        raise SystemExit(f"no files listed for glibc {version}")
-    for digest, name in files:
-        data = fetch(f"{base}/{name}")
-        if Path(name).name != name or hashlib.sha256(data).hexdigest() != digest:
-            raise SystemExit(f"glibc source {name} does not match its description")
-        (out / name).write_bytes(data)
+    for stage, distribution in C_LIBRARIES.items():
+        image = f"{TOOLCHAIN}-{distribution}"
+        run("docker", "buildx", "build", "--load", "--target", stage, "-t", image, str(dockerfile_dir))
+        told = run("docker", "run", "--rm", image, "dpkg-query", "-W", "-f", "${Version}\n${Built-Using}",
+                   "libc6-dev-riscv64-cross", capture_output=True, text=True).stdout
+        package, _, built_using = told.partition("\n")
+        match = re.search(r"\bglibc \(= ([^)]+)\)", built_using)
+        version = match.group(1) if match else re.sub(r"cross[0-9.]*$", "", package.strip())
+        version = version.split(":")[-1]
+        base = f"https://launchpad.net/{distribution}/+archive/primary/+sourcefiles/glibc/{version}"
+        description = fetch(f"{base}/glibc_{version}.dsc")
+        (out / f"glibc_{version}.dsc").write_bytes(description)
+        files = re.findall(r"^ ([0-9a-f]{64}) \d+ (\S+)$", description.decode("utf-8", "replace"), re.MULTILINE)
+        if not files:
+            raise SystemExit(f"no files listed for glibc {version}")
+        for digest, name in files:
+            data = fetch(f"{base}/{name}")
+            if Path(name).name != name or hashlib.sha256(data).hexdigest() != digest:
+                raise SystemExit(f"glibc source {name} does not match its description")
+            (out / name).write_bytes(data)
 
 
 def collect(image: str, base: str, dockerfile: str, packages: str, target: Path) -> Path:
@@ -141,7 +147,7 @@ def collect(image: str, base: str, dockerfile: str, packages: str, target: Path)
             "alpine/    each Alpine package: its recipe and patches (aport/) and upstream files (distfiles/)\n"
             "upstream/  Linux kernel, BusyBox, runc, tini, vmtouch, riscv-pk, TinyEMU, container2wasm (with the\n"
             "           kernel configuration under config/tinyemu/)\n"
-            "glibc/     the GNU C library statically linked into BusyBox, runc, tini and vmtouch\n"
+            "glibc/     the GNU C library statically linked into BusyBox, tini and vmtouch (Ubuntu) and runc (Debian)\n"
             "build/     the scripts that build shell.wasm: python build/build.py (needs Docker), with the files of\n"
             "           build/ in packaging/shell-vm/ and licenses/ in packaging/licenses/\n"
             "licenses/  licence texts\n", encoding="utf-8", newline="\n")

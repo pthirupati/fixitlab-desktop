@@ -8,6 +8,8 @@ export default function SolutionText({ text, className = 'text-sm text-surface-3
           return (
             <pre
               key={i}
+              // A block that scrolls sideways has to be reachable from the keyboard.
+              // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
               tabIndex={0}
               aria-label="Commands"
               className="text-xs text-surface-200 bg-surface-950 border border-surface-800 rounded p-3 overflow-x-auto select-text"

@@ -173,6 +173,7 @@ MODS = [
         "The pod runs an exact image with a locked-down security context", "A compromised container took over the node.",
         "host settings, image reference and securityContext", "privileged removes the container boundary.",
         f"drop hostNetwork, deploy registry.local/shop by digest ({_DIG[1:19]}...) and set non-root, no escalation, read-only root and drop ALL", ("production", "gates", "admission", "backup", "policy", "harden")),
+    # SIMULATED-CREDENTIAL: the fake keys the learner removes from this pipeline file.
     Mod("oidc", "long-lived cloud keys in the pipeline", "ci/cloud-auth.yaml",
         "auth:\n  method: static-keys\n  access_key_id: AKIAEXAMPLE0000000001\n  secret_access_key: wJalrXUtnFEMIexamplekey\n  role: admin\n",
         "auth:\n  method: oidc\n  role: ci-publish\n  subject: repo:acme/shop:ref:refs/heads/main\n  duration_seconds: 900\n",

@@ -152,7 +152,9 @@ _ASKS = [_compile(p) for p in (
 def clauses(text: str) -> list[str]:
     """Lower-case clauses without punctuation."""
     out = []
-    for part in re.split(r"[.?!।,;:…]+|\s[-–—]\s|\s(?=but |और |కానీ )", _fold((text or "").lower())):
+    # "और" joins clauses, except in "एक बार और" and "एक और बार" (once more).
+    for part in re.split(r"[.?!।,;:…]+|\s[-–—]\s|\s(?=but |కానీ )|(?<!एक बार)\s(?=और (?!बार\b))",
+                         _fold((text or "").lower())):
         part = re.sub(r"[’'`\"“”\-()]", " ", part)
         part = re.sub(r"\s+", " ", part).strip()
         if part:

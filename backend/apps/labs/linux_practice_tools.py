@@ -402,6 +402,7 @@ def _grubpw(shell, args, data, name):
     stdin = (getattr(shell, "_stdin", None) or "").split()
     if len(stdin) < 2 or stdin[0] != stdin[1]:
         return fail("usage here: printf 'PASSWORD\\nPASSWORD\\n' | grub2-setpassword", 1)
+    # SIMULATED-CREDENTIAL: a made-up hash in the simulated file system.
     st.write_file("/boot/grub2/user.cfg", "GRUB2_PASSWORD=grub.pbkdf2.sha512.10000.7A3F9C\n")
     st.vfs["/boot/grub2/user.cfg"].update({"mode": "600", "owner": "root"})
     return ok("Enter password: \nConfirm password: ")

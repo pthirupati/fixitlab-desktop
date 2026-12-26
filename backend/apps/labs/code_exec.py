@@ -364,9 +364,12 @@ def _run_program(
     # thread. Learner SQL cannot start processes.
     boxed = (sys.platform == "linux" and bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and not bare
              and not portable)
+    # Linux counts threads against that cap too: without a sandbox, node (the runtime that also skips the address-space
+    # limit) could not start its own threads for a user who already has that many.
+    threaded = sys.platform == "linux" and not limit_address_space
     preexec = (
         functools.partial(_posix_preexec, limit_address_space=limit_address_space,
-                          limit_processes=limit_processes and not boxed and not bare, new_keyring=boxed,
+                          limit_processes=limit_processes and not boxed and not bare and not threaded, new_keyring=boxed,
                           cpu_seconds=cpu_seconds)
         if os.name == "posix" else None
     )

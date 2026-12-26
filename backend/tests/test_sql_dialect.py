@@ -188,7 +188,7 @@ class WriteGuardTests(SimpleTestCase):
     def test_triggers_may_write_state_tables(self):
         _, e = engine("mysql")
         e.con.execute("INSERT INTO information_schema.processlist VALUES (31, 'a', 'h', NULL, 'Sleep', 1, '', NULL), (44, 'b', 'h', NULL, 'Query', 1, 'updating', 'x')")
-        e.con.execute("CREATE TEMP TRIGGER rel AFTER DELETE ON information_schema.processlist WHEN OLD.ID = 31 BEGIN UPDATE information_schema.processlist SET COMMAND = 'Sleep' WHERE ID = 44; END")
+        e.con.execute("CREATE TEMP TRIGGER rel AFTER DELETE ON information_schema.processlist WHEN OLD.ID = 31 BEGIN UPDATE processlist SET COMMAND = 'Sleep' WHERE ID = 44; END")
         e.lock()
         run(e, "KILL 31;")
         self.assertEqual(rows(e, "SELECT command FROM information_schema.processlist WHERE id = 44"), [["Sleep"]])

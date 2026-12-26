@@ -218,6 +218,7 @@ _vside(S, T, _s2_vm, [
 def _s2_host(state):
     mkfile(state, "/etc/ssh/sshd_config", SSHD, "600")
     mkdir(state, "/etc/orders", "755")
+    # SIMULATED-CREDENTIAL: the lab guest's own file.
     mkfile(state, "/etc/orders/db.env", "DB_USER=orders\nDB_PASSWORD=lab-only-value\n", "644")
 
 

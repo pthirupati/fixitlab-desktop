@@ -118,15 +118,27 @@ def _windows_job_limit(limit):
         raise OSError("could not limit the SQL process (error %d)" % ctypes.get_last_error())
 
 
-def _watchdog():
+def _peak_bytes():
+    """The most memory this program has held, or 0 where that is not known (Windows: the job object limits it)."""
+    try:
+        # Linux's ru_maxrss survives exec, so it starts at the size of the app that started this child. VmHWM does not.
+        with open("/proc/self/status", "rb") as status:
+            for line in status:
+                if line.startswith(b"VmHWM:"):
+                    return int(line.split()[1]) * 1024
+    except OSError:
+        pass
     try:
         import resource
-    except ImportError:  # Windows: the job object limits memory
-        resource = None
-    unit = 1 if sys.platform == "darwin" else 1024
+    except ImportError:
+        return 0
+    return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * (1 if sys.platform == "darwin" else 1024)
+
+
+def _watchdog():
     end = time.monotonic() + _WATCHDOG_SECONDS
     while time.monotonic() < end:
-        if resource and resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * unit > _PROCESS_BYTES:
+        if _peak_bytes() > _PROCESS_BYTES:
             sys.stderr.write("The SQL used too much memory and was stopped.\n")
             sys.stderr.flush()
             break

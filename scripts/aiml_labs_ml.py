@@ -1839,7 +1839,7 @@ add(dict(
         (10, "The model has no other knowledge of your tools. Read each description and parameter schema as if you were the model: would you pick it for the request? Could you fill its arguments?"),
         (25, "Three schema defects: descriptions that are swapped or say nothing; a number typed as a string (the planner only extracts numbers for number parameters); no enum, so the allowed priorities are unknowable."),
         (40, "For the dispatcher, validate in this order: tool exists, required present, no extras, type of each argument, enum membership. Only then call the backend, inside try/except."),
-        (60, "Descriptions should name the verb and the object: 'Look up the status/tracking of an order', 'Refund money back for an order', 'Search help articles', 'Open a support ticket'. Remember bool is a subclass of int in Python."),
+        (60, "Descriptions should name the verb and the object: 'Look up the status/tracking of an order', 'Refund money back for an order', 'Search help articles', 'Open a support ticket'. Remember bool is a subclass of int in Python. The dispatcher to change is call_tool."),
     ],
     explanation=("The tool registry is the model's entire view of your system: names and descriptions drive tool choice and the "
                  "parameter schema drives argument extraction, so vague or swapped text produces wrong calls with perfect "
@@ -2129,7 +2129,7 @@ add(dict(
         (10, "An agent loop has exactly four exits: the model says it is done, the budget is spent, the model is going in circles, or the model's output is unusable. Which of those exist in the starter?"),
         (25, "Compare the key the starter reads ('type') with the key the model actually sends ('action'). A stop condition that can never be true is the same as no stop condition."),
         (40, "Make the loop `while steps < max_steps`. Before running a tool, count how many times (tool, canonical-json-args) has already been executed. Wrap the tool call in try/except and turn the exception into an observation string."),
-        (60, "Order inside one iteration: call the model, steps += 1, handle final, validate kind, compute the call key, stuck check (executed >= 2), unknown tool check, run in try/except, record history and calls."),
+        (60, "Order inside one iteration: call the model, steps += 1, handle final, validate kind, compute the call key, stuck check (executed >= 2), unknown tool check, run in try/except, record history and calls. The function to change is run_agent."),
     ],
     explanation=("An agent loop is a while-loop around an unreliable component, so it needs explicit exits: a recognised final "
                  "action, a hard step budget, repeated-call detection (the model retrying the same failing call), and a policy "
@@ -2445,7 +2445,7 @@ add(dict(
         (10, "Every number the harness returns has a precise meaning: what counts as correct, which items are scored, how the average is formed, how sure we are. Check each against the contract."),
         (25, "Three silent failures: (1) strict string equality marks 'PARIS.' wrong, (2) the model was shown some of the test items and they are scored anyway, (3) one exception aborts the whole evaluation."),
         (40, "Normalise both sides before comparing; compute contamination from normalised inputs; wrap model(...) in try/except; keep running totals instead of averaging batch averages."),
-        (60, "wilson: p=k/n; d=1+z*z/n; centre=(p+z*z/(2n))/d; half=z*sqrt(p*(1-p)/n+z*z/(4n*n))/d. evaluate: skip contaminated ids, count scored/correct/errors, group by slice with [correct, total] pairs."),
+        (60, "wilson: p=k/n; d=1+z*z/n; centre=(p+z*z/(2n))/d; half=z*sqrt(p*(1-p)/n+z*z/(4n*n))/d. evaluate: skip contaminated ids, count scored/correct/errors, group by slice with [correct, total] pairs. The functions to change are normalize, exact_match, wilson_interval and evaluate."),
     ],
     explanation=("An evaluation harness is a measurement instrument; its defects are invisible because the output is still a "
                  "plausible number. Normalise answers consistently, never score what the model has seen, treat model failures "

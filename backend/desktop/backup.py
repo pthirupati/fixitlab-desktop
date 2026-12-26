@@ -28,6 +28,7 @@ FORMAT = "fixitlab-desktop-backup"
 VERSION = 2  # 2 added lab history, interview transcripts and certificates
 MAX_BYTES = 100 * 1024 * 1024
 _MAX_INT = 1_000_000_000
+_MAX_DEPTH = 100  # of a restored preference value; the app's own are a few levels
 
 
 def _iso(value):
@@ -89,6 +90,17 @@ def _when(value, parse=parse_datetime):
     if out is not None and hasattr(out, "tzinfo") and timezone.is_naive(out):
         out = timezone.make_aware(out)
     return out
+
+
+def _nested_past(value, levels: int) -> bool:
+    """Whether lists and objects in ``value`` nest deeper than ``levels``. Without recursion, so no depth can break it."""
+    layer = [value]
+    for _ in range(levels):
+        layer = [child for item in layer if isinstance(item, (dict, list))
+                 for child in (item.values() if isinstance(item, dict) else item)]
+        if not layer:
+            return False
+    return True
 
 
 def _union(a, b) -> list:
@@ -194,6 +206,9 @@ def restore_backup(user, data) -> dict:
     if not isinstance(preferences, dict):
         raise BackupError("The backup file is damaged (preferences).")
     for key, value in preferences.items():
+        # Checked here because databases disagree: SQLite refuses JSON nested past 1000 levels, PostgreSQL stores it.
+        if _nested_past(value, _MAX_DEPTH):
+            raise BackupError("The backup file is damaged (preferences).")
         if (len(key) > 64 or value is None or len(str(value)) > MAX_PREF_VALUE_BYTES
                 or UserPreference.objects.filter(user=user).count() >= MAX_PREF_KEYS):
             skipped += 1

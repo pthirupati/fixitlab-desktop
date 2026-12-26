@@ -2126,6 +2126,7 @@ function batchInserts(table, columns, rows, maxParams) {
  (E("return batchInserts('t', ['a','b','c'], [{a:1}], 2)"), "error:too many columns"),
  ("batchInserts('t', ['a','b'], [{a:false,b:''}], 2)[0].values", [False, ""])])
 
+# SIMULATED-CREDENTIAL: the URL in this statement is the shape to mask, not a login.
 lab("079-backup-database-8", "mask passwords in connection strings", "maskConnectionString(text)",
 """Implement maskConnectionString(text) to keep database passwords out of backup job logs.
 text is a log line that may contain connection strings of the forms scheme://user:password@host... (any scheme) and key/value forms such as 'password=secret'.

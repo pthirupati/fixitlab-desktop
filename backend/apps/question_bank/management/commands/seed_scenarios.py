@@ -7,6 +7,7 @@ Usage: python manage.py seed_scenarios
 import os
 import yaml
 from django.core.management.base import BaseCommand, CommandError
+from django.utils.text import Truncator
 from apps.question_bank.models import Technology, Scenario
 from apps.question_bank.linked_tutorial_map import resolve_linked_tutorial
 from apps.hints.models import Hint
@@ -310,7 +311,9 @@ class Command(BaseCommand):
                     slug=slug,
                     defaults={
                         "title": data["title"],
-                        "subtitle": data.get("subtitle", "") or data.get("summary", ""),
+                        # A tagline column: PostgreSQL rejects an over-long summary that SQLite would store.
+                        "subtitle": Truncator(data.get("subtitle", "") or data.get("summary", "") or "").chars(
+                            Scenario._meta.get_field("subtitle").max_length),
                         "technology": technology,
                         "category": data.get("category", "General"),
                         "difficulty": data.get("difficulty", "easy"),
