@@ -57,6 +57,13 @@ if BUNDLE_WASM:
     d, b, h = collect_all("wasmtime")
     datas += d; binaries += b; hiddenimports += h
     datas += copy_metadata("wasmtime")
+    if sys.platform == "linux":
+        # collect_all only takes Linux libraries named lib*.so, and wasmtime's is _libwasmtime.so.
+        import wasmtime
+        root = pathlib.Path(wasmtime.__file__).parent
+        libs = [(str(p), str(p.parent.relative_to(root.parent))) for p in root.glob("linux-*/_libwasmtime.so")]
+        assert libs, "wasmtime's library is missing from the installed package"
+        binaries += libs
     sys.path.insert(0, SPECPATH)
     from fetch_wasm import fetch as fetch_wasm  # noqa: E402
 
