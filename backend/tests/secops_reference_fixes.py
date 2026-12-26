@@ -158,20 +158,20 @@ import hashlib
 import hmac
 import os
 
-_MAXMEM = 128 * 1024 * 1024
+_ITERATIONS = 210000  # OWASP's figure for PBKDF2-HMAC-SHA512
 
 
 def hash_password(password):
     salt = os.urandom(16)
-    dk = hashlib.scrypt(password.encode(), salt=salt, n=2 ** 15, r=8, p=1, maxmem=_MAXMEM)
-    return "scrypt$%d$8$1$%s$%s" % (2 ** 15, salt.hex(), dk.hex())
+    dk = hashlib.pbkdf2_hmac("sha512", password.encode(), salt, _ITERATIONS)
+    return "pbkdf2_sha512$%d$%s$%s" % (_ITERATIONS, salt.hex(), dk.hex())
 
 
 def verify_password(password, stored):
     try:
-        if isinstance(stored, str) and stored.startswith("scrypt$"):
-            _, n, r, p, salt, dk = stored.split("$")
-            calc = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=int(n), r=int(r), p=int(p), maxmem=_MAXMEM)
+        if isinstance(stored, str) and stored.startswith("pbkdf2_sha512$"):
+            _, iterations, salt, dk = stored.split("$")
+            calc = hashlib.pbkdf2_hmac("sha512", password.encode(), bytes.fromhex(salt), int(iterations))
             return hmac.compare_digest(calc, bytes.fromhex(dk))
         if isinstance(stored, str) and len(stored) == 32 and all(c in "0123456789abcdef" for c in stored):
             return hmac.compare_digest(hashlib.md5(password.encode()).hexdigest(), stored)
@@ -181,7 +181,7 @@ def verify_password(password, stored):
 
 
 def needs_rehash(stored):
-    return not (isinstance(stored, str) and stored.startswith("scrypt$"))
+    return not (isinstance(stored, str) and stored.startswith("pbkdf2_sha512$"))
 
 
 def login(users, username, password):

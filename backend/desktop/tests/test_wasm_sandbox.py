@@ -3,6 +3,7 @@
 Needs the files from ``python packaging/fetch_wasm.py``; skipped without them unless FIXITLAB_REQUIRE_WASM=1 (CI),
 where their absence is a failure.
 """
+import hashlib
 import os
 import socket
 import tempfile
@@ -56,6 +57,15 @@ class WasmEscapeTests(SimpleTestCase):
         self.assertEqual((rc, out), (0, "ok\n3 42\n"), err)
         rc, out, err, _ = self._js("console.log([1, 'a']); setTimeout(() => console.log('later'), 5)")
         self.assertEqual((rc, out), (0, "[ 1, 'a' ]\nlater\n"), err)
+
+    def test_pbkdf2_matches_the_native_one(self):
+        long_key = b"k" * 200  # longer than a hash block, so it is hashed first
+        cases = [("sha1", b"password", b"salt", 2, 20), ("sha256", long_key, b"salt", 3, 40),
+                 ("sha512", b"password", b"salt", 4, None)]
+        code = f"import hashlib\nfor c in {cases!r}: print(hashlib.pbkdf2_hmac(*c).hex())"
+        rc, out, err, _ = self._py(code)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out.split(), [hashlib.pbkdf2_hmac(*c).hex() for c in cases])
 
     def test_host_files_cannot_be_read_written_listed_or_removed(self):
         secret = self._secret()

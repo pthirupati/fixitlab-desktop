@@ -267,13 +267,13 @@ code_lab(
     starter={"app.py": PW_APP}, order=["app.py"], helpers=PW_HELPERS, tests=PW_TESTS, open_file="app.py",
     task_defs=[
         ("t1", "New hashes are salted, slow and verifiable (not a bare digest)",
-         "hashlib.scrypt(n=2**15, r=8, p=1, maxmem=...) or hashlib.pbkdf2_hmac('sha256', pw, salt, 600000), with os.urandom(16) salt; store 'scheme$params$salt$hash'. argon2id / bcrypt are the first choice where the package is installed."),
+         "hashlib.pbkdf2_hmac('sha512', pw, salt, 210000) (or 'sha256' with 600000), with os.urandom(16) salt; store 'scheme$params$salt$hash'. argon2id / bcrypt are the first choice where the package is installed."),
         ("t2", "needs_rehash flags legacy hashes and login upgrades them after a successful check (and only then)",
          "In login: verify first; if it passes and needs_rehash(stored), set users[username] = hash_password(password). verify_password must accept the legacy MD5 form for this to work."),
         ("t3", "verify_password handles new and legacy hashes, never raises on a malformed value, and migrated users get distinct salted hashes",
          "Dispatch on the stored prefix: your scheme, else a 32-hex-digit legacy MD5; compare with hmac.compare_digest; catch parse errors and return False."),
     ],
-    limits=["The sandbox image has Python's standard library only, so argon2id and bcrypt (which need extra packages) cannot be imported here; hashlib.scrypt and PBKDF2 are the sanctioned stdlib alternatives and are what the checks measure (salt, cost in milliseconds, behaviour).",
+    limits=["The sandbox image has Python's standard library only, so argon2id and bcrypt (which need extra packages) cannot be imported here; PBKDF2 (and, on macOS and most Linux systems, hashlib.scrypt) is the sanctioned stdlib alternative; the checks measure salt, cost in milliseconds and behaviour. scrypt is not available on Windows.",
             "The cost check is a wall-clock floor (about 20 ms): it separates a password KDF from a digest, but real parameters should be tuned to your hardware and refreshed over time."],
     grading="Hidden cases: salt uniqueness, hash cost, verification, malformed stored values, legacy verification and login-time migration.")
 
