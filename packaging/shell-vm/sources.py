@@ -50,15 +50,16 @@ def run(*argv, **kwargs):
 
 
 def fetch(url: str) -> bytes:
-    for attempt in range(1, 6):
+    for attempt in range(1, 9):
         try:
             with urllib.request.urlopen(url, timeout=600) as response:
                 return response.read()
         except (OSError, http.client.HTTPException) as error:  # the latter: a download that broke off
-            if attempt == 5:
+            if attempt == 8:
                 raise
+            limited = getattr(error, "code", None) == 429  # GitHub asks for minutes, not seconds
             print(f"retrying {url}: {error}", flush=True)
-            time.sleep(15 * attempt)
+            time.sleep((120 if limited else 15) * attempt)
 
 
 def pinned_dockerfile(text: str) -> str:

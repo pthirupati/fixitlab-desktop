@@ -117,5 +117,6 @@ if not BUNDLE_WASM:
 a = Analysis([os.path.join(BACKEND, "desktop_entry.py")], pathex=[BACKEND], binaries=binaries, datas=datas,
              hiddenimports=hiddenimports, excludes=excludes, noarchive=False)
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="fixitlab-backend", console=True, upx=False)
+# UTF-8 mode: Windows would otherwise read text files in the computer's code page and fail on lab content.
+exe = EXE(pyz, a.scripts, [("X utf8=1", None, "OPTION")], exclude_binaries=True, name="fixitlab-backend", console=True, upx=False)
 coll = COLLECT(exe, a.binaries, a.datas, name="fixitlab-backend", upx=False)

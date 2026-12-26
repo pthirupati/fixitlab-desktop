@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import collections
 import concurrent.futures as cf
-import fcntl
 import hashlib
 import json
 import os
@@ -313,6 +312,8 @@ def refresh(slugs: list, table: dict, sc: dict, refs: dict, args) -> int:
 
 def save(updates: dict) -> None:
     """Change only our keys of the shared table, under a lock, atomically."""
+    import fcntl  # Unix only, and only authoring needs it: the lab checker imports this module on Windows too
+
     with open(str(A.TABLE) + ".lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         now = json.loads(A.TABLE.read_text())
