@@ -755,6 +755,7 @@ def parse_pairs(value):
 
 REDOS_HELPERS = '''\
 import signal
+import time
 
 class Slow(Exception):
     pass
@@ -763,6 +764,14 @@ def _alarm(signum, frame):
     raise Slow()
 
 def timed(fn, arg, seconds=0.4):
+    if not hasattr(signal, "setitimer"):
+        # No timers in the Windows sandbox: measure instead, allowing for the slower engine. A runaway pattern
+        # never gets here and is stopped by the run's own time limit.
+        start = time.perf_counter()
+        result = fn(arg)
+        if time.perf_counter() - start > seconds * 4:
+            raise AssertionError("%s(%r...) took far longer than %.1f s: catastrophic backtracking" % (fn.__name__, arg[:12], seconds))
+        return result
     signal.signal(signal.SIGALRM, _alarm)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:

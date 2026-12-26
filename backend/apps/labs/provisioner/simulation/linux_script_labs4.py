@@ -508,7 +508,7 @@ register_specs({
         tasks=[("t1", "Default command with backup.tar and --"), ("t2", "Names with spaces stay single arguments"), ("t3", "-v, -o with spaces, dash-names and glob characters"),
                ("t4", "Missing files (66), no files and unknown options (64)")],
         constraint_text="The files are not modified",
-        hints=[(0, "Run the starter with a file name containing a space and count the `arg:` lines it would produce with a correct array."),
+        hints=[(0, "Edit /home/student/lab/mkcmd.sh. Run the starter with a file name containing a space and count the `arg:` lines it would produce with a correct array."),
                (10, "`cmd=(tar)` creates an array; `cmd+=(-cf \"$out\" --)` appends elements without splitting them; `printf 'arg: %s\\n' \"${cmd[@]}\"` prints one per line."),
                (25, "getopts: `while getopts \":vo:\" opt; do case $opt in v) ...;; o) out=$OPTARG ;; *) usage ;; esac; done; shift $((OPTIND-1))`."),
                (40, "Check each file with `[ -e \"$f\" ]` before adding it; do all validation before printing anything so a failure leaves stdout empty."),

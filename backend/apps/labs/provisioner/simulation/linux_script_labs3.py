@@ -554,7 +554,7 @@ register_specs({
         tasks=[("t1", "Files with spaces are renamed and counted"), ("t2", "An existing target is skipped, both files kept"), ("t3", "Only DIR/*.OLD is touched"),
                ("t4", "Bad directory, bad extension and usage errors")],
         constraint_text="Other files are never modified",
-        hints=[(0, "Create `my photo.jpeg` and run the script: `$(ls *.jpeg)` splits on the space."),
+        hints=[(0, "Edit /home/student/lab/rename_ext.sh. Create `my photo.jpeg` and run the script: `$(ls *.jpeg)` splits on the space."),
                (10, "Never parse ls. `for f in \"$dir\"/*.\"$old\"; do` expands the glob safely; remember to skip the literal pattern when nothing matches (`[ -f \"$f\" ] || continue`)."),
                (25, "`${f%.\"$old\"}` removes the shortest suffix match: it strips the extension. Build the target as `\"$base.$new\"`."),
                (40, "`[ -e \"$target\" ]` before `mv`; use `mv -- \"$f\" \"$target\"` so names starting with a dash are safe."),
