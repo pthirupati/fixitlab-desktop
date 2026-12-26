@@ -61,7 +61,8 @@ update in place.
 The app runs learner programs only inside a sandbox (details in [SECURITY.md](SECURITY.md)): the operating system's own
 where there is one, otherwise compiled to WebAssembly. Every lab runs on macOS, Linux and Windows. Without a system
 sandbox programs start and run more slowly, above all shell scripts (a small emulated Linux; a Check Solution can take
-several seconds), and have no threads or child processes outside those shell labs.
+several seconds). There, Python and JavaScript have no threads or child processes, only part of the Node.js API is
+available, `hashlib.scrypt` is missing, and code has no network access.
 
 **Linux: bubblewrap makes code labs faster** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
 The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; to

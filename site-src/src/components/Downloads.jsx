@@ -73,7 +73,7 @@ export default function DownloadCards({ platform, release }) {
       </div>
       <p className="text-center text-sm text-white/55 mt-6">
         <Link to="/download#install" className="text-[#aeb4ff]">First launch help</Link> ·{' '}
-        <Link to="/releases" className="text-[#aeb4ff]">All versions and checksums</Link>
+        <Link to="/releases" className="text-[#aeb4ff]">Releases and checksums</Link>
       </p>
       <p className="text-center text-xs text-white/55 mt-2">The installers are not code-signed, so your system asks you to confirm the first launch.</p>
     </>

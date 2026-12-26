@@ -57,6 +57,7 @@ export const TIMEOUTS = {
   action: 30_000,    // writes that do real work but aren't provisioning
   provision: 45_000, // lab start/stop — matches the instance default
   long: 120_000,     // AI generation / bulk export
+  sandbox: 270_000,  // running learner code: password hashing in the WebAssembly sandbox takes minutes
 }
 
 const api = axios.create({

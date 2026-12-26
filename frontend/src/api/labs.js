@@ -1,4 +1,4 @@
-import api from './client'
+import api, { TIMEOUTS } from './client'
 
 export const labApi = {
   async startLab(scenarioId) {
@@ -59,7 +59,7 @@ export const labApi = {
   // Submit code for the authoritative backend grade (hidden tests). `payload`
   // is { language, files: {path: content}, entrypoint } or { language, code }.
   async codeValidate(sessionId, payload) {
-    const { data } = await api.post(`/labs/${sessionId}/code-validate/`, payload)
+    const { data } = await api.post(`/labs/${sessionId}/code-validate/`, payload, { timeout: TIMEOUTS.sandbox })
     return data
   },
 

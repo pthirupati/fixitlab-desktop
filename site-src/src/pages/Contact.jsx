@@ -24,8 +24,8 @@ const ACTIONS = [
 const TROUBLE = [
   ['macOS says the app is damaged or cannot be opened', 'The installers are not code-signed. Control-click the app and choose Open, or use System Settings, Privacy & Security, Open Anyway. If it is still blocked, run xattr -cr /Applications/FixItLab.app in Terminal.'],
   ['Windows protected your PC', 'Click More info, then Run anyway. Compare the file with SHA256SUMS.txt on the release page if you want to verify it.'],
-  ['Code labs do not run on Linux', 'Install bubblewrap with your package manager. Ubuntu 23.10 and newer also need an AppArmor profile for bwrap; the steps are in the README of the GitHub repository.'],
-  ['Code labs do not run on Windows', 'This is expected for now: JavaScript, HTML, Python and shell code labs have no sandbox on Windows. SQL labs and all other labs work.'],
+  ['Code labs are slow on Windows or Linux', 'On Windows, and on Linux without bubblewrap, code runs in a bundled WebAssembly sandbox, which is slower, above all for shell scripts: a check can take several seconds. On Linux, installing bubblewrap makes code labs faster. Ubuntu 23.10 and newer also need an AppArmor profile for bwrap; the steps are in the README of the GitHub repository.'],
+  ['A program works elsewhere but not in a code lab', 'No sandbox gives your program access to the internet. In the WebAssembly sandbox (Windows, and Linux without bubblewrap), Python and JavaScript also cannot start threads or other processes, only part of the Node.js API is available, and Python has no hashlib.scrypt.'],
   ['A lab will not start or looks stuck', 'Reset or reload the lab and check that you are on the latest version. If it repeats, report it with the lab name and the exact error.'],
   ['The interviewer is silent or does not hear you', 'Download the voice for your language, allow microphone access when your system asks, and turn the microphone on after you join. It is off every time you join.'],
   ['An update did not apply', 'Download the installer from the download page and install it over the old version. Your progress is kept.'],

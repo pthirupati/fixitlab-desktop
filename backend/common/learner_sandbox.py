@@ -255,10 +255,11 @@ _REINSTALL = ("The files FixItLab uses to run code safely on this computer are m
 _REFUSALS = {
     "darwin": ("FixItLab only runs your code inside the macOS system sandbox, which is not available on this "
                "computer, so this cannot be run or checked here."),
-    "linux": ("FixItLab only runs your code inside the bubblewrap sandbox, which is not available on this computer, so "
-              "this cannot be run or checked here. Install bubblewrap (Debian and Ubuntu: sudo apt install bubblewrap; "
-              "Fedora: sudo dnf install bubblewrap; Arch: sudo pacman -S bubblewrap) and try again. If it is already "
-              "installed, this system blocks unprivileged user namespaces: see the README."),
+    "linux": ("FixItLab only runs your code inside a sandbox, and neither the built-in WebAssembly one nor bubblewrap "
+              "can be used on this computer, so this cannot be run or checked here. Reinstalling FixItLab restores the "
+              "built-in sandbox. You can also install bubblewrap (Debian and Ubuntu: sudo apt install bubblewrap; "
+              "Fedora: sudo dnf install bubblewrap; Arch: sudo pacman -S bubblewrap). If it is already installed, this "
+              "system blocks unprivileged user namespaces: see the README."),
 }
 NO_SANDBOX = _REFUSALS.get(sys.platform, _REINSTALL)
 

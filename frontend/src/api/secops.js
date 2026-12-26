@@ -1,4 +1,4 @@
-import api from './client'
+import api, { TIMEOUTS } from './client'
 
 // Security workbench (security + devsecops-supplychain labs). Session-scoped like the other simulators; the backend mounts it
 // under /api/vmware/secops/ (the vmware_sim app owns the engines).
@@ -7,10 +7,10 @@ const base = (sessionId) => `/vmware/secops/sessions/${sessionId}`
 export const secopsApi = {
   getState(sessionId, scenarioSlug = '') {
     const q = scenarioSlug ? `?scenario=${encodeURIComponent(scenarioSlug)}` : ''
-    return api.get(`${base(sessionId)}/${q}`, { silentError: true }).then((r) => r.data)
+    return api.get(`${base(sessionId)}/${q}`, { silentError: true, timeout: TIMEOUTS.sandbox }).then((r) => r.data)
   },
   action(sessionId, action, payload = {}) {
-    return api.post(`${base(sessionId)}/action/`, { action, payload }, { silentError: true })
+    return api.post(`${base(sessionId)}/action/`, { action, payload }, { silentError: true, timeout: TIMEOUTS.sandbox })
       .then((r) => r.data)
       .catch((err) => {
         // A 400 that carries an error message is the engine refusing the request (read-only file, unknown command): show it.

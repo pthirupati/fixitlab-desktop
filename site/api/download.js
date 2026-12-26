@@ -1,4 +1,4 @@
-// GET /api/download?platform=win-x64[&v=0.1.4]
+// GET /api/download?platform=win-x64[&v=1.0.0]
 // Redirects to the installer on GitHub.
 // The target is built from fixed parts, so this cannot be used to redirect anywhere else.
 // Nothing about the visitor is read or stored.
@@ -24,7 +24,9 @@ module.exports = async function handler(req, res) {
   }
   const query = new URL(req.url, 'http://localhost').searchParams
   const platform = query.get('platform')
-  const url = target(platform, query.get('v') || String(manifest.app.version))
+  // The 0.x releases were withdrawn: an old link to one gets the current installer.
+  const asked = query.get('v')
+  const url = target(platform, asked && !asked.startsWith('0.') ? asked : String(manifest.app.version))
   res.statusCode = 302
   res.setHeader('Location', url || '/download')
   res.end()

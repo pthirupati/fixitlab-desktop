@@ -62,6 +62,9 @@ logger = logging.getLogger(__name__)
 # fast and tiny; anything that needs more is treated as a failure, not a pass.
 DEFAULT_TIMEOUT_SECONDS = 8
 MAX_TIMEOUT_SECONDS = 20
+# The WebAssembly Python has no OpenSSL, so PBKDF2 runs as Python code there (wasm_guest/boot.py): a few million rounds,
+# which a password lab's checks add up to, take minutes. Doubled again by learner_sandbox.time_limit.
+_WASM_PBKDF2_TIMEOUT_SECONDS = 118
 MAX_OUTPUT_CHARS = 20_000
 _CPU_SECONDS = 10          # RLIMIT_CPU (POSIX only)
 _ADDRESS_SPACE_BYTES = 512 * 1024 * 1024   # 512 MB RLIMIT_AS
@@ -1355,6 +1358,8 @@ def grade_submission(
             seal_lang = "javascript"
             # As an argument as well as NODE_OPTIONS: the packaged app's own binary ignores NODE_OPTIONS.
             argv_head = [_node_binary() or "node", "--max-old-space-size=256"]
+        if seal_lang == "python" and "pbkdf2_hmac" in user_code and learner_sandbox.portable():
+            timeout = _WASM_PBKDF2_TIMEOUT_SECONDS
         launcher, payload_files = _seal_harness(seal_lang, harness)
         script = os.path.join(workdir, script_name)
         with open(script, "w", encoding="utf-8", newline="\n") as fh:

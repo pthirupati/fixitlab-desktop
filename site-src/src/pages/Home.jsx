@@ -540,8 +540,8 @@ function FourWays() {
 /* ── First launch, under the download cards ───────────── */
 const FIRST_LAUNCH = [
   ['macOS', 'Drag the app to Applications, Control-click it, choose Open. On macOS 15 use System Settings, Privacy & Security, Open Anyway.'],
-  ['Windows', 'In "Windows protected your PC", click More info, then Run anyway. JavaScript, HTML, Python and shell code labs do not run on Windows yet.'],
-  ['Linux', 'Make the AppImage executable and run it. Install bubblewrap to run code labs.'],
+  ['Windows', 'In "Windows protected your PC", click More info, then Run anyway.'],
+  ['Linux', 'Make the AppImage executable and run it. Installing bubblewrap is optional and makes code labs faster.'],
 ]
 
 function FirstLaunch() {
@@ -586,7 +586,7 @@ function WhatsNew({ release }) {
         </Heading>
         {release?.notes && <div ref={body} className="max-h-72 overflow-y-auto rounded-2xl p-6 text-sm text-white/65 [&_h2]:text-white [&_h2]:font-bold [&_h3]:text-white [&_h3]:font-bold [&_h2]:mt-3 [&_h3]:mt-3 [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5" style={cardStyle} tabIndex={0} />}
         <p className="text-center text-sm mt-5 mb-0">
-          <Link to="/changelog" className="text-[#aeb4ff]">Full changelog</Link> · <Link to="/releases" className="text-[#aeb4ff]">All versions</Link>
+          <Link to="/changelog" className="text-[#aeb4ff]">Full changelog</Link> · <Link to="/releases" className="text-[#aeb4ff]">Releases</Link>
         </p>
       </div>
     </section>

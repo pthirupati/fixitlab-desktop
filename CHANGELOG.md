@@ -35,7 +35,7 @@ computer, for macOS (Apple silicon and Intel, macOS 13 or newer), Windows and Li
 - Signed update list: the app checks each download before installing it.
 
 ### Security
-- Learner code runs only inside a sandbox, and learner SQL is kept inside its own database. In the
-  earlier 0.1.5 build the SQL playground could read and write other files on your computer; if you have
-  it installed, update to close this.
+- Learner code runs only inside a sandbox, and learner SQL is kept inside its own database.
+- If you have a 0.1.x build installed, update to 1.0.0: the SQL playground in 0.1.5 and earlier could
+  read and write files on your computer.
 - The local engine refuses requests that do not come from the app.
