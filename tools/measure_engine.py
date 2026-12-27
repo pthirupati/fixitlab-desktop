@@ -232,7 +232,7 @@ def main() -> int:
     ap.add_argument("--rounds", type=int, default=4)
     ap.add_argument("--repeats", type=int, default=5, help="visits of every page per round")
     ap.add_argument("--settle", type=float, default=70, help="seconds before the first idle measurement")
-    ap.add_argument("--settle-after", type=float, default=15)
+    ap.add_argument("--settle-after", type=float, default=150)  # past the 2 minute delayed resets
     ap.add_argument("--window", type=float, default=30, help="seconds over which idle CPU is measured")
     ap.add_argument("--start-timeout", type=float, default=240)
     args = ap.parse_args()
