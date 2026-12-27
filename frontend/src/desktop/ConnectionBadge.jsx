@@ -8,7 +8,7 @@ const POLL_MS = 30 * 1000
  * Live connectivity to the UPDATE SERVICE (not merely "a network exists").
  * green = the update service answered, red = it did not (offline, or the service is down).
  */
-export function useConnectivity() {
+export function useConnectivity({ enabled = true } = {}) {
   const [state, setState] = useState({ checking: true, online: null, internet: null, error: '', latency: null })
   const check = useCallback(async () => {
     setState((s) => ({ ...s, checking: true }))
@@ -20,14 +20,23 @@ export function useConnectivity() {
     }
   }, [])
   useEffect(() => {
+    if (!enabled) return undefined
     check()
-    const t = setInterval(check, POLL_MS)
+    // Each check makes the engine call the update service: not worth it for a window nobody sees.
+    const t = setInterval(() => { if (document.visibilityState !== 'hidden') check() }, POLL_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') check() }
+    document.addEventListener('visibilitychange', onVisible)
     const on = () => check()
     const off = () => setState({ checking: false, online: false, internet: false, error: 'No internet connection', latency: null })
     window.addEventListener('online', on)
     window.addEventListener('offline', off)
-    return () => { clearInterval(t); window.removeEventListener('online', on); window.removeEventListener('offline', off) }
-  }, [check])
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', on)
+      window.removeEventListener('offline', off)
+    }
+  }, [check, enabled])
   return { ...state, recheck: check }
 }
 
@@ -44,7 +53,7 @@ export function connectionDetail(c) {
 }
 
 export default function ConnectionBadge({ conn, to = '/desktop', compact = false }) {
-  const own = useConnectivity()
+  const own = useConnectivity({ enabled: !conn }) // a caller that passes `conn` is already polling
   const c = conn || own
   const online = c.online === true
   const color = c.online === null ? 'bg-surface-500' : online ? 'bg-emerald-400' : 'bg-red-500'

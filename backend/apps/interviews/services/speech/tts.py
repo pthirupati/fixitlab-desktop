@@ -11,9 +11,9 @@ from __future__ import annotations
 import io
 import json
 import logging
-import os
 import re
 import threading
+import time
 import unicodedata
 import wave
 from collections import OrderedDict
@@ -30,6 +30,8 @@ _SPEED = 1.0
 _lock = threading.Lock()     # one synthesis at a time: two would fight for the same cores
 _cache: OrderedDict[tuple, bytes] = OrderedDict()
 _sessions: dict = {}
+_CACHE_BYTES = 24 * 1024 * 1024
+_last_used = 0.0
 
 
 def ready(language: str) -> bool:
@@ -38,13 +40,28 @@ def ready(language: str) -> bool:
     return store.installed("voice-te" if language[:2] == "te" else "voice-en-hi")
 
 
+def release_idle(max_idle: float) -> bool:
+    """Unload the voices and the kept clips after ``max_idle`` seconds without speaking."""
+    if not (_sessions or _cache) or time.monotonic() - _last_used < max_idle or not _lock.acquire(blocking=False):
+        return False
+    try:
+        _sessions.clear()
+        _cache.clear()
+    finally:
+        _lock.release()
+    return True
+
+
 def _session(path):
     key = str(path)
     if key not in _sessions:
         import onnxruntime as ort
 
+        from ..local_whisper import model_threads
+
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = min(8, max(1, (os.cpu_count() or 2) - 1))
+        opts.intra_op_num_threads = model_threads()
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")  # no busy-waiting between runs
         opts.log_severity_level = 3
         _sessions[key] = ort.InferenceSession(key, sess_options=opts, providers=["CPUExecutionProvider"])
     return _sessions[key]
@@ -154,12 +171,14 @@ def _indian_english(text: str, gender: str):
 
 def synthesize(text: str, language: str = "en", gender: str = "f") -> bytes | None:
     """WAV bytes for ``text``, or None when this language's voice is not downloaded or fails."""
+    global _last_used
     language = language[:2] if language[:2] in ("en", "hi", "te") else "en"
     text = re.sub(r"\s+", " ", (text or "")).strip()[:MAX_CHARS]
     if not text or not ready(language):
         return None
     key = (language, gender, text)
     with _lock:
+        _last_used = time.monotonic()
         if key in _cache:
             _cache.move_to_end(key)
             return _cache[key]
@@ -178,6 +197,7 @@ def synthesize(text: str, language: str = "en", gender: str = "f") -> bytes | No
             logger.warning("speech synthesis failed", exc_info=True)
             return None
         _cache[key] = data
-        while len(_cache) > 64:
+        while len(_cache) > 64 or (len(_cache) > 1 and sum(map(len, _cache.values())) > _CACHE_BYTES):
             _cache.popitem(last=False)
+        _last_used = time.monotonic()
     return data

@@ -3,6 +3,19 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.0.1]
+
+Uses less processor time and memory.
+
+- A hidden or minimised window now slows its timers and animations. Interview screens are the exception.
+- Speech models are unloaded after 10 minutes without use, and use at most 4 processor threads.
+- Idle lab engines, expired cache files and old compiled sandboxes are cleaned up while the app runs.
+- Ticket resets and team-mate replies share one timer instead of one thread each.
+- The AWS console no longer rewrites its saved state every second, and the 3D hall stops drawing while covered.
+- Terminal and console windows keep the last 1,000 entries.
+- The database is migrated at start only when an update needs it.
+- On Windows, fixed a code run now and then failing to start under load (the sandbox could not tell what processor it had).
+
 ## [1.0.0]
 
 The first release: a desktop app in which the engine, content and interface run entirely on your own

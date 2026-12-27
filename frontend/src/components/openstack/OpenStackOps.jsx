@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Play } from 'lucide-react'
 import { openstackApi } from '../../api/openstack'
 import { SimDataTable, SimStatusBadge } from '../sim/shared'
+import { capLines } from '../../utils/capLines'
 
 /* Operator tools for the graded OpenStack labs: a cloud shell (the `openstack` CLI, plus ping/ssh/curl from the
    management bastion), forms for every engine action a fix needs, and read-only admin views (compute services,
@@ -136,7 +137,7 @@ export function OpenStackShell({ sessionId, refresh, identity }) {
     setHist((h) => [cmd, ...h])
     setPos(-1)
     const res = await openstackApi.cli(sessionId, /^(ping|ssh|curl|help)\b/.test(cmd) ? cmd : (cmd.startsWith('openstack') ? cmd : `openstack ${cmd}`))
-    setLog((l) => [...l, { cmd, out: (res.stdout || '') + (res.stderr ? `${res.stdout ? '\n' : ''}${res.stderr}` : '') || res.message || '', err: res.ok === false }])
+    setLog((l) => capLines([...l, { cmd, out: (res.stdout || '') + (res.stderr ? `${res.stdout ? '\n' : ''}${res.stderr}` : '') || res.message || '', err: res.ok === false }]))
     refresh?.()
   }
   const onKey = (e) => {

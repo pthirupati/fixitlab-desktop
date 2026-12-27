@@ -27,9 +27,14 @@ export const useLabStore = create((set, get) => ({
       onExpireCallback: onExpire,
       timerSessionId: boundSessionId,
     })
+    // Count wall-clock seconds, not ticks: a hidden window runs timers late.
+    let last = Date.now()
     const interval = setInterval(() => {
+      const elapsed = Math.round((Date.now() - last) / 1000)
+      if (elapsed < 1) return
+      last += elapsed * 1000
       set((state) => {
-        const newTime = state.timeRemaining - 1
+        const newTime = state.timeRemaining - elapsed
         if (newTime <= 0) {
           clearInterval(state.timerInterval)
           // Only fire expire if this timer still belongs to the same session

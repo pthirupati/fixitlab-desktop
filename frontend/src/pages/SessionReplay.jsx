@@ -80,8 +80,10 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
         text += evt[2]
       }
     }
-    outputRef.current = text
     let pre = terminalRef.current.querySelector('pre')
+    // Playback ticks 20 times a second; most ticks add no output, so skip the re-layout.
+    if (pre && outputRef.current === text && pre.textContent === text) return
+    outputRef.current = text
     if (!pre) {
       pre = document.createElement('pre')
       pre.style.margin = '0'

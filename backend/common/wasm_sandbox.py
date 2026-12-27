@@ -96,6 +96,13 @@ def _compiled(kind: str) -> str:
             with os.fdopen(handle, "wb") as fh:
                 fh.write(compiled)
             os.replace(temporary, target)
+            # Copies for an earlier app or wasmtime version are never loaded again, and the shell's is large.
+            for old in target.parent.glob(f"{kind}-*.cwasm"):
+                if old != target:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass  # still open in a running program on Windows
     return str(target)
 
 

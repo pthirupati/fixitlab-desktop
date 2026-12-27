@@ -3,6 +3,7 @@ import { Play, Plus, Pencil, RefreshCw, Trash2, Bell, Clock, Send } from 'lucide
 import { awxApi } from '../../api/awx'
 import { SimDataTable, SimStatusBadge, SimModal } from '../sim/shared'
 import { Field, Check, Footer, inputCls, btnGhost } from './awxUi'
+import { capLines } from '../../utils/capLines'
 
 /* Controller pages for the graded AWX labs beyond projects/templates: workflows, notifications, schedules (with the lab clock), users, teams
    and access (RBAC), inventory sources and the control-node Terminal. Every control maps to one engine action. */
@@ -489,7 +490,7 @@ export function TerminalView({ sessionId, busy, refresh }) {
   const submit = async (text) => {
     const line = text.trim()
     if (!line || working) return
-    setLines((l) => [...l, { kind: 'cmd', text: `${prompt} ${line}` }])
+    setLines((l) => capLines([...l, { kind: 'cmd', text: `${prompt} ${line}` }]))
     setHist((h) => [...h, line])
     setHi(-1)
     setCmd('')
@@ -497,12 +498,12 @@ export function TerminalView({ sessionId, busy, refresh }) {
     try {
       const r = await awxApi.action(sessionId, 'cli', { command: line })
       if (r?.lines?.some((x) => x.includes('\x1b[2J'))) setLines([])
-      else if (r?.lines?.length) setLines((l) => [...l, ...r.lines.join('\n').split('\n').map((t) => ({ kind: 'out', text: t }))])
+      else if (r?.lines?.length) setLines((l) => capLines([...l, ...r.lines.join('\n').split('\n').map((t) => ({ kind: 'out', text: t }))]))
       if (r?.prompt) setPrompt(r.prompt)
       await refresh?.()      // a command can change nodes and the lab checklist: show it
-      if (r && r.ok === false) setLines((l) => [...l, { kind: 'err', text: r.error || 'The command could not run.' }])
+      if (r && r.ok === false) setLines((l) => capLines([...l, { kind: 'err', text: r.error || 'The command could not run.' }]))
     } catch (e) {
-      setLines((l) => [...l, { kind: 'err', text: e?.response?.data?.error || 'The terminal could not reach the lab server.' }])
+      setLines((l) => capLines([...l, { kind: 'err', text: e?.response?.data?.error || 'The terminal could not reach the lab server.' }]))
     } finally {
       setWorking(false)
     }

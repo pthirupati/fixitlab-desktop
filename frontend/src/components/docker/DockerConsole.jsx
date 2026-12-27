@@ -13,6 +13,7 @@ import DockerTerminal from './DockerTerminal'
 import DockerFiles from './DockerFiles'
 import '../../styles/sim-products.css'
 import './docker.css'
+import { capLines } from '../../utils/capLines'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -175,13 +176,13 @@ export default function DockerConsole({
   // Typed lines run strictly in order (a fast typist never loses a command to a busy flag).
   const runCli = (line) => {
     cliQueue.current = cliQueue.current.then(async () => {
-      setTermLines((l) => [...l, { cmd: line }])
+      setTermLines((l) => capLines([...l, { cmd: line }]))
       try {
         const res = await dockerApi.cli(sessionId, line)
         if (res?.state) setState(res.state)
-        setTermLines((l) => [...l, { out: res?.output ?? '', exit: res?.exit || 0 }])
+        setTermLines((l) => capLines([...l, { out: res?.output ?? '', exit: res?.exit || 0 }]))
       } catch (e) {
-        setTermLines((l) => [...l, { out: e?.response?.data?.error || 'The lab terminal could not reach the engine.', exit: 1 }])
+        setTermLines((l) => capLines([...l, { out: e?.response?.data?.error || 'The lab terminal could not reach the engine.', exit: 1 }]))
       }
     })
     return cliQueue.current

@@ -36,7 +36,37 @@ def pick_port(preferred: int = DEFAULT_PORT) -> int:
     raise RuntimeError("No free local port available")
 
 
+def limit_native_memory_and_threads() -> None:
+    """Keep the maths libraries and the C allocator sized for one learner. Must run before they are first used."""
+    # numpy would start a thread, with its own buffer, on every core; idle OpenMP threads would spin.
+    os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+    os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+    if sys.platform == "linux":
+        try:
+            import ctypes
+
+            # glibc gives busy threads their own heap (up to 8 per core) and rarely hands the memory back.
+            ctypes.CDLL(None).mallopt(-8, 2)  # M_ARENA_MAX
+        except (OSError, AttributeError):
+            pass  # another C library
+
+
+def migrate_if_needed() -> bool:
+    """Run migrations only when some are pending: `migrate` with nothing to do still builds every model twice over
+    and re-checks every permission, on each start."""
+    from django.core.management import call_command
+    from django.db import connection
+    from django.db.migrations.executor import MigrationExecutor
+
+    executor = MigrationExecutor(connection)
+    if not executor.migration_plan(executor.loader.graph.leaf_nodes()):
+        return False
+    call_command("migrate", interactive=False, verbosity=0)
+    return True
+
+
 def main(argv: list[str] | None = None) -> int:
+    limit_native_memory_and_threads()
     if getattr(sys, "frozen", False):
         os.environ["DJANGO_SETTINGS_MODULE"] = "config.settings_desktop"  # not another project's
     else:
@@ -50,7 +80,6 @@ def main(argv: list[str] | None = None) -> int:
 
     django.setup()
     from django.conf import settings
-    from django.core.management import call_command
 
     from desktop import jobs, lifecycle, ollama, seed
 
@@ -58,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     seed.install_bundled_catalog()
     lifecycle.backup_before_upgrade()
     # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
-    call_command("migrate", interactive=False, verbosity=0)
+    migrate_if_needed()
 
     from desktop.local_user import ensure_local_user
 

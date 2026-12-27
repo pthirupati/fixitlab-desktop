@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 
 from django.conf import settings
+
+from common.delayed import call_later
 
 logger = logging.getLogger(__name__)
 
@@ -358,11 +359,9 @@ def schedule_team_replies(ticket, user_text: str, session=None) -> dict:
 
     if getattr(settings, "DESKTOP_MODE", False):
         # Eager Celery ignores countdown, so time it here; the pending row covers a restart.
-        timer = threading.Timer(delay, _deliver_later, args=[dict(
+        call_later(delay, _deliver_later, dict(
             issue_key=ticket.issue_key, session_id=session_id, author=author, message=message,
-            actions=[a[1] for a in actions], scenario_slug=scenario_slug)])
-        timer.daemon = True
-        timer.start()
+            actions=[a[1] for a in actions], scenario_slug=scenario_slug))
         return {"scheduled": True, "teams": teams, "delay_seconds": delay, "pending_author": author}
     try:
         from celery_app.tasks import deliver_jira_team_reply

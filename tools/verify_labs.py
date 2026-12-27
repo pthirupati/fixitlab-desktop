@@ -194,7 +194,10 @@ def main() -> int:
     print(f"labs wanted {len(wanted)}, run {len(results)}, passed {len(results) - len(bad)}, failed {len(bad)} "
           f"(scored {len(scored)}, practice {len(results) - len(scored)}) in {time.time() - began:.0f}s")
     for r in bad[:40]:
-        print(f"  FAIL {r['slug']}: {r['failures'][0][:220]}")
+        why = r["failures"][0]
+        if len(why) > 520:  # the end of a traceback names the cause
+            why = f"{why[:220]} ... {why[-300:]}"
+        print(f"  FAIL {r['slug']}: {why}")
     print("full results:", args.work / "results.json")
     if any(codes) or len(results) != len(wanted):
         print("some workers did not finish; see", args.work / "worker*.log")

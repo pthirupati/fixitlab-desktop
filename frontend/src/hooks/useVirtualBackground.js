@@ -335,13 +335,16 @@ export function useVirtualBackground({ videoRef, stream, backgroundId, enabled }
     // the onResults callback takes over the canvas; if it never loads, the
     // no-model loop keeps running.
     let useModel = false
+    let lastFrameTime = -1
 
     const loop = async () => {
       if (cancelled) return
-      if (!ensureCanvasSize()) {
+      // The screen refreshes faster than the camera delivers: don't segment the same frame twice.
+      if (!ensureCanvasSize() || (video.currentTime > 0 && video.currentTime === lastFrameTime)) {
         rafRef.current = requestAnimationFrame(loop)
         return
       }
+      lastFrameTime = video.currentTime
       if (useModel && segmenter && !sending) {
         sending = true
         try {

@@ -6,7 +6,6 @@ database; there is no connection to Atlassian.
 from __future__ import annotations
 
 import logging
-import threading
 import uuid
 from contextlib import contextmanager
 from typing import Optional
@@ -16,6 +15,7 @@ from django.db import connection, transaction
 from django.db.models.functions import Length
 from django.utils import timezone
 
+from common.delayed import call_later
 from .helpers import is_jira_closed
 from .models import JiraCommentLog, JiraTicketLog, UserScenarioJiraTicket
 
@@ -169,9 +169,7 @@ def schedule_jira_reset_after_lab_close(session) -> None:
         from celery_app.tasks import reset_jira_ticket_after_lab_close
 
         if getattr(settings, "DESKTOP_MODE", False):
-            timer = threading.Timer(120, _run_reset_later, args=[str(session.id)])
-            timer.daemon = True
-            timer.start()
+            call_later(120, _run_reset_later, str(session.id))
             return
         reset_jira_ticket_after_lab_close.apply_async(
             args=[str(session.id)],
