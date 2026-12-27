@@ -571,6 +571,12 @@ def _evict_idle_locked() -> int:
     return dropped
 
 
+def evict_idle_sim_sessions() -> int:
+    """Housekeeping: drop idle engines that have no open terminal. Without it they stay until another lab starts."""
+    with _SIM_LOCK:
+        return _soft_evict_streamless_locked()
+
+
 def _cache_put_before_drop(sid: str, entry: dict) -> None:
     """Flush engine to shared cache before dropping the process-local copy (Z5-1)."""
     try:

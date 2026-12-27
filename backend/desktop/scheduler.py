@@ -10,14 +10,18 @@ from __future__ import annotations
 import importlib
 import logging
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 from celery.schedules import maybe_schedule
 
+from desktop import housekeeping
+
 logger = logging.getLogger(__name__)
 
 TICK_SECONDS = 5.0
+HOUSEKEEPING_SECONDS = 60.0
 
 # Server-only jobs that are meaningless (or harmful) on one person's laptop.
 SKIP_TASKS = frozenset({
@@ -108,9 +112,13 @@ class DesktopScheduler:
                 self.run_startup_tasks()
             except Exception:
                 logger.exception("Startup tasks could not be queued")
+        cleaned = time.monotonic()
         while not self._stop.wait(TICK_SECONDS):
             try:
                 self.tick()
+                if time.monotonic() - cleaned >= HOUSEKEEPING_SECONDS:
+                    cleaned = time.monotonic()
+                    self._pool.submit(housekeeping.run)
             except Exception:
                 logger.exception("Scheduler tick failed")
 

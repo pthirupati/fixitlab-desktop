@@ -15,6 +15,7 @@ import math
 import os
 import sys
 import threading
+import time
 import types
 import wave
 from pathlib import Path
@@ -30,6 +31,7 @@ TECH_PROMPT = ("A technical job interview about Linux, systemctl, journalctl, ng
 MODEL_FILES = ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
 
 _model = None
+_last_used = 0.0
 # One model, one transcription at a time: a second copy or a parallel run would only
 # double the memory and slow both down on a laptop.
 _lock = threading.Lock()
@@ -37,6 +39,23 @@ _lock = threading.Lock()
 
 class UnreadableAudio(ValueError):
     pass
+
+
+def model_threads() -> int:
+    """Cores a speech model may use: one stays free for the app, and past four they add heat more than speed."""
+    return min(4, max(1, (os.cpu_count() or 2) - 1))
+
+
+def release_idle(max_idle: float) -> bool:
+    """Unload the model when nothing was transcribed for ``max_idle`` seconds; the next answer loads it again."""
+    global _model
+    if _model is None or time.monotonic() - _last_used < max_idle or not _lock.acquire(blocking=False):
+        return False
+    try:
+        _model = None
+    finally:
+        _lock.release()
+    return True
 
 
 def model_dir() -> Path:
@@ -82,7 +101,7 @@ def _load():
 
         _model = WhisperModel(
             str(model_dir()), device="cpu", compute_type="int8",
-            cpu_threads=min(8, max(1, (os.cpu_count() or 2) - 1)), local_files_only=True,
+            cpu_threads=model_threads(), local_files_only=True,
         )
     return _model
 
@@ -115,6 +134,7 @@ def transcribe(data: bytes, *, prompt: str = "") -> dict:
 
     Silence gives an empty text, not an error.
     """
+    global _last_used
     audio = _decode_wav(data)
     result = {"text": "", "confidence": 0.0, "avg_logprob": None, "no_speech_prob": None,
               "duration": round(audio.size / SAMPLE_RATE, 2)}
@@ -128,6 +148,7 @@ def transcribe(data: bytes, *, prompt: str = "") -> dict:
             initial_prompt=f"{TECH_PROMPT} {prompt}".strip(),
         )
         segments = list(segments)
+        _last_used = time.monotonic()
     spoken = [s for s in segments if s.text.strip()]
     if not spoken:
         return result

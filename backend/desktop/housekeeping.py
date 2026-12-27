@@ -1,0 +1,85 @@
+"""Give back memory and disk the engine no longer needs. The desktop scheduler runs this about once a minute.
+
+The app stays open for days, and several things are otherwise only cleaned up when something new takes their place.
+Only modules that are already loaded are touched: a sweep never imports anything heavy.
+"""
+from __future__ import annotations
+
+import gc
+import logging
+import os
+import sys
+import time
+
+logger = logging.getLogger(__name__)
+
+# A speech model holds hundreds of megabytes and takes a few seconds to load again.
+MODEL_IDLE_SECONDS = float(os.environ.get("FIXITLAB_MODEL_IDLE_SECONDS", "600"))
+CACHE_PRUNE_SECONDS = 60 * 60
+SPEECH_MODULES = (
+    "apps.interviews.services.local_whisper",
+    "apps.interviews.services.speech.asr_indic",
+    "apps.interviews.services.speech.tts",
+)
+SIM_SHELL = "apps.labs.provisioner.simulation.shell"
+PLAYGROUNDS = "apps.labs.playground_engine"
+
+_pruned_at: float | None = None
+
+
+def _release_models() -> bool:
+    released = False
+    for name in SPEECH_MODULES:
+        module = sys.modules.get(name)
+        if module is not None:
+            released = module.release_idle(MODEL_IDLE_SECONDS) or released
+    return released
+
+
+def _evict_labs() -> bool:
+    released = False
+    shell = sys.modules.get(SIM_SHELL)
+    if shell is not None:
+        released = shell.evict_idle_sim_sessions() > 0
+    playgrounds = sys.modules.get(PLAYGROUNDS)
+    if playgrounds is not None:
+        playgrounds.evict_idle()
+    return released
+
+
+def _prune_cache() -> None:
+    global _pruned_at
+    now = time.monotonic()
+    if _pruned_at is not None and now - _pruned_at < CACHE_PRUNE_SECONDS:
+        return
+    _pruned_at = now
+    from django.core.cache import cache
+
+    prune = getattr(cache, "prune_expired", None)
+    if prune:
+        prune()
+
+
+def _return_memory() -> None:
+    gc.collect()
+    if sys.platform == "linux":
+        try:
+            import ctypes
+
+            ctypes.CDLL(None).malloc_trim(0)  # glibc otherwise keeps freed blocks
+        except (OSError, AttributeError):
+            pass
+
+
+def run() -> None:
+    released = False
+    for step in (_release_models, _evict_labs, _prune_cache):
+        try:
+            released = bool(step()) or released
+        except Exception:  # tidying up must never take the app down
+            logger.exception("Housekeeping step %s failed", step.__name__)
+    if released:
+        _return_memory()
+    from django.db import close_old_connections
+
+    close_old_connections()

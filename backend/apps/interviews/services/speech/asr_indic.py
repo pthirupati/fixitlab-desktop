@@ -6,8 +6,8 @@ from __future__ import annotations
 
 import logging
 import math
-import os
 import threading
+import time
 
 from . import store
 from .onnx_compat import unsigned_conv_weights
@@ -16,12 +16,24 @@ logger = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _models: dict = {}
+_last_used = 0.0
 _filters = None
 _RATE = 16000
 
 
 def ready(language: str) -> bool:
     return language[:2] in ("hi", "te") and store.installed(f"listen-{language[:2]}")
+
+
+def release_idle(max_idle: float) -> bool:
+    """Unload the recognisers after ``max_idle`` seconds without use."""
+    if not _models or time.monotonic() - _last_used < max_idle or not _lock.acquire(blocking=False):
+        return False
+    try:
+        _models.clear()
+    finally:
+        _lock.release()
+    return True
 
 
 def _mel_filters():
@@ -65,9 +77,13 @@ def _load(language: str):
     if language not in _models:
         import onnxruntime as ort
 
+        from ..local_whisper import model_threads
+
         folder = store.pack_dir(f"listen-{language}")
         opts = ort.SessionOptions()
-        opts.intra_op_num_threads = min(8, max(1, (os.cpu_count() or 2) - 1))
+        opts.intra_op_num_threads = model_threads()
+        # Worker threads sleep between runs instead of spinning on idle cores.
+        opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
         opts.log_severity_level = 3
         model = unsigned_conv_weights((folder / "model.int8.onnx").read_bytes())
         session = ort.InferenceSession(model, sess_options=opts,
@@ -103,6 +119,7 @@ def transcribe(audio, language: str) -> dict:
     """``{"text", "confidence"}`` for 16 kHz float32 mono audio."""
     import numpy as np
 
+    global _last_used
     language = language[:2]
     texts, probs = [], []
     with _lock:
@@ -125,5 +142,6 @@ def transcribe(audio, language: str) -> dict:
             text = "".join(tokens).replace("▁", " ").replace("<unk>", "").strip()
             if text:
                 texts.append(text)
+        _last_used = time.monotonic()
     confidence = math.exp(sum(probs) / len(probs)) if probs else 0.0
     return {"text": " ".join(texts), "confidence": round(max(0.0, min(1.0, confidence)), 3)}

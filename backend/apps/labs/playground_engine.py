@@ -28,6 +28,7 @@ Ephemerality / abuse-resistance:
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import threading
@@ -40,7 +41,7 @@ from common import sql_guard
 
 # ── Tunables ─────────────────────────────────────────────────────────────────
 IDLE_TTL_SECONDS = 15 * 60          # evict a sandbox after 15 min of inactivity
-MAX_SESSIONS = 500                  # hard ceiling on concurrently-tracked sandboxes
+MAX_SESSIONS = int(os.environ.get("PLAYGROUND_MAX_SESSIONS", "500"))  # hard ceiling on concurrently-tracked sandboxes
 MAX_SQL_SESSIONS = 6                # they share one SQLite memory limit with the app's own database
 MAX_COMMAND_LEN = 4_000             # reject absurdly long command lines
 MAX_SQL_LEN = 8_000                 # reject absurdly long SQL
@@ -237,6 +238,12 @@ def _evict_idle(now: float) -> None:
     while len(_SESSIONS) > MAX_SESSIONS:
         _, victim = _SESSIONS.popitem(last=False)
         _close_session(victim)
+
+
+def evict_idle() -> None:
+    """Housekeeping: close sandboxes past their idle TTL, also when nobody opens another one."""
+    with _LOCK:
+        _evict_idle(time.time())
 
 
 def _close_session(session: _Session | None) -> None:

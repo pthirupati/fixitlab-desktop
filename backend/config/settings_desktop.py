@@ -134,6 +134,12 @@ if getattr(sys, "frozen", False):
 for _k, _v in _defaults.items():
     os.environ.setdefault(_k, _v)
 
+# One learner, not a server's worth of them: fewer lab engines stay in memory. An idle one is restored from its
+# snapshot when it is used again.
+os.environ.setdefault("SIM_MAX_SESSIONS_PER_PROCESS", "8")
+os.environ.setdefault("SIM_ENGINE_SOFT_IDLE_SECONDS", "900")
+os.environ.setdefault("PLAYGROUND_MAX_SESSIONS", "12")
+
 from .settings import *  # noqa: E402,F401,F403
 from .settings import INSTALLED_APPS, MIDDLEWARE, REST_FRAMEWORK  # noqa: E402
 
