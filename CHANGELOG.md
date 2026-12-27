@@ -14,7 +14,7 @@ Uses less processor time and memory.
 - The AWS console no longer rewrites its saved state every second, and the 3D hall stops drawing while covered.
 - Terminal and console windows keep the last 1,000 entries.
 - The database is migrated at start only when an update needs it.
-- On Windows, the code sandbox retries if it fails to start and says why.
+- On Windows, fixed a code run now and then failing to start under load (the sandbox could not tell what processor it had).
 
 ## [1.0.0]
 

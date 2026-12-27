@@ -344,7 +344,9 @@ def _scrubbed_env() -> dict[str, str]:
     if os.environ.get("FIXITLAB_NODE"):
         env["ELECTRON_RUN_AS_NODE"] = "1"  # ignored by a real node
     if os.name == "nt":  # Windows processes cannot start without these
-        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "TMP") if k in os.environ})
+        # PROCESSOR_ARCHITECTURE is what platform.machine() falls back to when its WMI query fails, as it can under
+        # load; without it wasmtime refused to load ("unsupported architecture for wasmtime: ").
+        env.update({k: os.environ[k] for k in ("SYSTEMROOT", "TEMP", "TMP", "PROCESSOR_ARCHITECTURE") if k in os.environ})
     return env
 
 

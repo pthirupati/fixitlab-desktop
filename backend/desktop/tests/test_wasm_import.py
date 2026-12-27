@@ -4,6 +4,7 @@ import importlib
 import io
 import runpy
 import sys
+import os
 import time
 from pathlib import Path
 from unittest import mock
@@ -47,3 +48,8 @@ class WasmImportTests(SimpleTestCase):
         self.assertEqual(len(shown), 2000)
         self.assertTrue(shown.startswith("Traceback"))
         self.assertTrue(shown.endswith("OSError: the cause"))
+
+    def test_the_child_is_told_the_processor_on_windows(self):
+        with mock.patch.dict(os.environ, {"PROCESSOR_ARCHITECTURE": "AMD64"}), mock.patch.object(code_exec.os, "name", "nt"):
+            env = code_exec._scrubbed_env()
+        self.assertEqual(env["PROCESSOR_ARCHITECTURE"], "AMD64")
