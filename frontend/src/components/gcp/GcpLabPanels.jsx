@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AlertTriangle, Plus, Trash2, Globe, Lock } from 'lucide-react'
 import { gcpApi } from '../../api/gcp'
 import { SimDataTable, SimModal, SimStatusBadge } from '../sim/shared'
+import { capLines } from '../../utils/capLines'
 
 /* Console pages and dialogs for the graded GCP labs: firewall edit, SSH (incl. IAP), VM scheduling and service
    account, disk attach/resize, bucket access control, routes, Cloud NAT, health checks, Connectivity Tests,
@@ -104,7 +105,7 @@ export function SshModal({ open, onClose, sessionId, instance, st, busy, run }) 
       }
     })
     const text = res?.ok === false ? `ERROR: ${res.error}` : (res?.stdout || res?.message || '')
-    setOut((p) => [...p, `$ ${cmd}`, text])
+    setOut((p) => capLines([...p, `$ ${cmd}`, text]))
   }
   return (
     <SimModal shellClass="gcp-shell" open={open} onClose={onClose} title={`SSH-in-browser — ${instance?.name || ''}`} width="max-w-2xl"

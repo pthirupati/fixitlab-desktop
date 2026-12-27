@@ -51,7 +51,11 @@ const startPose = (room) => {
 function MiniMap({ player }) {
   const [pose, setPose] = useState(() => ({ ...player.current }))
   useEffect(() => {
-    const t = setInterval(() => setPose({ ...player.current }), 200)
+    // Keep the same object while the walker stands still, so React skips the re-render.
+    const t = setInterval(() => setPose((prev) => {
+      const next = player.current
+      return prev.x === next.x && prev.y === next.y && prev.z === next.z && prev.yaw === next.yaw ? prev : { ...next }
+    }), 200)
     return () => clearInterval(t)
   }, [player])
   const level = levelOf(pose.y)

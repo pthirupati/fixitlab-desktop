@@ -3295,6 +3295,7 @@ export default function DatacenterTwin3D({
   onPlugCable,
   nocMetrics = {},
   currentRoomLabel = 'Data Hall A',
+  covered = false,
 }) {
   const [physicsEnabled, setPhysicsEnabled] = useState(true)
   const [physicsNote, setPhysicsNote] = useState(null)
@@ -3744,6 +3745,8 @@ export default function DatacenterTwin3D({
         <Suspense fallback={<LoadingFallback />}>
           <Canvas
             key={glGeneration}
+            // Stop rendering while a full-screen view (the open chassis) hides the hall.
+            frameloop={covered ? 'never' : 'always'}
             shadows={qualityCfg.shadows}
             dpr={qualityCfg.dpr}
             camera={{ position: [12, 9, 14], fov: inGame ? 70 : 42, near: 0.1, far: 80 }}

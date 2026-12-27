@@ -4,6 +4,7 @@ import LabChromeBar from '../lab/LabChromeBar'
 import { vyosApi } from '../../api/vyos'
 import { simPanelRoot } from '../../utils/simLayout'
 import './vyos.css'
+import { capLines } from '../../utils/capLines'
 
 const ACCENT = '#c8a84b'
 const EMPTY = {
@@ -107,18 +108,18 @@ export default function VyosConsole({
     if (!line || !sessionId || cliBusy) return
     setCliBusy(true)
     const prompt = promptFor(dash)
-    setCliLog((prev) => [...prev, { type: 'in', text: `${prompt} ${line}` }])
+    setCliLog((prev) => capLines([...prev, { type: 'in', text: `${prompt} ${line}` }]))
     try {
       const res = await vyosApi.applyCli(sessionId, line)
       const out = (res?.output || '').trimEnd()
-      if (out) setCliLog((prev) => [...prev, { type: 'out', text: out }])
+      if (out) setCliLog((prev) => capLines([...prev, { type: 'out', text: out }]))
       if (res?.dashboard) setDash(res.dashboard)
       else await refresh()
     } catch (e) {
-      setCliLog((prev) => [...prev, {
+      setCliLog((prev) => capLines([...prev, {
         type: 'err',
         text: e?.response?.data?.error || e?.message || 'Command failed',
-      }])
+      }]))
     } finally {
       setCliBusy(false)
       setCliLine('')

@@ -247,7 +247,6 @@ export default function DcAmbientAudio({
 
   useEffect(() => {
     if (!armed || !enabled || !hasProximity) return undefined
-    let raf
     const tick = () => {
       const bed = bedRef.current
       const ctx = ctxRef.current
@@ -264,10 +263,11 @@ export default function DcAmbientAudio({
         const target = muted ? 0 : AMBIENT_BASE_GAIN * volume * (0.35 + proximity * 0.65)
         bed.master.gain.setTargetAtTime(target, ctx.currentTime, 0.3)
       }
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
+    // The gain is smoothed over 0.3 s, so updating it every frame only costs CPU.
+    tick()
+    const id = setInterval(tick, 150)
+    return () => clearInterval(id)
   }, [armed, enabled, hasProximity, posRef, distanceToHall, muted, volume])
 
   useEffect(() => {

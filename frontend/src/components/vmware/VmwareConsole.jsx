@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { POST_LINES, buildGrubEntries, buildBootStages } from './linuxShell'
 import { createWindowsShell, WIN_BOOT_SEQUENCE, WIN_LOGIN_HINT } from './windowsShell'
-import { LinuxTerminalTabs, LinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
+import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
+import { capLines } from '../../utils/capLines'
 
 const LOGIN_HINT = 'Hint: root/root13 or labuser/labuser@123'
 const GRUB_TIMEOUT = 8 // seconds the GRUB menu counts down before auto-booting
@@ -157,7 +158,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
   useEffect(() => () => clearTimers(), [clearTimers])
 
   const append = useCallback((text) => {
-    setLines(prev => [...prev, ...(Array.isArray(text) ? text : [text])])
+    setLines(prev => capLines([...prev, ...(Array.isArray(text) ? text : [text])]))
   }, [])
 
   // Persist shell/rescue session when console is closed and reopened (minimize/reopen flow).
@@ -712,7 +713,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
 
         <div className="shrink-0">
           {!isWin && (phase === 'shell' || phase === 'rescue') ? (
-            <LinuxTerminalStatusBar status={linuxTabs.status} hint={footerHint} />
+            <LiveLinuxTerminalStatusBar getStatus={linuxTabs.getStatus} hint={footerHint} />
           ) : (
             <div className="px-3.5 py-2 bg-[#1B2A3B] border-t border-[#2D3A4A] text-[10.5px] text-[#8FA5B8] font-mono">
               {footerHint}

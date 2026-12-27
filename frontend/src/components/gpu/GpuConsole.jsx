@@ -7,6 +7,7 @@ import { SimSidebar, useSimSession } from '../sim/shared'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import DockerTerminal from '../docker/DockerTerminal'
 import GpuFiles from './GpuFiles'
+import { capLines } from '../../utils/capLines'
 
 const ACCENT = '#76b900'
 const NAV = [
@@ -123,13 +124,13 @@ export default function GpuConsole({
   // Typed lines run strictly in order, so a fast typist never loses a command.
   const runCli = (line) => {
     cliQueue.current = cliQueue.current.then(async () => {
-      setTermLines((l) => [...l, { cmd: line }])
+      setTermLines((l) => capLines([...l, { cmd: line }]))
       try {
         const res = await gpuApi.cli(sessionId, line)
         if (res?.state) setState(res.state)
-        setTermLines((l) => [...l, { out: res?.output ?? '', exit: res?.exit || 0 }])
+        setTermLines((l) => capLines([...l, { out: res?.output ?? '', exit: res?.exit || 0 }]))
       } catch (e) {
-        setTermLines((l) => [...l, { out: e?.response?.data?.error || 'The lab terminal could not reach the node.', exit: 1 }])
+        setTermLines((l) => capLines([...l, { out: e?.response?.data?.error || 'The lab terminal could not reach the node.', exit: 1 }]))
       }
     })
     return cliQueue.current

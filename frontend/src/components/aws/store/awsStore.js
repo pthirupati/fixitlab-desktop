@@ -51,6 +51,24 @@ const userScopedAwsStorage = createJSONStorage(() => ({
   },
 }))
 
+const genericRows = (s) => Object.values(s.genericResources || {})
+  .flatMap((rs) => Object.values(rs || {}).flatMap((rows) => rows || []))
+
+const hasPendingTransition = (s) => (s.instances || []).some((x) => x.pendingTransition)
+  || genericRows(s).some((r) => r.pendingTransition)
+
+const TRANSIENT_STATES = ['pending', 'rebooting', 'stopping', 'shutting-down']
+
+/** True when reconcile() has something to change right now. Mirrors the branches in reconcile(). */
+function hasLifecycleWork(s, now) {
+  const due = (x) => x.pendingTransition && x.stateTransitionAt && x.stateTransitionAt <= now
+  return (s.instances || []).some((x) => due(x)
+    || (!x.pendingTransition && !x.stateTransitionAt && TRANSIENT_STATES.includes(x.state))
+    || (x.state === 'terminated' && x.terminatedAt && now - x.terminatedAt > EC2_TIMING.terminatedLinger))
+    || genericRows(s).some(due)
+    || (s.targetGroups || []).some((tg) => (tg.targets || []).some((t) => t.health === 'initial'))
+}
+
 export function rehydrateAwsSimForUser() {
   return useAwsStore.persist.rehydrate()
 }
@@ -1031,6 +1049,12 @@ export const useAwsStore = create(
         // Graded labs: the server advances lifecycles; the console only mirrors it.
         if (get().labGraded) return
         const now = Date.now()
+        // The tick runs every second for the life of the app. Any set(), even an empty one,
+        // re-renders subscribers and rewrites the whole saved simulation, so leave early.
+        if (!hasLifecycleWork(get(), now)) {
+          if (hasPendingTransition(get())) get()._ensureTick()
+          return
+        }
         set((s) => {
           let instances = s.instances || []
           let changed = false
@@ -1121,10 +1145,7 @@ export const useAwsStore = create(
           return patch
         })
         // Keep ticking if anything is still mid-transition.
-        const st = get()
-        const busy = (st.instances || []).some((x) => x.pendingTransition)
-          || Object.values(st.genericResources || {}).some((rs) => Object.values(rs || {}).some((rows) => (rows || []).some((r) => r.pendingTransition)))
-        if (busy) get()._ensureTick()
+        if (hasPendingTransition(get())) get()._ensureTick()
       },
 
       // Arm the single global 1s tick (module-level guarded).
