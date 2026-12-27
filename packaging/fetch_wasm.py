@@ -11,6 +11,8 @@ import shutil
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -43,8 +45,18 @@ def _download(source: tuple[str, str], path: Path) -> None:
     print(f"downloading {url}", flush=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     part = path.with_name(path.name + ".part")
-    with urllib.request.urlopen(url, timeout=300) as response, part.open("wb") as out:
-        shutil.copyfileobj(response, out, 1 << 20)
+    # The hosts answer 429 or 503 now and then; a build should not fail for that. The checksum below still decides.
+    for attempt in range(1, 6):
+        try:
+            with urllib.request.urlopen(url, timeout=300) as response, part.open("wb") as out:
+                shutil.copyfileobj(response, out, 1 << 20)
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            code = getattr(exc, "code", None)
+            if attempt == 5 or (code is not None and code < 500 and code != 429):
+                raise
+            print(f"download failed ({exc}), trying again", flush=True)
+            time.sleep(15 * attempt)
     got = _sha256(part)
     if got != digest:
         part.unlink()

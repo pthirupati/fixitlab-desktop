@@ -4,6 +4,7 @@ import importlib
 import io
 import runpy
 import sys
+import time
 from pathlib import Path
 from unittest import mock
 
@@ -26,14 +27,14 @@ class WasmImportTests(SimpleTestCase):
             return module
 
         with mock.patch.dict(sys.modules), mock.patch.object(importlib, "import_module", side_effect=flaky), \
-                mock.patch("time.sleep") as sleep:
+                mock.patch.object(time, "sleep") as sleep:
             self.assertIs(wasm_runner._import_wasmtime(), module)
         self.assertEqual((len(calls), sleep.call_count), (3, 2))
         self.assertEqual(calls[1:], [[], []])
 
     def test_giving_up_prints_the_cause_on_one_line(self):
         err = io.StringIO()
-        with mock.patch.dict(sys.modules), mock.patch("time.sleep"), contextlib.redirect_stderr(err), \
+        with mock.patch.dict(sys.modules), mock.patch.object(time, "sleep"), contextlib.redirect_stderr(err), \
                 mock.patch.object(importlib, "import_module", side_effect=OSError("library is\nnot there")) as tried:
             with self.assertRaises(SystemExit) as stopped:
                 runpy.run_path(str(Path(wasm_runner.__file__)), run_name="__main__")
