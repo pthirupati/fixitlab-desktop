@@ -17,7 +17,7 @@ from django.shortcuts import get_object_or_404
 from common.identity import public_handle, public_holder_name
 from django.utils import timezone
 from django.db import connection, transaction
-from django.db.models import Q, Count, Avg, Sum, Max, F, Exists, OuterRef, Value, BooleanField
+from django.db.models import Q, Count, Avg, Sum, Max, F, Exists, OuterRef, Value, BooleanField, Prefetch
 
 from common.throttles import LabStartThrottle, StrictAnonRateThrottle
 from common.api_security import require_authentication
@@ -2210,6 +2210,8 @@ class ActiveLabsView(APIView):
             user=request.user
         ).select_related(
             "scenario", "scenario__technology"
+        ).prefetch_related(
+            "scenario__tags"  # the serializer lists them; without this it is one query per session
         ).order_by("-started_at")
 
         status_filter = request.query_params.get("status")
@@ -2599,9 +2601,9 @@ class UserProgressView(APIView):
             )
             # Build completed count and avg_score per tech from already-loaded progress queryset
             user_progress_by_tech: dict[int, list] = {}
-            for p in progress.filter(completed=True, scenario__is_active=True).select_related("scenario__technology"):
-                tid = p.scenario.technology_id
-                user_progress_by_tech.setdefault(tid, []).append(p.best_score)
+            for tid, best in progress.filter(completed=True, scenario__is_active=True).values_list(
+                    "scenario__technology_id", "best_score"):
+                user_progress_by_tech.setdefault(tid, []).append(best)
 
             tech_progress = {}
             for tech in techs_qs:
@@ -2652,7 +2654,10 @@ class UserProgressView(APIView):
             # Difficulty auto-progression recommendations
             completed_slugs = set(progress.filter(completed=True).values_list("scenario__slug", flat=True))
             recommended = []
-            for tech in Technology.objects.filter(is_active=True).prefetch_related("scenarios"):
+            # Only the columns used here: a whole scenario row carries its description, setup and grading
+            # script, and this walks the entire catalog.
+            slim = Scenario.objects.only("id", "slug", "title", "difficulty", "is_active", "technology_id")
+            for tech in Technology.objects.filter(is_active=True).prefetch_related(Prefetch("scenarios", queryset=slim)):
                 # Filter the prefetched rows in Python: .filter() here would query per tier.
                 active = [s for s in tech.scenarios.all() if s.is_active]
                 easy_s = [s for s in active if s.difficulty == "easy"]
