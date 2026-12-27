@@ -83,6 +83,16 @@ export function LinuxTerminalStatusBar({ status, hint }) {
   )
 }
 
+/** Status bar of a simulated guest: reads the shell once a second without re-rendering its parent. */
+export function LiveLinuxTerminalStatusBar({ getStatus, hint }) {
+  const [, setTick] = useState(0)
+  useEffect(() => {
+    const id = setInterval(() => setTick((n) => n + 1), 1000)
+    return () => clearInterval(id)
+  }, [])
+  return <LinuxTerminalStatusBar status={getStatus?.()} hint={hint} />
+}
+
 /** Status bar for backend WebSocket terminals (LabRunner) — mirrors guest chrome without shell hooks. */
 export function LabBackendTerminalStatusBar({ host, hint }) {
   const [clock, setClock] = useState(() =>

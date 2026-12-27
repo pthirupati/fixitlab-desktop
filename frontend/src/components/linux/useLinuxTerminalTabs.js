@@ -86,7 +86,6 @@ export function useLinuxTerminalTabs(vm, { enabled = true, initialTabs = 1, labS
     setTabs((prev) => prev.map((t) => (t.id === tabId ? { ...t, label } : t)))
   }, [])
 
-  const [status, setStatus] = useState(null)
   const tabUiRef = useRef(new Map())
 
   const persistTabUi = useCallback((tabId, ui) => {
@@ -94,17 +93,6 @@ export function useLinuxTerminalTabs(vm, { enabled = true, initialTabs = 1, labS
   }, [])
 
   const getTabUi = useCallback((tabId) => tabUiRef.current.get(tabId) || null, [])
-
-  useEffect(() => {
-    if (!enabled || !activeShell) {
-      setStatus(null)
-      return undefined
-    }
-    const tick = () => setStatus(activeShell.getStatus?.() || null)
-    tick()
-    const id = setInterval(tick, 1000)
-    return () => clearInterval(id)
-  }, [enabled, activeShell, activeId])
 
   return {
     tabs,
@@ -115,7 +103,8 @@ export function useLinuxTerminalTabs(vm, { enabled = true, initialTabs = 1, labS
     addTab,
     closeTab,
     renameTab,
-    status,
+    // The status bar polls this itself, so its clock does not re-render the whole console.
+    getStatus: enabled ? activeShell?.getStatus : undefined,
     persistTabUi,
     getTabUi,
   }

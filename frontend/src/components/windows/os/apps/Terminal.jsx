@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOS, normPath } from '../store'
+import { capLines } from '../../../../utils/capLines'
 
 // Build realistic output for PowerShell / CMD commands against the live store.
 function runCommand(raw, shell, os, cwdRef) {
@@ -340,13 +341,13 @@ export default function Terminal({ win }) {
     const echoed = [...lines, { t: prompt() + cmd, pr: true }]
     if (low === 'cls' || low === 'clear' || low === 'clear-host') { setLines([]); setInput(''); return }
     if (low === 'exit') { os.closeWindow(win.id); return }
-    setLines(echoed)
+    setLines(capLines(echoed))
     setInput('')
     if (cmd.trim()) setHist([cmd, ...hist])
     setHp(-1)
     if (!cmd.trim()) return
     const res = await os.labCommand(cmd, shell)
-    if (!res) { setLines((l) => [...l, { t: 'The console is busy or the lab session is unavailable. Try again.', err: true }]); return }
+    if (!res) { setLines((l) => capLines([...l, { t: 'The console is busy or the lab session is unavailable. Try again.', err: true }])); return }
     if (res.cwd) cwdRef.current = res.cwd
     if (res.ui_event && (res.ui_event.type === 'reboot' || res.ui_event.type === 'powered_off')) {
       // The server really restarted: show the boot sequence; the console session ends with it.
@@ -355,7 +356,7 @@ export default function Terminal({ win }) {
     const out = String(res.stdout || '').split('\n').map((t) => ({ t }))
     const err = res.stderr ? String(res.stderr).split('\n').map((t) => ({ t, err: true })) : []
     const refused = !res.stdout && !res.stderr && res.ok === false ? [{ t: res.error || 'The command was refused.', err: true }] : []
-    setLines((l) => [...l, ...(res.stdout ? out : []), ...err, ...refused])
+    setLines((l) => capLines([...l, ...(res.stdout ? out : []), ...err, ...refused]))
     force((n) => n + 1)
   }
 
@@ -368,7 +369,7 @@ export default function Terminal({ win }) {
     if (result[0] === '__EXIT__') { os.closeWindow(win.id); return }
     const isErr = result[result.length - 1] === '__ERR__'
     const clean = result.filter((r) => r !== '__ERR__')
-    setLines([...echoed, ...clean.map((t) => ({ t, err: isErr }))])
+    setLines(capLines([...echoed, ...clean.map((t) => ({ t, err: isErr }))]))
     if (cmd.trim()) setHist([cmd, ...hist])
     setHp(-1); setInput(''); force((n) => n + 1)
   }

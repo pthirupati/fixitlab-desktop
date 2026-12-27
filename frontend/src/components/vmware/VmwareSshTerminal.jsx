@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { LinuxTerminalTabs, LinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
+import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import { ViNanoEditor } from './VmwareConsole'
+import { capLines } from '../../utils/capLines'
 
 /**
  * Interactive SSH terminal. The SSH button opens this; it logs into the guest
@@ -77,7 +78,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
   useEffect(() => () => clearTimers(), [clearTimers])
 
   const append = useCallback((text) => {
-    setLines(prev => [...prev, ...(Array.isArray(text) ? text : [text])])
+    setLines(prev => capLines([...prev, ...(Array.isArray(text) ? text : [text])]))
   }, [])
 
   useEffect(() => {
@@ -352,7 +353,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
         )}
 
         {phase === 'shell' ? (
-          <LinuxTerminalStatusBar status={linuxTabs.status} hint={footerHint} />
+          <LiveLinuxTerminalStatusBar getStatus={linuxTabs.getStatus} hint={footerHint} />
         ) : (
           <div className="shrink-0 px-3.5 py-2 bg-[#1B2A3B] border-t border-[#2D3A4A] text-[10.5px] text-[#8FA5B8] font-mono">
             {footerHint}

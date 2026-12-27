@@ -5,6 +5,7 @@
  */
 import { useCallback, useRef, useState } from 'react'
 import { X, Maximize2, Minimize2, Terminal } from 'lucide-react'
+import { capLines } from '../../utils/capLines'
 
 function parseAzureLine(line) {
   const parts = line.trim().split(/\s+/).filter(Boolean)
@@ -209,7 +210,7 @@ export default function CloudShellPanel({
   const prompt = provider === 'gcp' ? 'cloudshell:~$' : 'azureuser@cloudshell:~$'
 
   const append = useCallback((text) => {
-    setLines((prev) => [...prev, text])
+    setLines((prev) => capLines([...prev, text]))
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 30)
   }, [])
 
