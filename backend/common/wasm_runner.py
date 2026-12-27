@@ -6,6 +6,7 @@ processes, and its linear memory is capped. Anything this program cannot set up 
 """
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -14,7 +15,34 @@ import tempfile
 import threading
 import time
 
-import wasmtime
+IMPORT_ATTEMPTS = 4
+
+
+def _import_wasmtime():
+    """Import wasmtime, trying again when it fails.
+
+    On Windows the import has failed now and then, with several programs starting at once; nothing of the learner's has
+    run at that point. What a failed try left half imported is removed first, so the next one starts clean.
+    """
+    for attempt in range(1, IMPORT_ATTEMPTS + 1):
+        try:
+            return importlib.import_module("wasmtime")
+        except Exception:  # noqa: BLE001 - not only ImportError: loading the library can raise OSError
+            for name in [n for n in sys.modules if n == "wasmtime" or n.startswith("wasmtime.")]:
+                sys.modules.pop(name, None)
+            if attempt == IMPORT_ATTEMPTS:
+                raise
+            time.sleep(0.1 * 2 ** (attempt - 1))
+
+
+try:
+    wasmtime = _import_wasmtime()
+except Exception as exc:  # noqa: BLE001
+    if __name__ != "__main__":
+        raise  # the app itself only asks whether the sandbox can be used
+    # One short line: a long traceback is cut before the part that names the cause.
+    sys.stderr.write(f"FixItLab could not start the sandbox: {type(exc).__name__}: {' '.join(str(exc).split())[:300]}\n")
+    sys.exit(70)
 
 # wasmtime refuses (and wasmtime-py then crashes on) a value above its 2 MiB fibre stack.
 STACK_BYTES = 1536 * 1024

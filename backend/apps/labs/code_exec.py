@@ -171,6 +171,15 @@ def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
     return "\n\n".join(parts)
 
 
+def _clip_error(text: str, limit: int = 2000) -> str:
+    """At most ``limit`` characters, keeping the end: a traceback names its cause on the last line."""
+    if len(text) <= limit:
+        return text
+    mark = "\n… [cut] …\n"
+    head = limit // 4
+    return text[:head] + mark + text[-(limit - head - len(mark)):]
+
+
 @dataclass
 class TestOutcome:
     name: str
@@ -217,7 +226,7 @@ class GradeResult:
             "ran": self.ran,
             "all_passed": self.all_passed,
             "needs_review": self.needs_review,
-            "error": (self.error or "")[:2000],
+            "error": _clip_error(self.error or ""),
             "stdout": (self.stdout or "")[:MAX_OUTPUT_CHARS],
             "tests": tests,
             "passed_count": sum(1 for o in self.outcomes if o.passed),
@@ -945,7 +954,7 @@ def run_sql_script(user_code: str, timeout: int = 8, setup: str = "", *, dialect
             return {"ok": False, "error": f"Execution timed out after {timeout}s.", "statements": []}
         verdict = _parse_verdict(stdout)
         if verdict is None:
-            return {"ok": False, "error": ((stderr or "").strip() or "The script produced no result.")[:500],
+            return {"ok": False, "error": _clip_error((stderr or "").strip() or "The script produced no result.", 500),
                     "statements": []}
         stmts = verdict.get("statements", [])
         out = {"ok": not any("error" in s for s in stmts), "error": "", "statements": stmts,
