@@ -6,6 +6,7 @@ const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPer
 const { menuTemplate, navigateScript } = require('./menu')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
+const { followRoute } = require('./throttle')
 const { createLog } = require('./shellLog')
 
 const SMOKE = process.env.FIXITLAB_SMOKE_TEST === '1'
@@ -57,6 +58,7 @@ const launchToken = require('node:crypto').randomBytes(32).toString('hex')
 
 // Every window, including ones the app opens itself, gets the same rules.
 function guardContents(contents, port) {
+  followRoute(contents)
   // App pages open in another app window; web links go to the browser, support mail to the mail app.
   contents.setWindowOpenHandler(({ url }) => {
     const target = windowOpenTarget(url, port, contents.getURL())
@@ -114,8 +116,8 @@ async function createWindow() {
   win = new BrowserWindow({
     ...bounds, minWidth: windowState.MIN.width, minHeight: windowState.MIN.height,
     show: !SMOKE, backgroundColor: '#080a16', title: 'FixItLab',
-    // The interview times the end of an answer with a timer, which a hidden window would slow to once a second.
-    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false, backgroundThrottling: false },
+    // Background throttling stays on; followRoute lifts it for interview pages only.
+    webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
   })
   if (!SMOKE) {
     if (maximized) win.maximize()

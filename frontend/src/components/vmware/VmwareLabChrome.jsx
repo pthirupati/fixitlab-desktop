@@ -82,7 +82,14 @@ export default function VmwareLabChrome({
 
   useEffect(() => {
     if (timeRemaining == null || timeRemaining <= 0) return
-    const t = setInterval(() => setTimeRemaining(v => (v != null && v > 0 ? v - 1 : 0)), 1000)
+    // Count wall-clock seconds, not ticks: a hidden window runs timers late.
+    let last = Date.now()
+    const t = setInterval(() => {
+      const elapsed = Math.round((Date.now() - last) / 1000)
+      if (elapsed < 1) return
+      last += elapsed * 1000
+      setTimeRemaining(v => (v != null ? Math.max(0, v - elapsed) : 0))
+    }, 1000)
     return () => clearInterval(t)
   }, [timeRemaining != null && timeRemaining > 0])
 

@@ -64,7 +64,14 @@ export default function CertificationDetail() {
   useEffect(() => {
     if (!exam) return undefined
     setRemaining(exam.seconds_remaining || 0)
-    const id = setInterval(() => setRemaining((r) => Math.max(0, r - 1)), 1000)
+    // Count wall-clock seconds, not ticks: a hidden window runs timers late.
+    let last = Date.now()
+    const id = setInterval(() => {
+      const elapsed = Math.round((Date.now() - last) / 1000)
+      if (elapsed < 1) return
+      last += elapsed * 1000
+      setRemaining((r) => Math.max(0, r - elapsed))
+    }, 1000)
     return () => clearInterval(id)
   }, [exam])
 
