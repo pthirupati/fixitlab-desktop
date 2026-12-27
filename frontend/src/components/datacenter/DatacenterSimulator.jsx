@@ -866,6 +866,7 @@ export default function DatacenterSimulator({
         <Suspense fallback={<Twin3DLoading onSkipTo2D={() => setFloorViewPersist('2d')} />}>
           <Twin3DSafe onFallback={() => setFloorViewPersist('2d')}>
             <LazyDatacenterTwin3D
+              covered={chassisOpen && Boolean(selectedServer)}
               racks={roomRacks}
               serversByRack={serversByRack}
               network={network}
