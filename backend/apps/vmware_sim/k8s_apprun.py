@@ -205,9 +205,10 @@ def _execute(spec: dict) -> dict:
     refused = learner_sandbox.refusal("python")
     if refused:
         return _outage(refused)
-    source = (_GUEST.replace("__SPEC__", repr(json.dumps(spec)))
+    # The learner's files go in last, so that nothing inside them is taken for a placeholder.
+    source = (_GUEST.replace("__MARK__", _MARK)
               .replace("__MODEL__", repr(k8s_simllm.SOURCE))
-              .replace("__MARK__", _MARK))
+              .replace("__SPEC__", repr(json.dumps(spec))))
     workdir = tempfile.mkdtemp(prefix="fixitlab_app_")
     try:
         script = os.path.join(workdir, "main.py")
