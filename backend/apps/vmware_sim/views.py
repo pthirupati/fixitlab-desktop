@@ -1271,7 +1271,8 @@ def _is_dcgpu_slug(slug: str) -> bool:
 
 def _is_dcgpu_action(action: str) -> bool:
     from . import dcgpu_actions as A
-    return action in A.MUTATING or action in A.READONLY or action in A.SHORTCUTS
+    from . import dcgpu_site as D
+    return any(action in group for group in (A.MUTATING, A.READONLY, A.SHORTCUTS, D.MUTATING, D.READONLY))
 
 
 def _datacenter_state_with_gpu_hall(session_id, slug: str) -> dict:

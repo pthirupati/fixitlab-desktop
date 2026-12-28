@@ -61,8 +61,37 @@ class NvidiaPartTests(SimpleTestCase):
             with self.subTest(key):
                 self.assertIn(name, out(with_faults(key), "nvidia-smi -L"))
         # two tickets that need different parts stay on the default node, whichever is planted first
-        for pair in (("gpu-h100-fallen-off-bus-pcie", "gpu-vbios-mismatch"), ("gpu-vbios-mismatch", "gpu-h100-fallen-off-bus-pcie")):
+        for pair in (("gpu-h200-hbm3e-row-remap-pending", "gpu-power-cap-cluster"), ("gpu-power-cap-cluster", "gpu-h200-hbm3e-row-remap-pending")):
             self.assertEqual({g["sku"] for g in with_faults(*pair)["gpus"]}, {"a100-80"})
+        # a ticket that names no board follows the other one
+        for pair in (("gpu-h100-fallen-off-bus-pcie", "gpu-vbios-mismatch"), ("gpu-vbios-mismatch", "gpu-h100-fallen-off-bus-pcie")):
+            self.assertEqual({g["sku"] for g in with_faults(*pair)["gpus"]}, {"h100-80"})
+
+    def test_combined_tickets_tell_one_story_in_every_nvidia_smi_view(self):
+        S = with_faults("gpu-h100-fallen-off-bus-pcie", "gpu-vbios-mismatch")
+        self.assertIn("Unable to determine the device handle", out(S, "nvidia-smi"))
+        self.assertIn("rev ff", out(S, "lspci"))
+        for line in T.solution("gpu-h100-fallen-off-bus-pcie"):
+            sh.run_line(S, line)
+        self.assertIn("H100", out(S, "nvidia-smi"))
+        self.assertNotIn("rev ff", out(S, "lspci"))
+
+        S = with_faults("gpu-h200-hbm3e-row-remap-pending", "gpu-power-cap-cluster")
+        query = "nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.pending --format=csv"
+        self.assertIn("00000000:47:00.0, Yes", out(S, query))
+        self.assertIn("inference-worker", out(S, "nvidia-smi --query-compute-apps=process_name --format=csv"))
+        section = out(S, "nvidia-smi -q -i 2 -d ROW_REMAPPER")
+        self.assertRegex(section, r"Pending\s+: Yes")
+        self.assertNotEqual(sh.run_line(S, "nvidia-smi --gpu-reset -i 2")["exit"], 0)
+        for line in T.solution("gpu-h200-hbm3e-row-remap-pending"):
+            sh.run_line(S, line)
+        self.assertIn("00000000:47:00.0, No", out(S, query))
+        self.assertRegex(out(S, "nvidia-smi -q -i 2 -d ROW_REMAPPER"), r"Pending\s+: No")
+
+    def test_new_parts(self):
+        for sku, total in (("h200-141", "143771MiB"), ("b300-288", "294912MiB"), ("gb300-288", "294912MiB")):
+            with self.subTest(sku):
+                self.assertIn(total, out(node(sku, nvswitch=False), "nvidia-smi"))
 
     def test_a_lane_down_shows_until_the_gpu_is_reset(self):
         S = with_faults("gpu-nvlink-lane-down-h100")

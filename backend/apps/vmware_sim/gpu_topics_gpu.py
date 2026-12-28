@@ -1,6 +1,7 @@
 """GPU node topic faults: driver, CUDA, MIG, DCGM, container toolkit, power, thermal, scheduling, monitoring, nvidia-smi."""
 import re
 
+from . import gpu_model as M
 from .gpu_fleet import device
 from .gpu_topics import FAULTS
 from .gpu_topics_dsl import act, bios, conf, fault, grub, idrac, mod, nvsmi, svc, sysctl, tool
@@ -213,9 +214,9 @@ rma("gpu-xid-48-dbe-ecc", "nvidia-smi", "XID 48 double-bit ECC error", "dmesg sh
     extra=[("nvidia-smi", r"-q -i 6 -d ECC", "Runbook: nvidia-bug-report.sh --output-file /root/xid48.log.gz, drain, reset GPU 6, uncordon")])
 rma("gpu-vbios-mismatch", "drivers nvidia-smi", "vBIOS differs from the fleet", "GPU 7 runs vBIOS 92.00.19; the fleet baseline is 92.00.45.",
     "nvidia-smi --query-gpu=vbios_version -i 7 --format=csv,noheader", "GPU 7 vBIOS", "92.00.19.00.01", "92.00.45.00.03",
-    ("nvflash --index=7 /srv/firmware/a100-92.00.45.rom", r"--index=7 /srv/firmware/a100-92\.00\.45\.rom", "92.00.45.00.03 (reboot required)", ["92.00.19.00.01"]),
+    ("nvflash --index=7 /srv/firmware/gpu-92.00.45.rom", r"--index=7 /srv/firmware/gpu-92\.00\.45\.rom", "92.00.45.00.03 (reboot required)", ["92.00.19.00.01"]),
     ("reboot", r"", "92.00.45.00.03", ["92.00.45.00.03 (reboot required)"]),
-    extra=[("nvidia-smi", r"--query-gpu=vbios_version.*", "Approved image: /srv/firmware/a100-92.00.45.rom (flash with nvflash --index=7, then reboot)")])
+    extra=[("nvidia-smi", r"--query-gpu=vbios_version.*", "Approved image: /srv/firmware/gpu-92.00.45.rom (flash with nvflash --index=7, then reboot)")])
 
 rma("gpu-h100-fallen-off-bus-pcie", "nvidia-smi", "H100 fell off the PCIe bus", "lspci shows GPU 4 with rev ff after an XID 79. Drain, then cold reset the host; capture the logs first.",
     "nvidia-smi -q -i 4 -d PCIE", "GPU 4", "off the bus, node in service", "present Gen5 x16, node in service",
@@ -240,8 +241,27 @@ def _lane_down(S, value):
 
 
 FAULTS["gpu-nvlink-lane-down-h100"].knobs[0].effect = _lane_down
+
+
+def _off_bus(S, value):
+    lost = value.startswith("off the bus")
+    S["gpus"][4]["off_bus"] = S["gpus"][4]["sticky_off_bus"] = lost  # only the chassis power cycle brings it back
+
+
+def _remap_pending(S, value):
+    """GPU 2: the model's remapper and the client that blocks the reset follow the ticket's state."""
+    S["gpus"][2]["remap"] = {"cor": 0, "unc": 1, "pending": value != "No"}
+    S["procs"] = [p for p in S["procs"] if p["cmd"] != "inference-worker"]
+    if value == "Yes, clients running":
+        M.add_proc(S, "vllm", "inference-worker", "inference-worker", 2, 18240, 0)
+
+
+FAULTS["gpu-h100-fallen-off-bus-pcie"].knobs[0].effect = _off_bus
+# nvidia-smi answers from the node model for this one, not from the lab's state label.
+FAULTS["gpu-h200-hbm3e-row-remap-pending"].knobs[0].effect = _remap_pending
+FAULTS["gpu-h200-hbm3e-row-remap-pending"].knobs[0].show = []
 # These quote A100 facts (400 W default, sm_80, the A100 vBIOS image, A100 MIG profile names).
 for _key, _fault in FAULTS.items():
-    if _key in ("gpu-vbios-mismatch", "gpu-power-cap-cluster", "gpu-power-cap-too-low-throttle", "gpu-cuda-arch-mismatch") or (
+    if _key in ("gpu-power-cap-cluster", "gpu-power-cap-too-low-throttle", "gpu-cuda-arch-mismatch") or (
             _fault.topic.startswith("mig") and not _fault.sku):
         _fault.sku = "a100-80"

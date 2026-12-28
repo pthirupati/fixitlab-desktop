@@ -10,7 +10,7 @@ from __future__ import annotations
 from . import dcgpu_model as M
 from . import graded_labs
 
-LABS = graded_labs.LabSet("dcgpu")
+LABS = graded_labs.LabSet("dcgpu", families=("dcgpu_site_labs",))
 
 LIM = [M.HONESTY,
        "Jobs are pinned to the nodes they were placed on (the model has no spare capacity to reschedule onto), and a requeued job "

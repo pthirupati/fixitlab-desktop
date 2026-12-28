@@ -42,6 +42,7 @@ ENGINE_MODULES = (
     "apps.vmware_sim.aws_engine",
     "apps.vmware_sim.azure_engine",
     "apps.vmware_sim.gcp_engine",
+    "apps.vmware_sim.dcgpu_engine",
     "apps.labs.provisioner.simulation.server_identity",
 )
 MAX_EVENTS_PER_SAVE = 20

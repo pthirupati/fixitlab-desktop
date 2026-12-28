@@ -1,0 +1,119 @@
+title: "Two-Node B300 Training Fails: One InfiniBand Rail Is Down"
+slug: dcgpu-hgx-b300-ib-cable
+technology: datacenter
+category: Fix
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: "CONTEXT: The AI platform on-call team raised a ticket: Two-Node B300 Training Fails: One InfiniBand Rail Is Down.\n\nENVIRONMENT: Two modelled Dell PowerEdge XE9780 (HGX B300 8-GPU) servers in racks A1 and A2 running one two-node training job over InfiniBand. Operated through typed actions and a read-only server shell.\n\nSYMPTOM AND OBJECTIVE: moe-train-16gpu (j-701) spans b300-01 and b300-02 and aborts with a network error in the collective. Each node has one InfiniBand port per GPU. Find the bad link, replace the cable without powering anything off and get the job running.\n\nHOW IT IS GRADED: every task in the checklist must be true on the live lab state and nothing healthy may be disturbed. Nothing is checked by a marker file.\n\nLIMITATIONS: No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system. Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual. The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+initial_state: "moe-train-16gpu (j-701) spans b300-01 and b300-02 and aborts with a network error in the collective. Each node has one InfiniBand port per GPU. Find the bad link, replace the cable without powering anything off and get the job running."
+objectives:
+- "Find the InfiniBand port that is down"
+- "Replace its cable without powering anything off"
+- "Tag the removed cable"
+- "Resume the distributed job"
+hints:
+- order: 1
+  cost: 0
+  content: "The job fails in the collective, not on a GPU. Look at the network ports on both nodes."
+- order: 2
+  cost: 10
+  content: "Run ibstat in the server shell of b300-01 and b300-02 and compare State and Physical state for every mlx5 device."
+- order: 3
+  cost: 25
+  content: "One port on b300-02 stays in Polling: that is a physical problem on the cable or transceiver."
+- order: 4
+  cost: 40
+  content: "Use site_replace with part cable and the port name (ib0 to ib7) as the slot; a cable swap needs no drain or power-off."
+- order: 5
+  cost: 60
+  content: "Tag the old cable with site_tag_rma, then requeue j-701 with site_requeue."
+summary: "moe-train-16gpu (j-701) spans b300-01 and b300-02 and aborts with a network error in the collective. Each node has one InfiniBand port per GPU. Find the bad link, replace the cable without powering anything off and get the job running."
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- "Basic hardware troubleshooting concepts"
+tags:
+- "fix"
+- "hands-on"
+- "datacenter"
+- "gpu"
+- "simulation"
+- "hgx"
+- "b300"
+- "infiniband"
+- "network"
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- "Reading InfiniBand port state"
+- "Isolating a single bad rail"
+- "Resuming a distributed job from its checkpoint"
+environment:
+  nodes:
+  - role: primary
+    os: "FixitLab Physical Data Center (DCIM) environment"
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: "local offline lab environment"
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: "Two-Node B300 Training Fails: One InfiniBand Rail Is Down"
+  description: "moe-train-16gpu (j-701) spans b300-01 and b300-02 and aborts with a network error in the collective. Each node has one InfiniBand port per GPU. Find the bad link, replace the cable without powering anything off and get the job running."
+  background: "Two modelled Dell PowerEdge XE9780 (HGX B300 8-GPU) servers in racks A1 and A2 running one two-node training job over InfiniBand."
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: "Not every task is complete on the live lab state, or something healthy was disturbed."
+solution:
+  summary: "site_shell asset=b300-02 command=ibstat; site_replace asset=b300-02 part=cable slot=ib3; site_tag_rma asset=b300-02; site_requeue job=j-701."
+  files_changed: []
+  commands_run:
+  - "site_shell asset=b300-02 command=ibstat"
+  - "site_replace asset=b300-02 part=cable slot=ib3"
+  - "site_tag_rma asset=b300-02"
+  - "site_requeue job=j-701"
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: locate
+    command: "# task:locate"
+    next_on: task_check
+    title: "Find which port is down on which node"
+    instruction: "Run ibstat in the server shell of both nodes and compare State and Physical state per mlx5 device. Then check this task; the check reads the live lab state."
+    expected_output: "Find which port is down on which node"
+  - step: 2
+    task: replace
+    command: "# task:replace"
+    next_on: task_check
+    title: "Replace the cable of the failed port and tag the old one"
+    instruction: "Use replace part cable with the port name as the slot (for example ib3), then tag the removed part for RMA. Then check this task; the check reads the live lab state."
+    expected_output: "Replace the cable of the failed port and tag the old one"
+  - step: 3
+    task: resume
+    command: "# task:resume"
+    next_on: task_check
+    title: "Requeue j-701 and see it running across both nodes"
+    instruction: "Requeue the failed job once every link is up. Then check this task; the check reads the live lab state."
+    expected_output: "Requeue j-701 and see it running across both nodes"
+limitations:
+- "No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system."
+- "Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual."
+- "The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+solution_explanation: "Reference solution, in order:\n\n1. site_shell asset=b300-02 command=ibstat\n2. site_replace asset=b300-02 part=cable slot=ib3\n3. site_tag_rma asset=b300-02\n4. site_requeue job=j-701"

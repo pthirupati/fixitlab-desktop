@@ -214,11 +214,11 @@ def c_lspci(S, args, stdin, env):
         desc, count = M.sku_of(S["gpus"][0])["nvswitch"]
         rows += [(f"{0x20 + i:02x}:00.0", desc, None) for i in range(count)]
     if S.get("fleet"):
-        rows += [(g["bdf"].split(":", 1)[1], "Processing accelerators: AMD Instinct MI300X", None) for g in amd_node.present(S["fleet"])]
+        rows += [(g["bdf"].split(":", 1)[1], f"Processing accelerators: {amd_node.sku(S['fleet'])['name']}", None) for g in amd_node.present(S["fleet"])]
     if "s" in val:
         rows = [r for r in rows if r[0].lower() == val["s"].lower() or r[0].lower().startswith(val["s"].lower())]
     out = []
-    speed = {1: "2.5GT/s", 2: "5GT/s", 3: "8GT/s", 4: "16GT/s", 5: "32GT/s"}
+    speed = {1: "2.5GT/s", 2: "5GT/s", 3: "8GT/s", 4: "16GT/s", 5: "32GT/s", 6: "64GT/s"}
     for addr, desc, g in rows:
         out.append(f"{addr} {desc}")
         if "v" in fl and g is not None:

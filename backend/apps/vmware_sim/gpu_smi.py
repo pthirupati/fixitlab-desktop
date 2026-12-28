@@ -179,7 +179,7 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
     if has("ROW_REMAPPER") and M.row_remapping(g):
         rm = g.get("remap", {})
         o += ["    Remapped Rows", kv("Correctable Error", rm.get("cor", 0)), kv("Uncorrectable Error", rm.get("unc", 0)),
-              kv("Pending", "Yes" if rm.get("pending") else "No"), kv("Remapping Failure Occurred", "No")]
+              kv("Pending", "Yes" if rm.get("pending") else "No"), kv("Remapping Failure Occurred", "Yes" if rm.get("failed") else "No")]
     elif has("ROW_REMAPPER"):
         o += ["    Remapped Rows                         : N/A"]
     if has("TEMPERATURE"):
@@ -305,6 +305,26 @@ def query_apps(S: dict, gpus: list[dict], fields: str, fmt: str) -> R:
             rows.append([(f"{known[n][1](p, g)} {known[n][0]}" if known[n][0] and "nounits" not in opts else known[n][1](p, g)) for n in names])
     M.note(S, "smi-compute-apps")
     return ok(csv_out(S, hdr, rows, opts))
+
+
+REMAP_FIELDS = {
+    "gpu_bus_id": lambda g, rm: g["bus"], "gpu_uuid": lambda g, rm: g["uuid"],
+    "remapped_rows.correctable": lambda g, rm: rm.get("cor", 0), "remapped_rows.uncorrectable": lambda g, rm: rm.get("unc", 0),
+    "remapped_rows.pending": lambda g, rm: "Yes" if rm.get("pending") else "No", "remapped_rows.failure": lambda g, rm: "Yes" if rm.get("failed") else "No",
+}
+
+
+def query_remapped(S: dict, gpus: list[dict], fields: str, fmt: str) -> R:
+    names = [f.strip() for f in fields.split(",") if f.strip()]
+    if not fmt.startswith("csv"):
+        return fail("Option \"--format=csv\" is required.")
+    for n in names:
+        if n not in REMAP_FIELDS:
+            return fail(f"Field \"{n}\" is not a valid field to query.", 2)
+    rows = [[REMAP_FIELDS[n](g, g.get("remap", {})) if M.row_remapping(g) or n.startswith("gpu_") else "[N/A]" for n in names]
+            for g in gpus]
+    M.note(S, "smi-remapped-rows")
+    return ok(csv_out(S, names, rows, set(fmt.split(",")[1:])))
 
 
 def dmon(S: dict, gpus: list[dict], count: int) -> str:
@@ -628,6 +648,9 @@ def nvidia_smi(S, args, stdin, env):
     if lost:
         M.note(S, "smi-lost")
         return fail(f"Unable to determine the device handle for GPU{lost[0]['bus'][4:]}: Unknown Error", 255)
+    qm = next((a for a in args if a.startswith("--query-remapped-rows=")), None)
+    if qm:
+        return query_remapped(S, gpus, qm.split("=", 1)[1], fmt)
     if qg:
         return query_gpu(S, gpus, qg.split("=", 1)[1], fmt)
     if qa:

@@ -13,6 +13,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import ServiceImpactPanel, { ServiceImpactChip } from './ServiceImpactPanel'
 import SupportDeskPanel from './SupportDeskPanel'
 import GpuHallPanel from './GpuHallPanel'
+import GpuSitePanel from './GpuSitePanel'
 import DcAssetPanel from './DcAssetPanel'
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import {
@@ -759,7 +760,9 @@ export default function DatacenterSimulator({
       )}
       {gpuHall && gpuOpen && (
         <div className="fixed left-3 bottom-12 z-40 w-[min(760px,62vw)] max-h-[78vh] overflow-y-auto rounded-lg shadow-xl bg-white p-3" data-testid="dc-gpu-overlay">
-          <GpuHallPanel hall={gpuHall} busy={busy} call={gpuCall} onClose={() => setGpuOpen(false)} />
+          {gpuHall.kind === 'site'
+            ? <GpuSitePanel hall={gpuHall} busy={busy} call={gpuCall} onClose={() => setGpuOpen(false)} />
+            : <GpuHallPanel hall={gpuHall} busy={busy} call={gpuCall} onClose={() => setGpuOpen(false)} />}
         </div>
       )}
 

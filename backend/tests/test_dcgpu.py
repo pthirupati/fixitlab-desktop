@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase
 from apps.vmware_sim import dcgpu_engine as E
 from apps.vmware_sim import dcgpu_model as M
 from apps.vmware_sim.dcgpu_labs import LABS
+from tests.test_dcgpu_site import FIXES as SITE_FIXES
 
 FV, FH = M.FLEET["gpu_vbios"], M.FLEET["hmc"]
 
@@ -70,8 +71,9 @@ class LabsFailThenPass(TestCase):
         cache.clear()
 
     def test_eight_labs_and_every_lab_has_a_fix(self):
-        self.assertEqual(set(LABS.labs), set(FIXES))
-        self.assertEqual(len(LABS.labs), 8)
+        LABS._load()  # the platform and rack-scale labs are covered by test_dcgpu_site
+        self.assertEqual(set(LABS.labs) - set(SITE_FIXES), set(FIXES))
+        self.assertEqual(len(FIXES), 8)
 
     def test_untouched_fails_with_reason_and_last_task_not_done(self):
         for slug in FIXES:

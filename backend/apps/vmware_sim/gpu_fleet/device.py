@@ -37,7 +37,7 @@ def set_sku(S: dict, sku: str) -> None:
         if g["pl"] == NVIDIA[g["sku"]]["pl_def"]:
             g["pl"] = new["pl_def"]
         g["sku"] = sku
-        g["pcie"]["gen_max"] = {"Volta": 3, "Ampere": 4}.get(new["arch"], 5)
+        g["pcie"]["gen_max"] = {"Volta": 3, "Ampere": 4, "Blackwell Ultra": 6}.get(new["arch"], 5)
         g["links_up"] = new["nvlinks"]
         g.pop("links_down", None)
     fabric = bool(new["nvswitch"])

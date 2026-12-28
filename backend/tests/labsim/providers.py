@@ -164,6 +164,7 @@ def _engine_recipes():
     yield from table("tests.test_datacenter_labs_facility", "FIX", "datacenter",
                      lambda m, s, st: lambda sid: _helper(m, "_run")._run(sid, st))
     yield from table("tests.test_dcgpu", "FIXES", "datacenter", lambda m, s, st: lambda sid: m.play(sid, st))
+    yield from table("tests.test_dcgpu_site", "FIXES", "datacenter", lambda m, s, st: lambda sid: m.play(sid, st))
 
     def dc_support(sid, slug):
         m = _mod("tests.test_dc_support")

@@ -25,7 +25,7 @@ BUS_IDS = ["00000000:07:00.0", "00000000:0F:00.0", "00000000:47:00.0", "00000000
 # The A100 80GB table; per-card tables come from `mig_table(g)`.
 MIG_PROFILES = MIG_80GB
 # driver branch -> highest CUDA version the driver supports (what `nvidia-smi` prints as "CUDA Version")
-DRIVER_CUDA = [(560, "12.6"), (555, "12.5"), (550, "12.4"), (545, "12.3"), (535, "12.2"), (530, "12.1"), (525, "12.0"),
+DRIVER_CUDA = [(575, "12.9"), (570, "12.8"), (560, "12.6"), (555, "12.5"), (550, "12.4"), (545, "12.3"), (535, "12.2"), (530, "12.1"), (525, "12.0"),
                (520, "11.8"), (515, "11.7"), (510, "11.6"), (470, "11.4"), (450, "11.0")]
 
 XID_CATALOG = {  # NVIDIA XID catalog (docs.nvidia.com/deploy/xid-errors): number -> (official name, immediate action)
@@ -71,7 +71,7 @@ def new_gpu(seed: str, idx: int, sku: str) -> dict:
     return {"idx": idx, "sku": sku, "uuid": uuid_for(seed, idx), "bus": BUS_IDS[idx], "pm": True, "ecc": True,
             "ecc_c": {"vol_sbe": 0, "vol_dbe": 0, "agg_sbe": 0, "agg_dbe": 0},
             "retired": {"sbe": 0, "dbe": 0, "pending": False}, "mig_mode": "Disabled", "mig_pending": None, "gis": [],
-            "pl": s["pl_def"], "k": 0.085, "pcie": {"gen_max": {"Volta": 3, "Ampere": 4}.get(s["arch"], 5), "w_max": 16, "w_cur": 16},
+            "pl": s["pl_def"], "k": 0.085, "pcie": {"gen_max": {"Volta": 3, "Ampere": 4, "Blackwell Ultra": 6}.get(s["arch"], 5), "w_max": 16, "w_cur": 16},
             "links_up": s["nvlinks"], "off_bus": False, "gtt": None, "locked_clocks": None, "cm": "Default"}
 
 
