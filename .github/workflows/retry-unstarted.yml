@@ -1,0 +1,44 @@
+name: Retry jobs GitHub never started
+
+# Apple silicon runners are sometimes short, and a job is then cancelled before
+# any step runs. Re-run those. A run with any other kind of failure is left alone,
+# so a real test or build failure still shows as one.
+
+on:
+  workflow_run:
+    workflows: ["Test", "Release", "Full checks", "All labs"]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run if every unfinished job never got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled") | "\(.id) \(.steps | length)"')
+          if [ -z "$jobs" ]; then
+            echo "No failed or cancelled jobs."
+            exit 0
+          fi
+          while read -r id steps; do
+            messages=$(gh api "repos/$REPO/check-runs/$id/annotations" --jq '.[].message')
+            if [ "$steps" != "0" ] || ! grep -q "was not acquired by Runner" <<<"$messages"; then
+              echo "Job $id did not fail for lack of a runner. Not re-running."
+              exit 0
+            fi
+          done <<<"$jobs"
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
