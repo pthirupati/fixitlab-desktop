@@ -20,7 +20,8 @@ from apps.account_data.services import (
 from apps.accounts.models import Profile
 from apps.progress.models import LearningPathProgress, UserAchievement, UserScenarioProgress
 from apps.question_bank.models import Bookmark, Scenario, Technology
-from apps.tutorials.models import Tutorial, TutorialProgress
+from apps.tutorials.lessons import get_lesson
+from apps.tutorials.models import LessonStepProgress, Tutorial, TutorialProgress
 
 from .backup_history import BackupError, _rows, export_history, restore_history
 
@@ -58,6 +59,10 @@ def export_backup(user, app_version: str) -> dict:
             {"slug": p.tutorial.slug, "completed_sections": p.completed_sections,
              "last_section_order": p.last_section_order, "completed": p.completed}
             for p in TutorialProgress.objects.filter(user=user).select_related("tutorial")
+        ],
+        "lesson_steps": [
+            {"lesson": p.lesson_slug, "step": p.step_id}
+            for p in LessonStepProgress.objects.filter(user=user).order_by("lesson_slug", "step_id")
         ],
         "learning_paths": [
             {"technology": p.technology.slug, "completed_slugs": p.completed_slugs}
@@ -153,6 +158,14 @@ def restore_backup(user, data) -> dict:
         p.completed = p.completed or row.get("completed") is True
         p.save()
         counts["tutorials"] += 1
+
+    for row in _rows(data, "lesson_steps"):
+        lesson = get_lesson(str(row.get("lesson")))
+        step = str(row.get("step"))
+        if lesson is None or step not in {s.id for s in lesson.graded_steps}:
+            skipped += 1
+            continue
+        LessonStepProgress.objects.get_or_create(user=user, lesson_slug=lesson.slug, step_id=step)
 
     for row in _rows(data, "learning_paths"):
         technology = technologies.get(str(row.get("technology")))

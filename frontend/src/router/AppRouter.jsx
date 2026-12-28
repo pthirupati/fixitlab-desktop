@@ -33,6 +33,8 @@ const InterviewReport = lazyWithRetry(() => import('../pages/interviews/Intervie
 const VMwareSimulator = lazyWithRetry(() => import('../pages/vmware/VMwareSimulator'))
 const Tutorials = lazyWithRetry(() => import('../pages/tutorials/Tutorials'))
 const TutorialDetail = lazyWithRetry(() => import('../pages/tutorials/TutorialDetail'))
+const Lessons = lazyWithRetry(() => import('../pages/tutorials/Lessons'))
+const LessonPlayer = lazyWithRetry(() => import('../pages/tutorials/LessonPlayer'))
 const Certifications = lazyWithRetry(() => import('../pages/certifications/Certifications'))
 const CertificationDetail = lazyWithRetry(() => import('../pages/certifications/CertificationDetail'))
 const Playgrounds = lazyWithRetry(() => import('../pages/playgrounds/Playgrounds'))
@@ -111,6 +113,8 @@ export default function AppRouter() {
           <Route path="/cmdb" element={<CompanyCmdb />} />
           <Route path="/jira/:issueKey" element={<JiraTicketPage />} />
           <Route path="/tutorials" element={<Tutorials />} />
+          <Route path="/tutorials/learn" element={<Lessons />} />
+          <Route path="/tutorials/learn/:slug" element={<LessonPlayer />} />
           <Route path="/tutorials/:slug" element={<TutorialDetail />} />
           <Route path="/certifications" element={<Certifications />} />
           <Route path="/certifications/:slug" element={<CertificationDetail />} />
