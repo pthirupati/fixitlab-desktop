@@ -34,10 +34,19 @@ class LessonEnv:
         from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 
         self.lesson = lesson
-        self.engine = UnifiedSimulationEngine("", lesson.sim_type)
-        self.shell = self.engine.shell
         self.history: list[dict] = []     # {"cmd", "code"} of every command run on this machine
         self.transcript: list[dict] = []  # {"cmd", "output", "prompt"} for redrawing the terminal
+        self.node: dict | None = None     # GPU lessons run on the modelled GPU node instead of the Linux shell
+        if lesson.sim_type == "gpu":
+            from apps.vmware_sim import gpu_world
+
+            self.engine = self.shell = None
+            self.node = gpu_world.base_world(f"lesson-{lesson.slug}", hostname=lesson.hostname)
+            lesson.setup(self)
+            gpu_world.clean_trace(self.node)
+            return
+        self.engine = UnifiedSimulationEngine("", lesson.sim_type)
+        self.shell = self.engine.shell
         begin(self.state, f"lesson-{lesson.slug}", lesson.hostname)
         lesson.setup(self)
         lw_boot.snapshot_persistent(self.state)
@@ -47,10 +56,12 @@ class LessonEnv:
 
     @property
     def state(self):
-        return self.shell.state
+        return self.node if self.node is not None else self.shell.state
 
     @property
     def prompt(self) -> str:
+        if self.node is not None:
+            return f"root@{self.lesson.hostname}:~# "
         return _ANSI.sub("", str(self.shell.prompt))
 
     def run(self, command: str) -> tuple[str, int]:
@@ -65,6 +76,15 @@ class LessonEnv:
             output, code = _NO_EDITOR, 1
         elif words[0] in _POWER:
             output, code = _NO_POWER, 1
+        elif self.node is not None:
+            from apps.vmware_sim import gpu_shell
+
+            try:
+                result = gpu_shell.run_line(self.node, command)
+                output, code = str(result["out"]), result["exit"]
+            except Exception:  # noqa: BLE001 - the terminal answers with a message, never a server error
+                logger.warning("lesson command failed", exc_info=True)
+                output, code = "bash: the lesson terminal could not run that command", 1
         else:
             try:
                 output = str(self.shell.run(command))
