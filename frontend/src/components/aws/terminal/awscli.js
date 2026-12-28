@@ -199,7 +199,7 @@ const GENERIC_SERVICE_ALIASES = {
   athena: 'athena',
 }
 
-const GENERIC_COMMANDS = {
+export const GENERIC_COMMANDS = {
   lambda: { functions: { list: 'list-functions', describe: 'get-function', create: 'create-function', delete: 'delete-function', nameFlag: 'function-name', response: 'Functions' } },
   rds: { databases: { list: 'describe-db-instances', describe: 'describe-db-instances', create: 'create-db-instance', delete: 'delete-db-instance', action: 'reboot-db-instance', nameFlag: 'db-instance-identifier', response: 'DBInstances' } },
   dynamodb: { tables: { list: 'list-tables', describe: 'describe-table', create: 'create-table', delete: 'delete-table', nameFlag: 'table-name', response: 'Tables' } },
@@ -295,6 +295,98 @@ export function awsCli(argv, store, ctx = {}) {
   // Run the command, then apply --query / --output as a post-processing pass.
   const result = runCommand(service, command, rest, flags, region, store)
   return applyOutput(result, flags)
+}
+
+// Data-plane and record commands the console also offers. Returns null when the command is not one of them.
+function serviceCommand(service, command, rest, flags, region, store) {
+  const key = `${service} ${command}`
+  const rows = (svc, res) => store.genericResources?.[svc]?.[res] || []
+  const miss = (code, what) => `\nAn error occurred (${code}) when calling the ${pascalCommand(command)} operation: ${what}`
+  const need = (flag) => (flags[flag] && flags[flag] !== true ? null : `\naws: error: the following arguments are required: --${flag}`)
+  const find = (svc, res, wanted) => {
+    const tail = String(wanted).split('/').pop().split(':').pop()
+    return rows(svc, res).find((r) => r.name === wanted || r.id === wanted || r.name === tail || r.id === tail)
+  }
+  const failed = (r) => (r && r.ok === false ? `\n${r.error?.str || r.error}` : null)
+  let row = null
+  const load = (svc, res, flag, code, label) => {
+    const missing = need(flag)
+    if (missing) return missing
+    row = find(svc, res, String(flags[flag]))
+    return row ? null : miss(code, `The ${label} '${flags[flag]}' does not exist`)
+  }
+  let bad
+
+  if (key === 'route53 list-resource-record-sets' || key === 'route53 change-resource-record-sets') {
+    if ((bad = load('route53', 'hosted-zones', 'hosted-zone-id', 'NoSuchHostedZone', 'hosted zone'))) return bad
+    if (command === 'list-resource-record-sets') {
+      return j({ ResourceRecordSets: (row.recordSets || []).map((r) => ({ Name: `${r.name}.${row.name}.`, Type: r.type, TTL: r.ttl, ResourceRecords: [{ Value: r.value }] })) })
+    }
+    let changes
+    try {
+      changes = JSON.parse(String(flags['change-batch'])).Changes
+      if (!Array.isArray(changes) || changes.some((c) => !c.ResourceRecordSet?.Name || !c.ResourceRecordSet?.Type || !['CREATE', 'UPSERT', 'DELETE'].includes(c.Action))) throw new Error('bad')
+    } catch {
+      return "\nError parsing parameter '--change-batch': expected {\"Changes\":[{\"Action\",\"ResourceRecordSet\"}]}"
+    }
+    for (const change of changes) {
+      const record = change.ResourceRecordSet
+      const res = change.Action === 'DELETE'
+        ? store.deleteRoute53Record(row.id, record.Name, record.Type)
+        : store.upsertRoute53Record(row.id, { name: record.Name, type: record.Type, ttl: record.TTL, value: record.ResourceRecords?.[0]?.Value })
+      if ((bad = failed(res))) return bad
+    }
+    return j({ ChangeInfo: { Id: `/change/${row.id}`, Status: 'INSYNC' } })
+  }
+  if (key === 'sns publish') {
+    if ((bad = load('sns', 'topics', 'topic-arn', 'NotFound', 'topic') || need('message'))) return bad
+    return failed(store.publishSnsTopic(row.id, String(flags.message))) || j({ MessageId: `${row.id}-${(row.published || 0) + 1}` })
+  }
+  if (['sqs send-message', 'sqs receive-message', 'sqs purge-queue'].includes(key)) {
+    if ((bad = load('sqs', 'queues', 'queue-url', 'AWS.SimpleQueueService.NonExistentQueue', 'queue'))) return bad
+    if (command === 'purge-queue') return failed(store.purgeSqsQueue(row.id)) || ''
+    if (command === 'send-message') {
+      if ((bad = need('message-body'))) return bad
+      return failed(store.sendSqsMessage(row.id, String(flags['message-body']))) || j({ MessageId: `${row.id}-${(row.messages || 0) + 1}` })
+    }
+    const got = store.receiveSqsMessage(row.id)
+    return failed(got) || j({ Messages: got.count ? [{ MessageId: `${row.id}-${row.messages}`, Body: got.body }] : [] })
+  }
+  if (key === 'secretsmanager get-secret-value' || key === 'secretsmanager rotate-secret') {
+    if ((bad = load('secretsmanager', 'secrets', 'secret-id', 'ResourceNotFoundException', 'secret'))) return bad
+    const denied = iamDeny(store, `secretsmanager:${pascalCommand(command)}`, undefined, command)
+    if (denied) return denied
+    const res = command === 'rotate-secret' ? store.rotateSecret(row.id) : store.getSecretValue(row.id)
+    return failed(res) || j(command === 'rotate-secret' ? { Name: row.name } : { Name: row.name, SecretString: res.value })
+  }
+  if (key === 'ecs update-service') {
+    if ((bad = load('ecs', 'services', 'service', 'ServiceNotFoundException', 'service') || need('desired-count'))) return bad
+    const count = Number(flags['desired-count'])
+    if (!Number.isInteger(count) || count < 0) return miss('InvalidParameterException', 'desiredCount must be a non-negative integer')
+    return failed(store.scaleEcsService(row.id, count)) || j({ service: { serviceName: row.name, desiredCount: count } })
+  }
+  if (key === 'ec2 create-volume') {
+    if ((bad = need('availability-zone'))) return bad
+    const denied = iamDeny(store, 'ec2:CreateVolume', undefined, 'CreateVolume', { unauthorized: true })
+    if (denied) return denied
+    const vol = store.createVolume({ size: Number(flags.size) || 8, type: flags['volume-type'] || 'gp3', az: String(flags['availability-zone']), encrypted: !!flags.encrypted })
+    return j({ VolumeId: vol.id, Size: vol.size, VolumeType: vol.type, AvailabilityZone: vol.az, State: vol.state, Encrypted: vol.encrypted })
+  }
+  const removals = {
+    'ec2 delete-volume': ['volume-id', 'volumes', 'id', 'deleteVolume', 'InvalidVolume.NotFound'],
+    'ec2 delete-snapshot': ['snapshot-id', 'snapshots', 'id', 'deleteSnapshot', 'InvalidSnapshot.NotFound'],
+    'ec2 delete-key-pair': ['key-name', 'keyPairs', 'name', 'deleteKeyPair', 'InvalidKeyPair.NotFound'],
+    'cloudwatch delete-alarms': ['alarm-names', 'cwAlarms', 'name', 'deleteCwAlarm', 'ResourceNotFound'],
+  }
+  if (removals[key]) {
+    const [flag, collection, field, action, code] = removals[key]
+    if ((bad = need(flag))) return bad
+    if (!(store[collection] || []).some((r) => r[field] === String(flags[flag]))) return miss(code, `'${flags[flag]}' does not exist`)
+    const denied = iamDeny(store, `${service}:${pascalCommand(command)}`, undefined, command)
+    if (denied) return denied
+    return failed(store[action](String(flags[flag]))) || ''
+  }
+  return null
 }
 
 function runCommand(service, command, rest, flags, region, store) {
@@ -1006,9 +1098,6 @@ function runCommand(service, command, rest, flags, region, store) {
       const stream = `${new Date().toISOString().slice(0, 10)}/[$LATEST]abc123`
       return makeEvents(gname.split('/').pop()).map((e) => `${iso(e.timestamp)} ${stream} ${e.message}`).join('\n')
     }
-    if (command === 'create-log-group' || command === 'delete-log-group' || command === 'put-retention-policy') {
-      return ''
-    }
     return `\nAn error occurred (InvalidAction) when calling the ${command} operation: aws logs ${command} is not supported in this lab environment.`
   }
 
@@ -1077,6 +1166,9 @@ function runCommand(service, command, rest, flags, region, store) {
       return j({})
     }
   }
+
+  const extra = serviceCommand(service, command, rest, flags, region, store)
+  if (extra !== null) return extra
 
   // --- RDS start/stop-db-instance (not part of the single-action generic spec) ---
   if (service === 'rds' && (command === 'start-db-instance' || command === 'stop-db-instance')) {
@@ -1199,7 +1291,8 @@ function runCommand(service, command, rest, flags, region, store) {
         if (name && !found) return `\nAn error occurred (ResourceNotFoundException) when calling the ${command} operation: ${serviceCfg.title} resource '${name}' not found`
         const row = found || rows[0]
         if (!row) return `\nAn error occurred (ResourceNotFoundException) when calling the ${command} operation: ${serviceCfg.title} resource not found`
-        store.updateGenericResource?.(serviceKey, resourceKey, row.id, { lastRun: new Date().toISOString(), status: row.status || 'Active' })
+        // reboot-db-instance is the only generic action; it walks rebooting -> available like the console button.
+        store.rebootDb?.(row.id)
         // Native API shape for rds actions (reboot/start/stop-db-instance all
         // return { DBInstance: {...} }) — never leak the raw store row.
         if (serviceKey === 'rds') return j({ DBInstance: rdsToApi(row, region) })
