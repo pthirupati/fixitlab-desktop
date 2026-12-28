@@ -12,7 +12,7 @@ from django.core.cache import cache
 
 from .terraform_v2_facades import apply_v2_action, ensure_v2
 
-SESSION_TTL = 7200
+SESSION_TTL = 86400  # a lab can be extended: its cloud must outlive the longest sitting
 
 DEFAULT_FILES = {
     "main.tf": """terraform {
@@ -183,6 +183,8 @@ def _save(session_id: str, entry: dict) -> None:
 
 def clear_session(session_id: str) -> None:
     """Remove Terraform/AWS CLI lab state when the parent lab session terminates."""
+    from . import terraform_mirror
+    terraform_mirror.clear(str(session_id))
     cache.delete(_session_key(str(session_id)))
 
 
@@ -548,7 +550,8 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     slug = entry.get("scenario_slug") or scenario_slug
     out_state = copy.deepcopy(entry["state"])
     if out_state.get("graded"):
-        from . import terraform_graded, terraform_labs
+        from . import terraform_graded, terraform_labs, terraform_mirror
+        terraform_mirror.safe_sync(str(session_id), entry["state"], slug)
         out_state["view"] = terraform_graded.view(entry["state"])
         out_state["lab"] = terraform_labs.LABS.lab_block(entry["state"], out_state.get("lab_slug") or slug)
         out_state.pop("tfw", None)   # the modelled cloud and state hold secrets and answers; the learner gets `view`
@@ -1779,6 +1782,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         graded_res = terraform_graded.handle_action(state, action, payload)
         if graded_res is not None:
             _save(session_id, entry)
+            if action in terraform_graded.COMMAND_ACTIONS:
+                from . import terraform_mirror
+                terraform_mirror.safe_sync(str(session_id), state, state.get("lab_slug") or slug)
+                if graded_res.get("rc") == 0 and "Apply complete!" in str(graded_res.get("output")):
+                    graded_res["output"] += terraform_mirror.apply_footer(state)
             if action == "save_files" and graded_res.get("ok"):
                 _sync_files_to_sim_shell(session_id, state.get("files") or {})
             return graded_res

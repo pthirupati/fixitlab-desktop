@@ -35,6 +35,8 @@ const { api } = vi.hoisted(() => {
 })
 vi.mock('../../api/gpu', () => ({ gpuApi: api, default: api }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }, Toaster: () => null }))
+// CodeMirror does not take fireEvent.change, so a textarea stands in for it.
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea value={value} onChange={(e) => onChange(e.target.value)} /> }))
 vi.mock('../lab/LabChromeBar', () => ({ default: () => null }))
 
 import GpuConsole from './GpuConsole'
@@ -81,7 +83,7 @@ describe('GPU node console', () => {
   it('saves a node file through the engine', async () => {
     await open()
     fireEvent.click(screen.getByText('Files'))
-    const ed = await screen.findByTestId('gpu-file-editor')
+    const ed = (await screen.findByTestId('gpu-file-editor')).querySelector('textarea')
     fireEvent.change(ed, { target: { value: '#!/bin/bash\necho hi\n' } })
     fireEvent.click(screen.getByTestId('gpu-file-save'))
     await waitFor(() => expect(api.writeFile).toHaveBeenCalledWith('s1', '/opt/jobs/finetune.sh', '#!/bin/bash\necho hi\n'))

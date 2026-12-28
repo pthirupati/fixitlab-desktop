@@ -194,6 +194,8 @@ class RHELShell:
         """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
         self._depth = getattr(self, "_depth", 0) + 1
         try:
+            if self._depth == 1:
+                self.state.sync_hypervisor()
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
@@ -1430,6 +1432,10 @@ class RHELShell:
         if "/sys/class/scsi_host/" in target and target.endswith("/scan"):
             self.state.reveal_hidden_disks()
             self.state.reveal_bridge_nic()
+            return ""
+        # Writing to a device's own rescan node picks up a disk grown in the hypervisor.
+        if target.startswith("/sys/") and target.endswith("/device/rescan"):
+            self.state.reveal_hidden_disks()
             return ""
         # A PCI rescan likewise surfaces a hot-added NIC for cross-tech scenarios.
         if "/sys/bus/pci/rescan" in target:
@@ -5319,6 +5325,10 @@ class RHELShell:
             for part in self.state.block_devices.values():
                 if part.parent == disk.name and part.dev_type == "part":
                     lines.append(f"{part.name:<12} 2048 104857566 104855519 {part.size:>5} 83 Linux")
+        from .block_view import plain_disks
+        for disk, parts in plain_disks(self.state):
+            lines.append(f"Disk {disk['name']}: {disk['size']}")
+            lines.extend(f"{p['name']:<12} 2048 104857566 104855519 {p['size']:>5} 83 Linux" for p in parts)
         return "\n".join(lines) if lines else self.state.lvm.format_fdisk()
 
     def _create_partition(self, disk: str):
@@ -5448,23 +5458,8 @@ class RHELShell:
         return "\n".join(lines)
 
     def _cmd_lsblk(self, p: list[str]) -> str:
-        lines = ["NAME            MAJ:MIN RM  SIZE RO TYPE MOUNTPOINT"]
-        disks = [d for d in self.state.block_devices.values() if d.dev_type == "disk" and d.present]
-        for disk in sorted(disks, key=lambda d: d.name):
-            short = disk.name.replace("/dev/", "")
-            lines.append(f"{short:<15} 8:0    0 {disk.size:>5}  0 disk")
-            children = [c for c in self.state.block_devices.values()
-                        if c.parent == disk.name and c.present]
-            for part in sorted(children, key=lambda d: d.name):
-                pshort = part.name.replace("/dev/", "")
-                mp = part.mountpoint or ""
-                lines.append(f"`-{pshort:<13} 8:1    0 {part.size:>5}  0 {part.dev_type:<4} {mp}")
-                # LVs carved from this partition.
-                for lv in self.state.block_devices.values():
-                    if lv.dev_type == "lvm" and lv.parent in (part.name, "rhel") and lv.name.startswith("/dev/mapper"):
-                        lvshort = lv.name.replace("/dev/mapper/", "")
-                        lines.append(f"  `-{lvshort:<11} 253:0  0 {lv.size:>5}  0 lvm  {lv.mountpoint or ''}")
-        return "\n".join(lines)
+        from .block_view import lsblk
+        return lsblk(self.state, p[1:])
 
     def _cmd_mkswap(self, p: list[str]) -> str:
         device = next((a for a in p[1:] if not a.startswith("-")), None)
@@ -5779,7 +5774,7 @@ class RHELShell:
                                 s.get("hostname"),
                                 s.get("primary_ip"),
                                 s.get("fqdn"),
-                            ) or (resolved_ip and resolved_ip == s.get("primary_ip")):
+                            ) or host in (s.get("ips") or []) or (resolved_ip and resolved_ip == s.get("primary_ip")):
                                 if s.get("power") == "off":
                                     return f"ssh: connect to host {host} port 22: Connection refused"
                                 # §X3 — AMI without baked SSH keys / cloud-init: instance is
@@ -6945,7 +6940,14 @@ class RHELShell:
         except Exception:
             pass
 
+    def _change_block(self, action: str) -> str | None:
+        """Refusal text when this lab is under change control and ``action`` has no approved change."""
+        from apps.itsm.change import blocked
+        return blocked(getattr(self.state, "session_id", None), action)
+
     def _cmd_reboot(self, p: list[str]) -> str:
+        if refusal := self._change_block("reboot"):
+            return refusal
         # Restart the uptime clock. The unified engine resets boot_time again in
         # _reboot_from_shell after running the boot sequence; doing it here too
         # keeps the bare-shell (no-engine) path correct and is idempotent.
@@ -6956,6 +6958,8 @@ class RHELShell:
     def _cmd_shutdown(self, p: list[str]) -> str:
         # `shutdown -r` reboots; anything else (incl. bare `shutdown`, `-h`, `-P`)
         # powers the guest off. Both propagate to the VMware VM power state.
+        if refusal := self._change_block("reboot" if "-r" in p else "poweroff"):
+            return refusal
         if "-r" in p:
             self.state.boot_time = time.time()
             self.state._host_powered_off = False
@@ -6975,6 +6979,8 @@ class RHELShell:
         return "System shutdown simulated. The system is going down NOW!"
 
     def _cmd_poweroff(self, p: list[str]) -> str:
+        if refusal := self._change_block("poweroff"):
+            return refusal
         self.state._host_powered_off = True
         self._notify_guest_power("poweroff")
         try:

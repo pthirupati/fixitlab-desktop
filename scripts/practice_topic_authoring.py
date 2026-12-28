@@ -101,6 +101,18 @@ def topic_of(slug: str, tech: str) -> tuple[str, str]:
     return "service", slug
 
 
+# Parts that are about one database, whatever dialect their spec declares. A lab of the other database must not use them.
+ONE_DATABASE = {
+    "postgresql": ("pg-", "pgx-", "topic:vac-", "topic:wal-", "topic:hba-", "topic:ext-preload"),
+    "mysql": ("my-", "mysql-", "topic:innodb-", "topic:cs-4byte", "topic:repl-purge", "database-pitr-restore"),
+}
+
+
+def wrong_database(part: str, tech: str) -> bool:
+    other = {"mysql": "postgresql", "postgresql": "mysql"}.get(tech)
+    return bool(other) and part.startswith(ONE_DATABASE[other])
+
+
 def on_topic(part: str, kind: str, topic: str, sc: dict) -> bool:
     if part.startswith(PREFIX):
         fam = T.FAMILIES[part[len(PREFIX):].split("@")[0]]
@@ -222,11 +234,13 @@ def candidates(slug: str, kind: str, topic: str, tech: str, sc: dict, used: set,
     if kind == "generic":
         fams = [f for f, m in T.FAMILIES.items() if not f.startswith("svc-") and (tech == "ai-ml") == (m["kind"] == "py")]
         old = [s for s in EXISTING if s in sc and sc[s]["_tech"] == tech]
-        pairs = [(a, b) for a in old for b in fams]
+        pairs = [(a, b) for a in old for b in fams if not (wrong_database(a, tech) or wrong_database(PREFIX + b, tech))]
     else:
         fams = [f for f, m in T.FAMILIES.items() if topic in m["topics"]]
         old = [s for s, ts in EXISTING.items() if s in sc and topic in ts.split()]
         pool = old + fams
+        pool = [x for x in pool if not wrong_database(x if x in sc else PREFIX + x, tech)]
+        fams = [f for f in fams if f in pool]
         pairs = [(a, b) for i, a in enumerate(pool) for b in pool[i + 1:]] or [(a,) for a in fams]   # one family: one ticket
 
     def key(p):
@@ -249,7 +263,7 @@ def select(mine: list, table: dict, sc: dict, refs: dict, check, report: bool = 
         old = table[slug]["parts"]
         was = any(on_topic(p, kind, topic, sc) for p in old)
         before += was
-        if kind == "generic" and was and not any(p.startswith(PREFIX) for p in old):
+        if kind == "generic" and was and not any(p.startswith(PREFIX) or wrong_database(p, tech) for p in old):
             kept.append(slug)                      # already grades a fault of its technology
             after += 1
             continue

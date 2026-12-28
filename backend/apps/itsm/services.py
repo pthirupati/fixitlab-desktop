@@ -11,6 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import bot
+from . import change
 from . import constants as C
 from .engine import default_team_for_action, run_team_action
 from .models import ItsmTicket, ItsmWorkNote
@@ -125,6 +126,16 @@ def ensure_scenario_ticket(user, scenario, session=None) -> tuple[ItsmTicket, bo
         if session and existing.session_id != session.id:
             existing.session = session
             existing.save(update_fields=["session", "updated_at"])
+        if session and change.required_actions(scenario):
+            # Under change control each run works the incident again, so it must be open again.
+            if existing.is_closed:
+                existing.state = C.STATE_NEW
+                existing.resolved_at = existing.closed_at = None
+                existing.close_code = ""
+                existing.save(update_fields=["state", "resolved_at", "closed_at", "close_code", "updated_at"])
+                add_note(existing, "Reopened for a new lab run.", kind=ItsmWorkNote.KIND_STATE)
+            change.cancel_stale(existing)
+            change.publish_gate(existing)
         return existing, False
 
     ticket = open_ticket(
@@ -137,6 +148,7 @@ def ensure_scenario_ticket(user, scenario, session=None) -> tuple[ItsmTicket, bo
         priority=cfg["priority"],
         assignment_group=cfg["assignment_group"],
     )
+    change.publish_gate(ticket)
     return ticket, True
 
 
@@ -162,6 +174,8 @@ def transition_ticket(ticket: ItsmTicket, new_state: str, *, user=None, close_co
     """Move a ticket to a new state, enforcing the allowed-transition matrix."""
     if new_state == ticket.state:
         return ticket
+    if ticket.ticket_type == C.TYPE_CHANGE and ticket.parent_id:
+        raise ValueError(f"{ticket.number} is a change request: use its CAB steps, not a state change.")
     allowed = C.ALLOWED_TRANSITIONS.get(ticket.state, [])
     if new_state not in allowed:
         raise ValueError(
@@ -293,7 +307,7 @@ def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
     via the vmware_bridge so it becomes visible in the lab after a rescan.
     Idempotent: re-fulfilling an already-resolved sub-ticket is a no-op.
     """
-    if sub.state in C.TERMINAL_STATES or sub.state == C.STATE_RESOLVED:
+    if sub.state in C.TERMINAL_STATES or sub.state == C.STATE_RESOLVED or sub.ticket_type == C.TYPE_CHANGE:
         return sub
 
     session_id = str(sub.session_id) if sub.session_id else ""

@@ -51,6 +51,14 @@ def _cross_tech_config(scenario_slug: str | None) -> dict | None:
         return None
 
 
+def _terminal_linked(state: dict, scenario_slug: str | None, vm: dict) -> bool:
+    """Is `vm` the machine behind this session's lab terminal? A session with a mirrored Lab Server has exactly one
+    such VM; other sessions (cross-technology tickets) keep treating any VM's new hardware as the terminal's."""
+    if _cross_tech_config(scenario_slug) or vm.get("lab_primary"):
+        return True
+    return not any(v.get("lab_primary") for v in state.get("vms", []))
+
+
 def _k8s_node_for_vm(cfg: dict | None, vm: dict) -> str | None:
     """The k8s node name a VMware VM represents in a cross-tech k8s lab, or None.
 
@@ -2017,6 +2025,9 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             disk["resize_pending"] = True
             vm["guest_disk_resize_pending"] = True
         events.append(_event(f"Grew {disk.get('scsi_id', '')} on {vm['name']} to {new_size} GB", "info", vm["name"]))
+        if _terminal_linked(state, entry.get("scenario_slug"), vm):
+            from apps.labs.provisioner.simulation.vmware_bridge import record_resized_disk
+            record_resized_disk(str(session_id), disk.get("id", ""), new_size)
         tasks.insert(0, _task("Extend Virtual Disk", vm["name"]))
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Disk {disk.get('scsi_id', '')} grown to {new_size} GB"}
@@ -2257,6 +2268,9 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if not changed:
             return {"ok": False, "error": "No changes specified"}
         events.append(_event(f"VM {vm['name']} configuration updated: {', '.join(changed)}", "info", vm["name"]))
+        if vm.get("lab_primary") and ("CPU" in changed or "Memory" in changed):
+            from apps.labs.provisioner.simulation.vmware_bridge import record_hardware
+            record_hardware(str(session_id), vm["cpu"], vm["memory_mb"])
         tasks.insert(0, _task("Edit Virtual Machine Settings", vm["name"]))
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"{vm['name']} updated: {', '.join(changed)}"}
@@ -2341,15 +2355,17 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         # rescan/reboot. Gating only on scenario_slug left Linux terminals
         # blind when the VMware session was created without a slug.
         bridge_msg = ""
-        if vm.get("power") == "poweredOn":
+        powered_on = vm.get("power") == "poweredOn"
+        if (powered_on or vm.get("lab_primary")) and _terminal_linked(state, entry.get("scenario_slug"), vm):
             from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
             cfg = _cross_tech_config(entry.get("scenario_slug"))
-            requires_reboot = bool(cfg.get("requires_reboot")) if cfg else False
+            # A disk added while the Lab Server is off is there when it next boots.
+            requires_reboot = not powered_on or bool(cfg and cfg.get("requires_reboot"))
             dev = record_pending_disk(
-                str(session_id), add_gb, requires_reboot=requires_reboot,
+                str(session_id), add_gb, requires_reboot=requires_reboot, disk_id=disk_id,
             )
             reveal = "reboot the guest" if requires_reboot else "rescan the SCSI bus in the terminal"
-            if not cfg and isinstance(next_unit, int) and 0 < next_unit < 25:
+            if not cfg and not vm.get("lab_primary") and isinstance(next_unit, int) and 0 < next_unit < 25:
                 # VMware-only lab: the console names the disk by its SCSI unit (0:1 -> /dev/sdb), not the Linux-lab counter.
                 dev = f"/dev/sd{chr(97 + next_unit)}"
             bridge_msg = f" The guest will not see {dev} until you {reveal}."
@@ -2382,9 +2398,14 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if ds:
             ds["free_gb"] = min(ds["capacity_gb"], ds["free_gb"] + freed)
         events.append(_event(f"Removed disk {disk.get('scsi_id', '')} ({freed} GB) from {vm['name']}", "info", vm["name"]))
+        gone = ""
+        if _terminal_linked(state, entry.get("scenario_slug"), vm):
+            from apps.labs.provisioner.simulation.vmware_bridge import record_removed_disk
+            dev = record_removed_disk(str(session_id), disk.get("id", ""))
+            gone = f" The guest no longer has {dev}." if dev else ""
         tasks.insert(0, _task("Remove Hard Disk", vm["name"]))
         _save_session(str(session_id), entry)
-        return {"ok": True, "message": f"Removed {freed} GB disk from {vm['name']}"}
+        return {"ok": True, "message": f"Removed {freed} GB disk from {vm['name']}.{gone}"}
 
     if action in ("add_nic", "add_network_adapter"):
         vm = _find_vm(state, payload.get("vm_id"), payload.get("vm_name"))
@@ -2429,9 +2450,9 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         # Always bridge hot-added NICs for powered-on guests (same as disks).
         # Cross-tech labs previously required scenario_slug == nic-add action,
         # which silently no-op'd when the VMware session lacked that slug.
-        if vm.get("power") == "poweredOn" and idx > 1:
+        if vm.get("power") == "poweredOn" and idx > 1 and _terminal_linked(state, entry.get("scenario_slug"), vm):
             from apps.labs.provisioner.simulation.vmware_bridge import record_pending_nic
-            record_pending_nic(str(session_id))
+            record_pending_nic(str(session_id), nic_id=nic_id)
             nic_msg = " The guest sees the new link after a SCSI/PCI rescan or `ip a` in the lab terminal."
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Added network adapter (MAC {mac}) to {vm['name']}.{nic_msg}"}
@@ -2451,6 +2472,9 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         # Keep the VM's primary network_id consistent with the remaining first NIC.
         vm["network_id"] = vm["nics"][0].get("network_id", vm.get("network_id"))
         events.append(_event(f"Removed {nic.get('label', 'network adapter')} from {vm['name']}", "info", vm["name"]))
+        if _terminal_linked(state, entry.get("scenario_slug"), vm):
+            from apps.labs.provisioner.simulation.vmware_bridge import record_removed_nic
+            record_removed_nic(str(session_id), nic_id)
         tasks.insert(0, _task("Remove Network Adapter", vm["name"]))
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Removed network adapter from {vm['name']}"}

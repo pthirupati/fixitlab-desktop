@@ -17,7 +17,8 @@ from . import cicd_repo as repo
 from . import graded_labs
 
 LABS = graded_labs.LabSet("cicd", families=("cicd_labs_ci", "cicd_labs_ci_more", "cicd_labs_ci_ops", "cicd_labs_gitops", "cicd_labs_gitops_more", "cicd_labs_w2_ci", "cicd_labs_w2_ci2",
-                                                  "cicd_labs_w2_helm", "cicd_labs_w2_gitops", "cicd_labs_w2_gitops2"))
+                                                  "cicd_labs_w2_helm", "cicd_labs_w2_gitops", "cicd_labs_w2_gitops2",
+                                                  "cicd_labs_fixitlab"))
 
 LIMITATIONS = [
     "A training model, not real systems: the workflow runner understands a subset of GitHub Actions (checkout, setup-node, cache, docker login/build-push, AWS OIDC, kube context) and a handful of shell commands; anything else fails with an explicit message.",

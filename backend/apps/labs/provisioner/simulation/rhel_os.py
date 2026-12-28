@@ -925,6 +925,7 @@ class RHELOSState:
         rescan and only appear once `after_reboot` is True (Scenario B)."""
         revealed = []
         self.disk_rescanned = True
+        self.sync_hypervisor()
         for name, dev in list(self.hidden_block_devices.items()):
             if getattr(dev, "needs_reboot", False) and not after_reboot:
                 continue
@@ -933,7 +934,79 @@ class RHELOSState:
             del self.hidden_block_devices[name]
             revealed.append(name)
         revealed.extend(self._reveal_bridge_disks(after_reboot=after_reboot))
+        self.sync_hypervisor(rescan=True)
         return revealed
+
+    def sync_hypervisor(self, rescan: bool = False) -> None:
+        """Apply what changed on this server's virtual machine in vCenter: a removed disk or NIC and new CPU / RAM
+        show at once, a grown disk after a rescan (as on real hardware)."""
+        if not self.session_id:
+            return
+        from .vmware_bridge import hypervisor_events
+        events = hypervisor_events(self.session_id)
+        if not events:
+            return
+        seen = getattr(self, "_hv_seq", 0)
+        for event in events:
+            op = event.get("op")
+            if op == "resize_disk":
+                if rescan:
+                    self._resize_disk(event["dev"], event["size_gb"])
+                continue
+            if event.get("seq", 0) <= seen:
+                continue
+            if op == "remove_disk":
+                self._drop_disk(event["dev"])
+            elif op == "remove_nic":
+                extra = sorted(n for n in self.network_ifs if n.startswith("eth") and n != "eth0")
+                if extra:
+                    self.network_ifs.pop(extra[-1], None)
+            elif op == "hardware" and self.hostname != "ssh-client":  # the jump box is another machine
+                self.cpu_count, self.mem_mb = event["cpu"], event["memory_mb"]
+                self._write_file("/proc/cpuinfo", self._proc_cpuinfo(), mode="444")
+                self._write_file("/proc/meminfo", self._proc_meminfo(), mode="444")
+        self._hv_seq = max(e.get("seq", 0) for e in events)
+
+    def _drop_disk(self, dev: str) -> None:
+        from .block_view import split_partition
+
+        def on_disk(name) -> bool:
+            return split_partition(str(name or ""))[0] == dev
+
+        for table in (self.block_devices, self.hidden_block_devices):
+            for name, device in list(table.items()):
+                if name == dev or device.parent == dev:
+                    del table[name]
+        world = self.__dict__.get("lx") or {}
+        for name in [n for n in (world.get("blk") or {}) if on_disk(n)]:
+            del world["blk"][name]
+        for mp in [m for m, e in (world.get("fs") or {}).items() if on_disk(e.get("dev"))]:
+            del world["fs"][mp]
+        for mp in [m for m, e in self.mounts.items() if on_disk(e.get("device"))]:
+            del self.mounts[mp]
+        lvm = world.get("lvm") or {}
+        if not (lvm.get("pvs") or {}).get(dev, {}).get("vg"):
+            (lvm.get("disks") or {}).pop(dev, None)
+            (lvm.get("pvs") or {}).pop(dev, None)
+
+    def _resize_disk(self, dev: str, size_gb: int) -> None:
+        device = self.block_devices.get(dev)
+        if device:
+            device.size = f"{size_gb}G"
+        world = self.__dict__.get("lx") or {}
+        if dev in (world.get("blk") or {}):
+            world["blk"][dev]["size_kb"] = size_gb * 1024 * 1024
+        if dev in (world.get("lvm", {}).get("disks") or {}):
+            world["lvm"]["disks"][dev] = size_gb * 1024 ** 3
+
+    def _register_world_disk(self, dev: str, size_gb: int) -> None:
+        """Make a hot-added disk usable by the Linux world's own mkfs / mount / pvcreate models."""
+        world = self.__dict__.get("lx") or {}
+        if world.get("fs"):
+            world.setdefault("blk", {})[dev] = {"fstype": "", "size_kb": size_gb * 1024 * 1024, "uuid": "",
+                                                "label": "", "files": {}}
+        if (world.get("lvm") or {}).get("disks"):
+            world["lvm"]["disks"][dev] = size_gb * 1024 ** 3
 
     def _reveal_bridge_disks(self, after_reboot: bool = False) -> list[str]:
         """Pull disks hot-added in the VMware simulator for this lab session."""
@@ -951,6 +1024,7 @@ class RHELOSState:
             # operator must pvcreate/vgextend/lvextend to actually use it.
             self.block_devices[dev] = SimBlockDevice(dev, size, "disk", present=True)
             self.hidden_block_devices.pop(dev, None)
+            self._register_world_disk(dev, int(disk.get("size_gb", 50)))
             revealed.append(dev)
         revealed.extend(self._reveal_aws_bridge_volumes())
         revealed.extend(self._reveal_vendor_bridges())

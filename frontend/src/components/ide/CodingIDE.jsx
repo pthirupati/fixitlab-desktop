@@ -14,6 +14,8 @@ import VsCodeWorkbench, { VscEditorTab, VscPanelTab, VscActivityButton } from '.
 import '../../styles/vscode-workbench.css'
 import { runPython, runPythonTests } from '../../utils/ide/pyodideRunner'
 import { runJavaScript, runJavaScriptTests } from '../../utils/ide/jsRunner'
+import { composePageSource } from '../../utils/ide/composePageSource'
+import { bundlePythonProject, isPythonProject } from '../../utils/ide/projectBundle'
 import { hasHtmlPreview, editorLanguageForPath, listHtmlPaths, preferredHtmlPath, resolvePreviewRef } from '../../utils/ide/composeHtmlPreview'
 import {
   parentDirs, fileBasename, stubContentForPath, newFileHint,
@@ -211,6 +213,9 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // Right panel: 'instructions' | 'mentor' | 'preview'
   const [rightTab, setRightTab] = useState('instructions')
   const [previewKey, setPreviewKey] = useState(0)
+  // The page the preview shows stays put while a CSS or JS file is being edited.
+  const [previewHtml, setPreviewHtml] = useState('')
+  useEffect(() => { if (/\.html?$/i.test(activePath)) setPreviewHtml(activePath) }, [activePath])
   const [mentor, setMentor] = useState(null)
   const [mentorLoading, setMentorLoading] = useState(false)
   // Latest run/grade context the mentor analyzes.
@@ -367,6 +372,13 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // eslint-disable-next-line react-hooks/exhaustive-deps -- load once per session
   }, [sessionId])
 
+  const pendingDraftRef = useRef(null)
+  useEffect(() => {
+    const flush = () => { if (pendingDraftRef.current) saveDraft(sessionId, pendingDraftRef.current) }
+    window.addEventListener('pagehide', flush)
+    return () => { window.removeEventListener('pagehide', flush); flush() }
+  }, [sessionId])
+
   // ── Autosave editable files to localStorage + server (debounced) ──
   useEffect(() => {
     if (!hydratedRef.current || loading || !dirtyRef.current) return
@@ -375,7 +387,9 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
       if (!readonlyPaths.has(p)) editable[p] = files[p]
     })
     if (Object.keys(editable).length === 0) return
+    pendingDraftRef.current = editable
     const id = setTimeout(() => {
+      pendingDraftRef.current = null
       if (saveDraft(sessionId, editable)) {
         setSavedAt(Date.now())
         setDirtyPaths(new Set())
@@ -421,11 +435,19 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // exist — duplicate `const`/`function` across files became SyntaxErrors, and
   // harness files polluted the learner's Run output. Server Check already sends
   // structured `files` + `entrypoint` and is unaffected.
+  const isProject = (language || '').toLowerCase() === 'python' && isPythonProject(files)
   const composedSource = useCallback(() => {
+    if (isProject) return bundlePythonProject(files, entrypoint)
     if (entrypoint && files[entrypoint] !== undefined) return files[entrypoint]
     const paths = Object.keys(files)
     return paths.length ? files[paths[0]] : ''
-  }, [files, entrypoint])
+  }, [files, entrypoint, isProject])
+
+  // What the learner is editing: a multi-file project's bundle carries a loader they never wrote.
+  const learnerSource = useCallback(
+    () => (isProject ? files[activePath] ?? '' : composedSource()),
+    [isProject, files, activePath, composedSource],
+  )
 
   const handleEditorChange = useCallback((text) => {
     if (!activePath) return
@@ -440,7 +462,8 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   const isJs = ['javascript', 'js', 'node', 'nodejs'].includes((language || '').toLowerCase())
   const isPython = (language || '').toLowerCase() === 'python'
   const isSql = (language || '').toLowerCase() === 'sql'
-  const canRunInBrowser = isJs || isPython
+  const isPage = ['html', 'htm', 'css'].includes((language || '').toLowerCase())
+  const canRunInBrowser = isJs || isPython || isPage
   const sqlDialect = isSql ? (spec?.dialect || 'sqlite') : 'sqlite'
   const sqlInfo = dialectInfo(sqlDialect)
 
@@ -506,6 +529,18 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
         stderr = res.ok ? '' : (res.error || (res.statements || []).filter((x) => x.error).map((x) => `#${x.n}: ${x.error}`).join('\n'))
         setOutput(stdout)
         if (stderr) { setLogsText(stderr) }
+      } else if (isPage) {
+        // The browser renders the page; visible tests read the same PAGE_* strings the server grades.
+        setRightTab('preview')
+        setPreviewKey((k) => k + 1)
+        const tests = spec?.visible_tests || []
+        const res = tests.length ? await runJavaScriptTests(composePageSource(files, entrypoint), tests, { timeoutMs: 8000 }) : null
+        if (!mountedRef.current) return
+        const lines = (res?.results || []).map((r) => `${r.passed ? 'PASS' : 'FAIL'}  ${r.name}${r.message ? ` - ${r.message}` : ''}`)
+        stdout = ['Preview updated.', ...lines, 'Check Solution grades the lab on the server.'].join('\n')
+        stderr = res?.error || ''
+        setOutput(stdout)
+        if (stderr) { setLogsText(stderr); setBottomTab('logs') }
       } else {
         stdout = `Running ${LANG_LABEL[language] || language} in the browser is not supported.\nUse "Check Solution" — the server will run and grade your code.`
         setOutput(stdout)
@@ -519,12 +554,12 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     } finally {
       if (mountedRef.current) { setRunning(false); setPyLoading(false) }
       lastCtx.current = { output: stdout, error: stderr, tests: lastCtx.current.tests }
-      const lineCount = composedSource().split('\n').length
+      const lineCount = learnerSource().split('\n').length
       setDebugText(tsLine(
         `Run · lang=${language} · file=${entrypoint} · lines=${lineCount} · stdout=${stdout.length}b · stderr=${stderr.length}b`
       ))
     }
-  }, [running, checking, composedSource, isPython, isJs, isSql, language, entrypoint, files, sessionId, appendTerminal])
+  }, [running, checking, composedSource, learnerSource, isPython, isJs, isPage, isSql, spec, language, entrypoint, files, sessionId, appendTerminal])
 
   // ── Run visible tests in-browser for fast feedback (no completion here) ──
   const runVisibleTests = useCallback(async () => {
@@ -541,8 +576,9 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     if (isJs) {
       return runJavaScriptTests(source, tests, { timeoutMs: 8000 })
     }
+    if (isPage) return runJavaScriptTests(composePageSource(files, entrypoint), tests, { timeoutMs: 8000 })
     return null
-  }, [spec, composedSource, isPython, isJs])
+  }, [spec, composedSource, isPython, isJs, isPage, files, entrypoint])
 
   // ── Check Solution: authoritative backend grade (visible + HIDDEN tests) ──
   const handleCheck = useCallback(async () => {
@@ -636,7 +672,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
       const ctx = lastCtx.current
       const data = await labApi.codeMentor(sessionId, {
         language,
-        code: composedSource(),
+        code: learnerSource(),
         output: ctx.output,
         error: ctx.error,
         test_results: ctx.tests,
@@ -664,7 +700,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     } finally {
       if (mountedRef.current) setMentorLoading(false)
     }
-  }, [sessionId, language, composedSource])
+  }, [sessionId, language, learnerSource])
 
   const handleUnlockReference = useCallback(() => askMentor('all', { unlock: true }), [askMentor])
 
@@ -674,7 +710,10 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     Object.keys(files).forEach((p) => {
       if (!readonlyPaths.has(p)) editable[p] = files[p]
     })
+    const live = editorRef.current?.getValue?.()
+    if (typeof live === 'string' && activePath in editable) editable[activePath] = live
     if (saveDraft(sessionId, editable)) {
+      pendingDraftRef.current = null
       setSavedAt(Date.now())
       setDirtyPaths(new Set())
       dirtyRef.current = false
@@ -686,7 +725,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     } else {
       toast.error('Could not save (storage unavailable)')
     }
-  }, [files, readonlyPaths, sessionId, appendTerminal])
+  }, [files, readonlyPaths, sessionId, appendTerminal, activePath])
 
   // ── Explorer: folders, files, tabs ──
   const toggleDir = useCallback((path) => {
@@ -704,12 +743,12 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   }, [])
 
   const navigatePreviewHtml = useCallback((href) => {
-    const from = /\.html?$/i.test(activePath || '') ? activePath : ''
+    const from = /\.html?$/i.test(activePath || '') ? activePath : previewHtml
     const resolved = resolvePreviewRef(files, href, from)
     if (!resolved || files[resolved] === undefined) return
     openFile(resolved)
     setRightTab('preview')
-  }, [activePath, files, openFile])
+  }, [activePath, previewHtml, files, openFile])
 
   const closeTab = useCallback((path, e) => {
     e?.stopPropagation?.()
@@ -877,6 +916,10 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
       setSpec(s)
       applySpecFiles(s, { mergeDraft: false, announce: false })
       clearDraft(sessionId)
+      pendingDraftRef.current = null
+      serverDraftRef.current = null
+      const starters = Object.fromEntries((s.files || []).filter((f) => f?.path && !f.readonly).map((f) => [f.path, f.content || '']))
+      labApi.saveIdeDraft(sessionId, starters).catch(() => {})
       appendTerminal('reloaded starter files from server')
       toast.success('Starter files reloaded')
     } catch (err) {
@@ -1407,7 +1450,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
           <HtmlPreviewPane
             key={previewKey}
             files={files}
-            htmlPath={/\.html?$/i.test(activePath || '') ? activePath : undefined}
+            htmlPath={/\.html?$/i.test(activePath || '') ? activePath : (files[previewHtml] !== undefined ? previewHtml : undefined)}
             onRefresh={() => setPreviewKey((k) => k + 1)}
             onLog={handlePreviewLog}
             onNavigate={navigatePreviewHtml}

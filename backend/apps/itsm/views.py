@@ -19,6 +19,8 @@ from apps.billing.subscription_utils import (
 from apps.labs.models import LabSession
 from apps.question_bank.models import Scenario
 
+from . import change as change_control
+from . import company
 from . import constants as C
 from .models import ItsmTicket
 from .serializers import meta_payload, serialize_note, serialize_ticket
@@ -279,3 +281,49 @@ class ItsmAskBotView(APIView):
             },
             status=201,
         )
+
+
+class ItsmChangeView(APIView):
+    """POST /api/itsm/tickets/<incident_id>/changes/ — raise (or resubmit) a change; the CAB answers at once."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        parent = _get_user_ticket(request.user, ticket_id)
+        if not parent:
+            return Response({"error": "Ticket not found"}, status=404)
+        try:
+            change_control.submit(parent, request.data, user=request.user)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        parent.refresh_from_db()
+        return Response(serialize_ticket(parent, include_notes=True, include_children=True), status=201)
+
+
+class ItsmChangeStepView(APIView):
+    """POST /api/itsm/changes/<change_id>/ {"op": "start"|"complete"|"cancel", "notes": "..."}"""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        ticket = _get_user_ticket(request.user, ticket_id)
+        if not ticket:
+            return Response({"error": "Ticket not found"}, status=404)
+        try:
+            change_control.advance(
+                ticket, str(request.data.get("op") or ""), user=request.user, notes=str(request.data.get("notes") or ""),
+            )
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        parent = ticket.parent
+        parent.refresh_from_db()
+        return Response(serialize_ticket(parent, include_notes=True, include_children=True))
+
+
+class ItsmCompanyView(APIView):
+    """GET /api/itsm/company/ — the company inventory with this user's running labs laid over it (read-only)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(company.snapshot(request.user))

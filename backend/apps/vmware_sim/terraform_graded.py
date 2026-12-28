@@ -23,6 +23,7 @@ BUTTON_COMMANDS = {
     "terraform_apply": "terraform apply -auto-approve",
     "terraform_destroy": "terraform destroy -auto-approve",
 }
+COMMAND_ACTIONS = ("terraform_cli", "aws_cli", *BUTTON_COMMANDS)
 MAX_FILES = 60
 MAX_FILE_BYTES = 200_000
 
@@ -122,6 +123,7 @@ def view(state: dict) -> dict:
     tfw = state.get("tfw")
     if not tfw:
         return {}
+    from . import terraform_mirror
     st = current_state_obj(state)
     backend = current_backend(state)
     outs = {k: ({"sensitive": True, "value": None} if v.get("sensitive") else {"sensitive": False, "value": v.get("value")})
@@ -132,6 +134,7 @@ def view(state: dict) -> dict:
         "serial": st.get("serial", 0),
         "resources": [{"address": a, "type": e["type"], "id": e.get("id"), "tainted": bool(e.get("tainted"))} for a, e in sorted(st["resources"].items())],
         "outputs": outs,
+        "console_links": terraform_mirror.console_links(state),
         "locks": [{"key": k, "id": v["ID"], "who": v["Who"], "operation": v["Operation"], "created": v["Created"]}
                   for k, v in (tfw.get("locks") or {}).items() if not v.get("mine")],
         "runbook": runbook_text(state),

@@ -124,6 +124,59 @@ def resolve_runtime(spec: dict | None, language_override: str | None = None) -> 
     return AUTHORING_TO_RUNTIME.get(lang, lang)
 
 
+# Puts a multi-file Python project behind `import`: the sources travel inside the one program the sandbox runs, so no
+# file is written and the same composition works in the container, the subprocess and the WebAssembly back ends.
+# Non-Python files are readable through the `projectfiles` module. Mirrored by frontend/src/utils/ide/projectBundle.js.
+_PY_PROJECT_LOADER = '''import sys as _sys, types as _types
+import importlib.abc as _abc, importlib.util as _util
+def _install_project(sources, data):
+    modules = {}
+    for path, source in sources.items():
+        parts = path[:-3].split("/")
+        package = parts[-1] == "__init__"
+        parts = parts[:-1] if package else parts
+        for depth in range(1, len(parts)):
+            modules.setdefault(".".join(parts[:depth]), ("", "", True))
+        modules[".".join(parts)] = (path, source, package)
+    tops = {name.split(".")[0] for name in modules}
+    for name in [n for n in _sys.modules if n.split(".")[0] in tops]:
+        del _sys.modules[name]
+
+    class _ProjectFinder(_abc.MetaPathFinder, _abc.Loader):
+        def find_spec(self, name, path=None, target=None):
+            if name in modules:
+                return _util.spec_from_loader(name, self, is_package=modules[name][2])
+            return None
+
+        def create_module(self, spec):
+            return None
+
+        def exec_module(self, module):
+            path, source, _ = modules[module.__name__]
+            exec(compile(source, path or module.__name__, "exec"), module.__dict__)
+
+    _sys.meta_path[:] = [f for f in _sys.meta_path if type(f).__name__ != "_ProjectFinder"]
+    _sys.meta_path.insert(0, _ProjectFinder())
+    files = _types.ModuleType("projectfiles")
+    files.FILES = dict(data)
+    files.read = lambda path: files.FILES[path]
+    files.paths = lambda prefix="": sorted(p for p in files.FILES if p.startswith(prefix))
+    _sys.modules["projectfiles"] = files
+'''
+
+
+def _is_python_project(files: dict) -> bool:
+    """A package folder (`name/__init__.py`) marks a project whose files import each other."""
+    return any(str(path).endswith("/__init__.py") for path in files)
+
+
+def _compose_python_project(files: dict, entrypoint: str) -> str:
+    text = {str(p): c for p, c in files.items() if isinstance(c, str)}
+    sources = {p: c for p, c in text.items() if p.endswith(".py") and p != entrypoint}
+    data = {p: c for p, c in text.items() if not p.endswith(".py")}
+    return f"{_PY_PROJECT_LOADER}_install_project({sources!r}, {data!r})\n\n{text.get(entrypoint, '')}"
+
+
 def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
     """Build gradeable source from a multi-file map.
 
@@ -132,6 +185,8 @@ def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
     """
     if not isinstance(files, dict) or not files:
         return ""
+    if _is_python_project(files):
+        return _compose_python_project(files, entrypoint)
     parts: list[str] = []
     html_parts: list[str] = []
     css_parts: list[str] = []

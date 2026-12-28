@@ -29,8 +29,12 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
 
   useEffect(() => { alive.current = true; refresh(); return () => { alive.current = false } }, [refresh])
 
-  const ready = !!st && st.running && !!model && st.models.some((m) => m === model || m === `${model}:latest`)
-  useEffect(() => { if (ready) onReady?.(model) }, [ready, model, onReady])
+  const listed = (st?.models || []).find((m) => m === model || m === `${model}:latest`)
+  // The same weights under another tag count as installed; that tag is then the name to use.
+  const installedAs = listed || st?.installed_as?.[model]
+  const readyName = listed ? model : installedAs
+  const ready = !!st && st.running && !!installedAs
+  useEffect(() => { if (ready) onReady?.(readyName) }, [ready, readyName, onReady])
 
   const run = async (name, start) => {
     setError(''); setBusy(name); setJob(null)
@@ -52,7 +56,11 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
       <div className="flex flex-wrap gap-2">
         <Pill ok={st.installed}>{st.installed ? 'Ollama installed' : 'Ollama not installed'}</Pill>
         <Pill ok={st.running}>{st.running ? 'Running' : 'Not running'}</Pill>
-        {model && <Pill ok={ready}>{ready ? `${model} ready` : `${model} not downloaded`}</Pill>}
+        {model && (
+          <Pill ok={ready}>
+            {ready ? `${model} ready` : installedAs ? `${model} downloaded` : `${model} not downloaded`}
+          </Pill>
+        )}
       </div>
 
       {!st.installed && (
@@ -71,7 +79,7 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
           {busy === 'start' ? 'Starting…' : 'Start Ollama'}
         </button>
       )}
-      {st.running && model && !ready && (
+      {st.running && model && !installedAs && (
         <button className="btn-primary text-sm" disabled={!!busy} onClick={() => run('pull', () => desktopApi.ollamaPull(model))}>
           Download {model}
         </button>

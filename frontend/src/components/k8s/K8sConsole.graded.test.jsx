@@ -41,6 +41,8 @@ vi.mock('../../api/k8s', () => ({
 }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../lab/LabChromeBar', () => ({ default: () => <div data-testid="chrome" /> }))
+// CodeMirror does not take fireEvent.change, so a textarea stands in for it.
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea data-testid="editor-text" value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
 import { k8sApi } from '../../api/k8s'
 import K8sConsole from './K8sConsole'
@@ -115,5 +117,29 @@ describe('K8sConsole in a graded lab', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Drain/ }))
     expect(await screen.findByText('--ignore-daemonsets')).toBeTruthy()
     expect(screen.getByText('--delete-emptydir-data')).toBeTruthy()
+  })
+
+  it('has a code editor over the cluster manifest files', async () => {
+    k8sApi.saveManifest.mockResolvedValue({ ok: true })
+    k8sApi.applyManifest.mockResolvedValue({ ok: true, output: 'pod/web created' })
+    await signIn()
+    fireEvent.click(await screen.findByText('Code editor'))
+    fireEvent.change(screen.getByLabelText('New file name'), { target: { value: 'web.yaml' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    fireEvent.change(await screen.findByTestId('editor-text'), { target: { value: 'kind: Pod\n' } })
+    fireEvent.click(screen.getByTestId('k8s-code-file-apply'))
+    await waitFor(() => expect(k8sApi.applyManifest).toHaveBeenCalledWith('s1', 'kind: Pod\n', 'shop'))
+    expect(k8sApi.saveManifest).toHaveBeenCalledWith('s1', 'web.yaml', 'kind: Pod\n')
+  })
+
+  it('never shows the docked terminal and the lab terminal together', async () => {
+    const onHide = vi.fn()
+    render(<K8sConsole sessionId="s2" scenario={{ slug: 'k8s-crashloop-bad-command', title: 'api crash' }} embedded simTerminalOpen onHideLabTerminal={onHide} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Use lab credentials/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Sign In/ }))
+    await screen.findByTestId('k8s-dock-terminal')
+    expect(screen.queryByTestId('k8s-terminal')).toBeNull()
+    fireEvent.click(screen.getByTestId('k8s-dock-terminal'))
+    expect(onHide).toHaveBeenCalled()
   })
 })

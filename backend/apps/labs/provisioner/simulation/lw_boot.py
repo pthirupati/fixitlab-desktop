@@ -294,10 +294,11 @@ def _runtime_resets(state, shell) -> None:
 # --------------------------------------------------------------------------- the reboot
 def reboot(shell) -> dict:
     """Perform the reboot on a graded lab world.  Returns {"emergency": bool, "problems": [...], "units": [...]}."""
-    from . import lw_sys
+    from . import lw_sys, lw_vuln
     state = shell.state
     b = boot(state)
     now = time.time()
+    lw_vuln.on_reboot(state)  # a patched kernel starts running now
     b["history"][-1]["end"] = now
     b["n"] += 1
     b["id"] = _boot_id(state, b["n"])

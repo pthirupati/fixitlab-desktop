@@ -7,12 +7,19 @@ export const itsmApi = {
   // catalog used to render dropdowns.
   getMeta: () => api.get('/itsm/meta/', { silentError: true }),
 
+  // The company inventory, with the user's running labs laid over it.
+  getCompany: () => api.get('/itsm/company/', { silentError: true }),
+
   // The parent ticket for a scenario. POST ensures it exists (opens it on first
   // call) and binds it to the running lab session.
   getScenarioTicket: (scenarioId, params = {}) =>
     api.get(`/itsm/scenario/${scenarioId}/`, { params, silentError: true }),
   ensureScenarioTicket: (scenarioId, sessionId) =>
     api.post(`/itsm/scenario/${scenarioId}/`, { session_id: sessionId }),
+
+  // Change control: raise (or resubmit) a change on an incident, then start / complete / cancel it.
+  submitChange: (ticketId, payload) => api.post(`/itsm/tickets/${ticketId}/changes/`, payload),
+  changeStep: (changeId, op, notes = '') => api.post(`/itsm/changes/${changeId}/`, { op, notes }),
 
   getTicket: (ticketId) => api.get(`/itsm/tickets/${ticketId}/`),
   transition: (ticketId, state, extra = {}) =>

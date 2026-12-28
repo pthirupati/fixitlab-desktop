@@ -190,7 +190,7 @@ export default function DockerConsole({
   const termCmd = (line) => { setNav('terminal'); runCli(line) }
   const saveFile = async (path, content) => {
     const res = await run(() => dockerApi.writeFile(sessionId, path, content), `Saved ${path}`)
-    return !!res && res.ok !== false
+    return res || false
   }
 
   const chromeProps = {
@@ -266,7 +266,12 @@ export default function DockerConsole({
       return <div className="mt-2" style={{ height: '62vh' }}><DockerTerminal lines={termLines} onRun={runCli} busy={false} /></div>
     }
     if (graded && nav === 'files') {
-      return <div className="mt-2" style={{ minHeight: '62vh' }}><DockerFiles files={files} onSave={saveFile} busy={busy} /></div>
+      return (
+        <div className="mt-2">
+          <DockerFiles files={files} onSave={saveFile} busy={busy} draftKey={`docker:${sessionId}`}
+            terminal={<DockerTerminal lines={termLines} onRun={runCli} busy={false} />} />
+        </div>
+      )
     }
     const v2 = graded ? null : renderDockerV2Page({ nav, daemon, sessionId, busy, run })
     if (v2) return v2

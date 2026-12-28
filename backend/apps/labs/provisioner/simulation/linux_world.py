@@ -9,7 +9,7 @@ from __future__ import annotations
 import shlex
 from typing import Callable
 
-from . import lw_fs, lw_host, lw_misc, lw_mount, lw_net, lw_rhel2, lw_pkg, lw_rhel, lw_script, lw_sec, lw_sys, lw_text
+from . import lw_fs, lw_host, lw_misc, lw_mount, lw_net, lw_rhel2, lw_pkg, lw_rhel, lw_script, lw_sec, lw_sys, lw_text, lw_vuln
 from .lw_core import CmdOut, active, fail, lx, ok
 
 COMPOUND = {"for", "while", "until", "if", "then", "elif", "else", "fi", "do", "done", "case", "esac", "select", "function"}
@@ -96,6 +96,7 @@ HANDLERS: dict[str, Callable] = {
     "lvcreate": lw_rhel2.cmd_lvcreate, "lvremove": lw_rhel2.cmd_lvremove, "logger": _chain(lw_rhel2.cmd_logger, lw_misc.cmd_logger),
     "mount": lw_mount.cmd_mount, "umount": lw_mount.cmd_umount, "findmnt": lw_mount.cmd_findmnt, "blkid": lw_mount.cmd_blkid,
     **{k: v for k, v in lw_host.HANDLERS.items() if k not in ("dd", "mkswap")}, "dd": lw_host.cmd_dd, "mkswap": _chain(lw_rhel2.cmd_mkswap_lv, lw_host.cmd_mkswap),
+    "needs-restarting": lw_vuln.cmd_needs_restarting,
     ":": _noop, "echo": lw_text.cmd_echo, "printf": lw_text.cmd_printf,
 }
 

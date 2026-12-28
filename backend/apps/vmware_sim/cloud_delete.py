@@ -1,0 +1,99 @@
+"""Delete actions for the Azure portal and GCP console sandboxes.
+
+One action, `delete_resource` {kind, name, parent?}. Refusals mirror the real cloud (a resource in use cannot be deleted).
+Graded labs refuse it: their graders read this state, and removing a resource must not become a way to pass.
+"""
+from __future__ import annotations
+
+GRADED_REFUSAL = "Deleting this resource is locked in a graded lab."
+
+
+def _no(error: str) -> dict:
+    return {"ok": False, "error": error}
+
+
+def _find(rows: list | None, name: str) -> dict | None:
+    return next((r for r in rows or [] if r.get("name") == name), None)
+
+
+def _drop(state: dict, key: str, row: dict) -> None:
+    state[key] = [r for r in state.get(key) or [] if r is not row]
+
+
+_AZURE = {"resource_group": "resource_groups", "vnet": "vnets", "nsg": "nsgs", "storage_account": "storage_accounts",
+          "public_ip": "public_ips", "load_balancer": "load_balancers", "key_vault": "key_vaults", "snapshot": "snapshots"}
+
+
+def azure(state: dict, payload: dict) -> dict:
+    if state.get("graded"):
+        return _no(GRADED_REFUSAL)
+    kind, name = str(payload.get("kind") or ""), str(payload.get("name") or "")
+    vms = state.get("vms") or []
+    if kind == "subnet":
+        vnet = _find(state.get("vnets"), str(payload.get("parent") or ""))
+        subnet = _find((vnet or {}).get("subnets"), name)
+        if not subnet:
+            return _no("Subnet not found")
+        if any(v.get("vnet") == vnet["name"] and v.get("subnet") == name for v in vms):
+            return _no(f"InUseSubnetCannotBeDeleted: subnet '{name}' is in use by a virtual machine")
+        _drop(vnet, "subnets", subnet)
+        return {"ok": True, "message": f"Subnet '{name}' deleted"}
+    key = _AZURE.get(kind)
+    row = _find(state.get(key), name) if key else None
+    if not row:
+        return _no("Resource not found")
+    if kind == "resource_group":
+        if len(state.get(key) or []) == 1:
+            return _no("The lab subscription needs at least one resource group")
+        for coll, rows in list(state.items()):
+            if isinstance(rows, list):
+                state[coll] = [r for r in rows if not (isinstance(r, dict) and r.get("resource_group") == name)]
+    elif kind == "vnet" and any(v.get("vnet") == name for v in vms):
+        return _no(f"InUseSubnetCannotBeDeleted: virtual network '{name}' is in use by a virtual machine")
+    elif kind == "nsg":
+        subnets = [s for v in state.get("vnets") or [] for s in v.get("subnets") or []]
+        if any(v.get("nsg") == name for v in vms) or any(s.get("nsg") == name for s in subnets):
+            return _no(f"InUseNetworkSecurityGroupCannotBeDeleted: '{name}' is associated with a subnet or VM")
+    elif kind == "public_ip":
+        owner = row.get("attached_to")
+        if owner and (_find(vms, owner) or _find(state.get("load_balancers"), owner)):
+            return _no(f"PublicIPAddressCannotBeDeleted: '{name}' is associated with '{owner}'")
+    elif kind == "load_balancer":
+        for pip in state.get("public_ips") or []:
+            if pip.get("attached_to") == name:
+                pip["attached_to"] = None
+    _drop(state, key, row)
+    return {"ok": True, "message": f"{kind.replace('_', ' ').capitalize()} '{name}' deleted"}
+
+
+_GCP = {"disk": "disks", "snapshot": "snapshots", "network": "networks", "image": "images",
+        "instance_template": "instance_templates", "mig": "migs", "forwarding_rule": "forwarding_rules"}
+
+
+def gcp(state: dict, payload: dict) -> dict:
+    if state.get("graded"):
+        return _no(GRADED_REFUSAL)
+    kind, name = str(payload.get("kind") or ""), str(payload.get("name") or "")
+    instances = state.get("instances") or []
+    if kind == "subnet":
+        net = _find(state.get("networks"), str(payload.get("parent") or ""))
+        subnet = _find((net or {}).get("subnets"), name)
+        if not subnet:
+            return _no("Subnet not found")
+        if any(i.get("network") == net["name"] and i.get("subnet") == name for i in instances):
+            return _no(f"The subnetwork resource '{name}' is already being used by an instance")
+        _drop(net, "subnets", subnet)
+        return {"ok": True, "message": f"Subnet '{name}' deleted"}
+    key = _GCP.get(kind)
+    row = _find(state.get(key), name) if key else None
+    if not row:
+        return _no("Resource not found")
+    if kind == "disk" and row.get("attached_to"):
+        return _no(f"The disk resource '{name}' is already being used by '{row['attached_to']}'")
+    if kind == "network" and (any(i.get("network") == name for i in instances)
+                              or any(f.get("network") == name for f in state.get("firewall_rules") or [])):
+        return _no(f"The network resource '{name}' is already being used by an instance or firewall rule")
+    if kind == "instance_template" and any(m.get("instance_template") == name for m in state.get("migs") or []):
+        return _no(f"The instance_template resource '{name}' is already being used by a managed instance group")
+    _drop(state, key, row)
+    return {"ok": True, "message": f"{kind.replace('_', ' ').capitalize()} '{name}' deleted"}

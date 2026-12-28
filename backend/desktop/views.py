@@ -8,7 +8,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import backup, config_store, diagnostics, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
+from . import backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
@@ -78,7 +78,7 @@ class DesktopProbeView(_LoopbackOnly):
 # Keys the UI may change. Internal bookkeeping (installed packs, catalog version)
 # is written only by the updater/seeder, never through this endpoint.
 USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
-                           "telemetry", "update_channel"})
+                           "telemetry", "update_channel", "offer_model_removal"})
 
 
 class DesktopSetupView(_LoopbackOnly):
@@ -132,6 +132,20 @@ class OllamaPullView(_LoopbackOnly):
         if not model or len(model) > 100 or any(c in model for c in " \t\r\n/\\;&|`$"):
             return Response({"error": "Invalid model name"}, status=status.HTTP_400_BAD_REQUEST)
         return _job_response(jobs.start("ollama-pull", ollama.pull_model, model))
+
+
+class DownloadsView(_LoopbackOnly):
+    """GET: what this app downloaded for interviews. POST {"ids": [...]}: remove some of it."""
+
+    def get(self, request):
+        return Response({"items": downloads.items(), "ask": config_store.load()["offer_model_removal"]})
+
+    def post(self, request):
+        ids = request.data.get("ids") if isinstance(request.data, dict) else None
+        if not (isinstance(ids, list) and 0 < len(ids) <= 50
+                and all(isinstance(i, str) and len(i) <= 120 for i in ids)):
+            return Response({"error": "ids must be a list of downloads"}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(downloads.remove(ids))
 
 
 class JobView(_LoopbackOnly):

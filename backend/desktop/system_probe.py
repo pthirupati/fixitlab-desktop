@@ -65,7 +65,9 @@ def _docker() -> dict:
 
 def _ollama() -> dict:
     url = getattr(settings, "OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-    info = {"installed": bool(shutil.which("ollama")), "running": False, "models": []}
+    from .ollama import find_binary  # here: ollama imports this module
+
+    info = {"installed": bool(find_binary()), "running": False, "models": []}
     try:
         with urllib.request.urlopen(f"{url}/api/tags", timeout=1.5) as resp:  # noqa: S310 (loopback)
             data = json.loads(resp.read().decode())

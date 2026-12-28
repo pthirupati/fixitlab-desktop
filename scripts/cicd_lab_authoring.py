@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.test_settings")
 
 TECH = {"cicd_specs": ("devops", "devops-ci-pipeline-bad-image-tag"), "cicd_specs_gitops": ("gitops", "gitops-flux-source-timeout"),
-        "cicd_specs_w2": ("devops", "devops-ci-pipeline-bad-image-tag"), "cicd_specs_gitops_w2": ("gitops", "gitops-flux-source-timeout")}
+        "cicd_specs_w2": ("devops", "devops-ci-pipeline-bad-image-tag"),
+        "cicd_specs_fixitlab": ("devops", "devops-ci-pipeline-bad-image-tag"), "cicd_specs_fixitlab_gitops": ("gitops", "gitops-flux-source-timeout"), "cicd_specs_gitops_w2": ("gitops", "gitops-flux-source-timeout")}
 
 STUB = """#!/usr/bin/env bash
 # Graded CI/CD / GitOps lab: validation runs in-process through apps.vmware_sim.cicd_engine (validate_cicd_lab ->

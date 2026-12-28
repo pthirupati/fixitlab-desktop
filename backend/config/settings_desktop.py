@@ -260,7 +260,8 @@ DESKTOP_DEV_ORIGINS = () if getattr(sys, "frozen", False) else tuple(
 # view-level throttle_classes keep resolving their rates.
 REST_FRAMEWORK = {**REST_FRAMEWORK}
 REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
-    scope: "100000/minute" for scope in REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {})
+    # interview_stt is not listed in the base settings, so it would keep its 180/hour class default.
+    scope: "100000/minute" for scope in [*REST_FRAMEWORK.get("DEFAULT_THROTTLE_RATES", {}), "interview_stt"]
 }
 # A body that is not a JSON object is a 400 on every endpoint, not a 500.
 

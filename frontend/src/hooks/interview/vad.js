@@ -66,6 +66,7 @@ export const TURN_DEFAULTS = Object.freeze({
   maxPieceMs: 9000,     // send a piece even without a pause (noise, or speech the level missed)
   emptyPieceMs: 6000,   // this much audio with no words after an answer ends the turn
   maxQuietMs: 6500,     // do not wait longer than this for the recogniser
+  emptyPiecesEnd: 2,    // this many long pieces without words in a row end the turn, however loud it is
   clearVoiceDb: 18,     // a voice less than this above the noise is checked by the recogniser
 })
 
@@ -92,6 +93,7 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
   let pieceStart = start
   let pending = 0
   let noWords = false
+  let emptyRun = 0          // long pieces in a row with no words, after an answer
   let peak = -100           // loudest speech so far, to judge how far above the noise it is
   let confirming = false    // the closing check on a voice barely above the noise
   let forced = false        // a piece was cut while they were still talking, so a word may be split
@@ -104,9 +106,11 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
     return count && count < BRIEF_ANSWER.words && pace !== 'quick' ? Math.max(ms, BRIEF_ANSWER.waitMs) : ms
   }
   return {
-    observe(now, db, { canEnd = true } = {}) {
+    /** ``speech`` is the voice model's verdict (see speechGate); null falls back to the level. */
+    observe(now, db, { canEnd = true, speech = null } = {}) {
       const was = speaking
-      speaking = vad.push(now, db)
+      const loud = vad.push(now, db)   // always fed: it tracks the room's noise floor
+      speaking = speech == null ? loud : speech
       if (speaking) {
         if (!was && quietSince != null && levelHeard) paceTracker?.observeResumedGap(now - quietSince)
         hadSpeech = true
@@ -132,7 +136,8 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
       let remaining = null
       let total = 0
       let end = false
-      if (canEnd && noWords) end = true
+      // Noise that sounds like speech to the level detector must not hold the turn open for ever.
+      if (canEnd && (noWords || emptyRun >= c.emptyPiecesEnd)) end = true
       // Speech the level never picked up is ended only by a piece with no words in it.
       else if (canEnd && levelHeard && quietSince != null) {
         total = pending || unsent ? c.maxQuietMs : window()
@@ -159,7 +164,11 @@ export function createTurnDetector({ now: start = 0, mode, paceTracker, windows,
       if (words) {
         text = `${text} ${words}`.trim()
         hadSpeech = true
-      } else if (text && pieceMs >= c.emptyPieceMs) noWords = true
+        emptyRun = 0
+      } else if (text && pieceMs >= c.emptyPieceMs) {
+        noWords = true
+        emptyRun += 1
+      }
       return text
     },
     hasUnsentSpeech: () => unsent,

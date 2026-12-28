@@ -100,6 +100,7 @@ urlpatterns = [
     path("speech/status/", speech_views.SpeechStatusView.as_view(), name="speech-status"),
     path("speech/download/", speech_views.SpeechDownloadView.as_view(), name="speech-download"),
     path("stt/config/", stt_views.STTConfigView.as_view(), name="stt-config"),
+    path("stt/vad/", stt_views.STTVoiceGateView.as_view(), name="stt-vad"),
     path("stt/transcribe/", stt_views.STTTranscribeView.as_view(), name="stt-transcribe"),
 
     # --- Parity features (NEW — wire into AppRouter/client) ---

@@ -942,7 +942,7 @@ def _providers(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
             for src, ver in sorted(sess.tfw["init"].get("providers", {}).items()):
                 sess.out.w(f"- Fetching {src} {ver} for {plat}...")
                 sess.out.w(f"- Retrieved {src} {ver} for {plat} (signed by HashiCorp)")
-        sess.out.w("- Obtained hashicorp/aws checksums for the requested platforms; the lock file records them.\n\nSuccess! Terraform has updated the lock file.\n\nReview the changes in .terraform.lock.hcl and then commit to your\nversion control system to retain the new checksums.")
+        sess.out.w("- Obtained " + ", ".join(sorted(sess.tfw["init"].get("providers", {}))) + " checksums for the requested platforms; the lock file records them.\n\nSuccess! Terraform has updated the lock file.\n\nReview the changes in .terraform.lock.hcl and then commit to your\nversion control system to retain the new checksums.")
         return 0
     if pos:
         raise Fail(f'Terraform has no command named "providers {pos[0]}".\n')
@@ -1053,7 +1053,7 @@ def _init(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     for src, constraint in sorted(reqs.items()):
         full = f"registry.terraform.io/{src}"
         name = src.split("/")[-1]
-        if name != "aws":
+        if name not in prov.VERSIONS:
             raise Fail(f'Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider {src}: provider registry registry.terraform.io does not have a provider named {full}.\n')
         locked = lock.get(full)
         if locked and not flags.get("upgrade"):
@@ -1068,7 +1068,7 @@ def _init(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
                 new_lock[full] = {"version": locked["version"], "constraints": constraint}
                 changed_lock = True
             continue
-        cands = [v for v in prov.PROVIDER_VERSIONS if satisfies(v, constraint)]
+        cands = [v for v in prov.VERSIONS[name] if satisfies(v, constraint)]
         if not cands:
             raise Fail(f"Error: Failed to query available provider packages\n\nCould not retrieve the list of available versions for provider {src}: no available releases match the given constraints {constraint}\n")
         pick = sorted(cands, key=_vt)[-1]
@@ -1817,7 +1817,7 @@ def _show(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
             e = st["resources"][addr]
             sens = {k: True for k in (e.get("sens") or [])}
             res.append({"address": addr, "mode": "managed", "type": e["type"], "name": e["name"], "index": e.get("key"),
-                        "provider_name": "registry.terraform.io/hashicorp/aws", "schema_version": 0,
+                        "provider_name": f"registry.terraform.io/hashicorp/{prov.provider_of(e['type'])}", "schema_version": 0,
                         "values": {k: v for k, v in e["attrs"].items() if k not in sens}, "sensitive_values": sens})
         outs = {k: {"sensitive": bool(v.get("sensitive")), "value": v.get("value"), "type": "dynamic"} for k, v in (st.get("outputs") or {}).items()}
         o.w(json.dumps({"format_version": "1.0", "terraform_version": TF_VERSION, "values": {"outputs": outs, "root_module": {"resources": res}}}, indent=2))
@@ -1897,7 +1897,7 @@ def _state_pull(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
     res = []
     for addr in sorted(st["resources"]):
         e = st["resources"][addr]
-        res.append({"mode": "managed", "type": e["type"], "name": e["name"], "provider": 'provider["registry.terraform.io/hashicorp/aws"]',
+        res.append({"mode": "managed", "type": e["type"], "name": e["name"], "provider": f'provider["registry.terraform.io/hashicorp/{prov.provider_of(e["type"])}"]',
                     "instances": [{"index_key": e.get("key"), "schema_version": 0, "attributes": e["attrs"], "sensitive_attributes": [[{"type": "get_attr", "value": s}] for s in e.get("sens") or []]}]})
     sess.out.w(json.dumps({"version": 4, "terraform_version": TF_VERSION, "serial": st["serial"], "lineage": st["lineage"],
                            "outputs": {k: {"value": v["value"], "type": "string", **({"sensitive": True} if v["sensitive"] else {})} for k, v in (st.get("outputs") or {}).items()},

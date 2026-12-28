@@ -11,6 +11,7 @@ import {
   reassertSpeechUnlockAfterAwait,
   resumeSpeechSynthesis,
   detectSpeechCapabilities,
+  createServerSpeechGate,
 } from '../../hooks/useInterviewVoice'
 import { getMediaErrorMessage, isMediaDevicesSupported, stopMediaStream, streamHasLiveTrack } from '../../utils/mediaDevices'
 import { pickBackchannel } from '../../utils/interviewBackchannel'
@@ -420,6 +421,8 @@ function InterviewRoom() {
       let quietFrames = 0
       const detector = detectorRef.current
       const vad = createVad()
+      // Tells a voice from other sounds, for the interruption and the "speaking" highlight.
+      const gate = voiceConfig?.speech_gate ? createServerSpeechGate(ctx, source) : null
       const samples = analyser.getFloatTimeDomainData ? new Float32Array(analyser.fftSize) : null
       let wasSpeaking = false
       let wasAudible = false
@@ -429,6 +432,8 @@ function InterviewRoom() {
         for (let i = 0; i < data.length; i += 1) sum += data[i]
         const level = Math.min(1, sum / data.length / 80)
         const now = performance.now()
+        gate?.tick(Date.now())
+        const notAVoice = gate?.state(Date.now()) === false
         // Barge-in: the detector learns the speaker->mic bleed during the first
         // ~200 ms of each interviewer utterance and fires on sustained speech
         // clearly above it (~170 ms confirm), so candidates can interrupt
@@ -446,8 +451,11 @@ function InterviewRoom() {
         if (!speakingNow) detector.room(level)
         if (speakingNow && bargeInOnRef.current && turnModeRef.current !== 'push_to_talk' && !bargedInRef.current
             && detector.feed(level, now)) {
-          bargedInRef.current = true
-          bargeInHandlerRef.current?.()
+          if (notAVoice) detector.rearm()
+          else {
+            bargedInRef.current = true
+            bargeInHandlerRef.current?.()
+          }
         }
         // Active-speaker highlight (FIX 4): glow the candidate tile while they
         // talk. Don't light it for the bot's own audio bleeding into the mic —
@@ -458,7 +466,7 @@ function InterviewRoom() {
           analyser.getFloatTimeDomainData(samples)
           voiced = vad.push(now, levelDb(samples))
         }
-        const candidateVoice = voiced && (!isSpeakingRef.current || bargedInRef.current)
+        const candidateVoice = voiced && !notAVoice && (!isSpeakingRef.current || bargedInRef.current)
         if (candidateVoice) {
           speakingFrames += 1
           quietFrames = 0
@@ -480,7 +488,7 @@ function InterviewRoom() {
       if (ctx) ctx.close()
       vadCtxRef.current = null
     }
-  }, [preflight, started, observerMode, micOn, mediaStream])
+  }, [preflight, started, observerMode, micOn, mediaStream, voiceConfig?.speech_gate])
 
   // Soft AEC half (audit WebRTC/speex AEC): keep mic open for barge-in VAD.
   // Echo control is (1) faster endpointing above, (2) never start STT while
@@ -948,7 +956,7 @@ function InterviewRoom() {
       interviewsApi.reportAv(roundId, micOn, cameraOn).then(res => {
         if (res.ended) {
           toast.error('Interview ended: the microphone was off too long')
-          navigate(`/interviews/round/${roundId}/report`)
+          navigate(`/interviews/round/${roundId}/report`, { state: { justFinished: true } })
         } else if (res.action === 'warn') {
           toast('Turn your microphone on within 5 minutes to continue', { icon: '⚠️' })
         }
@@ -1232,7 +1240,7 @@ function InterviewRoom() {
       if (status === 409 && data.code === 'time_expired') {
         // The server closed the round at its own clock; show the report it produced.
         toast('Time is up — opening your report', { icon: '⏱️' })
-        navigate(`/interviews/round/${roundId}/report`, { state: { report: data.report } })
+        navigate(`/interviews/round/${roundId}/report`, { state: { report: data.report, justFinished: true } })
         return
       }
       // A network error, a throttle (429) or a double-submit (409) must not lose what was said:
@@ -1880,7 +1888,7 @@ function InterviewRoom() {
         return
       }
       toast.success(res.passed ? 'Round passed!' : 'Round complete — see report')
-      navigate(`/interviews/round/${roundId}/report`, { state: { report: res.report } })
+      navigate(`/interviews/round/${roundId}/report`, { state: { report: res.report, justFinished: true } })
     } catch {
       navigate(`/interviews/campaign/${round?.campaign_id || ''}`)
     }

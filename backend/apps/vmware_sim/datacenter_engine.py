@@ -1117,6 +1117,8 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     datacenter_service_impact.tick(state)
     state_copy["ai_hall"] = ai_hall.view(state_copy.pop("ai_hall_model"))
     state_copy["service_impact"] = datacenter_service_impact.view(state)
+    from . import datacenter_field_ops
+    state_copy["cmdb"] = datacenter_field_ops.cmdb_view(state_copy)
     return {
         "session_id": str(session_id),
         "scenario_slug": entry.get("scenario_slug") or scenario_slug,
@@ -1192,6 +1194,15 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     handled = dc_support_actions.intercept(session_id, entry, action, payload)
     if handled is not None:
         return handled
+
+    from apps.vmware_sim import datacenter_field_ops
+    if action in datacenter_field_ops.ACTIONS:
+        result = datacenter_field_ops.apply(state, action, payload)
+        if result.get("ok"):
+            _sync_rack_pdus(state)
+            _save(session_id, entry)
+            _sync_identity(session_id, state)
+        return result
 
     if action == "login":
         state["session"] = {"logged_in": True, "user": payload.get("user") or "tech"}

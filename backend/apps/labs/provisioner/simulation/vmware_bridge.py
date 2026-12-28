@@ -53,6 +53,7 @@ def _next_device(data: dict) -> str:
     """Allocate the next /dev/sdX across both pending and already-revealed disks."""
     used = {d.get("dev") for d in data.get("pending", [])}
     used |= set(data.get("revealed", []))
+    used |= set(data.get("disk_ids", {}).values())
     for letter in _DISK_LETTERS:
         dev = f"/dev/sd{letter}"
         if dev not in used:
@@ -66,6 +67,7 @@ def record_pending_disk(
     *,
     requires_reboot: bool = False,
     device: str | None = None,
+    disk_id: str = "",
 ) -> str:
     """VMware add_disk → register a hot-added disk the guest cannot yet see.
 
@@ -75,6 +77,10 @@ def record_pending_disk(
     """
     data = _load(session_id)
     dev = device or _next_device(data)
+    if disk_id:
+        data.setdefault("disk_ids", {})[disk_id] = dev
+    # A new disk under a reused name must not inherit the old one's removal or resize.
+    data["hv_events"] = [e for e in data.get("hv_events", []) if e.get("dev") != dev]
     # Idempotent: re-adding the same device does not duplicate it.
     if not any(d.get("dev") == dev for d in data["pending"]) and dev not in data["revealed"]:
         data["pending"].append({
@@ -82,8 +88,77 @@ def record_pending_disk(
             "size_gb": int(size_gb),
             "requires_reboot": bool(requires_reboot),
         })
-        _save(session_id, data)
+    _save(session_id, data)
     return dev
+
+
+# ── vCenter → guest: the virtual hardware of the linked VM ────────────────────
+# Removals, resizes and CPU/RAM changes are kept as an ordered, non-destructive
+# log: every shell of the session applies the entries it has not seen yet, so one
+# shell reading them cannot hide them from another.
+
+def register_disk(session_id: str, disk_id: str, device: str) -> None:
+    """Remember which guest device a VMDK is (disks the guest already has)."""
+    data = _load(session_id)
+    data.setdefault("disk_ids", {})[disk_id] = device
+    _save(session_id, data)
+
+
+def _log(data: dict, op: str, **fields) -> None:
+    data["hv_seq"] = int(data.get("hv_seq", 0)) + 1
+    data.setdefault("hv_events", []).append({"seq": data["hv_seq"], "op": op, **fields})
+
+
+def record_removed_disk(session_id: str, disk_id: str) -> str | None:
+    """VMware remove_disk → the guest loses the device at once. Returns its /dev path, None if the guest never had it."""
+    data = _load(session_id)
+    dev = data.get("disk_ids", {}).pop(disk_id, None)
+    if not dev:
+        return None
+    data["pending"] = [d for d in data.get("pending", []) if d.get("dev") != dev]
+    data["revealed"] = [d for d in data.get("revealed", []) if d != dev]
+    _log(data, "remove_disk", dev=dev)
+    _save(session_id, data)
+    return dev
+
+
+def record_resized_disk(session_id: str, disk_id: str, size_gb: int) -> str | None:
+    """VMware edit_disk → the guest sees the new capacity after a rescan. Returns the /dev path."""
+    data = _load(session_id)
+    dev = data.get("disk_ids", {}).get(disk_id)
+    if not dev:
+        return None
+    for disk in data.get("pending", []):
+        if disk.get("dev") == dev:
+            disk["size_gb"] = int(size_gb)
+    _log(data, "resize_disk", dev=dev, size_gb=int(size_gb))
+    _save(session_id, data)
+    return dev
+
+
+def record_hardware(session_id: str, cpu: int, memory_mb: int) -> None:
+    """VMware CPU / memory edit (VM powered off) → what the guest reports from then on."""
+    data = _load(session_id)
+    _log(data, "hardware", cpu=int(cpu), memory_mb=int(memory_mb))
+    _save(session_id, data)
+
+
+def record_removed_nic(session_id: str, nic_id: str) -> bool:
+    """VMware remove_nic for a hot-added adapter → the guest loses that link too."""
+    data = _load(session_id)
+    if (data.get("pending_nic") or {}).get("nic_id") == nic_id:
+        data["pending_nic"] = None
+    elif (data.get("nic_revealed") or {}).get("nic_id") == nic_id:
+        data["nic_revealed"] = None
+        _log(data, "remove_nic")
+    else:
+        return False
+    _save(session_id, data)
+    return True
+
+
+def hypervisor_events(session_id: str) -> list[dict]:
+    return list(_load(session_id).get("hv_events", []))
 
 
 def has_pending_disk(session_id: str) -> bool:
@@ -191,11 +266,11 @@ def set_terminal_link_state(session_id: str, state: str) -> None:
     _save(session_id, data)
 
 
-def record_pending_nic(session_id: str, ip: str = "10.0.0.30/24") -> None:
+def record_pending_nic(session_id: str, ip: str = "10.0.0.30/24", nic_id: str = "") -> None:
     """VMware add_network_adapter → a NIC the guest will see (as a new link) only
     after a rescan/`ip link` brings it up (network-nic-add-vmware-rescan)."""
     data = _load(session_id)
-    data["pending_nic"] = {"ip": ip}
+    data["pending_nic"] = {"ip": ip, "nic_id": nic_id}
     _save(session_id, data)
 
 

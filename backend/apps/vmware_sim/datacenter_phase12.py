@@ -154,6 +154,7 @@ def change_freeze_blocks(state: dict, action: str) -> str | None:
         "power_cycle", "service_mode_action", "motherboard_ops",
         "replace_power", "replace_cpu", "replace_motherboard", "replace_disk",
         "bmc_flash_target", "bios_flash", "raid_delete_vd",
+        "install_server", "remove_server", "remove_part",
     }
     if action in blocked:
         return f"Change freeze active ({cal.get('freeze_reason') or 'policy'}) — blocked: {action}"

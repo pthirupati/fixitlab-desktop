@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { labExitPath } from '../../utils/labExit'
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import { vmwareApi } from '../../api/vmware'
 import { labApi } from '../../api/labs'
@@ -793,9 +794,9 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
   // Standalone: leave for the catalog (and close a tab that opened us). Beside a lab: just close the panel.
   const leaveConsole = useCallback(() => {
     if (embedded) { onClose?.(); return }
-    navigate('/scenarios')
+    navigate(labExitPath({ slug: scenarioSlug }))
     setTimeout(() => { try { window.close() } catch { /* popup blocked */ } }, 600)
-  }, [embedded, onClose, navigate])
+  }, [embedded, onClose, navigate, scenarioSlug])
   const [state, setState] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -2150,11 +2151,10 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                                 <td>{d.thin_provisioned ? 'Thin' : 'Thick'}</td>
                                 <td className="text-[#5b9bf5]">{datastores.find(ds => ds.id === d.datastore_id)?.name || d.datastore_id}</td>
                                 <td className="text-right">
-                                  {(d.scsi_id !== '0:0') && (
-                                    <button type="button" disabled={acting}
-                                      onClick={() => runAction('remove_disk', { vm_id: selectedVm.id, disk_id: d.id })}
-                                      className="vm-btn vm-btn-red text-[10px] py-0.5 px-2">Remove</button>
-                                  )}
+                                  <button type="button" disabled={acting || d.scsi_id === '0:0'}
+                                    title={d.scsi_id === '0:0' ? 'The boot disk cannot be removed' : 'Remove disk'}
+                                    onClick={() => runAction('remove_disk', { vm_id: selectedVm.id, disk_id: d.id })}
+                                    className="vm-btn vm-btn-red text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
                                 </td>
                               </tr>
                             ))}
@@ -2389,6 +2389,8 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   onSave={(payload) => runAction('edit_vm', payload)}
                   onAddDisk={() => runAction('add_disk', { vm_id: selectedVm.id, size_gb: 100 })}
                   onEditNetwork={() => setShowEditVmModal(true)}
+                  onRemoveDisk={(d) => runAction('remove_disk', { vm_id: selectedVm.id, disk_id: d.id })}
+                  onRemoveNic={(nic) => runAction('remove_nic', { vm_id: selectedVm.id, nic_id: nic.id })}
                   onSetReservation={(vmId, mb) => runAction('set_vm_reservation', { vm_id: vmId, memory_reservation_mb: mb }).catch(() => {})}
                 />
               )}
@@ -2462,11 +2464,10 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                             <td className="text-[#8FA5B8]">{nic.adapter_type || 'VMXNET3'}</td>
                             <td className="font-mono text-[10px] text-[#8FA5B8]">{nic.portgroup_key || net?.portgroup_key || '—'}</td>
                             <td className="text-right">
-                              {canRemove && (
-                                <button type="button" disabled={acting}
-                                  onClick={() => runAction('remove_nic', { vm_id: selectedVm.id, nic_id: nic.id })}
-                                  className="vm-btn vm-btn-red text-[10px] py-0.5 px-2">Remove</button>
-                              )}
+                              <button type="button" disabled={acting || !canRemove}
+                                title={canRemove ? 'Remove adapter' : 'The only adapter cannot be removed'}
+                                onClick={() => runAction('remove_nic', { vm_id: selectedVm.id, nic_id: nic.id })}
+                                className="vm-btn vm-btn-red text-[10px] py-0.5 px-2 disabled:opacity-30">Remove</button>
                             </td>
                           </tr>
                         )

@@ -11,6 +11,7 @@ import { SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, use
 import { renderK8sV2Page } from './K8sV2Panels'
 import { renderGradedPage } from './K8sGradedViews'
 import { K8sKubectlTerminal, K8sManifestEditor } from './K8sWorkbench'
+import K8sCodeEditor from './K8sCodeEditor'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
 import './k8s.css'
@@ -83,7 +84,7 @@ function pvcTone(status) {
 export default function K8sConsole({
   sessionId, scenario, onExit, onStop, onHints, onCheck, onExtend,
   hintsLabel, checkDisabled, extendDisabled, embedded = false,
-  onToggleTerminal, simTerminalOpen = false,
+  onToggleTerminal, simTerminalOpen = false, onHideLabTerminal,
 }) {
   const slug = scenario?.slug || ''
   const isOpenShift = /openshift|ocp|okd/.test(`${slug} ${scenario?.technology?.slug || ''}`.toLowerCase())
@@ -91,7 +92,8 @@ export default function K8sConsole({
   const { state, loading, busy, run, refresh } = useSimSession(sessionId, slug, k8sApi)
   const graded = !!state?.graded
   const SIDEBAR = graded
-    ? SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))
+    // Only graded labs have manifest files the backend saves, so only they get the editor.
+    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
     : isOpenShift
       ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
       : SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key))
@@ -138,6 +140,17 @@ export default function K8sConsole({
   const pvcs = cluster.pvcs || []
   const pvs = cluster.pvs || []
   const events = cluster.events || []
+
+  // The lab terminal below the console and the docked kubectl terminal run the same
+  // cluster, so only one of them is shown at a time.
+  const labTerminalShown = embedded && simTerminalOpen
+  const dockShown = dockOpen && !(labTerminalShown && dock === 'terminal')
+  const showDock = (which) => {
+    setDock(which)
+    setDockOpen(true)
+    if (which === 'terminal' && labTerminalShown) onHideLabTerminal?.()
+  }
+  const toggleDock = () => (dockShown ? setDockOpen(false) : showDock(dock))
 
   const chromeProps = {
     onHints, onCheck, onExtend, onStop,
@@ -512,6 +525,12 @@ export default function K8sConsole({
         <SimSidebar sections={SIDEBAR} activeKey={nav} onSelect={setNav} accent={accent}
           className="!w-[220px] !bg-[#1e2430] text-white" />
         <div className="flex-1 min-w-0 flex flex-col">
+          {graded && nav === 'editor' ? (
+            <div className="flex-1 min-h-0 p-2">
+              <K8sCodeEditor sessionId={sessionId} files={cluster.manifest_files || []} namespace={activeNs || 'default'}
+                refresh={refresh} showTerminal={!labTerminalShown} />
+            </div>
+          ) : (
           <main className="flex-1 min-h-0 overflow-auto p-5 bg-[#f5f7fb]">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <SimBreadcrumbs items={breadcrumbs} />
@@ -530,17 +549,20 @@ export default function K8sConsole({
             )}
             {renderContent()}
           </main>
-          {graded && (
-            <section className="shrink-0 border-t border-slate-300 bg-white flex flex-col" style={{ height: dockOpen ? 300 : 34 }} aria-label="Workbench">
+          )}
+          {graded && nav !== 'editor' && (
+            <section className="shrink-0 border-t border-slate-300 bg-white flex flex-col" style={{ height: dockShown ? 300 : 34 }} aria-label="Workbench">
               <div className="flex items-center gap-1 px-2 border-b border-slate-200 bg-slate-100 h-[34px] shrink-0">
                 <button type="button" className={`text-xs px-3 py-1 rounded ${dock === 'terminal' ? 'bg-white shadow font-semibold' : ''}`}
-                  onClick={() => { setDock('terminal'); setDockOpen(true) }} data-testid="k8s-dock-terminal">kubectl terminal</button>
+                  onClick={() => showDock('terminal')} data-testid="k8s-dock-terminal">kubectl terminal</button>
                 <button type="button" className={`text-xs px-3 py-1 rounded ${dock === 'manifest' ? 'bg-white shadow font-semibold' : ''}`}
-                  onClick={() => { setDock('manifest'); setDockOpen(true) }} data-testid="k8s-dock-manifest">Manifest editor</button>
-                <button type="button" className="ml-auto text-xs px-2 text-slate-600" onClick={() => setDockOpen((o) => !o)}>{dockOpen ? 'Collapse' : 'Expand'}</button>
+                  onClick={() => showDock('manifest')} data-testid="k8s-dock-manifest">Manifest editor</button>
+                <button type="button" className="ml-auto text-xs px-2 text-slate-600" onClick={toggleDock} data-testid="k8s-dock-toggle">
+                  {dock === 'terminal' ? (dockShown ? 'Hide terminal' : 'Show terminal') : (dockShown ? 'Collapse' : 'Expand')}
+                </button>
                 {!tasksOpen && <button type="button" className="text-xs px-2 text-slate-600" onClick={() => setTasksOpen(true)}>Show tasks</button>}
               </div>
-              {dockOpen && (
+              {dockShown && (
                 <div className="flex-1 min-h-0">
                   {dock === 'terminal'
                     ? <K8sKubectlTerminal sessionId={sessionId} onAfter={refresh} />

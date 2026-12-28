@@ -96,6 +96,8 @@ def main(argv: list[str] | None = None) -> int:
     # 3. Interviews use the local model if the wizard chose one (falls back to rules otherwise).
     ollama.apply_interview_llm()
     atexit.register(ollama.stop_server_we_started)
+    # An installed model is of no use while its server is stopped; nothing is downloaded here.
+    threading.Thread(target=ollama.start_if_wanted, daemon=True, name="ollama-start").start()
     lifecycle.watch_parent()
 
     from desktop.scheduler import DesktopScheduler

@@ -82,6 +82,7 @@ import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative
 import { isPromptPlaygroundLab } from '../components/promptlab/promptLabKind'
 import { PracticeBanner, PRACTICE_NOTE } from '../components/practice/PracticeLab'
 import SolutionText from '../components/lab/SolutionText'
+import { labExitPath } from '../utils/labExit'
 
 function formatLabTime(seconds) {
   const m = Math.floor(seconds / 60)
@@ -89,14 +90,9 @@ function formatLabTime(seconds) {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
 }
 
-/** After stop/complete, return to the scenario page the learner launched from. */
+/** After stop/complete, return to the scenario list of the lab's technology. */
 function getLabExitPath(sessionOrLab, slugOverride, techSlugRef, scenarioSlugRef) {
-  const sc = sessionOrLab?.scenario || sessionOrLab?.scenario_detail || {}
-  const slug = slugOverride || sc.slug || scenarioSlugRef?.current || ''
-  const tech = techSlugRef?.current || sc.technology?.slug || ''
-  if (slug) return `/scenarios/${slug}`
-  if (tech) return `/technologies/${tech}`
-  return '/scenarios'
+  return labExitPath({ sessionOrLab, launchTech: techSlugRef?.current, slug: slugOverride || scenarioSlugRef?.current })
 }
 
 /** Isolated timer display — avoids re-rendering the terminal tree every second. */
@@ -769,7 +765,7 @@ export default function LabRunner() {
 
         if (!lab) {
           toast.error('Lab session not found')
-          navigate('/scenarios')
+          navigate(getLabExitPath(null, '', techSlugRef, scenarioSlugRef))
           return
         }
 
@@ -904,7 +900,7 @@ export default function LabRunner() {
         } else {
           // TERMINATED, etc.
           toast.error(`Lab session ended (${lab.status.toLowerCase()})`)
-          navigate('/scenarios')
+          navigate(getLabExitPath(lab, lab.scenario?.slug, techSlugRef, scenarioSlugRef))
         }
       } catch (err) {
         if (!cancelled) {
@@ -912,7 +908,7 @@ export default function LabRunner() {
           // If session not found (404), redirect
           if (err.response?.status === 404) {
             toast.error('Lab session not found')
-            navigate('/scenarios')
+            navigate(getLabExitPath(null, '', techSlugRef, scenarioSlugRef))
             return
           }
           networkErrors += 1
@@ -1575,8 +1571,8 @@ export default function LabRunner() {
         )}
         {provisioningStuck && (
           <div className="flex flex-wrap gap-3 justify-center mt-4">
-            <button type="button" onClick={() => navigate('/scenarios')} className="btn-secondary text-sm px-4">
-              Back to scenarios
+            <button type="button" onClick={() => navigate(getLabExitPath(session, '', techSlugRef, scenarioSlugRef))} className="btn-secondary text-sm px-4">
+              Back to labs
             </button>
             <button
               type="button"
@@ -1963,7 +1959,8 @@ export default function LabRunner() {
   }
   // Companion overlays must sit above the lab sidebar (z-70) and keep Close +
   // Hints/Check/+30m/Stop — never pass embedded=true (that hid chrome).
-  const companionOverlayClass = 'fixed inset-0 z-[80] bg-surface-950 flex flex-col min-h-0 relative'
+  // `absolute` inside the lab screen, offset by the lab panel so hints stay readable.
+  const companionOverlayClass = 'absolute inset-y-0 right-0 left-0 sm:left-[var(--lab-panel-left,0px)] z-[80] bg-surface-950 flex flex-col min-h-0'
   const isCrossTechMonitoring = isCrossTech && (
     ['grafana', 'prometheus'].includes(scenario?.technology?.slug)
     || /monitor|grafana|prometheus/.test((scenario?.slug || '').toLowerCase())
@@ -2185,9 +2182,9 @@ export default function LabRunner() {
     sessionId,
     scenario,
     embedded: true,
-    ...simChromeProps,
-    onExit: () => setSimTerminalOpen((v) => !v),
-    onToggleTerminal: () => setSimTerminalOpen((v) => !v),
+    // No Hints/Check/+30m/Stop/terminal handlers here: the strip above the console
+    // has them, and passing them drew a second copy inside every console.
+    onHideLabTerminal: () => setSimTerminalOpen(false),
     simTerminalOpen,
     terminalSession,
     terminalHost,
@@ -2338,10 +2335,10 @@ export default function LabRunner() {
       </button>
       <Link
         to={getLabExitPath(session, '', techSlugRef, scenarioSlugRef)}
-        title="Back to the scenario page — the lab keeps running and the timer keeps counting"
+        title="Back to this technology's labs — the lab keeps running and the timer keeps counting"
         className="flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-surface-600 text-surface-200 hover:border-accent-cyan hover:text-accent-cyan text-xs"
       >
-        <ArrowLeft size={13} /> Scenario
+        <ArrowLeft size={13} /> Labs
       </Link>
     </>
   )
@@ -2484,7 +2481,10 @@ export default function LabRunner() {
   }
 
   return (
-    <div className="fixed inset-0 sm:relative flex flex-col bg-surface-950 sm:min-h-0 sm:h-full z-20">
+    <div
+      className="fixed inset-0 sm:relative flex flex-col bg-surface-950 sm:min-h-0 sm:h-full z-20"
+      style={{ '--lab-panel-left': !isMobile && sidebarOpen && !terminalFullscreen ? `calc(min(${panelWidth}px, 45vw) + 6px)` : '0px' }}
+    >
       {/* Full-screen consoles cover the top bar, so keep the label on top of them too. */}
       {simOverlayOpen && <RuntimeBadge kind={labRuntime({ session, scenario })} className="fixed bottom-7 left-1 z-[95] pointer-events-none" />}
       {/* Mobile top bar */}
@@ -2576,11 +2576,11 @@ export default function LabRunner() {
 
       <div className="flex-1 flex overflow-hidden relative">
         {isMobile && sidebarOpen && (
-          <button type="button" className="fixed inset-0 bg-black/50 z-30 lg:hidden" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar" />
+          <button type="button" className={`fixed inset-0 bg-black/50 ${simOverlayOpen ? 'z-[81]' : 'z-30'} lg:hidden`} onClick={() => setSidebarOpen(false)} aria-label="Close sidebar" />
         )}
         <div className={`${
           isMobile
-            ? `fixed inset-y-0 left-0 ${simOverlayOpen && sidebarOpen ? 'z-[70]' : 'z-40'} w-80 max-w-[85vw] transform transition-transform ${sidebarOpen && !terminalFullscreen ? 'translate-x-0' : '-translate-x-full'}`
+            ? `fixed inset-y-0 left-0 ${simOverlayOpen && sidebarOpen ? 'z-[82]' : 'z-40'} w-80 max-w-[85vw] transform transition-transform ${sidebarOpen && !terminalFullscreen ? 'translate-x-0' : '-translate-x-full'}`
             : ''
         } overflow-hidden border-r border-surface-700/50 bg-surface-900 shrink-0`}
           style={isMobile ? undefined : { width: sidebarOpen && !terminalFullscreen ? `min(${panelWidth}px, 45vw)` : 0 }}

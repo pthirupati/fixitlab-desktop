@@ -58,6 +58,22 @@ def command_lines(lab) -> list:
     return fix_lines(lab)[0]
 
 
+# Labs whose reboot needs an approved change request (apps.itsm.change).
+CHANGE_CONTROLLED = {
+    "lx-persist-unit-no-install", "lx-fstab-new-disk-check", "lx-journal-persistent-logs", "lx-persist-runtime-vs-saved",
+    "lx-persist-tmp-spool-lost", "lx-persist-volatile-paths-unit", "lx-swap-file-persistent", "lx-limits-systemd-nofile",
+    "lx-sysctl-hardening-persist", "lx-timer-calendar-persistent",
+}
+# Vulnerability labs: the patch itself (and any reboot) needs the approved change.
+CHANGE_ACTIONS = {
+    "lx-cve-openssl-restart": ["patch"], "lx-cve-core-update": ["patch", "reboot"], "lx-cve-sudo-advisory": ["patch"],
+}
+PATCH_OBJECTIVE = ("Change control: before patching or rebooting, raise a change request on the Ticket tab, get CAB "
+                   "approval and start the implementation")
+CHANGE_OBJECTIVE = ("Change control: before any reboot, raise a change request on the Ticket tab, get CAB approval "
+                    "and start the implementation")
+
+
 def build(lab) -> dict:
     base = TECH_BASE[lab.tech]
     is_script = lab.script is not None
@@ -95,6 +111,14 @@ def build(lab) -> dict:
     }
     if lab.slug.startswith("lx-virt-"):
         add_walkthrough(d, lab)
+    if lab.slug in CHANGE_CONTROLLED:
+        d["objectives"].append(CHANGE_OBJECTIVE)
+        d.update(itsm_enabled=True, itsm_ticket_type="incident",
+                 itsm_config={"assignment_group": "app", "change_required": ["reboot"]})
+    if lab.slug in CHANGE_ACTIONS:
+        d["objectives"].append(PATCH_OBJECTIVE)
+        d.update(itsm_enabled=True, itsm_ticket_type="incident",
+                 itsm_config={"assignment_group": "app", "change_required": CHANGE_ACTIONS[lab.slug]})
     return d
 
 

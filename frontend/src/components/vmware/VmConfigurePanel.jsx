@@ -7,7 +7,7 @@ function fmtDisk(d, datastores) {
 }
 
 /** VM Configure tab — hardware with SCSI IDs and NIC details. */
-export default function VmConfigurePanel({ vm, networks, datastores, acting, onSave, onAddDisk, onEditNetwork, onSetReservation }) {
+export default function VmConfigurePanel({ vm, networks, datastores, acting, onSave, onAddDisk, onEditNetwork, onSetReservation, onRemoveDisk, onRemoveNic }) {
   const [cpu, setCpu] = useState(vm.cpu)
   const [memGb, setMemGb] = useState(Math.round(vm.memory_mb / 1024))
   const [name, setName] = useState(vm.name)
@@ -128,6 +128,12 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
                   SCSI {d.scsi_id || `${d.scsi_controller || 0}:${d.scsi_unit ?? i}`} · UUID {d.uuid || '—'}
                 </p>
               </div>
+              {onRemoveDisk && ((d.scsi_controller || 0) === 0 && (d.scsi_unit ?? i) === 0
+                ? <span className="text-[10px] text-[#8FA5B8]">Boot disk — cannot be removed</span>
+                : (
+                  <button type="button" onClick={() => onRemoveDisk(d)} disabled={acting} aria-label={`Remove ${d.label || `Hard disk ${i + 1}`}`}
+                    className="vm-btn vm-btn-red text-[11px] py-1 px-3">Remove</button>
+                ))}
             </div>
           ))}
           <button type="button" onClick={onAddDisk} disabled={acting} className="vm-btn vm-btn-blue text-[11px] py-1 px-3">
@@ -151,6 +157,12 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
               <button type="button" onClick={() => onEditNetwork?.(nic)} disabled={acting} className="vm-btn text-[11px] py-1 px-3">
                 Edit
               </button>
+              {onRemoveNic && (nics.length > 1
+                ? (
+                  <button type="button" onClick={() => onRemoveNic(nic)} disabled={acting} aria-label={`Remove ${nic.label || `Network adapter ${i + 1}`}`}
+                    className="vm-btn vm-btn-red text-[11px] py-1 px-3">Remove</button>
+                )
+                : <span className="text-[10px] text-[#8FA5B8]">Only adapter — add another before removing it</span>)}
             </div>
           ))}
         </div>

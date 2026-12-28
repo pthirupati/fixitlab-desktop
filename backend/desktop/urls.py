@@ -11,6 +11,7 @@ urlpatterns = [
     path("ollama/install/", views.OllamaInstallView.as_view(), name="desktop-ollama-install"),
     path("ollama/start/", views.OllamaStartView.as_view(), name="desktop-ollama-start"),
     path("ollama/pull/", views.OllamaPullView.as_view(), name="desktop-ollama-pull"),
+    path("downloads/", views.DownloadsView.as_view(), name="desktop-downloads"),
     path("jobs/<str:job_id>/", views.JobView.as_view(), name="desktop-job"),
     path("updates/", views.UpdateCheckView.as_view(), name="desktop-updates"),
     path("updates/install-pack/", views.UpdateInstallPackView.as_view(), name="desktop-update-pack"),

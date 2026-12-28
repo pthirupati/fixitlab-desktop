@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from common.delayed import call_later
 from .helpers import is_jira_closed
-from .models import JiraCommentLog, JiraTicketLog, UserScenarioJiraTicket
+from .models import JiraCommentLog, JiraTicketLog, JiraTicketRun, UserScenarioJiraTicket
 
 logger = logging.getLogger(__name__)
 
@@ -136,8 +136,40 @@ def ensure_scenario_ticket(user, scenario) -> dict:
     }
 
 
+def _archive_run(ticket: UserScenarioJiraTicket) -> None:
+    """Keep a copy of the run that is about to be cleared. Does nothing when there is no history."""
+    comments = list(JiraCommentLog.objects.filter(issue_key=ticket.issue_key).order_by("created_at"))
+    logs = list(JiraTicketLog.objects.filter(issue_key=ticket.issue_key).order_by("created_at", "id"))
+    if not comments and not logs:
+        return
+    session = ticket.last_session
+    JiraTicketRun.objects.create(
+        user_id=ticket.user_id,
+        scenario_id=ticket.scenario_id,
+        issue_key=ticket.issue_key,
+        run_number=ticket.run_count,
+        final_status=ticket.jira_status or "To Do",
+        summary=ticket.summary,
+        priority=ticket.priority,
+        solved=bool(session and session.validation_passed) or any(log.action == "validated" for log in logs),
+        session_id=str(ticket.last_session_id or ""),
+        comments=[
+            {"author": c.author, "text": c.text, "created_at": c.created_at.isoformat()}
+            for c in comments[-100:]
+        ],
+        activity=[
+            {"action": log.action, "jira_status": log.jira_status, "created_at": log.created_at.isoformat()}
+            for log in logs[-100:]
+        ],
+    )
+
+
 def _clear_ticket_history(ticket: UserScenarioJiraTicket) -> None:
-    """Remove prior run comments/activity so relaunch shows a fresh ticket."""
+    """Remove prior run comments/activity so relaunch shows a fresh ticket.
+
+    The run is archived first, so closed work stays visible on the board.
+    """
+    _archive_run(ticket)
     JiraCommentLog.objects.filter(issue_key=ticket.issue_key).delete()
     JiraTicketLog.objects.filter(issue_key=ticket.issue_key).delete()
 

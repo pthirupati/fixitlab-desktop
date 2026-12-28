@@ -52,7 +52,7 @@ export default function SettingsPage() {
 
       {tab === 'general' && (
         <div className="aws-card" style={{ marginTop: 16 }}>
-          <SectionLabel info>Default Region</SectionLabel>
+          <SectionLabel>Default Region</SectionLabel>
           <p style={{ color: 'var(--aws-text-secondary)', fontSize: 13, marginBottom: 12 }}>
             The default AWS Region for the console. Currently <strong>{regionName(region)}</strong> ({region}).
           </p>

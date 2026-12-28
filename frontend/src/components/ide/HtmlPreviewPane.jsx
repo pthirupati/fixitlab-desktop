@@ -5,6 +5,7 @@ import {
   PREVIEW_LOG_TYPE,
   PREVIEW_NAV_TYPE,
   PREVIEW_INSPECT_TYPE,
+  unlinkedCssPaths,
 } from '../../utils/ide/composeHtmlPreview'
 
 const DEVICE_PRESETS = [
@@ -77,6 +78,8 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
     () => composeHtmlPreview(files || {}, { htmlPath, inspect }),
     [files, htmlPath, inspect],
   )
+
+  const unused = useMemo(() => unlinkedCssPaths(files || {}, htmlPath), [files, htmlPath])
 
   const frameWidth = DEVICE_PRESETS.find((d) => d.id === device)?.width
 
@@ -173,6 +176,11 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
           )}
         </div>
       </div>
+      {unused.length > 0 && (
+        <div data-testid="preview-unlinked" className="px-2 py-1 text-[10px] border-b border-[var(--vsc-border,#333)] text-amber-400">
+          Not applied: {unused.join(', ')}. The page does not link {unused.length === 1 ? 'it' : 'them'}.
+        </div>
+      )}
       {inspect && (
         <div
           data-testid="preview-inspect"
@@ -197,7 +205,7 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
           <iframe
             ref={iframeRef}
             title="HTML preview"
-            sandbox="allow-scripts"
+            sandbox="allow-scripts allow-modals"
             srcDoc={srcDoc}
             className={`min-h-[180px] border-0 bg-white w-full ${frameWidth ? 'h-full shadow-lg' : 'h-full'}`}
           />

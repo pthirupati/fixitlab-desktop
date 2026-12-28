@@ -177,6 +177,32 @@ def _annotate_lab_hosts_hosting(
     return hosts
 
 
+def _declares_vmware(slug: str) -> bool:
+    """Does the ticket itself involve vCenter (as opposed to the technology's default hosting)?"""
+    from .simulation.hosting_persona import load_scenario_hosted_as, scenario_links_vmware
+    from .simulation.vmware_bridge import cross_tech_config
+    return bool(cross_tech_config(slug) or load_scenario_hosted_as(slug) or scenario_links_vmware(slug))
+
+
+def _attach_guest_disks(session_id: str, guest: dict, state) -> None:
+    """Give the mirrored VM one VMDK per disk the Lab Server has, and remember which is which."""
+    from apps.vmware_sim.engine import _make_disk
+    from .simulation.block_view import nodes, size_gb
+    from .simulation.vmware_bridge import register_disk
+
+    disks = {n["name"]: n["size"] for n in nodes(state).values() if n["type"] == "disk"}
+    disks.update({d.name: d.size for d in state.hidden_block_devices.values() if d.dev_type == "disk"})
+    if not disks:
+        return
+    units = [u for u in range(16) if u != 7]  # SCSI unit 7 belongs to the controller
+    guest["disks"] = []
+    for unit, dev in zip(units, sorted(disks, key=lambda d: (d != "/dev/sda", d))):
+        disk_id = f"{guest['id']}-disk{unit}"
+        guest["disks"].append(_make_disk(disk_id, size_gb(disks[dev]), guest["datastore_id"], 0, unit))
+        register_disk(session_id, disk_id, dev)
+    guest["disk_gb"] = sum(d["capacity_gb"] for d in guest["disks"])
+
+
 def _seed_linux_guest_into_hosting_console(engine, session_id: str, slug: str, platform: str) -> None:
     """Mirror this Lab Server into the Hosted-as product console (VMware/AWS/…)."""
     st = engine.shell.state
@@ -197,6 +223,10 @@ def _seed_linux_guest_into_hosting_console(engine, session_id: str, slug: str, p
             from .simulation.server_identity import seed_from_vmware_vm
 
             sid = str(session_id)
+            # A lab hosted on VMware only by default must not inherit the vCenter faults that vSphere tickets
+            # plant for similar slugs: build the plain inventory first, then name the scenario.
+            if not _declares_vmware(slug):
+                _ensure_session(sid, "")
             entry = _ensure_session(sid, slug)
             state = entry["state"]
             vms = state.setdefault("vms", [])
@@ -231,8 +261,10 @@ def _seed_linux_guest_into_hosting_console(engine, session_id: str, slug: str, p
                 None,
             )
             if existing:
+                guest.pop("disk_gb")  # its disks may since have been changed in vCenter
                 existing.update(guest)
             else:
+                _attach_guest_disks(sid, guest, st)
                 vms.insert(0, guest)
             _save_session(sid, entry)
             seed_from_vmware_vm(sid, guest, role="primary")

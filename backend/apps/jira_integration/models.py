@@ -82,6 +82,38 @@ class UserScenarioJiraTicket(models.Model):
         return f"{self.user_id}/{self.scenario.slug} → {self.issue_key}"
 
 
+class JiraTicketRun(models.Model):
+    """One finished attempt at a ticket, kept after the live ticket is reset for the next run.
+
+    The live ticket goes back to To Do so the scenario can be replayed; this is the learner's
+    record of what happened (the closed column of the board).
+    """
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="jira_ticket_runs",
+    )
+    scenario = models.ForeignKey(
+        "question_bank.Scenario", on_delete=models.CASCADE, related_name="jira_ticket_runs",
+    )
+    issue_key = models.CharField(max_length=50)
+    run_number = models.PositiveIntegerField(default=1)
+    final_status = models.CharField(max_length=50, blank=True, default="")
+    summary = models.CharField(max_length=255, blank=True, default="")
+    priority = models.CharField(max_length=30, blank=True, default="Medium")
+    solved = models.BooleanField(default=False)
+    session_id = models.CharField(max_length=64, blank=True, default="")
+    comments = models.JSONField(default=list, blank=True)
+    activity = models.JSONField(default=list, blank=True)
+    archived_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-archived_at", "-id"]
+        indexes = [models.Index(fields=["user", "issue_key"], name="jira_integ_run_user_key_idx")]
+
+    def __str__(self):
+        return f"{self.issue_key} run {self.run_number} ({self.final_status})"
+
+
 class JiraCommentLog(models.Model):
     """Comments synced from Jira webhooks."""
 

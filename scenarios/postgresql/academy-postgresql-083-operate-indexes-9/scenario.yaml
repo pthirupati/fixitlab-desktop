@@ -1,4 +1,5 @@
-title: A 400-byte row is read from disk to return two columns / Looking up one member's loans reads every item row
+title: Finding a customer's refunds scans every JSON document / The migration that adds an index on the busy table
+  fails, and last night's attempt left an INVALID index behind
 slug: academy-postgresql-083-operate-indexes-9
 technology: postgresql
 category: Build
@@ -6,7 +7,7 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2100
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -14,101 +15,125 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (A 400-byte row is read from disk to return two columns): A 400-byte row is read from disk to return two columns. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small columns.
+  TICKET A (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
 
-  TICKET B (Looking up one member's loans reads every item row): The join between loans_owners and loans_items has no index on the joining column of loans_items: one member costs a scan of 2274 rows.
+  TICKET B (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
 
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted. FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: A: Build a covering index so the dashboard query is answered from the index alone, without touching the wide table rows.
-  Task: The tile runs exactly:
+  OBJECTIVE: A: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
+  Task: docs(id, body) stores JSON. The service runs exactly:
 
-    SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
 
-  Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
+  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
 
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build left behind.
+  Task: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
+
+  After your script:
+    - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+    - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+    - the script left no open transaction, and the 5,000 orders are untouched.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the primary key. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+  LIMITATIONS: PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here. This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: read ''USING COVERING INDEX'' in a plan and know what it saves'
-- Index the join column of loans_items and clean up nothing else
-- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: The ''my recent visits'' tile is slow and the buffer pool is churning. EXPLAIN shows the query
-  finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two
-  small columns. solution.sql contains the starting point; the tests fail until you finish it. B: The join between
-  loans_owners and loans_items has no index on the joining column of loans_items: one member costs a scan of 2274
-  rows.'
+- 'Learn to: index an extracted value instead of the whole document'
+- 'Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block'
+initial_state: 'A: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains
+  the starting point; the tests fail until you finish it. B: The deploy script wraps its statements in BEGIN ...
+  COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt
+  died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
+  solution.sql contains the starting point; the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
   content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
-    the tile query: idx_pv_user narrows by user_id, then each match is fetched from page_views with its long user_agent
-    and referrer. Which columns does the query really need? Ticket B: EXPLAIN QUERY PLAN the join: which of loans_owners
-    and loans_items is scanned?'
+    QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what
+    could an ordinary column index sort on? Ticket B: Run the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot
+    run inside a transaction block. The concurrent build uses several transactions of its own, so it refuses to
+    start inside yours.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Build a covering index so the dashboard query is answered
-    from the index alone, without touching the wide table rows. (Complete solution.sql so the visible tests pass;
-    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read ''USING COVERING
-    INDEX'' in a plan and know what it saves). Ticket B: Index the join column of loans_items and clean up nothing
-    else (Index the join column of loans_items and clean up nothing else; Pass Check Solution: hidden tests cover
-    rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Index a field inside a JSON document column so the
+    lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden
+    tests run your SQL against data you have not seen; Learn to: index an extracted value instead of the whole document).
+    Ticket B: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent
+    build left behind. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your
+    SQL against data you have not seen; Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction
+    block).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: The query filters on user_id (equality) and viewed_at (range and ORDER BY) and returns
-    viewed_at and duration_ms. Column order decides whether the range and the sort can use the index. Ticket B:
-    EXPLAIN QUERY PLAN the join: which of loans_owners and loans_items is scanned?'
+  content: 'Approach. Ticket A: The planner uses it only if the query''s expression matches the indexed one exactly:
+    same function, same column, same path ''$.customer.id''. Ticket B: Run the starter script: ERROR: CREATE INDEX
+    CONCURRENTLY cannot run inside a transaction block. The concurrent build uses several transactions of its own,
+    so it refuses to start inside yours.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: The parent side is found through its UNIQUE constraint; the child
-    side needs its own index on the column used in ON. Ticket A: The query filters on user_id (equality) and viewed_at
-    (range and ORDER BY) and returns viewed_at and duration_ms. Column order decides whether the range and the sort
-    can use the index.'
+  content: 'Approach, the other side. Ticket B: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp
+    with indisvalid = false: a failed concurrent build leaves an invalid index that still slows every INSERT and
+    UPDATE. Ticket A: The planner uses it only if the query''s expression matches the indexed one exactly: same
+    function, same column, same path ''$.customer.id''.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms); DROP INDEX idx_pv_user; Ticket B: CREATE INDEX ix_loans_items_owner ON loans_items(owner_code);
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id')); Ticket B: Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid; is empty. Write the statements in solution.sql and use Run to check each one.
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
-    CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-    DROP INDEX idx_pv_user;
+    -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
+    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
 
-    -- ===== Ticket B: Looking up one member's loans reads every item row =====
-    CREATE INDEX ix_loans_items_owner ON loans_items(owner_code);
-summary: '2 tickets at once: A: Build a covering index so the dashboard query is answered from the index alone,
-  without touching the wide table rows. B: Index the join column of loans_items and clean up nothing else'
-estimated_minutes: 35
+    -- ===== Ticket B: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+    DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+    CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+summary: '2 tickets at once: A: Index a field inside a JSON document column so the lookup stops scanning 30,000
+  rows. B: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent
+  build left behind.'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
-- Basic MySQL SQL literacy
-- Basic SQL
+- Basic PostgreSQL SQL literacy
 tags:
 - postgresql
 - fix
 - hands-on
 - indexes
-- mysql
+- postgresql
+- json
+- expression-index
+- jsonb
 - index
-- covering-index
-- performance
+- concurrently
+- invalid-index
+- migration
 linked_tutorial: postgresql-dba-zero-hero
 what_you_will_learn:
-- Read 'USING COVERING INDEX' in a plan and know what it saves
-- 'Order index columns: equality, range, then returned columns'
-- Replace a redundant index instead of piling another one on
-- index the child side of a join
+- Index an extracted value instead of the whole document
+- Write the query and the index with the same expression
+- Confirm the switch from SCAN to SEARCH
+- Know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+- Find and remove an INVALID index left by a failed concurrent build
+- Choose the concurrent forms to avoid blocking writes on a busy table
 limitations:
-- MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the
-  primary key.
-- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
-  file) in a real SQLite engine.'
+- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
+  is not available here.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
 environment:
   nodes:
   - role: primary
@@ -123,7 +148,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: A 400-byte row is read from disk to return two columns
+  title: Finding a customer's refunds scans every JSON document
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -132,32 +157,39 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: Looking up one member's loans reads every item row
-  description: Index the join column of loans_items and clean up nothing else
-  background: Graded by running your work and testing the resulting behaviour.
+  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
+    behind
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
     type: script
     script: hidden_tests
-    error_message: Index the join column of loans_items and clean up nothing else
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Index the join column of loans_items
-    and clean up nothing else'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: mysql-dba-zero-hero
+  reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (A 400-byte row is read from disk to return two columns): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-  DROP INDEX idx_pv_user;
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
   Reference solution (solution.sql):
-  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-  DROP INDEX idx_pv_user;
+  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
 
-  Ticket B (Looking up one member's loans reads every item row): Without an index on the joining column the engine reads every child row for each parent.
+  Ticket B (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): One correct solution (others pass too: the grader tests behaviour):
+
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+
+  Reference solution (solution.sql):
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 graded_family: practice_composite
 coding_spec:
   language: sql
@@ -166,34 +198,34 @@ coding_spec:
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE page_views (
-        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, url TEXT NOT NULL, viewed_at TEXT NOT NULL,
-        duration_ms INTEGER NOT NULL, user_agent TEXT NOT NULL, referrer TEXT NOT NULL);
-      INSERT INTO page_views WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
-      SELECT n, 1 + (n * 7919 + n / 5) % 400, '/p/' || (n % 90), datetime('2026-04-01', '+' || n || ' minutes'),
-             50 + (n * 13) % 4000, printf('Mozilla/5.0 %060d', n), printf('https://ref.example/%040d', n) FROM seq;
-      CREATE INDEX idx_pv_user ON page_views(user_id);
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
+      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
+                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
+                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
     readonly: true
-  - path: ticket_b_schema_plan_join_index_8.sql
+  - path: ticket_b_schema.sql
     content: |
-      CREATE TABLE loans_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
-      CREATE TABLE loans_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);
-      INSERT INTO loans_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 176) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'central' ELSE 'other' END FROM seq;
-      INSERT INTO loans_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2274) SELECT n, 'C' || (n % 176 + 1), n % 79 + 1 FROM seq;
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000) SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, 500 + (n * 31) % 9000 FROM seq;
+      CREATE INDEX idx_orders_customer_tmp ON orders (customer_id);
+      INSERT INTO __lab.invalid_idx VALUES ('idx_orders_customer_tmp');
+      LAB LOG 'ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently; the index was left INVALID';
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
-      -- page_views exists (see schema.sql).
-      -- EXPLAIN QUERY PLAN SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+      -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
+      -- docs exists (see schema.sql).
+      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
 
 
-      -- ===== Ticket B: Looking up one member's loans reads every item row =====
-      -- Looking up one member's loans reads every item row
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+      -- ===== Ticket B: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+      BEGIN;
+      CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+      COMMIT;
     readonly: false
   visible_tests:
-  - name: 'A: the query is a covering index lookup'
+  - name: 'A: the lookup does not scan the table'
     code: |
       def raises(sql, params=()):
           try:
@@ -203,39 +235,44 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'COVERING INDEX' in p, p
-  - name: 'A: no sort is needed'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'TEMP B-TREE' not in p, p
-  - name: 'B: both sides of the join are searched'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE loans_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE loans_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO loans_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 176) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'central' ELSE 'other' END FROM seq;\nINSERT INTO loans_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2274) SELECT n, 'C' || (n % 176 + 1), n % 79 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      p = plan("SELECT i.id, i.amount FROM loans_owners o JOIN loans_items i ON i.owner_code = o.code WHERE o.code = 'C35'")
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
       assert 'SCAN' not in p, p
+  - name: 'A: an index is used'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
+  - name: 'B: the index exists'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer'")[0][0] == 1
+  - name: 'B: no invalid index is left'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM pg_index WHERE NOT indisvalid')[0][0] == 0
   hidden_tests:
-  - name: 'A: it searches on user and time'
+  - name: 'A: same ids as a full scan'
     code: |
       def raises(sql, params=()):
           try:
@@ -245,9 +282,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'user_id=?' in p and 'viewed_at>?' in p, p
-  - name: 'A: same rows as a table scan'
+      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert got == want and len(got) > 0, (len(got), len(want))
+  - name: 'A: it searches on the customer id'
     code: |
       def raises(sql, params=()):
           try:
@@ -257,10 +295,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      want = rows("SELECT viewed_at, duration_ms FROM page_views NOT INDEXED WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert got == want and len(got) > 3, (len(got), len(want))
-  - name: 'A: another user is also covered'
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
+      assert 'customer' in p.lower() or '?' in p, p
+  - name: 'A: another customer is also fast'
     code: |
       def raises(sql, params=()):
           try:
@@ -270,9 +307,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 300 AND viewed_at >= '2026-04-12' ORDER BY viewed_at")
-      assert 'COVERING INDEX' in p and 'TEMP B-TREE' not in p, p
-  - name: 'A: at most two indexes'
+      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
+      assert 'SCAN' not in p, p
+  - name: 'A: new documents are indexed'
     code: |
       def raises(sql, params=()):
           try:
@@ -282,8 +319,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert len(indexes('page_views')) <= 2, indexes('page_views')
-  - name: 'A: data untouched'
+      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
+      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
+  - name: 'A: documents are untouched'
     code: |
       def raises(sql, params=()):
           try:
@@ -293,8 +331,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM page_views') == 30000
-  - name: 'A: a query needing another column is not covered (and still works)'
+      assert scalar('SELECT COUNT(*) FROM docs') == 30000
+  - name: 'A: one index is enough'
     code: |
       def raises(sql, params=()):
           try:
@@ -304,9 +342,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')
-      assert len(r) == 3
-  - name: 'B: same rows as before'
+      assert len(indexes('docs')) <= 2, indexes('docs')
+  - name: 'B: the index covers customer_id'
     code: |
       def raises(sql, params=()):
           try:
@@ -316,13 +353,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE loans_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE loans_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO loans_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 176) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'central' ELSE 'other' END FROM seq;\nINSERT INTO loans_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2274) SELECT n, 'C' || (n % 176 + 1), n % 79 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      assert sorted(rows("SELECT i.id, i.amount FROM loans_owners o JOIN loans_items i ON i.owner_code = o.code WHERE o.code = 'C35'")) == sorted(orig().execute("SELECT i.id, i.amount FROM loans_owners o JOIN loans_items i ON i.owner_code = o.code WHERE o.code = 'C35'").fetchall())
-  - name: 'B: any owner is a search'
+      assert [r[1] for r in rows("SELECT 0, name FROM pragma_index_info('idx_orders_customer')")] == ['customer_id']
+  - name: 'B: the leftover was dropped'
     code: |
       def raises(sql, params=()):
           try:
@@ -332,22 +364,71 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE loans_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE loans_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO loans_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 176) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'central' ELSE 'other' END FROM seq;\nINSERT INTO loans_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2274) SELECT n, 'C' || (n % 176 + 1), n % 79 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      for code in ('C1', 'C176'):
-          p = plan('SELECT i.id FROM loans_owners o JOIN loans_items i ON i.owner_code = o.code WHERE o.code = ?', (code,))
-          assert 'SCAN' not in p, p
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer_tmp'")[0][0] == 0
+  - name: 'B: it was built concurrently'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('CREATE INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-4:]
+  - name: 'B: no transaction was left open'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert engine.xact is False and not db.in_transaction
+  - name: 'B: the data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 5000
+  - name: 'B: the leftover was dropped without a table lock'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert any('DROP INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-6:]
   timeout: 30
-  instructions: |-
-    Ticket A: The tile runs exactly:
+  dialect: postgresql
+  instructions: |
+    Ticket A: docs(id, body) stores JSON. The service runs exactly:
 
-      SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
 
-    Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
+    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+
+    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    Ticket B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+    Ticket B: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
+
+    After your script:
+      - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+      - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+      - the script left no open transaction, and the 5,000 orders are untouched.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

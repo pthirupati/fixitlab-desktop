@@ -129,6 +129,27 @@ def _decode_wav(data: bytes):
     return audio
 
 
+# What Whisper tends to write for noise. Dropped only when the model itself doubts it heard speech.
+_NOISE_PHRASES = frozenset({"thank you", "thanks for watching", "thank you for watching", "you", "bye"})
+
+
+def _plain(text: str) -> str:
+    return " ".join("".join(c if c.isalnum() else " " for c in text.lower()).split())
+
+
+def _is_invented(segment, hint: str) -> bool:
+    """True for a piece of text Whisper most likely made up from noise."""
+    no_speech = getattr(segment, "no_speech_prob", 0.0) or 0.0
+    logprob = getattr(segment, "avg_logprob", 0.0) or 0.0
+    repetition = getattr(segment, "compression_ratio", 0.0) or 0.0
+    if logprob < -0.7 and (no_speech > 0.6 or repetition > 2.4):
+        return True
+    if no_speech <= 0.5 and logprob >= -0.8:
+        return False  # confident: a short real answer survives
+    said = _plain(segment.text)
+    return said in _NOISE_PHRASES or (len(said.split()) >= 4 and said in _plain(hint))
+
+
 def transcribe(data: bytes, *, prompt: str = "") -> dict:
     """``{"text", "confidence", "avg_logprob", "no_speech_prob", "duration"}``.
 
@@ -140,16 +161,18 @@ def transcribe(data: bytes, *, prompt: str = "") -> dict:
               "duration": round(audio.size / SAMPLE_RATE, 2)}
     if audio.size < SAMPLE_RATE // 5:
         return result
+    hint = f"{TECH_PROMPT} {prompt}".strip()
     with _lock:
         segments, _info = _load().transcribe(
             audio, language="en", beam_size=5,
             vad_filter=True,                    # Whisper invents words when given silence
+            vad_parameters={"min_speech_duration_ms": 150},  # a click or a knock is not a word
             condition_on_previous_text=False,   # stops it looping on a phrase
-            initial_prompt=f"{TECH_PROMPT} {prompt}".strip(),
+            initial_prompt=hint,
         )
         segments = list(segments)
         _last_used = time.monotonic()
-    spoken = [s for s in segments if s.text.strip()]
+    spoken = [s for s in segments if s.text.strip() and not _is_invented(s, hint)]
     if not spoken:
         return result
     weights = [max(0.1, s.end - s.start) for s in spoken]

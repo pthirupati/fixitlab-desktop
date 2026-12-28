@@ -14,6 +14,7 @@ import {
 import CloudShellPanel from '../lab/CloudShellPanel'
 import { renderAzureV2Page } from './AzureV2Panels'
 import { renderAzureLabPage, GRADED_NAV } from './AzureLabPanels2'
+import CloudDeletePanel from '../sim/shared/CloudDeletePanel'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
 import './azure.css'
@@ -796,7 +797,10 @@ export default function AzureConsole({
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={sidebar} activeKey={nav} onSelect={setNav} accent={ACCENT}
           className="!w-[220px] !bg-[#04223f] az-sidebar" />
-        <main className="flex-1 overflow-auto p-5 bg-[#f5f7fa]" style={{ paddingBottom: cloudShellOpen ? 12 : undefined }}>{renderContent()}</main>
+        <main className="flex-1 overflow-auto p-5 bg-[#f5f7fa]" style={{ paddingBottom: cloudShellOpen ? 12 : undefined }}>{renderContent()}
+          <CloudDeletePanel provider="azure" nav={nav} st={st} busy={busy}
+            onDelete={(payload) => run(() => azureApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />
+        </main>
         {st.lab && tasksOpen && (
           <SimLabTasksPanel lab={st.lab} title={goal.title} testPrefix="az" accent="#0078d4" border="#d8dde3" ink="#04223f"
             onCollapse={() => setTasksOpen(false)} />

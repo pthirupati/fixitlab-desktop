@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from .companions import has_vcenter
 from .models import LabSession
 from apps.question_bank.serializers import ScenarioListSerializer
 from apps.jira_integration.helpers import resolve_jira_issue_url
@@ -11,6 +12,12 @@ class LabSessionSerializer(serializers.ModelSerializer):
     jira_issue_url = serializers.SerializerMethodField()
     host_platform = serializers.SerializerMethodField()
     hosted_as = serializers.SerializerMethodField()
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        if data.get("scenario_detail") is not None:
+            data["scenario_detail"]["vmware_link"] = has_vcenter(obj.scenario)
+        return data
 
     def get_jira_issue_url(self, obj):
         return resolve_jira_issue_url(obj.jira_issue_key or "")

@@ -18,6 +18,7 @@ import { usePageTitle } from '../hooks/usePageTitle'
 import SmallScreenLabGate, { useSmallScreenLabGate } from '../components/SmallScreenLabGate'
 import PageBreadcrumbs from '../components/PageBreadcrumbs'
 import TechLabList from '../components/scenarios/TechLabList'
+import useLabReturnToast from '../hooks/useLabReturnToast'
 
 const projectDifficulty = {
   beginner:     { label: 'Beginner',     color: 'text-green-400',  dot: 'bg-green-500' },
@@ -199,6 +200,7 @@ export function scoredProgressPct(stats) {
 export default function TechnologyDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
+  useLabReturnToast()
   const [techDetail, setTechDetail] = useState(null)
   const labGate = useSmallScreenLabGate()
   const [loading, setLoading] = useState(true)

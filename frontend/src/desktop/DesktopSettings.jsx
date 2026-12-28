@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import BackupSection from './BackupSection'
+import RemoveDownloadsDialog from '../components/interviews/RemoveDownloadsDialog'
 import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
 import OllamaPanel from './OllamaPanel'
@@ -35,6 +36,8 @@ export default function DesktopSettings() {
   const [loadError, setLoadError] = useState('')
   const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error}
   const conn = useConnectivity()
+  const [freeing, setFreeing] = useState(false)
+  const [freed, setFreed] = useState(0) // remounts the model panel, whose status is stale after a removal
   const [params, setParams] = useSearchParams()
   const alive = useRef(true)
 
@@ -204,7 +207,11 @@ export default function DesktopSettings() {
             More natural wording from a free model running on this computer.
           </ChoiceCard>
         </div>
-        <OllamaPanel recommendedModel={cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+        <OllamaPanel key={freed} recommendedModel={cfg.ollama_model} onReady={(m) => { if (m !== cfg.ollama_model) saveCfg({ ollama_model: m, interview_llm: 'ollama' }) }} />
+        <button type="button" className="btn-secondary text-sm mt-4" onClick={() => setFreeing(true)}>
+          Remove downloaded interview models
+        </button>
+        {freeing && <RemoveDownloadsDialog manual onClose={async () => { setFreeing(false); await load(); setFreed((n) => n + 1) }} />}
       </Section>
 
       <BackupSection />

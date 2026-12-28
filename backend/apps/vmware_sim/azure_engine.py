@@ -23,7 +23,7 @@ from django.core.cache import cache
 
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
-SESSION_TTL = 7200
+SESSION_TTL = 86400
 SUBSCRIPTION_ID = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
 
 PENDING_SECONDS = 4  # wall-clock: VM stays "Starting"/"Stopping" before settling
@@ -663,7 +663,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "Disk detached"}
 
     if action == "create_disk":
-        rg = state["resource_groups"][0]["name"]
+        rg = (state.get("resource_groups") or [{}])[0].get("name") or "rg-fixitlab-prod"
         disk = {
             "id": f"disk-{_hex(8)}", "name": (payload.get("name") or f"disk-{_hex(4)}").strip(),
             "resource_group": rg, "size_gb": int(payload.get("size_gb") or 128),
@@ -880,6 +880,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _event(state, f"Created snapshot {snap['name']} from {disk['name']}", "success")
         _save(session_id, entry)
         return {"ok": True, "message": "Snapshot created", "snapshot": snap}
+
+    if action == "delete_resource":
+        from . import cloud_delete
+        res = cloud_delete.azure(state, payload)
+        if res["ok"]:
+            _event(state, res["message"], "warning")
+            _save(session_id, entry)
+        return res
 
     ensure_v2(state)
     v2 = apply_v2_action(state, action, payload)

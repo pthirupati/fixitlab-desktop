@@ -18,6 +18,8 @@ DEFAULTS = {
     "lab_runtime": "auto",      # auto | docker | simulation
     "ollama_model": "",         # "" = none chosen yet
     "interview_llm": "auto",    # auto | ollama | builtin
+    "downloaded_models": {},    # Ollama models THIS app downloaded: {name: digest}. Only these may be removed
+    "offer_model_removal": True,  # ask after an interview whether to free the downloaded models
     "telemetry": False,         # anonymous "app opened" ping, opt-in only
     "update_channel": "stable",
     "catalog_version": "",      # version of the content the local DB was seeded from
@@ -56,11 +58,11 @@ def save(updates: dict) -> dict:
                 continue
             if key in _ALLOWED and not (isinstance(value, str) and value in _ALLOWED[key]):
                 raise ValueError(f"Invalid value for {key}: {value!r}")
-            if key in ("setup_complete", "telemetry") and not isinstance(value, bool):
+            if key in ("setup_complete", "telemetry", "offer_model_removal") and not isinstance(value, bool):
                 raise ValueError(f"{key} must be a boolean")
-            if key == "packs" and not (isinstance(value, dict) and all(
+            if key in ("packs", "downloaded_models") and not (isinstance(value, dict) and all(
                     isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
-                raise ValueError("packs must map pack ids to version strings")
+                raise ValueError(f"{key} must map names to strings")
             if key in ("catalog_version", "app_version") and not isinstance(value, str):
                 raise ValueError(f"{key} must be a string")
             if key == "ollama_model" and (not isinstance(value, str) or len(value) > 100):

@@ -250,6 +250,42 @@ const INSPECT_BRIDGE = `<script>
 </script>`
 
 /**
+ * The preview frame has no origin, so touching localStorage or sessionStorage
+ * throws and stops the learner's script. Give the page an in-memory one instead.
+ */
+const STORAGE_SHIM = `<script>
+(function () {
+  ['localStorage', 'sessionStorage'].forEach(function (name) {
+    try { window[name].getItem('x'); return; } catch (e) { /* blocked: replace it */ }
+    var data = Object.create(null);
+    var store = {
+      getItem: function (k) { return k in data ? data[k] : null; },
+      setItem: function (k, v) { data[k] = String(v); },
+      removeItem: function (k) { delete data[k]; },
+      clear: function () { data = Object.create(null); },
+      key: function (i) { var keys = Object.keys(data); return i < keys.length ? keys[i] : null; },
+      get length() { return Object.keys(data).length; }
+    };
+    try { Object.defineProperty(window, name, { value: store, configurable: true }); } catch (e) {}
+  });
+})();
+</script>`
+
+/** Stylesheets the previewed page does not apply, because it links other ones. */
+export function unlinkedCssPaths(files = {}, htmlPath) {
+  const primary = htmlPath && files[htmlPath] != null ? htmlPath : preferredHtmlPath(files)
+  if (!primary) return []
+  const linked = new Set()
+  for (const tag of String(files[primary] || '').match(/<link\b[^>]*>/gi) || []) {
+    if (!/\bstylesheet\b/i.test(tag)) continue
+    const m = tag.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)
+    const resolved = m ? resolvePreviewRef(files, m[1] ?? m[2] ?? m[3] ?? '', primary) : ''
+    if (resolved) linked.add(resolved)
+  }
+  return linked.size ? listCssPaths(files).filter((p) => !linked.has(p)) : []
+}
+
+/**
  * Compose a full HTML document string suitable for iframe srcDoc.
  *
  * `declaredRoot` (the scenario's `preview.root`) is threaded into the same
@@ -385,9 +421,9 @@ export function composeHtmlPreview(
 
   if (cssBlocks) {
     if (/<\/head>/i.test(html)) {
-      html = html.replace(/<\/head>/i, `<style>\n${cssBlocks}\n</style>\n</head>`)
+      html = html.replace(/<\/head>/i, () => `<style>\n${cssBlocks}\n</style>\n</head>`)
     } else if (/<body[^>]*>/i.test(html)) {
-      html = html.replace(/<body([^>]*)>/i, `<head><style>\n${cssBlocks}\n</style></head><body$1>`)
+      html = html.replace(/<body([^>]*)>/i, (_tag, attrs) => `<head><style>\n${cssBlocks}\n</style></head><body${attrs}>`)
     } else {
       html = `<style>\n${cssBlocks}\n</style>\n${html}`
     }
@@ -395,7 +431,7 @@ export function composeHtmlPreview(
 
   if (jsBlocks) {
     if (/<\/body>/i.test(html)) {
-      html = html.replace(/<\/body>/i, `<script>\n${jsBlocks}\n</script>\n</body>`)
+      html = html.replace(/<\/body>/i, () => `<script>\n${jsBlocks}\n</script>\n</body>`)
     } else {
       html = `${html}\n<script>\n${jsBlocks}\n</script>`
     }
@@ -410,7 +446,7 @@ export function composeHtmlPreview(
     // but injected only at a structural boundary we know exists. The final
     // fallback prepends, which is always valid — the browser hoists a leading
     // <script> into the implied <head> rather than dropping the document.
-    const bridges = `${consoleBridge ? `${CONSOLE_BRIDGE}${NAV_BRIDGE}` : ''}${inspect ? INSPECT_BRIDGE : ''}`
+    const bridges = `${consoleBridge ? `${CONSOLE_BRIDGE}${NAV_BRIDGE}${STORAGE_SHIM}` : ''}${inspect ? INSPECT_BRIDGE : ''}`
     if (inspect) {
       if (/<html\b/i.test(html)) {
         html = html.replace(/<html\b([^>]*)>/i, (tag, attrs) => (

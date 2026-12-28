@@ -3,18 +3,22 @@
 Regression: Linux/Docker/database/networking labs were hash-rotated across
 aws/azure/gcp/vmware/baremetal, so a Docker lab announced "Google Compute Engine
 VM". Only an explicit declaration (scenario.yaml ``hosted_as``), a cloud/VMware
-technology, or a vmware_link may produce a cloud/hypervisor banner.
+technology, a vmware_link, or the technology's one declared default hosting
+(``DEFAULT_HOSTING``: Linux, Kubernetes, Docker ... run on VMware) may produce a
+cloud/hypervisor banner -- never the slug.
 """
 from django.test import SimpleTestCase
 
-from apps.labs.provisioner.simulation.hosting_persona import hosted_as_line, resolve_host_platform
+from apps.labs.provisioner.simulation.hosting_persona import (
+    DEFAULT_HOSTING, hosted_as_line, resolve_host_platform,
+)
 from apps.labs.provisioner.simulation.sim_types import lab_server_banner
 
 CLOUD_WORDS = ("Google Compute Engine", "AWS EC2", "Azure Virtual Machine", "VMware Virtual Machine", "Bare Metal", "OpenStack")
 
 
 class HostingTruthfulTests(SimpleTestCase):
-    def test_plain_labs_never_claim_a_cloud_for_any_slug(self):
+    def test_hosting_follows_the_technology_and_never_the_slug(self):
         # the old rotation depended on a slug hash: sweep many slugs per tech
         for tech, st in (("docker", "docker"), ("linux", "generic"), ("database", "generic"),
                          ("networking", "networking"), ("grafana", "generic"), ("security", "generic"),
@@ -22,10 +26,12 @@ class HostingTruthfulTests(SimpleTestCase):
             for i in range(60):
                 slug = f"{tech}-lab-{i:03d}-some-fault"
                 platform = resolve_host_platform(st, slug, tech_slug=tech)
-                self.assertEqual(platform, "linux", f"{tech}/{slug} claimed {platform}")
+                expected = DEFAULT_HOSTING.get(tech, "linux")
+                self.assertEqual(platform, expected, f"{tech}/{slug} claimed {platform}")
                 line = hosted_as_line(platform, sim_type=st, slug=slug, tech_slug=tech)
                 for word in CLOUD_WORDS:
-                    self.assertNotIn(word, line, f"{tech}/{slug}: {line}")
+                    if word != "VMware Virtual Machine" or expected != "vmware":
+                        self.assertNotIn(word, line, f"{tech}/{slug}: {line}")
 
     def test_docker_and_kubernetes_describe_themselves(self):
         self.assertEqual(
@@ -38,9 +44,17 @@ class HostingTruthfulTests(SimpleTestCase):
         )
         self.assertEqual(hosted_as_line("linux", tech_slug="linux"), "Hosted as: Linux Lab Server (scenario-scoped)")
 
+    def test_vmware_hosted_docker_and_kubernetes_keep_their_role(self):
+        for tech, role in (("docker", "Docker container host"), ("kubernetes", "Kubernetes node")):
+            line = hosted_as_line("vmware", sim_type=tech, tech_slug=tech)
+            self.assertEqual(line, f"Hosted as: {role} on a VMware Virtual Machine (same guest as vCenter)")
+
+    def test_a_scenario_can_opt_out_of_the_default_hypervisor(self):
+        self.assertEqual(resolve_host_platform("generic", "x", tech_slug="linux", hosted_as="linux"), "linux")
+
     def test_docker_banner_text_and_terminal_banner(self):
         banner = lab_server_banner("docker", "docker-bind-mount-wrong")
-        self.assertIn("Hosted as: Docker container host", banner)
+        self.assertIn("Hosted as: Docker container host on a VMware Virtual Machine", banner)
         self.assertNotIn("Google", banner)
 
     def test_explicit_declarations_are_still_honoured(self):
@@ -58,5 +72,8 @@ class HostingTruthfulTests(SimpleTestCase):
                              technology=SimpleNamespace(slug="docker"))
         obj = SimpleNamespace(lab_hosts=[], scenario=sc)
         s = LabSessionSerializer()
-        self.assertEqual(s.get_host_platform(obj), "linux")
-        self.assertEqual(s.get_hosted_as(obj), "Hosted as: Docker container host (Linux lab server)")
+        self.assertEqual(s.get_host_platform(obj), "vmware")
+        self.assertEqual(
+            s.get_hosted_as(obj),
+            "Hosted as: Docker container host on a VMware Virtual Machine (same guest as vCenter)",
+        )

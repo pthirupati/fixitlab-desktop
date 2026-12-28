@@ -15,6 +15,8 @@ from __future__ import annotations
 import hashlib
 from typing import Any
 
+from . import terraform_providers_more as more
+
 PROVIDER_VERSIONS = ["4.67.0", "5.31.0", "5.82.0", "5.100.0"]
 PROVIDER_SOURCE = "registry.terraform.io/hashicorp/aws"
 ACCOUNT_ID = "123456789012"
@@ -178,6 +180,16 @@ UNIQUE_BY = {
     "aws_sqs_queue": ("name", "QueueNameExists", "creating SQS Queue ({v}): QueueAlreadyExists: A queue already exists with the same name and a different value for attribute(s)"),
 }
 
+SCHEMAS.update(more.SCHEMAS)
+DATA_SCHEMAS.update(more.DATA_SCHEMAS)
+VERSIONS = {"aws": PROVIDER_VERSIONS, **more.VERSIONS}
+PROVIDER_LIMITATIONS += more.LIMITATIONS
+
+
+def provider_of(rtype: str) -> str:
+    return str(rtype).split("_")[0]
+
+
 SENSITIVE_ATTRS = {t: sorted(k for k, s in sc["attrs"].items() if "s" in s["f"]) for t, sc in SCHEMAS.items()}
 
 
@@ -220,6 +232,8 @@ class Cloud:
         return self.tfw["gen"]
 
     def new_id(self, rtype: str, attrs: dict, label: str) -> str:
+        if provider_of(rtype) != "aws":
+            return more.new_id(rtype, attrs, _h(rtype, label, self.next_gen(), n=32))
         nat = NATURAL_ID.get(rtype)
         if nat and attrs.get(nat):
             return str(attrs[nat])
@@ -245,6 +259,9 @@ class Cloud:
 
     def create(self, rtype: str, attrs: dict, label: str) -> tuple[str, dict]:
         """Create an object; raises ValueError("Code: message") like a failing API call."""
+        taken = more.unique_error(rtype, attrs, _h(rtype, label), self.exists)
+        if taken:
+            raise ValueError(taken)
         uniq = UNIQUE_BY.get(rtype)
         if uniq and attrs.get(uniq[0]) is not None and self.exists(rtype, str(attrs[uniq[0]])):
             raise ValueError(uniq[2].format(v=attrs[uniq[0]]))
@@ -257,7 +274,10 @@ class Cloud:
         full = self._fill(rtype, attrs, label)
         rid = self.new_id(rtype, full, label)
         full["id"] = rid
-        self._computed(rtype, rid, full)
+        if provider_of(rtype) == "aws":
+            self._computed(rtype, rid, full)
+        else:
+            more.computed(rtype, full, _h(rtype, rid, n=32), self.store)
         self.tfw["row_seq"] = int(self.tfw.get("row_seq") or 0) + 1
         self.store[self.key(rtype, rid)] = {"type": rtype, "attrs": full, "gen": self.tfw["row_seq"]}   # gen tells a re-created object from the original
         return rid, dict(full)
@@ -275,6 +295,8 @@ class Cloud:
                 keep[k] = row["attrs"][k]
         extra = {k: v for k, v in row["attrs"].items() if k not in sc}   # attributes the provider schema does not own (e.g. console-only metadata)
         row["attrs"] = {**extra, **attrs, **keep, "id": rid}
+        if provider_of(rtype) != "aws":
+            more.computed(rtype, row["attrs"], _h(rtype, rid, n=32), self.store)
         return dict(row["attrs"])
 
     def delete(self, rtype: str, rid: str) -> None:

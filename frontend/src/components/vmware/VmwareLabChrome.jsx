@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { labExitPath } from '../../utils/labExit'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Clock, Search, Info, Lightbulb, CheckCircle2, FileText, Terminal,
@@ -177,7 +178,7 @@ export default function VmwareLabChrome({
     try {
       await labApi.stopLab(sessionId)
       toast.success('Lab stopped', TOAST)
-      navigate('/scenarios')
+      navigate(labExitPath({ sessionOrLab: labSession }))
     } catch (err) {
       toast.error(err.response?.data?.error || 'Failed to stop lab', TOAST)
     } finally {

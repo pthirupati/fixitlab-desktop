@@ -153,11 +153,10 @@ export function EmptyState({ title, body, action }) {
   )
 }
 
-export function SectionLabel({ children, info }) {
+export function SectionLabel({ children }) {
   return (
     <div className="aws-section-label" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
       <span>{children}</span>
-      {info && <a style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}><Info size={12} style={{ display: 'inline', marginRight: 2 }} />Info</a>}
     </div>
   )
 }

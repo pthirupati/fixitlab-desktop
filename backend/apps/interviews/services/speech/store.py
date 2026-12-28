@@ -49,6 +49,42 @@ def pack_size(pack: str) -> int:
     return sum(size for _r, _u, size, _h in PACKS[pack][2])
 
 
+def _pack_files(pack: str):
+    folder = pack_dir(pack)
+    for rel, _url, _size, _hash in PACKS[pack][2]:
+        target = folder / rel
+        yield target
+        yield target.with_name(target.name + ".part")
+
+
+def disk_bytes(pack: str) -> int:
+    """Space the pack's files (complete or partial) take now."""
+    total = 0
+    for path in _pack_files(pack):
+        try:
+            total += path.stat().st_size
+        except OSError:
+            continue
+    return total
+
+
+def remove(pack: str) -> None:
+    """Delete the pinned files of one pack, and the folders that leaves empty. Nothing else is touched."""
+    with _lock:
+        if _state["active"]:
+            raise RuntimeError("A voice is downloading. Remove voices when it has finished.")
+        folder = pack_dir(pack)
+        parents = set()
+        for path in _pack_files(pack):
+            path.unlink(missing_ok=True)
+            parents.add(path.parent)
+        for parent in sorted(parents | {folder}, key=lambda p: len(p.parts), reverse=True):
+            try:
+                parent.rmdir()
+            except OSError:
+                pass  # not empty, or already gone
+
+
 def status(language: str) -> dict:
     language = (language or "en")[:2]
     packs = LANGUAGE_PACKS.get(language, LANGUAGE_PACKS["en"])

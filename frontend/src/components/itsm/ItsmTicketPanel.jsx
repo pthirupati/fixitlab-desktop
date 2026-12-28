@@ -4,6 +4,7 @@ import {
   CheckCircle2, ChevronRight, Plus, Loader2, Send, MessageSquare,
 } from 'lucide-react'
 import api from '../../api/client'
+import ChangeSection from './ChangeSection'
 
 // ── ServiceNow-style helpers ──────────────────────────────────────────────────
 const STATE_STYLE = {
@@ -228,6 +229,8 @@ export default function ItsmTicketPanel({
           })}
         </div>
       )}
+
+      <ChangeSection ticket={view} onUpdated={setAskedTicket} />
 
       {/* Sub-tickets */}
       {view.children?.length > 0 && (

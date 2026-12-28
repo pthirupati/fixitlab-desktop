@@ -505,6 +505,8 @@ function seedState() {
     // Graded labs (aws-*): the server owns the world. `labGraded` flips on when the session reports graded; `labBlock`
     // is the per-task checklist; `labExtras` holds the read-only evidence lists the lab tools write.
     labGraded: false,
+    // Terraform labs: the account is the server's projection of what `terraform apply` created (not a graded AWS lab).
+    labMirrored: false,
     labHydrated: false,
     labBlock: null,
     labExtras: { reachAnalyses: [], ssmLog: [], policySimulations: [], accessChecks: [] },
@@ -556,6 +558,9 @@ function serverStatePatch(resp, current) {
     patch.genericResources = merged
   }
   patch.labGraded = Boolean(resp.graded)
+  patch.labMirrored = Boolean(st.terraform_managed)
+  // A Terraform-managed account has no seeded key pairs or AMIs: replace the local demo rows too.
+  if (patch.labMirrored) for (const key of ['keyPairs', 'amis']) if (Array.isArray(st[key])) patch[key] = st[key]
   patch.labBlock = resp.lab || null
   patch.labHydrated = true
   patch.labExtras = {
@@ -856,7 +861,7 @@ export const useAwsStore = create(
         const patch = serverStatePatch(resp, get())
         if (!patch) return
         _lastServerHash = hash
-        _labSync.graded = patch.labGraded
+        _labSync.graded = patch.labGraded || patch.labMirrored
         set(patch)
       },
       // Read the server world once and hydrate. Resolves true when this is a graded lab.
@@ -866,9 +871,10 @@ export const useAwsStore = create(
         try {
           const resp = await awsSimApi.getState(sid, scenarioSlug)
           if (_labSync.sessionId !== sid || !resp) return false
-          if (resp.graded) get()._applyServerState(resp, { force: !get().labHydrated })
-          else set({ labHydrated: true, labGraded: false })
-          return Boolean(resp.graded)
+          const authoritative = Boolean(resp.graded || resp.state?.terraform_managed)
+          if (authoritative) get()._applyServerState(resp, { force: !get().labHydrated })
+          else set({ labHydrated: true, labGraded: false, labMirrored: false })
+          return authoritative
         } catch {
           set({ labHydrated: true })
           return false
@@ -2407,7 +2413,7 @@ export const useAwsStore = create(
       // every mount, never something a stale persisted blob should carry).
       partialize: (s) => {
         const {
-          flash: _flash, labSessionId: _labSessionId, labGraded: _lg, labHydrated: _lh, labBlock: _lb, labExtras: _le, ...rest
+          flash: _flash, labSessionId: _labSessionId, labGraded: _lg, labMirrored: _lm, labHydrated: _lh, labBlock: _lb, labExtras: _le, ...rest
         } = s
         return rest
       },

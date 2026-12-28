@@ -246,8 +246,12 @@ class RetiredCloneTests(SimpleTestCase):
         for tech in ("ai-ml", "prompt-engineering"):
             files = list((ROOT / "scenarios" / tech).glob("academy-*/scenario.yaml"))
             self.assertEqual(len(files), 100)
-            inactive = [f.parent.name for f in files if yaml.safe_load(f.read_text(encoding="utf-8")).get("is_active") is False]
-            self.assertEqual(inactive, [], tech)
+            data = {f.parent.name: yaml.safe_load(f.read_text(encoding="utf-8")) for f in files}
+            inactive = sorted(n for n, d in data.items() if d.get("is_active") is False)
+            # the ai-ml agent and prompting bundles were replaced by the supportbot-* project series
+            expected = sorted(n for n in data if tech == "ai-ml" and ("-integration-agents" in n or "-backup-prompting" in n))
+            self.assertEqual(inactive, expected, tech)
+            self.assertTrue(all(data[n].get("retired_reason") for n in inactive), tech)
 
         f = ROOT / "scenarios" / "ai-ml" / "academy-ai-ml-001-learn-dataset" / "scenario.yaml"
         self.assertIsNot(yaml.safe_load(f.read_text(encoding="utf-8")).get("is_active"), False)

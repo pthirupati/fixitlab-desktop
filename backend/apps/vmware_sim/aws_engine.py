@@ -26,7 +26,7 @@ from django.core.cache import cache
 
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
-SESSION_TTL = 7200
+SESSION_TTL = 86400
 ACCOUNT_ID = "123456789012"
 
 # Wall-clock seconds a freshly launched / started instance stays "pending" before

@@ -9,7 +9,7 @@ from apps.question_bank.models import Scenario
 
 from apps.billing.subscription_utils import user_has_technology_access, user_has_complimentary_access
 
-from .models import JiraCommentLog, UserScenarioJiraTicket
+from .models import JiraCommentLog, JiraTicketRun, UserScenarioJiraTicket
 from .helpers import is_jira_closed, resolve_jira_issue_url
 from .sync import ensure_scenario_ticket
 
@@ -286,3 +286,74 @@ class JiraIssueCommentView(APIView):
         payload = ticket_detail_payload(ticket)
         payload["team_reply"] = team_meta
         return Response(payload)
+
+
+def _board_item(ticket) -> dict:
+    return {
+        "key": ticket.issue_key,
+        "summary": ticket.summary or ticket.scenario.title,
+        "status": ticket.jira_status or "To Do",
+        "priority": ticket.priority or "Medium",
+        "run_count": ticket.run_count,
+        "updated_at": ticket.updated_at.isoformat(),
+        "scenario": {"slug": ticket.scenario.slug, "title": ticket.scenario.title},
+    }
+
+
+class JiraBoardView(APIView):
+    """GET /api/jira/board/ — the learner's board: live tickets by status, finished runs and change requests."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from apps.itsm import constants as C
+        from apps.itsm.models import ItsmTicket
+
+        columns = {"To Do": [], "In Progress": [], "On Hold": [], "Done": []}
+        live = (
+            UserScenarioJiraTicket.objects.filter(user=request.user, issue_key__gt="")
+            .select_related("scenario")
+            .order_by("-updated_at")
+        )
+        for t in live:
+            item = _board_item(t)
+            status = item["status"]
+            columns["Done" if is_jira_closed(status) else status if status in columns else "To Do"].append(item)
+
+        runs = JiraTicketRun.objects.filter(user=request.user).select_related("scenario")[:100]
+        history = [
+            {
+                "id": r.id,
+                "key": r.issue_key,
+                "summary": r.summary or r.scenario.title,
+                "status": r.final_status,
+                "closed": is_jira_closed(r.final_status),
+                "solved": r.solved,
+                "run_number": r.run_number,
+                "priority": r.priority,
+                "archived_at": r.archived_at.isoformat(),
+                "scenario": {"slug": r.scenario.slug, "title": r.scenario.title},
+                "comments": r.comments,
+            }
+            for r in runs
+        ]
+
+        changes = [
+            {
+                "id": str(c.id),
+                "number": c.number,
+                "summary": c.short_description,
+                "state": c.state,
+                "state_label": c.get_state_display(),
+                "stage": ((c.action_params or {}).get("change") or {}).get("stage", ""),
+                "risk": ((c.action_params or {}).get("change") or {}).get("risk", ""),
+                "open": c.state not in C.TERMINAL_STATES,
+                "updated_at": c.updated_at.isoformat(),
+                "scenario": {"slug": c.scenario.slug, "title": c.scenario.title} if c.scenario else None,
+            }
+            for c in ItsmTicket.objects.filter(user=request.user, ticket_type=C.TYPE_CHANGE)
+            .select_related("scenario")
+            .order_by("-updated_at")[:100]
+        ]
+
+        return Response({"columns": columns, "history": history, "changes": changes})

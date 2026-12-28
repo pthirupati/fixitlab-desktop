@@ -1,13 +1,13 @@
-title: Finding a customer's refunds scans every JSON document / After the restore, new tickets collide with old
-  numbers
+title: Wrapping the column in a function makes the index useless / Customers were charged twice when the gateway
+  retried
 slug: academy-mysql-041-learn-indexes-5
 technology: mysql
 category: Learn
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2100
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,98 +15,123 @@ jira_priority: Low
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (Finding a customer's refunds scans every JSON document): Finding a customer's refunds scans every JSON document. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The refunds lookup reads and parses all 30,000 documents on every call.
+  TICKET A (Wrapping the column in a function makes the index useless): Wrapping the column in a function makes the index useless. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. 'Logins on February 14th' scans 50,000 rows although there is an index on the timestamp.
 
-  TICKET B (After the restore, new tickets collide with old numbers): tickets_docs_ids.next_id says 572, but rows up to 704 were restored. New rows fail with a duplicate key.
+  TICKET B (Customers were charged twice when the gateway retried): Customers were charged twice when the gateway retried. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A gateway timeout made clients retry. Payments with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse them in future. 40 old payments predate idem_key and have NULL there.
 
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3) running standard SQL. It is a stand-in for 'a relational database': nothing here is MySQL, PostgreSQL or any other server, and server administration (replication, grants, backups of a live server) is out of scope. FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: A: Index a field inside a JSON document column so the lookup stops scanning 30,000 rows.
-  Task: docs(id, body) stores JSON. The service runs exactly:
+  OBJECTIVE: A: Rewrite a day filter that applies a function to the indexed column into a range the index can use, with identical results.
+  Task: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
-    SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+  Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
 
-  Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Remove the duplicate charges created by retries and make duplicates impossible, without touching the legacy payments that have no key.
+  Task: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
 
-  (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+  In solution.sql:
+    1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+    2. make a duplicate idem_key impossible from now on;
+    3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
 
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Set tickets_docs_ids.next_id to one more than the highest id in tickets_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+  The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN is not available here. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+  LIMITATIONS: Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite. Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: index an extracted value instead of the whole document'
-- Reset the counter and make it follow the data from now on
-- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: The refunds lookup reads and parses all 30,000 documents on every call. solution.sql contains
-  the starting point; the tests fail until you finish it. B: tickets_docs_ids.next_id says 572, but rows up to 704
-  were restored. New rows fail with a duplicate key.'
+- 'Learn to: recognise a non-sargable predicate'
+- 'Learn to: deduplicate with a deterministic survivor'
+initial_state: 'A: ''Logins on February 14th'' scans 50,000 rows although there is an index on the timestamp. solution.sql
+  contains the starting point; the tests fail until you finish it. B: A gateway timeout made clients retry. Payments
+  with the same idem_key were inserted twice. Finance wants the duplicates gone, and wants the database to refuse
+  them in future. 40 old payments predate idem_key and have NULL there. solution.sql contains the starting point;
+  the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
-    QUERY PLAN the refunds query: it says SCAN docs. The customer id lives inside the JSON text in body, so what
-    could an ordinary column index sort on? Ticket B: Compare tickets_docs_ids.next_id with MAX(id) of tickets_docs.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    EXPLAIN QUERY PLAN SELECT * FROM logins_on_feb_14. idx_logins_at is on the column at, but what does the view''s
+    WHERE clause actually compare? Ticket B: SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*)
+    > 1. Notice the NULL group: are those 40 rows duplicates of each other?'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Index a field inside a JSON document column so the
-    lookup stops scanning 30,000 rows. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden
-    tests run your SQL against data you have not seen; Learn to: index an extracted value instead of the whole document).
-    Ticket B: Reset the counter and make it follow the data from now on (Reset the counter and make it follow the
-    data from now on; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Rewrite a day filter that applies a function to the
+    indexed column into a range the index can use, with identical results. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: recognise
+    a non-sargable predicate). Ticket B: Remove the duplicate charges created by retries and make duplicates impossible,
+    without touching the legacy payments that have no key. (Complete solution.sql so the visible tests pass; Pass
+    Check Solution: hidden tests run your SQL against data you have not seen; Learn to: deduplicate with a deterministic
+    survivor).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: The planner uses it only if the query''s expression matches the indexed one exactly:
-    same function, same column, same path ''$.customer.id''. Ticket B: Compare tickets_docs_ids.next_id with MAX(id)
-    of tickets_docs.'
+  content: 'Approach. Ticket A: A day is a range of strings: everything from the first possible text of the 14th
+    up to, but excluding, the first text of the 15th. A half-open range avoids guessing the last moment. Ticket
+    B: SELECT idem_key, COUNT(*) FROM payments GROUP BY idem_key HAVING COUNT(*) > 1. Notice the NULL group: are
+    those 40 rows duplicates of each other?'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: Fix the value once, then keep it right with an AFTER INSERT trigger
-    that takes the larger of the two numbers. Ticket A: The planner uses it only if the query''s expression matches
-    the indexed one exactly: same function, same column, same path ''$.customer.id''.'
+  content: 'Approach, the other side. Ticket B: GROUP BY puts all NULL keys in one group, so a plain ''keep MIN(id)
+    per key'' would delete 39 real legacy payments. Restrict the DELETE to idem_key IS NOT NULL. Ticket A: A day
+    is a range of strings: everything from the first possible text of the 14th up to, but excluding, the first text
+    of the 15th. A half-open range avoids guessing the last moment.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id')); Ticket B: UPDATE tickets_docs_ids SET next_id = (SELECT MAX(id)+1 FROM tickets_docs); CREATE TRIGGER tickets_docs_bump AFTER INSERT ON tickets_docs BEGIN UPDATE tickets_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
+    Near-solution. Ticket A: In solution.sql redefine logins_on_feb_14 as SELECT id, user_id, at FROM logins WHERE at >= '2026-02-14' AND at < '2026-02-15'. Ticket B: In solution.sql: DELETE FROM payments WHERE idem_key IS NOT NULL AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key); CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
-    CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+    -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+    DROP VIEW IF EXISTS logins_on_feb_14;
+    CREATE VIEW logins_on_feb_14 AS
+    SELECT id, user_id, at FROM logins
+    WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
 
-    -- ===== Ticket B: After the restore, new tickets collide with old numbers =====
-    UPDATE tickets_docs_ids SET next_id = (SELECT MAX(id) + 1 FROM tickets_docs);
-    CREATE TRIGGER tickets_docs_bump AFTER INSERT ON tickets_docs BEGIN UPDATE tickets_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
-summary: '2 tickets at once: A: Index a field inside a JSON document column so the lookup stops scanning 30,000
-  rows. B: Reset the counter and make it follow the data from now on'
-estimated_minutes: 35
+    -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+    -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+    DELETE FROM payments
+    WHERE idem_key IS NOT NULL
+      AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+    CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+summary: '2 tickets at once: A: Rewrite a day filter that applies a function to the indexed column into a range
+  the index can use, with identical results. B: Remove the duplicate charges created by retries and make duplicates
+  impossible, without touching the legacy payments that have no key.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic PostgreSQL SQL literacy
-- Basic SQL
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - mysql
 - fix
 - hands-on
 - indexes
-- postgresql
-- json
-- expression-index
-- jsonb
+- database
+- index
+- sargable
+- ranges
+- query-plan
+- mysql
+- idempotency
+- dedupe
+- unique
+- 'null'
 linked_tutorial: mysql-dba-zero-hero
 what_you_will_learn:
-- Index an extracted value instead of the whole document
-- Write the query and the index with the same expression
-- Confirm the switch from SCAN to SEARCH
-- reset sequences after a restore
+- Recognise a non-sargable predicate
+- Rewrite it as a half-open range on the raw column
+- Verify identical results at the day boundaries
+- Deduplicate with a deterministic survivor
+- Add a UNIQUE constraint that tolerates NULL
+- Protect legacy rows from an over-eager GROUP BY
 limitations:
-- PostgreSQL would use jsonb with a GIN index (containment queries) or a B-tree on an extracted expression; GIN
-  is not available here.
-- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
-  file) in a real SQLite engine.'
+- Text timestamps compare lexicographically; engines with real DATETIME types behave the same for this rewrite.
+- Uses ON CONFLICT DO NOTHING (SQLite/PostgreSQL); MySQL spells it INSERT IGNORE or ON DUPLICATE KEY UPDATE.
 environment:
   nodes:
   - role: primary
@@ -121,7 +146,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Finding a customer's refunds scans every JSON document
+  title: Wrapping the column in a function makes the index useless
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -130,30 +155,50 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: After the restore, new tickets collide with old numbers
-  description: Reset the counter and make it follow the data from now on
-  background: Graded by running your work and testing the resulting behaviour.
+  title: Customers were charged twice when the gateway retried
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
     type: script
     script: hidden_tests
-    error_message: Reset the counter and make it follow the data from now on
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reset the counter and make it
-    follow the data from now on'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: postgresql-dba-zero-hero
+  reference_docs: database-engineering-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (Finding a customer's refunds scans every JSON document): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (Wrapping the column in a function makes the index useless): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
   Reference solution (solution.sql):
-  CREATE INDEX idx_docs_customer ON docs(json_extract(body, '$.customer.id'));
+  DROP VIEW IF EXISTS logins_on_feb_14;
+  CREATE VIEW logins_on_feb_14 AS
+  SELECT id, user_id, at FROM logins
+  WHERE at >= '2026-02-14' AND at < '2026-02-15';
 
-  Ticket B (After the restore, new tickets collide with old numbers): A restore brings rows but not necessarily the sequence that produced them.
+  Ticket B (Customers were charged twice when the gateway retried): One correct solution (others pass too: the grader tests behaviour):
+
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
+
+  Reference solution (solution.sql):
+  -- Keep the earliest payment of each idempotency key. Legacy rows without a key are different payments and must all stay.
+  DELETE FROM payments
+  WHERE idem_key IS NOT NULL
+    AND id NOT IN (SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key);
+  CREATE UNIQUE INDEX idx_payments_idem ON payments(idem_key);
 graded_family: practice_composite
 coding_spec:
   language: sql
@@ -162,40 +207,35 @@ coding_spec:
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT NOT NULL CHECK (json_valid(body)));
-      INSERT INTO docs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
-      SELECT n, json_object('type', CASE n % 7 WHEN 0 THEN 'refund' WHEN 1 THEN 'charge' ELSE 'view' END,
-                            'customer', json_object('id', 1 + (n * 31) % 900, 'tier', CASE n % 3 WHEN 0 THEN 'gold' ELSE 'basic' END),
-                            'amount_cents', 100 + (n * 17) % 5000) FROM seq;
+      CREATE TABLE logins (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, at TEXT NOT NULL);
+      INSERT INTO logins WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 50000)
+      SELECT n, 1 + (n * 31) % 700,
+             CASE WHEN n % 3 = 0 THEN datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')
+                  WHEN n % 3 = 1 THEN strftime('%Y-%m-%dT%H:%M:%S', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes'))
+                  ELSE strftime('%Y-%m-%d %H:%M:%f', datetime('2026-02-01', '+' || (n % 40) || ' days', '+' || (n % 1440) || ' minutes')) END
+      FROM seq;
+      CREATE INDEX idx_logins_at ON logins(at);
     readonly: true
-  - path: ticket_b_schema_restore_sequence_3.sql
+  - path: ticket_b_schema.sql
     content: |
-      CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
-      INSERT INTO tickets_docs (id, label) VALUES
-        (530, 'ticket-530'),
-        (540, 'ticket-540'),
-        (572, 'ticket-572'),
-        (628, 'ticket-628'),
-        (664, 'ticket-664'),
-        (677, 'ticket-677'),
-        (694, 'ticket-694'),
-        (704, 'ticket-704');
-      CREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);
-      INSERT INTO tickets_docs_ids VALUES (572);
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);
+      INSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)
+      SELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,
+             CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,
+             datetime('2026-05-01', '+' || n || ' minutes') FROM seq;
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: Finding a customer's refunds scans every JSON document =====
-      -- docs exists (see schema.sql).
-      -- Try: EXPLAIN QUERY PLAN SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
+      -- ===== Ticket A: Wrapping the column in a function makes the index useless =====
+      CREATE VIEW logins_on_feb_14 AS
+      SELECT id, user_id, at FROM logins WHERE substr(at, 1, 10) = '2026-02-14';
 
 
-      -- ===== Ticket B: After the restore, new tickets collide with old numbers =====
-      -- After the restore, new tickets collide with old numbers
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+      -- ===== Ticket B: Customers were charged twice when the gateway retried =====
+      -- payments exists (see schema.sql).
     readonly: false
   visible_tests:
-  - name: 'A: the lookup does not scan the table'
+  - name: 'A: the day filter searches the index'
     code: |
       def raises(sql, params=()):
           try:
@@ -205,9 +245,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'SCAN' not in p, p
-  - name: 'A: an index is used'
+      p = plan('SELECT * FROM logins_on_feb_14')
+      assert 'SEARCH' in p and 'SCAN' not in p, p
+  - name: 'A: it still returns the rows of the day'
     code: |
       def raises(sql, params=()):
           try:
@@ -217,9 +257,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'USING INDEX' in p or 'USING COVERING INDEX' in p, p
-  - name: 'B: the counter is past the data'
+      want = scalar("SELECT COUNT(*) FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14'")
+      assert want > 100 and scalar('SELECT COUNT(*) FROM logins_on_feb_14') == want, (want, scalar('SELECT COUNT(*) FROM logins_on_feb_14'))
+  - name: 'B: each idempotency key appears once'
     code: |
       def raises(sql, params=()):
           try:
@@ -229,14 +269,20 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      assert scalar('SELECT next_id FROM tickets_docs_ids') == 705
+      assert rows('SELECT idem_key FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key HAVING COUNT(*) > 1') == []
+  - name: 'B: a retry is refused'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert raises("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-100', '2026-06-01')")
   hidden_tests:
-  - name: 'A: same ids as a full scan'
+  - name: 'A: exactly the same ids as the function version'
     code: |
       def raises(sql, params=()):
           try:
@@ -246,10 +292,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      want = rows("SELECT id FROM docs NOT INDEXED WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert got == want and len(got) > 0, (len(got), len(want))
-  - name: 'A: it searches on the customer id'
+      got = rows('SELECT id FROM logins_on_feb_14 ORDER BY id')
+      want = rows("SELECT id FROM logins NOT INDEXED WHERE substr(at, 1, 10) = '2026-02-14' ORDER BY id")
+      assert got == want, (len(got), len(want))
+  - name: 'A: midnight is in, the next midnight is out'
     code: |
       def raises(sql, params=()):
           try:
@@ -259,9 +305,11 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")
-      assert 'customer' in p.lower() or '?' in p, p
-  - name: 'A: another customer is also fast'
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 00:00:00'), (1, '2026-02-15 00:00:00'), (1, '2026-02-13 23:59:59.999'), (1, '2026-02-15'), (1, '2026-02-14')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 00:00:00' in ats and '2026-02-14' in ats, ats[:3]
+      assert '2026-02-15 00:00:00' not in ats and '2026-02-15' not in ats and '2026-02-13 23:59:59.999' not in ats
+  - name: 'A: the last moment of the day is in'
     code: |
       def raises(sql, params=()):
           try:
@@ -271,9 +319,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 500")
-      assert 'SCAN' not in p, p
-  - name: 'A: new documents are indexed'
+      db.execute("INSERT INTO logins(user_id, at) VALUES (1, '2026-02-14 23:59:59.999'), (1, '2026-02-14T23:59:59')")
+      ats = [r[0] for r in rows('SELECT at FROM logins_on_feb_14')]
+      assert '2026-02-14 23:59:59.999' in ats and '2026-02-14T23:59:59' in ats
+  - name: 'A: it does not use a function on the column'
     code: |
       def raises(sql, params=()):
           try:
@@ -283,9 +332,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO docs(body) VALUES ('{\"type\":\"refund\",\"customer\":{\"id\":77,\"tier\":\"gold\"},\"amount_cents\":1}')")
-      assert rows("SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id")[-1][0] == scalar('SELECT MAX(id) FROM docs')
-  - name: 'A: documents are untouched'
+      sql = scalar("SELECT sql FROM sqlite_master WHERE name = 'logins_on_feb_14'").lower()
+      assert 'substr(' not in sql and 'date(' not in sql and 'strftime(' not in sql, sql
+  - name: 'A: the table and index are untouched'
     code: |
       def raises(sql, params=()):
           try:
@@ -295,8 +344,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM docs') == 30000
-  - name: 'A: one index is enough'
+      assert scalar('SELECT COUNT(*) FROM logins') == 50000 and 'idx_logins_at' in indexes('logins')
+  - name: 'A: the view exposes the same columns'
     code: |
       def raises(sql, params=()):
           try:
@@ -306,8 +355,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert len(indexes('docs')) <= 2, indexes('docs')
-  - name: 'B: an imported higher id moves the counter'
+      assert columns('logins_on_feb_14') == ['id', 'user_id', 'at']
+  - name: 'B: only the copies were deleted'
     code: |
       def raises(sql, params=()):
           try:
@@ -317,14 +366,27 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
+      assert scalar('SELECT COUNT(*) FROM payments') == 360
+  - name: 'B: the earliest copy survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "\nCREATE TABLE payments (id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL, idem_key TEXT, created_at TEXT NOT NULL);\nINSERT INTO payments WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 400)\nSELECT n, 1 + (n % 120), 500 + (n * 7) % 3000,\n       CASE WHEN n <= 40 THEN NULL ELSE 'pay-' || (CASE WHEN n % 9 = 0 THEN n - 1 ELSE n END) END,\n       datetime('2026-05-01', '+' || n || ' minutes') FROM seq;\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      db.execute("INSERT INTO tickets_docs VALUES (754, 'x')")
-      assert scalar('SELECT next_id FROM tickets_docs_ids') == 755
-  - name: 'B: a lower id does not move it back'
+      o = orig()
+      want = [r[0] for r in o.execute('SELECT MIN(id) FROM payments WHERE idem_key IS NOT NULL GROUP BY idem_key ORDER BY 1')]
+      got = [r[0] for r in rows('SELECT id FROM payments WHERE idem_key IS NOT NULL ORDER BY id')]
+      assert got == want
+  - name: 'B: legacy NULL-key payments are all kept'
     code: |
       def raises(sql, params=()):
           try:
@@ -334,23 +396,71 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO tickets_docs (id, label) VALUES\n  (530, 'ticket-530'),\n  (540, 'ticket-540'),\n  (572, 'ticket-572'),\n  (628, 'ticket-628'),\n  (664, 'ticket-664'),\n  (677, 'ticket-677'),\n  (694, 'ticket-694'),\n  (704, 'ticket-704');\nCREATE TABLE tickets_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO tickets_docs_ids VALUES (572);\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      db.execute("INSERT INTO tickets_docs VALUES (1, 'low')")
-      assert scalar('SELECT next_id FROM tickets_docs_ids') == 705
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 40
+  - name: 'B: more rows without a key can still be inserted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 5, NULL, '2026-06-01')")
+      assert scalar('SELECT COUNT(*) FROM payments WHERE idem_key IS NULL') == 42
+  - name: 'B: ON CONFLICT DO NOTHING makes a retry harmless'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      before = scalar('SELECT COUNT(*) FROM payments')
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'pay-200', '2026-06-01') ON CONFLICT(idem_key) DO NOTHING")
+      assert scalar('SELECT COUNT(*) FROM payments') == before
+  - name: 'B: a new key is accepted'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("INSERT INTO payments(order_id, amount_cents, idem_key, created_at) VALUES (1, 1, 'brand-new', '2026-06-01')")
+      assert scalar("SELECT COUNT(*) FROM payments WHERE idem_key = 'brand-new'") == 1
+  - name: 'B: money is reduced by exactly the duplicates'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT SUM(amount_cents) FROM payments') == 679660
   timeout: 30
-  instructions: |-
-    Ticket A: docs(id, body) stores JSON. The service runs exactly:
+  instructions: |
+    Ticket A: solution.sql defines the view logins_on_feb_14 with  WHERE substr(at, 1, 10) = '2026-02-14'.  The column is indexed (idx_logins_at) but the database cannot use the index through a function.
 
-      SELECT id FROM docs WHERE json_extract(body, '$.customer.id') = 77 AND json_extract(body, '$.type') = 'refund' ORDER BY id;
-
-    Create an index in solution.sql so the lookup SEARCHes by index instead of SCANning the table, with the same rows. The index must be on the extracted value (an expression index), written so the query above can use it. Do not change the data.
-
-    (PostgreSQL: a B-tree on ((body->'customer'->>'id')) or a GIN index on a jsonb column; SQLite is the stand-in here and has expression indexes.)
+    Rewrite the view so  SELECT * FROM logins_on_feb_14  SEARCHes the index (no table SCAN) and returns exactly the same rows. Timestamps are stored as text in three formats ('2026-02-14 10:00:00', '2026-02-14T10:00:00' and '2026-02-14 10:00:00.123'), so think about the first and last possible values of the day. Do not change the table or the data.
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    Ticket B: Set tickets_docs_ids.next_id to one more than the highest id in tickets_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+    Ticket B: payments(id, order_id, amount_cents, idem_key, created_at) has 40 duplicate rows: the same idem_key stored more than once.
+
+    In solution.sql:
+      1. keep the EARLIEST row (lowest id) of each idem_key and delete the other copies;
+      2. make a duplicate idem_key impossible from now on;
+      3. the 40 legacy payments with idem_key NULL are separate real payments: all of them must stay, and several NULLs must still be allowed.
+
+    The checks replay a retry with INSERT ... ON CONFLICT DO NOTHING (the portable form of MySQL's INSERT IGNORE / ON DUPLICATE KEY).
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.

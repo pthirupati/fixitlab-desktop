@@ -8,14 +8,12 @@
  * multiple resources, count, real key names / security groups, and full ingress
  * rules — instead of the old single-regex parser that hardcoded most values.
  *
- * Azure (azurerm_*) and GCP (google_*) resources are mirrored into the
- * server-authoritative Azure/GCP portal engines for the same lab sessionId.
+ * AWS only. Azure/GCP portals are filled by the server (terraform_engine /
+ * terraform_mirror); creating them here as well made duplicate VMs.
  */
 import { useAwsStore } from '../components/aws/store/awsStore'
 import { parseHcl, parseBody } from '../components/aws/terminal/hclParser'
 import { awsCli } from '../components/aws/terminal/awscli'
-import { azureApi } from '../api/azure'
-import { gcpApi } from '../api/gcp'
 
 // Resource addresses already mirrored into the console this page session, so a
 // re-apply of an unchanged config does not duplicate instances/buckets/SGs.
@@ -245,7 +243,7 @@ function renderResourceState(store, r) {
 }
 
 /** After terraform apply (backend or terminal), mirror resources into AWS GUI. */
-export function syncTerraformApplyToAwsConsole(state, { sessionId } = {}) {
+export function syncTerraformApplyToAwsConsole(state) {
   const tf = state?.state?.terraform || state?.terraform || {}
   if (!tf?.last_apply) return
 
@@ -268,84 +266,12 @@ export function syncTerraformApplyToAwsConsole(state, { sessionId } = {}) {
     store.markLabManaged?.(created)
     store.pushFlash('success', `${created.length} resource(s) from Terraform apply — open AWS Console to verify.`)
   }
-
-  // Fire-and-forget Azure/GCP portal mirrors (same lab session).
-  if (sessionId) {
-    syncTerraformApplyToAzureGcp(resources, sessionId).catch(() => {})
-  }
 }
 
-/**
- * Mirror azurerm_* / google_* resources into the Azure Portal / GCP Console
- * engines for this lab session so learners can open those consoles and see VMs.
- */
-export async function syncTerraformApplyToAzureGcp(resources, sessionId) {
-  if (!sessionId || !resources?.length) return
-  for (const r of resources) {
-    const address = `${r.type}.${r.name}`
-    if (syncedAddresses.has(`cloud:${address}`)) continue
-    const attrs = r.attrs || {}
-    try {
-      if (r.type === 'azurerm_linux_virtual_machine' || r.type === 'azurerm_windows_virtual_machine'
-          || r.type === 'azurerm_virtual_machine') {
-        const name = attrs.name || r.name
-        await azureApi.createVm(sessionId, {
-          name,
-          size: attrs.size || attrs.vm_size || 'Standard_B2s',
-          location: attrs.location || 'eastus',
-        })
-        syncedAddresses.add(`cloud:${address}`)
-      } else if (r.type === 'google_compute_instance') {
-        const name = attrs.name || r.name
-        await gcpApi.createInstance(sessionId, {
-          name,
-          machine_type: attrs.machine_type || 'e2-medium',
-          zone: attrs.zone || 'us-central1-a',
-        })
-        syncedAddresses.add(`cloud:${address}`)
-      }
-    } catch {
-      // Portal session may be unavailable for pure-AWS terraform labs — non-fatal.
-    }
-  }
-}
-
-/**
- * After terraform destroy (backend or IDE), tear down mirrored AWS GUI state and
- * Azure/GCP portal resources for this session.
- */
-export function syncTerraformDestroyToClouds(state, { sessionId } = {}) {
-  const files = state?.state?.files || state?.files || {}
-  const src = collectHcl(files)
-  const resources = src.trim() ? (parseHcl(src).resources || []) : []
-
-  // AWS Zustand mirror (lab-managed rows created by apply sync).
+/** After terraform destroy (backend or IDE), tear down the mirrored AWS GUI state. */
+export function syncTerraformDestroyToClouds() {
+  // Lab-managed rows created by apply sync.
   resetTerraformAwsLabState()
-
-  if (sessionId && resources.length) {
-    syncTerraformDestroyAzureGcp(resources, sessionId).catch(() => {})
-  }
-}
-
-/** Delete azurerm_* / google_* portal resources created by apply sync. */
-export async function syncTerraformDestroyAzureGcp(resources, sessionId) {
-  if (!sessionId || !resources?.length) return
-  for (const r of resources) {
-    const address = `${r.type}.${r.name}`
-    const attrs = r.attrs || {}
-    try {
-      if (r.type === 'azurerm_linux_virtual_machine' || r.type === 'azurerm_windows_virtual_machine'
-          || r.type === 'azurerm_virtual_machine') {
-        await azureApi.deleteVm(sessionId, attrs.name || r.name)
-        syncedAddresses.delete(`cloud:${address}`)
-      } else if (r.type === 'google_compute_instance') {
-        await gcpApi.deleteInstance(sessionId, attrs.name || r.name)
-        syncedAddresses.delete(`cloud:${address}`)
-      }
-    } catch {
-      // Non-fatal — backend destroy may already have removed them.
-    }
-  }
 }
 
 /** Addresses currently mirrored into the console — backs `terraform state list`. */

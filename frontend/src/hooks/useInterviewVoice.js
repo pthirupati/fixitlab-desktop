@@ -22,6 +22,7 @@ import { createInterimStore } from './interview/interimStore'
 import { splitSentences } from './interview/sentences'
 import { genderOfCode, pickInterviewerVoice } from './interview/voicePick'
 import { toWav16k } from './interview/wav'
+import { createSpeechGate, toPcm16 } from './interview/speechGate'
 import {
   computeSilenceWindow, createPauseTracker,
 } from './interview/silencePolicy'
@@ -840,6 +841,31 @@ export async function serverTranscribe(recorded, recordedType, prompt = '', lang
     throw err
   }
   return res.json()
+}
+
+/** Probability that the newest audio (16 kHz PCM) is a person speaking, from the local engine. */
+export async function serverSpeechProbability(pcm) {
+  const form = new FormData()
+  form.append('pcm', new Blob([pcm], { type: 'application/octet-stream' }), 'voice.pcm')
+  const res = await authedFetch('/api/interviews/stt/vad/', { method: 'POST', body: form, timeout: 2000 })
+  if (!res.ok) throw new Error('voice activity unavailable')
+  return Number((await res.json()).probability)
+}
+
+/** A speech gate listening to `source` (the unfiltered microphone) in the audio context `ctx`. */
+export function createServerSpeechGate(ctx, source) {
+  const analyser = ctx.createAnalyser()
+  analyser.fftSize = 32768   // the newest 0.7 s of sound, read whole each time
+  source.connect(analyser)
+  const data = new Float32Array(analyser.fftSize)
+  return createSpeechGate({
+    now: Date.now(),
+    read: () => {
+      analyser.getFloatTimeDomainData(data)
+      return toPcm16(data, ctx.sampleRate || 48000)
+    },
+    send: serverSpeechProbability,
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -1758,6 +1784,7 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
             energyCtx = new Ctx()
             energyCtx.resume?.()?.catch?.(() => {})
             let node = energyCtx.createMediaStreamSource(mediaStream)
+            const gate = configRef.current.speech_gate ? createServerSpeechGate(energyCtx, node) : null
             if (energyCtx.createBiquadFilter) {
               for (const [type, hz] of [['highpass', 150], ['lowpass', 3800]]) {
                 const filter = energyCtx.createBiquadFilter()
@@ -1782,7 +1809,10 @@ export function useInterviewVoice({ trackInterimState = true } = {}) {
               // withholding the sound (a stale permission) or the device is muted.
               if (db !== -Infinity) zeroSince = now
               else if (onNoSignal && now - zeroSince > 5000 && !detector.hadSpeech()) { zeroSince = Infinity; onNoSignal() }
-              const step = detector.observe(now, db, { canEnd: autoSubmit && !(isHeld && isHeld()) })
+              gate?.tick(now)
+              const step = detector.observe(now, db, {
+                canEnd: autoSubmit && !(isHeld && isHeld()), speech: gate ? gate.state(now) : null,
+              })
               if (step.speaking) {
                 hadSpeech = true
                 if (onSpeechActivity) onSpeechActivity()

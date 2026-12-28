@@ -9,6 +9,7 @@ vi.mock('../aws/store/awsStore', () => ({ useAwsStore: { getState: () => ({ rese
 vi.mock('../../hooks/useConfirm', () => ({ useConfirm: () => ({ confirm: async () => true, ConfirmPortal: () => null }) }))
 
 import TerraformWorkspaceIde from './TerraformWorkspaceIde'
+import { takeAwsDeepLink } from '../../utils/awsDeepLink'
 
 const graded = {
   state: {
@@ -38,5 +39,28 @@ describe('TerraformWorkspaceIde in a graded lab', () => {
     render(<TerraformWorkspaceIde sessionId="s1" scenario={{ slug: 'x' }} state={graded} setState={() => {}} onRefresh={() => {}} standalone />)
     expect(screen.queryByText('variables.tf')).toBeNull()
     expect(screen.queryByText('outputs.tf')).toBeNull()
+  })
+})
+
+describe('Cloud resources after a graded apply', () => {
+  it('offers no console before anything is created', () => {
+    render(<TerraformWorkspaceIde sessionId="s1" scenario={{ slug: 'x' }} state={graded} setState={() => {}} onRefresh={() => {}} standalone />)
+    expect(screen.queryByText('Cloud resources')).toBeNull()
+    expect(screen.queryByText('Open Cloud:')).toBeNull()
+  })
+
+  it('lists created resources and opens the console on the one picked', () => {
+    const link = { provider: 'aws', address: 'aws_instance.app', type: 'aws_instance', id: 'i-0abc', path: '/aws-sim/console/ec2/instances/i-0abc', ssh: 'ssh ec2-user@3.1.2.3' }
+    const applied = { state: { ...graded.state, view: { ...graded.state.view, console_links: [link] } } }
+    const opened = vi.fn()
+    window.addEventListener('fixitlab:open-companion', opened)
+    render(<TerraformWorkspaceIde sessionId="s1" scenario={{ slug: 'x' }} state={applied} setState={() => {}} onRefresh={() => {}} standalone />)
+    fireEvent.click(screen.getByText('Cloud resources'))
+    expect(screen.getByTestId('tf-cloud-resources').textContent).toContain('ssh ec2-user@3.1.2.3')
+    fireEvent.click(screen.getByTestId('tf-open-aws_instance.app'))
+    expect(opened.mock.calls[0][0].detail).toEqual({ kind: 'aws' })
+    expect(takeAwsDeepLink()).toBe(link.path)
+    expect(takeAwsDeepLink()).toBeNull()
+    window.removeEventListener('fixitlab:open-companion', opened)
   })
 })

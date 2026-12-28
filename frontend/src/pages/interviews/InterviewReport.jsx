@@ -7,6 +7,8 @@ import { PageHeader } from '../../components/design'
 import CompetencyScorecard from '../../components/interviews/CompetencyScorecard'
 import ConfidenceAnalysis from '../../components/interviews/ConfidenceAnalysis'
 import AIScorecard from '../../components/interviews/AIScorecard'
+import RemoveDownloadsDialog from '../../components/interviews/RemoveDownloadsDialog'
+import { IS_DESKTOP } from '../../desktop/env'
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -107,6 +109,7 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
 
   return (
     <div ref={printRef} className="max-w-2xl mx-auto space-y-6 animate-fade-in py-4">
+      {IS_DESKTOP && location.state?.justFinished && <RemoveDownloadsDialog onceKey={roundId} />}
       <PageHeader
         eyebrow="AI Interview Studio"
         title="Candidate scorecard"

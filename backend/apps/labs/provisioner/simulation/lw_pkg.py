@@ -6,6 +6,7 @@ import math
 import re
 from typing import Optional
 
+from . import lw_vuln
 from .lw_core import CmdOut, UsageErr, ap, children, fail, lx, node, ok, parse_opts
 
 # --------------------------------------------------------------------------- repositories
@@ -103,6 +104,9 @@ def _import_key_text(state, repo: dict) -> Optional[str]:
 
 def cmd_dnf(shell, args: list[str]):
     state = shell.state
+    patched = lw_vuln.cmd_dnf(shell, args)  # labs with security advisories
+    if patched is not None:
+        return patched
     if "mirrors" not in lx(state):
         return None
     flags = [a for a in args if a.startswith("-")]
@@ -572,24 +576,8 @@ def cmd_resize2fs(shell, args: list[str]):
 
 
 def cmd_lsblk(shell, args: list[str]):
-    state = shell.state
-    l = lvm(state)
-    if not l["disks"]:
-        return None
-    rows = [["NAME", "MAJ:MIN", "RM", "SIZE", "RO", "TYPE", "MOUNTPOINTS"]]
-    mj = 8
-    for i, (dev, size) in enumerate(sorted(l["disks"].items())):
-        name = dev.rsplit("/", 1)[-1]
-        rows.append([name, f"{mj}:{i * 16}", "0", f"{size / GIB:.0f}G" if size % GIB == 0 else f"{size / GIB:.1f}G", "0", "disk", ""])
-        vgs_here = {pv["vg"] for k, pv in l["pvs"].items() if pv["vg"] and (k == dev or (k.startswith(dev) and k[len(dev):].isdigit()))}
-        for vgn in sorted(vgs_here):
-            lvs_here = [(k, v) for k, v in sorted(l["lvs"].items()) if k.split("/")[0] == vgn]
-            for idx, (key, lv) in enumerate(lvs_here):
-                if True:
-                    glyph = "└─" if idx == len(lvs_here) - 1 else "├─"
-                    rows.append([f"{glyph}{key.replace('/', '-')}", f"253:{abs(hash(key)) % 8}", "0", f"{lv['size'] / GIB:.0f}G", "0", "lvm", lv.get("mount", "")])
-    w = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
-    return ok("\n".join(" ".join(c.ljust(w[i]) if i not in (3,) else c.rjust(w[i]) for i, c in enumerate(r)).rstrip() for r in rows))
+    from . import block_view
+    return block_view.lsblk(shell.state, args)
 
 
 def cmd_mkfs(shell, args: list[str], fstype: str = ""):

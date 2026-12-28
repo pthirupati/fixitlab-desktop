@@ -13,6 +13,7 @@ import GrafanaExplorePanel from './GrafanaExplorePanel'
 import GrafanaAlertingPanel from './GrafanaAlertingPanel'
 import GrafanaConnectionsPanel from './GrafanaConnectionsPanel'
 import GrafanaAdministrationPanel from './GrafanaAdministrationPanel'
+import CompanyGrafana from './CompanyGrafana'
 import GrafanaGraded from './GrafanaGraded'
 import { useModalA11y } from '../ConfirmModal'
 import GrafanaIconSidebar from './GrafanaIconSidebar'
@@ -1772,6 +1773,8 @@ export default function MonitoringSimulator({
         )}
         <button className={`mon-tab ${view === 'grafana' ? 'mon-tab-active' : ''}`} onClick={() => { pickedView.current = true; setView('grafana') }}>Grafana</button>
         <button className={`mon-tab ${view === 'prometheus' ? 'mon-tab-active' : ''}`} onClick={() => { pickedView.current = true; setView('prometheus') }}>Prometheus</button>
+        <button className={`mon-tab ${view === 'company' ? 'mon-tab-active' : ''}`} data-testid="mon-view-company"
+          onClick={() => { pickedView.current = true; setView('company') }}>Company (read-only)</button>
         {onToggleTerminal && (
           <button
             type="button"
@@ -1808,7 +1811,7 @@ export default function MonitoringSimulator({
         )}
 
         {/* quick KPIs (not part of the Prometheus UI itself) */}
-        <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 ${view === 'prometheus' && state?.graded ? 'hidden' : ''}`}>
+        <div className={`grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 ${view === 'company' || (view === 'prometheus' && state?.graded) ? 'hidden' : ''}`}>
           {[
             ['Targets up', `${summary.targets_total - (summary.targets_down || 0)}/${summary.targets_total}`, (summary.targets_down ? '#ff6b6b' : '#56e0b0')],
             ['Datasources OK', `${summary.datasources_total - (summary.datasources_failing || 0)}/${summary.datasources_total}`, (summary.datasources_failing ? '#ff6b6b' : '#56e0b0')],
@@ -1824,6 +1827,8 @@ export default function MonitoringSimulator({
 
         {!state ? (
           <div className="text-center text-[#8a93b2] py-16">Loading {product} state…</div>
+        ) : view === 'company' ? (
+          <CompanyGrafana />
         ) : view === 'workbench' ? (
           <MonitoringLabWorkbench state={state} sessionId={sessionId} onReload={load} flavor={flavor} />
         ) : view === 'grafana' && state.graded ? (

@@ -25,7 +25,7 @@ class Server:
     """routes: {path: (status, bytes|dict|callable(handler))}; POST bodies recorded in .posts."""
 
     def __init__(self, routes):
-        self.routes, self.posts = routes, []
+        self.routes, self.posts, self.deletes = routes, [], []
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -47,6 +47,11 @@ class Server:
                 self.wfile.write(body)
 
             do_GET = _serve
+
+            def do_DELETE(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                outer.deletes.append((self.path, self.rfile.read(n)))
+                self._serve()
 
             def do_POST(self):
                 n = int(self.headers.get("Content-Length") or 0)

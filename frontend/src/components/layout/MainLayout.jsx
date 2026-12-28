@@ -3,7 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
   Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
-  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText,
+  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText, Ticket, Boxes,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
@@ -27,6 +27,8 @@ const navItems = [
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
   { path: '/achievements', icon: Trophy, label: 'Achievements' },
   { path: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
+  { path: '/jira', icon: Ticket, label: 'Ticket Board' },
+  { path: '/cmdb', icon: Boxes, label: 'Company CMDB' },
   { path: '/lab-history', icon: History, label: 'History' },
   { path: '/profile', icon: User, label: 'Profile' },
   { path: '/desktop', icon: Wrench, label: 'Settings & Updates' },
@@ -262,7 +264,8 @@ export default function MainLayout() {
       )}
 
       {/* Main column — only this area scrolls */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0 relative z-10">
+      {/* Lab and interview screens put fixed layers inside this column; it must stack above the z-30 sidebar. */}
+      <div className={`flex-1 flex flex-col min-w-0 min-h-0 relative ${isFullscreenRoute ? 'z-[35]' : 'z-10'}`}>
         {/* Labs and interview rooms need the height: no empty bar once the sidebar is visible. */}
         <header className={`sticky top-0 shrink-0 z-40 fx-topbar ${isFullscreenRoute ? '!min-h-0 min-[1100px]:hidden' : ''}`}>
           {/* Mobile toggle + banners */}

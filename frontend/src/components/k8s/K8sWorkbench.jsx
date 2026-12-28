@@ -3,7 +3,7 @@ import { Terminal, FileCode, Play, Save, Download, FilePlus } from 'lucide-react
 import toast from 'react-hot-toast'
 import { k8sApi } from '../../api/k8s'
 
-const KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'HorizontalPodAutoscaler', 'Service', 'Endpoints', 'ConfigMap', 'Secret',
+export const KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'HorizontalPodAutoscaler', 'Service', 'Endpoints', 'ConfigMap', 'Secret',
   'Ingress', 'NetworkPolicy', 'PersistentVolumeClaim', 'Role', 'RoleBinding', 'ServiceAccount', 'ResourceQuota', 'LimitRange', 'PodDisruptionBudget',
   'Pod', 'Node', 'StorageClass']
 

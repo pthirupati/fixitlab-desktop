@@ -23,7 +23,7 @@ from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
-IDENTITY_TTL = 7200
+IDENTITY_TTL = 86400
 EVENTS_TTL = 7200
 EVENTS_MAX = 200
 

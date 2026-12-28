@@ -13,6 +13,7 @@ import {
   GlobalSearch, indexGcpState, SimLoginGateCard } from '../sim/shared'
 import CloudShellPanel from '../lab/CloudShellPanel'
 import { renderGcpV2Page } from './GcpV2Panels'
+import CloudDeletePanel from '../sim/shared/CloudDeletePanel'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import {
   GCP_ROLES, FirewallRuleModal, SshModal, InstanceConfigModal, AttachDiskModal, ResizeDiskModal, BucketCard,
@@ -657,7 +658,10 @@ export default function GcpConsole({
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={SIDEBAR} activeKey={nav} onSelect={setNav} accent={ACCENT}
           className="!w-[220px] !bg-[#0b1b33] gcp-sidebar" />
-        <section aria-label="Console content" className="flex-1 overflow-auto p-5 pb-20 bg-[#f8f9fa]">{renderContent()}</section>
+        <section aria-label="Console content" className="flex-1 overflow-auto p-5 pb-20 bg-[#f8f9fa]">{renderContent()}
+          <CloudDeletePanel provider="gcp" nav={nav} st={st} busy={busy}
+            onDelete={(payload) => run(() => gcpApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />
+        </section>
         {st.lab && tasksOpen && (
           <SimLabTasksPanel lab={st.lab} title={goal.title} onCollapse={() => setTasksOpen(false)} testPrefix="gcp"
             accent="#1a73e8" border="#dadce0" ink="#202124" />

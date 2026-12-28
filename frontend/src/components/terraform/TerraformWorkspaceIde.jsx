@@ -13,10 +13,13 @@ import { LabChromeControls } from '../lab/LabChromeBar'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { syncTerraformApplyToAwsConsole, syncTerraformDestroyToClouds, detectCloudProvidersFromHcl } from '../../utils/terraformAwsBridge'
 import { useAwsStore } from '../aws/store/awsStore'
+import { setAwsDeepLink } from '../../utils/awsDeepLink'
 import {
   FileCode, FolderOpen, Folder, Play, Plus, AlertTriangle, RefreshCw, Terminal, CloudCog, Files, CheckCircle2, History, ExternalLink, ChevronRight, Palette,
 } from 'lucide-react'
 import '../../styles/vscode-workbench.css'
+
+const CONSOLE_LABELS = { aws: 'AWS', azure: 'Azure', gcp: 'GCP', vmware: 'vCenter' }
 
 const DEFAULT_FILES = ['main.tf', 'variables.tf', 'outputs.tf']
 const STARTER_FILES = {
@@ -238,11 +241,11 @@ export default function TerraformWorkspaceIde({
         if (okMsg) toast.success(res?.message || okMsg, { duration: 2000 })
         setOutput(res?.output || res?.plan?.summary || JSON.stringify(res?.plan || res, null, 2) || '')
         if (action === `${actionPrefix}_apply` || action === 'terraform_apply') {
-          syncTerraformApplyToAwsConsole(res?.state ? { state: res.state } : state, { sessionId })
+          syncTerraformApplyToAwsConsole(res?.state ? { state: res.state } : state)
           toast.success('Resources mirrored — open AWS / Azure / GCP overlays to verify.', { duration: 3500 })
         }
         if (action === `${actionPrefix}_destroy` || action === 'terraform_destroy') {
-          syncTerraformDestroyToClouds(res?.state ? { state: res.state } : { state: { ...(state?.state || {}), files } }, { sessionId })
+          syncTerraformDestroyToClouds()
           toast.success('Destroyed — cloud consoles updated.', { duration: 3000 })
         }
       }
@@ -333,10 +336,11 @@ export default function TerraformWorkspaceIde({
   const goal = state?.state?.goal || {}
   const editorLang = 'hcl'
   const canTerminal = terminalSession?.status === 'RUNNING'
-  const cloudLinks = {
-    ...(detectCloudProvidersFromHcl(files) || {}),
-    ...(tf.cloud_links || {}),
-  }
+  // Graded labs: the server lists what apply really created; consoles are offered only for those.
+  const consoleLinks = graded ? (view.console_links || []) : []
+  const cloudLinks = graded
+    ? Object.fromEntries(consoleLinks.map((l) => [l.provider, true]))
+    : { ...(detectCloudProvidersFromHcl(files) || {}), ...(tf.cloud_links || {}) }
   useEffect(() => {
     try { sessionStorage.setItem('fixitlab-tf-ide-theme', ideTheme) } catch { /* */ }
   }, [ideTheme])
@@ -366,6 +370,11 @@ export default function TerraformWorkspaceIde({
     } else if ((key === 'maas' || key === 'lxd' || key === 'baremetal') && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('fixitlab:open-companion', { detail: { kind: 'baremetal' } }))
     }
+  }
+
+  const openResource = (link) => {
+    if (link.provider === 'aws' && link.path) setAwsDeepLink(link.path)
+    openCloud(link.provider)
   }
 
   const toggleDir = (path) => {
@@ -466,6 +475,22 @@ export default function TerraformWorkspaceIde({
             </div>
           ))}
         </div>
+      )
+    }
+    if (bottomTab === 'cloud') {
+      return (
+        <ul className="space-y-1 max-h-[220px] overflow-y-auto text-xs" data-testid="tf-cloud-resources">
+          {consoleLinks.map((link) => (
+            <li key={link.address} className="flex flex-wrap items-center gap-2 py-0.5 border-b border-[var(--vsc-border)]/40">
+              <span className="font-mono">{link.address}</span>
+              <span className="text-[var(--vsc-muted)]">{link.id}</span>
+              {link.ssh && <code className="select-all text-emerald-300">{link.ssh}</code>}
+              <button type="button" onClick={() => openResource(link)} className="vsc-btn text-[10px] ml-auto" data-testid={`tf-open-${link.address}`}>
+                <ExternalLink size={11} /> Open in {CONSOLE_LABELS[link.provider] || link.provider}
+              </button>
+            </li>
+          ))}
+        </ul>
       )
     }
     if (bottomTab === 'aws') {
@@ -648,7 +673,7 @@ export default function TerraformWorkspaceIde({
               <Terminal size={11} /> {cmd}
             </button>
           ))}
-          {!graded && (cloudLinks.aws || cloudLinks.azure || cloudLinks.gcp || cloudLinks.vmware || cloudLinks.maas || cloudLinks.lxd) && (
+          {(cloudLinks.aws || cloudLinks.azure || cloudLinks.gcp || cloudLinks.vmware || cloudLinks.maas || cloudLinks.lxd) && (
             <div className="flex items-center gap-1 ml-1">
               <span className="text-[10px] text-[var(--vsc-muted)]">Open Cloud:</span>
               {cloudLinks.aws && (
@@ -706,6 +731,7 @@ export default function TerraformWorkspaceIde({
             <VscPanelTab active={bottomTab === 'events'} onClick={() => setBottomTab('events')}><History size={11} /> Events</VscPanelTab>
             {graded && <VscPanelTab active={bottomTab === 'runbook'} onClick={() => setBottomTab('runbook')}>Runbook</VscPanelTab>}
             {!graded && <VscPanelTab active={bottomTab === 'aws'} onClick={() => setBottomTab('aws')}>AWS CLI</VscPanelTab>}
+            {consoleLinks.length > 0 && <VscPanelTab active={bottomTab === 'cloud'} onClick={() => setBottomTab('cloud')}>Cloud resources</VscPanelTab>}
             {canTerminal && showTerminal && (
               <VscPanelTab active={bottomTab === 'terminal'} onClick={() => setBottomTab('terminal')}>Terminal</VscPanelTab>
             )}

@@ -12,11 +12,13 @@ import re
 import time
 import uuid
 
-from django.http import JsonResponse
+from django.conf import settings
+from django.http import Http404, JsonResponse
 from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from rest_framework.views import APIView
 
+from apps.interviews.services.speech import gate
 from apps.interviews.services.stt_service import MAX_AUDIO_BYTES, transcribe_audio, stt_config_for_frontend
 from common.throttles import InterviewSTTRateThrottle, StrictAnonRateThrottle
 
@@ -66,6 +68,29 @@ class STTConfigView(APIView):
 
     def get(self, request):
         return JsonResponse(stt_config_for_frontend())
+
+
+class STTVoiceGateView(APIView):
+    """
+    POST /api/interviews/stt/vad/  multipart: pcm (16 kHz 16-bit mono, at most 3 s)
+    Desktop app only: ``{"probability": 0..1}`` that the newest audio is a person speaking.
+    """
+    permission_classes = [IsAuthenticated]
+    parser_classes = [MultiPartParser]
+    throttle_classes: list = []  # several calls a second while listening, from the one local user
+
+    def post(self, request):
+        if not getattr(settings, "DESKTOP_MODE", False):
+            raise Http404
+        clip = request.FILES.get("pcm")
+        if not clip or clip.size > gate.MAX_BYTES:
+            return JsonResponse({"error": "pcm required (at most 3 seconds)"}, status=400)
+        try:
+            probability = gate.speech_probability(clip.read())
+        except Exception:
+            logger.warning("voice activity model failed", exc_info=True)
+            return JsonResponse({"error_code": "vad_unavailable"}, status=503)
+        return JsonResponse({"probability": round(probability, 3)})
 
 
 class STTTranscribeView(APIView):

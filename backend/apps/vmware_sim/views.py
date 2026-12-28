@@ -49,6 +49,7 @@ from .awx_engine import get_state as awx_get_state
 from .cicd_engine import apply_action as cicd_apply_action
 from .cicd_engine import drop_session as cicd_drop_session
 from .cicd_engine import get_state as cicd_get_state
+from . import terraform_mirror
 from .terraform_engine import apply_action as terraform_apply_action
 from .terraform_engine import drop_session as terraform_drop_session
 from .terraform_engine import get_state as terraform_get_state
@@ -235,6 +236,13 @@ class VMwareSimActionView(APIView):
         slug = session.scenario.slug if session.scenario_id else ""
         # Ensure the simulation session is initialized in Redis before applying any action
         get_state(session_id, slug)
+        # Labs under change control refuse console power actions too, not only the terminal commands.
+        power = {"reboot": "reboot", "reboot_guest": "reboot", "reset": "reboot",
+                 "power_off": "poweroff", "power_off_guest": "poweroff"}.get(action)
+        if power:
+            from apps.itsm.change import blocked
+            if refusal := blocked(session_id, power):
+                return Response({"ok": False, "error": refusal}, status=400)
         result = apply_action(session_id, action, payload)
         if not result.get("ok"):
             return Response(result, status=400)
@@ -892,6 +900,7 @@ class AwsSimStateView(APIView):
         if err:
             return err
         slug = session.scenario.slug if session.scenario_id else (request.query_params.get("scenario", "") or "")
+        terraform_mirror.open_console(session_id, slug, "aws")
         return Response(aws_get_state(session_id, slug))
 
 
@@ -905,6 +914,7 @@ class AwsSimActionView(APIView):
         action = request.data.get("action", "")
         payload = request.data.get("payload") or {}
         slug = session.scenario.slug if session.scenario_id else ""
+        terraform_mirror.open_console(session_id, slug, "aws")
         aws_get_state(session_id, slug)
 
         # Bridge actions: the frontend AWS console can't reach the Linux lab
@@ -990,6 +1000,7 @@ class AzureSimStateView(APIView):
         if err:
             return err
         slug = session.scenario.slug if session.scenario_id else (request.query_params.get("scenario", "") or "")
+        terraform_mirror.open_console(session_id, slug, "azure")
         return Response(azure_get_state(session_id, slug))
 
 
@@ -1003,6 +1014,7 @@ class AzureSimActionView(APIView):
         action = request.data.get("action", "")
         payload = request.data.get("payload") or {}
         slug = session.scenario.slug if session.scenario_id else ""
+        terraform_mirror.open_console(session_id, slug, "azure")
         result = azure_apply_action(session_id, action, payload)
         if not result.get("ok"):
             return Response(result, status=400)
@@ -1163,6 +1175,7 @@ class GcpSimStateView(APIView):
         if err:
             return err
         slug = session.scenario.slug if session.scenario_id else (request.query_params.get("scenario", "") or "")
+        terraform_mirror.open_console(session_id, slug, "gcp")
         return Response(gcp_get_state(session_id, slug))
 
 
@@ -1176,6 +1189,7 @@ class GcpSimActionView(APIView):
         action = request.data.get("action", "")
         payload = request.data.get("payload") or {}
         slug = session.scenario.slug if session.scenario_id else ""
+        terraform_mirror.open_console(session_id, slug, "gcp")
         result = gcp_apply_action(session_id, action, payload)
         if not result.get("ok"):
             return Response(result, status=400)

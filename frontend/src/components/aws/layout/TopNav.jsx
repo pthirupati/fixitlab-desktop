@@ -369,7 +369,6 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
               ].map(({ label, path }) => (
                 <div key={label} onClick={() => go(path)} style={{ padding: '7px 8px', cursor: 'pointer' }}>{label}</div>
               ))}
-              <div style={{ borderTop: '1px solid var(--aws-border-light)', padding: '7px 8px', cursor: 'pointer', color: 'var(--aws-text-link)' }}>Sign out</div>
             </div>
           )}
         </div>

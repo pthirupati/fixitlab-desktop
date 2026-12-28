@@ -453,7 +453,7 @@ def _validate_rblock(cfg: Config, mc: ModuleCfg, rb: RBlock, out: list[TFError],
     schema = prov.schema_for(rb.type, rb.mode)
     if schema is None:
         kind = "resource type" if rb.mode == "managed" else "data source"
-        out.append(_err(f"Invalid {kind}", f'The provider hashicorp/aws does not support {kind} "{rb.type}".', rb.file, rb.line, ctx))
+        out.append(_err(f"Invalid {kind}", f'The provider hashicorp/{prov.provider_of(rb.type)} does not support {kind} "{rb.type}".', rb.file, rb.line, ctx))
         return
     if rb.count is not None and rb.for_each is not None:
         out.append(_err('Invalid combination of "count" and "for_each"',
@@ -1086,6 +1086,9 @@ class Planner:
                     item[an] = aspec["d"]
                 elif an not in item and aspec["t"].startswith("list"):
                     item[an] = []
+            for sub in blk.body.blocks:  # one more level, only where the provider model declares it (no AWS type does)
+                if sub.type in spec.get("blocks", {}):
+                    item.setdefault(sub.type, []).append({k: evaluate(a.expr, c) for k, a in sub.body.attrs.items()})
             after.setdefault(blk.type, []).append(item)
         for kind, cond, msg in rb.conds:
             if kind == "precondition":
@@ -1277,6 +1280,11 @@ class Planner:
                           "user_id": "AIDAFIXITLABEXAMPLE"})
         elif rb.type == "aws_region":
             attrs.update({"name": prov.DEFAULT_REGION, "id": prov.DEFAULT_REGION})
+        elif prov.provider_of(rb.type) == "vsphere":
+            found = prov.more.resolve_data(rb.type, attrs)
+            if found is None:
+                raise TFError("Error fetching data source", f"{rb.type}: '{attrs.get('name')}' not found in vCenter.", rb.file, rb.line, 0, rb.context)
+            attrs.update(found)
         return BlockResult("single", {None: _res_obj(attrs, [])})
 
     # -- applying -----------------------------------------------------------------------

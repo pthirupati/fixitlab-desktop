@@ -5,6 +5,7 @@ import api from '../../api/client'
 import LabChromeBar from '../lab/LabChromeBar'
 import AwsConsole from './AwsConsole'
 import { useAwsStore } from './store/awsStore'
+import { takeAwsDeepLink } from '../../utils/awsDeepLink'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { simPanelRoot } from '../../utils/simLayout'
 import '../../styles/lab-chrome.css'
@@ -56,6 +57,9 @@ export default function AwsLabOverlay({
     return true
   })
 
+  // "Open in AWS console" from a Terraform apply lands on that resource.
+  const [deepLink] = useState(takeAwsDeepLink)
+
   // Re-seed again if this overlay is reused for a different lab session without
   // a full remount (defensive; the key on the parent boundary already remounts).
   // Also arm the server-side action sync so every mutating console click is
@@ -84,7 +88,10 @@ export default function AwsLabOverlay({
     try {
       const read = () => useAwsStore.getState().refreshLab(slug)
       read()
-      poll = setInterval(() => { if (useAwsStore.getState().labGraded) read() }, 2000)
+      poll = setInterval(() => {
+        const st = useAwsStore.getState()
+        if (st.labGraded || st.labMirrored) read()
+      }, 2000)
     } catch { /* ignore */ }
     return () => {
       if (poll) clearInterval(poll)
@@ -116,7 +123,7 @@ export default function AwsLabOverlay({
       setResetting(false)
     }
   }
-  const waitingForWorld = Boolean(sessionId) && /^aws-/i.test(`${scenario?.slug || ''}`) && !labHydrated
+  const waitingForWorld = Boolean(sessionId) && (/^aws-/i.test(`${scenario?.slug || ''}`) || Boolean(deepLink)) && !labHydrated
 
   return (
     <div className={simPanelRoot(embedded, 'bg-[#232f3e]')}>
@@ -142,7 +149,7 @@ export default function AwsLabOverlay({
           {waitingForWorld ? (
             <div className="h-full flex items-center justify-center text-sm text-slate-300" data-testid="aws-lab-loading">Preparing the lab account...</div>
           ) : (
-            <IsolatedMemoryRouter key={routerKey} initialEntries={['/aws-sim/console/home']}>
+            <IsolatedMemoryRouter key={routerKey} initialEntries={[deepLink || '/aws-sim/console/home']}>
               <Routes>
                 <Route path="/aws-sim/*" element={<AwsConsole embedded />} />
               </Routes>

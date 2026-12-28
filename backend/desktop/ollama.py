@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +37,13 @@ INSTALL_URLS = {
 # Hosts a download (and each redirect hop) may touch. HTTPS only.
 _ALLOWED_HOST_SUFFIXES = ("ollama.com", "github.com", "githubusercontent.com")
 _started_proc: subprocess.Popen | None = None  # only an Ollama WE launched is ours to stop
+_start_lock = threading.Lock()
+# The models the app offers, and other tags Ollama uses for the same weights and size.
+SUPPORTED_MODELS = ("gemma3:4b", "qwen2.5:1.5b")
+_SAME_MODEL = {
+    "gemma3:4b": ("gemma3:latest", "gemma3:4b-it-q4_K_M", "gemma3:4b-it-qat"),
+    "qwen2.5:1.5b": ("qwen2.5:1.5b-instruct", "qwen2.5:1.5b-instruct-q4_K_M"),
+}
 
 
 def base_url() -> str:
@@ -50,7 +58,11 @@ def find_binary() -> str | None:
     found = shutil.which("ollama")
     if found:
         return found
-    candidates = [
+    # A desktop app's PATH usually lacks the package managers' folders (Homebrew, /usr/local).
+    candidates = [] if sys.platform == "win32" else [
+        Path("/opt/homebrew/bin/ollama"), Path("/usr/local/bin/ollama"), Path("/usr/bin/ollama"),
+    ]
+    candidates += [
         Path.home() / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama",
         Path("/Applications/Ollama.app/Contents/Resources/ollama"),
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
@@ -78,11 +90,40 @@ def installed_models() -> list[str]:
         return []
 
 
+def models_dir() -> Path:
+    return Path(os.environ.get("OLLAMA_MODELS") or Path.home() / ".ollama" / "models")
+
+
+def local_manifests() -> dict[str, Path]:
+    """``{model name: manifest file}`` read from disk, for when the Ollama server is not running."""
+    root = models_dir() / "manifests"
+    found: dict[str, Path] = {}
+    try:
+        for path in root.glob("*/*/*/*"):
+            if not path.is_file() or path.name.startswith("."):
+                continue
+            host, namespace, name, tag = path.relative_to(root).parts
+            prefix = "" if namespace == "library" else f"{namespace}/"
+            if host != "registry.ollama.ai":
+                prefix = f"{host}/{namespace}/"
+            found[f"{prefix}{name}:{tag}"] = path
+    except OSError:
+        logger.debug("could not read the Ollama model folder", exc_info=True)
+    return found
+
+
+def resolve_model(wanted: str, names) -> str:
+    """The installed name that serves as ``wanted`` ("" when there is none)."""
+    if not wanted:
+        return ""
+    for candidate in (wanted, f"{wanted}:latest", *_SAME_MODEL.get(wanted, ())):
+        if candidate in names:
+            return candidate
+    return ""
+
+
 def has_model(name: str) -> bool:
-    if not name:
-        return False
-    names = installed_models()
-    return name in names or f"{name}:latest" in names
+    return bool(resolve_model(name, installed_models()))
 
 
 def status() -> dict:
@@ -90,14 +131,28 @@ def status() -> dict:
     is_running = running()
     cfg = config_store.load()
     model = cfg["ollama_model"]
+    if is_running:
+        models = installed_models()
+    else:
+        models = sorted(local_manifests()) if binary else []
+    recommended = system_probe.recommended_model()
+    # What can be switched on without downloading anything: the chosen model first.
+    available = []
+    for wanted in (model, recommended, *SUPPORTED_MODELS):
+        name = resolve_model(wanted, models)
+        if name and name not in available:
+            available.append(name)
     return {
         "installed": bool(binary) or is_running,
         "running": is_running,
         "binary": binary,
-        "models": installed_models() if is_running else [],
+        "models": models,
+        "available_models": available,
+        # For each supported model already here, the name Ollama knows it by.
+        "installed_as": {w: n for w in SUPPORTED_MODELS if (n := resolve_model(w, models))},
         "selected_model": model,
-        "recommended_model": system_probe.recommended_model(),
-        "selected_model_ready": bool(model) and is_running and has_model(model),
+        "recommended_model": recommended,
+        "selected_model_ready": is_running and bool(resolve_model(model, models)),
         "can_auto_install": sys.platform in INSTALL_URLS,
         "platform": sys.platform,
         "download_page": "https://ollama.com/download",
@@ -107,8 +162,21 @@ def status() -> dict:
 # --------------------------------------------------------------------------- #
 # Start / stop
 # --------------------------------------------------------------------------- #
+def start_if_wanted() -> bool:
+    """At app start: run an installed Ollama when the learner had switched the local model on."""
+    cfg = config_store.load()
+    if cfg["interview_llm"] == "builtin" or not cfg["ollama_model"] or not find_binary():
+        return False
+    return start_server()
+
+
 def start_server(wait: float = 20.0) -> bool:
     """Launch `ollama serve` (no admin needed) and wait until it answers."""
+    with _start_lock:  # app start and the lobby may both ask
+        return _start_server(wait)
+
+
+def _start_server(wait: float) -> bool:
     global _started_proc
     if running():
         return True
@@ -158,6 +226,7 @@ def pull_model(job: Job, model: str) -> None:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
+    before = _tags()  # None when it cannot be read: then ownership is never claimed
     job.update(0, f"Starting download of {model}…")
     with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 loopback
         for raw in resp:
@@ -177,8 +246,96 @@ def pull_model(job: Job, model: str) -> None:
                 break
     if not has_model(model):
         raise RuntimeError("Download finished but the model is not available")
+    _remember_download(model, before)
     job.finish(f"{model} is ready")
     config_store.save({"ollama_model": model})
+    apply_interview_llm()
+
+
+# --------------------------------------------------------------------------- #
+# Ownership and removal: only models this app downloaded may ever be deleted
+# --------------------------------------------------------------------------- #
+def _tags() -> dict[str, dict] | None:
+    try:
+        return {m.get("name", ""): m for m in _get_json("/api/tags", timeout=5).get("models", [])}
+    except Exception:
+        return None
+
+
+def _exact(name: str, names) -> str:
+    """``name`` as Ollama lists it. Not the equivalents: a different tag is a different download."""
+    return next((n for n in (name, f"{name}:latest") if n in names), "")
+
+
+def _remember_download(model: str, before: dict | None) -> None:
+    if before is None:
+        return
+    owned = dict(config_store.load()["downloaded_models"])
+    if _exact(model, before) and model not in owned:
+        return  # the learner already had it: it stays theirs
+    after = _tags() or {}
+    owned[model] = str(after.get(_exact(model, after), {}).get("digest") or "")
+    config_store.save({"downloaded_models": owned})
+
+
+def _manifest_size(path: Path) -> int:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return sum(int(part.get("size") or 0) for part in [data.get("config") or {}, *data.get("layers", [])])
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0
+
+
+def downloaded() -> list[dict]:
+    """``[{"name", "bytes"}]`` for the models this app downloaded that are still on disk."""
+    owned = config_store.load()["downloaded_models"]
+    if not owned:
+        return []
+    tags = _tags() if running() else None
+    manifests = local_manifests() if tags is None else {}
+    out = []
+    for name, digest in owned.items():
+        listed = tags if tags is not None else manifests
+        found = _exact(name, listed)
+        if not found:
+            continue
+        if tags is not None:
+            if digest and tags[found].get("digest") not in (None, digest):
+                continue  # replaced since we downloaded it
+            size = int(tags[found].get("size") or 0)
+        else:
+            size = _manifest_size(manifests[found])
+        out.append({"name": name, "bytes": size})
+    return out
+
+
+def delete_model(name: str) -> None:
+    """Remove one model this app downloaded. Raises ValueError for any other."""
+    owned = dict(config_store.load()["downloaded_models"])
+    if name not in owned:
+        raise ValueError("Only models that FixItLab downloaded can be removed")
+    if not running() and not start_server():
+        raise RuntimeError("Ollama is not running and could not be started")
+    tags = _tags()
+    if tags is None:
+        raise RuntimeError("Ollama did not list its models; nothing was removed")
+    found = _exact(name, tags)
+    digest = owned[name]
+    replaced = bool(found and digest and tags[found].get("digest") not in (None, digest))
+    if found and not replaced:
+        req = urllib.request.Request(
+            base_url() + "/api/delete",
+            data=json.dumps({"model": found, "name": found}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="DELETE",
+        )
+        with urllib.request.urlopen(req, timeout=60):  # noqa: S310 loopback
+            pass
+    del owned[name]
+    updates: dict = {"downloaded_models": owned}
+    if not replaced and config_store.load()["ollama_model"] in (name, found):
+        updates.update(ollama_model="", interview_llm="auto")
+    config_store.save(updates)
     apply_interview_llm()
 
 

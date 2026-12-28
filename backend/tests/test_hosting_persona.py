@@ -28,11 +28,11 @@ class HostingPersonaTests(SimpleTestCase):
         self.assertIn("Amazon Linux", banner)
         self.assertNotRegex(banner, r"(?i)simulation|sandbox|mock")
 
-    def test_plain_linux_lab_claims_no_cloud_platform(self):
-        # Used to hash-rotate onto aws/azure/gcp/vmware; a lab that does not
-        # declare a platform is just a Linux lab server (see test_hosting_truthful).
+    def test_plain_linux_lab_runs_on_the_default_hypervisor(self):
+        # Never hash-rotated onto a cloud: every undeclared Linux lab is a VMware
+        # guest, so vCenter has the server (see test_hosting_truthful).
         platform = resolve_host_platform("generic", "disk-full", tech_slug="linux")
-        self.assertEqual(platform, "linux")
+        self.assertEqual(platform, "vmware")
 
     def test_vmware_link_forces_vmware_guest(self):
         platform = resolve_host_platform(

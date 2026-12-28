@@ -213,10 +213,11 @@ def _preferences(user) -> dict:
 
 
 def _account_data(user) -> dict:
-    """Notes, bookmarks, preferences, completion history, progress and achievements."""
+    """Notes, bookmarks, preferences, completion history, ticket history, progress and achievements."""
     from apps.account_data.models import LabCompletionEvent, UserNote, UserPreference
     from apps.account_data.services import reconcile_completions
     from apps.account_data.services import summary
+    from apps.jira_integration.models import JiraTicketRun
     from apps.question_bank.models import Bookmark
 
     reconcile_completions(user)
@@ -241,6 +242,12 @@ def _account_data(user) -> dict:
             {"session_id": str(e.session_id), "scenario_slug": e.scenario_slug, "score": e.score,
              "hints_used": e.hints_used, "completed_at": e.completed_at.isoformat()}
             for e in LabCompletionEvent.objects.filter(user=user)
+        ],
+        "ticket_history": [
+            {"issue_key": r.issue_key, "scenario_slug": r.scenario.slug, "run_number": r.run_number,
+             "final_status": r.final_status, "summary": r.summary, "priority": r.priority, "solved": r.solved,
+             "comments": r.comments, "activity": r.activity, "archived_at": r.archived_at.isoformat()}
+            for r in JiraTicketRun.objects.filter(user=user).select_related("scenario")
         ],
         "progress_summary": summary(user),
     }

@@ -288,6 +288,9 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
                 return "\r\n\x1b[1;31mFix /etc/fstab or run dracut -f before reboot.\x1b[0m\r\n"
         low = line.strip().lower()
         if low in ("reboot", "systemctl reboot", "init 6", "shutdown -r now", "shutdown -r now"):
+            from apps.itsm.change import blocked
+            if refusal := blocked(getattr(self.shell.state, "session_id", None), "reboot"):
+                return refusal
             return self._reboot_from_shell()
         out = self.shell.run(line)
         if out == "__REBOOT__":

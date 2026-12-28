@@ -26,6 +26,7 @@ from apps.question_bank.models import Scenario, Technology, Tag, Bookmark, Proje
 from apps.question_bank.serializers import (
     TechnologySerializer, ScenarioListSerializer, ScenarioDetailSerializer, TagSerializer
 )
+from apps.labs.companions import has_vcenter
 from apps.labs.models import LabSession
 from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
@@ -2275,7 +2276,7 @@ class LabSessionStatusView(APIView):
                 # link for a shared-server scenario (e.g. add a disk in VMware that
                 # then appears in this terminal after a rescan/reboot).
                 "cross_technology": bool(getattr(session.scenario, "cross_technology", False)),
-                "vmware_link": bool(getattr(session.scenario, "vmware_link", False)),
+                "vmware_link": has_vcenter(session.scenario),
                 # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
                 # mount the ITSM ticket panel (open ticket + raise sub-tickets to
                 # other teams) for this scenario.

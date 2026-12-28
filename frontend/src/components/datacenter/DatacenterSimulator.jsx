@@ -13,6 +13,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import ServiceImpactPanel, { ServiceImpactChip } from './ServiceImpactPanel'
 import SupportDeskPanel from './SupportDeskPanel'
 import GpuHallPanel from './GpuHallPanel'
+import DcAssetPanel from './DcAssetPanel'
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import {
   MotherboardPanel, RaidPanel, BiosPanel, BmcPanel, CampusRoomView,
@@ -307,6 +308,7 @@ export default function DatacenterSimulator({
   const [expandedRack, setExpandedRack] = useState(null)
   const [selectedServerId, setSelectedServerId] = useState(null)
   const [chassisOpen, setChassisOpen] = useState(false)
+  const [assetsOpen, setAssetsOpen] = useState(false)
   const [flashId, setFlashId] = useState(null)
   const [drawerTab, setDrawerTab] = useState('overview')
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -726,6 +728,18 @@ export default function DatacenterSimulator({
       )}
 
       {!immersed3d && impactOpen && <ServiceImpactPanel impact={st.service_impact} onClose={() => setImpactOpen(false)} />}
+
+      {/* Outside the room tabs so it is reachable from the immersive 3D hall as well. */}
+      <button type="button" data-testid="dc-open-cmdb"
+        // In 3D the bottom edge holds the HUD, field kit and controls legend, so sit under the lab tasks chip.
+        className={`fixed right-3 ${immersed3d ? 'top-[9.25rem]' : 'bottom-3'} z-30 rounded-full bg-stone-800 text-white text-xs px-3 py-1 shadow-lg`}
+        onClick={() => setAssetsOpen((v) => !v)}>CMDB · cables · hardware</button>
+      {assetsOpen && (
+        <DcAssetPanel cmdb={st.cmdb} busy={busy} initialAssetId={selectedServerId || ''}
+          onAction={(action, payload) => panelCall(() => datacenterApi.action(sessionId, action, payload))}
+          onOpenServer={(id) => { setAssetsOpen(false); setSelectedServerId(id); setDrawerTab('inventory') }}
+          onClose={() => setAssetsOpen(false)} />
+      )}
 
       {supportGraded && (
         <button type="button" data-testid="dc-open-support-desk"

@@ -1263,8 +1263,9 @@ class FluxImageAutomation(W2Case):
 class W2Registry(SimpleTestCase):
     def test_the_registry_holds_exactly_the_known_labs(self):
         from tests.test_cicd_labs import ALL
+        from tests.test_cicd_labs_fixitlab import FIXITLAB
         cl.LABS._load()
-        self.assertEqual(sorted(cl.LABS.labs), sorted(set(ALL) | set(DEVOPS_W2) | set(GITOPS_W2)))
+        self.assertEqual(sorted(cl.LABS.labs), sorted(set(ALL) | set(DEVOPS_W2) | set(GITOPS_W2) | set(FIXITLAB)))
 
     def test_every_w2_devops_lab_is_registered_with_three_tasks(self):
         for slug in DEVOPS_W2:

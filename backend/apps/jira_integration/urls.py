@@ -4,6 +4,7 @@ from . import views
 app_name = "jira_integration"
 
 urlpatterns = [
+    path("board/", views.JiraBoardView.as_view(), name="board"),
     path("tickets/", views.UserJiraTicketsView.as_view(), name="user_tickets"),
     path("tickets/scenario/<int:scenario_id>/", views.ScenarioJiraTicketView.as_view(), name="scenario_ticket"),
     path("issues/<str:issue_key>/", views.JiraIssueDetailView.as_view(), name="issue_detail"),

@@ -349,7 +349,7 @@ def _engine_recipes():
     for slug in otel.FIXES:
         yield slug, "otel", "apps.vmware_sim.otel_labs", (lambda s: lambda sid: otel_solve(sid, s))(slug)
 
-    for mod_name in ("tests.test_cicd_labs", "tests.test_cicd_labs_w2"):
+    for mod_name in ("tests.test_cicd_labs", "tests.test_cicd_labs_w2", "tests.test_cicd_labs_fixitlab"):
         yield from _cicd_recipes(mod_name)
 
     cloud = _mod("tests.test_cloud_practice_labs")
@@ -419,6 +419,9 @@ def _code_recipes(scenarios):
             yield slug, mod, {"solution.py": authoring.compose_file(spec, "ref")}
     for slug, src in _mod("tests.test_aiml_labs")._EXISTING_REFERENCES.items():
         yield slug, "tests.test_aiml_labs", as_files(slug, src)
+    project = _mod("supportbot_lab_author").project_files()
+    for spec in _mod("supportbot_labs").LABS:
+        yield spec["slug"], "supportbot_labs", dict(project)
 
     # academy data-science / sqlite packs: slug = academy-<tech>-NNN-<domain>-<topic>[-cycle]
     for tech, module, key in (("data-science", "data_science_academy_catalog", "reference"),

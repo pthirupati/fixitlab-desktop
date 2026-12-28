@@ -24,7 +24,7 @@ from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
-SESSION_TTL = 7200
+SESSION_TTL = 86400
 PROJECT_ID = "fixitlab-prod-247319"
 
 PENDING_SECONDS = 4  # wall-clock: instance stays "PROVISIONING"/"STOPPING" before settling
@@ -995,6 +995,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _event(state, f"Created snapshot {snap['name']}", "success")
         _save(session_id, entry)
         return {"ok": True, "message": "Snapshot created", "snapshot": snap}
+
+    if action == "delete_resource":
+        from . import cloud_delete
+        res = cloud_delete.gcp(state, payload)
+        if res["ok"]:
+            _event(state, res["message"], "warning")
+            _save(session_id, entry)
+        return res
 
     ensure_v2(state)
     v2 = apply_v2_action(state, action, payload)

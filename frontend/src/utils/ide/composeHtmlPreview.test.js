@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { composeHtmlPreview, hasHtmlPreview, editorLanguageForPath, preferredHtmlPath, resolvePreviewRef, previewAssetDataUrl, PREVIEW_LOG_TYPE, PREVIEW_NAV_TYPE, PREVIEW_INSPECT_TYPE } from './composeHtmlPreview'
+import { composeHtmlPreview, hasHtmlPreview, editorLanguageForPath, preferredHtmlPath, resolvePreviewRef, previewAssetDataUrl, PREVIEW_LOG_TYPE, PREVIEW_NAV_TYPE, PREVIEW_INSPECT_TYPE, unlinkedCssPaths } from './composeHtmlPreview'
 
 describe('composeHtmlPreview', () => {
   it('detects html projects', () => {
@@ -341,5 +341,35 @@ describe('preview assets + inspect', () => {
     expect(doc).toContain(PREVIEW_INSPECT_TYPE)
     expect(doc).toContain('left:')
     expect(doc).toContain('top:')
+  })
+})
+
+describe('preview shows what the learner typed', () => {
+  it('keeps replacement patterns in unlinked css and js exactly as written', () => {
+    const doc = composeHtmlPreview({
+      'index.html': '<html><head></head><body></body></html>',
+      'styles.css': 'a::after { content: "$\'" }',
+      'app.js': 'const price = "$& $$"',
+    })
+    expect(doc).toContain('content: "$\'"')
+    expect(doc).toContain('const price = "$& $$"')
+  })
+
+  it('gives the page a storage object when the sandbox blocks the real one', () => {
+    const doc = composeHtmlPreview({ 'index.html': '<html><head></head><body></body></html>' })
+    const shim = [...doc.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((c) => c.includes('sessionStorage'))
+    const win = {}
+    Object.defineProperty(win, 'localStorage', { configurable: true, get() { throw new Error('SecurityError') } })
+    Object.defineProperty(win, 'sessionStorage', { configurable: true, get() { throw new Error('SecurityError') } })
+    // eslint-disable-next-line no-new-func
+    new Function('window', shim)(win)
+    win.localStorage.setItem('todo', 'milk')
+    expect(win.localStorage.getItem('todo')).toBe('milk')
+  })
+
+  it('names the stylesheets the page does not link', () => {
+    const files = { 'index.html': '<link rel="stylesheet" href="a.css">', 'a.css': '', 'b.css': '' }
+    expect(unlinkedCssPaths(files)).toEqual(['b.css'])
+    expect(unlinkedCssPaths({ 'index.html': '<p>', 'b.css': '' })).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
-title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) / The
-  primary is dead: promote the replica without losing the transactions it has already received'
+title: pg_wal holds 186 GB because a decommissioned server's slot still exists / The booking replication alert misses
+  a stopped replica
 slug: academy-postgresql-025-production-replication-3
 technology: postgresql
 category: Project
@@ -7,7 +7,7 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 3600
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,141 +15,118 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s). A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds count, and each should show how bad it got.
+  TICKET A (pg_wal holds 186 GB because a decommissioned server's slot still exists): pg_wal holds 186 GB because a decommissioned server's slot still exists. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector restarts every night.
 
-  TICKET B (The primary is dead: promote the replica without losing the transactions it has already received): The primary is dead: promote the replica without losing the transactions it has already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.
+  TICKET B (The booking replication alert misses a stopped replica): The only check compares delay_s of streaming replicas. One replica of travel stopped days ago and another is far behind in bytes.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query and report each incident's start, end, length and worst lag.
-  Task: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
-
-  Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
-
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and make it writable, in that order.
-  Task: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+  OBJECTIVE: A: Identify which of three inactive/active replication slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain.
+  Task: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
 
   After your script:
-    - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
-    - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
-    - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
-    - gtid_mode is still ON.
+    - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+    - WAL retained on disk fell below 20 GB;
+    - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
 
   schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_bad_bookings_replicas(name, lag_bytes, reason). lag_bytes = bookings_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 5000 (reason 'lagging').
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: turn noisy samples into incidents with a gaps-and-islands query'
-- 'Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
-initial_state: 'A: The pager fires whenever a single sample exceeds 60 seconds, including one-minute blips. The
-  SRE team wants an incident report: only runs of at least three consecutive one-minute samples above 60 seconds
-  count, and each should show how bad it got. solution.sql contains the starting point; the tests fail until you
-  finish it. B: db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3,
-  4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only
-  = OFF right away. solution.sql contains the starting point; the tests fail until you finish it.'
+- 'Learn to: tell abandoned slots from slots that are only temporarily inactive'
+- List every replica that needs attention, with its byte lag and reason
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: pg_wal has grown to 186 GB. pg_replication_slots lists three slots: one streaming standby, one
+  slot whose consumer disappeared in September, and a CDC slot that is inactive right now because its connector
+  restarts every night. solution.sql contains the starting point; the tests fail until you finish it. B: The only
+  check compares delay_s of streaming replicas. One replica of travel stopped days ago and another is far behind
+  in bytes.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Mark
-    the samples above the threshold, then group consecutive ones. The classic trick: ROW_NUMBER() OVER (PARTITION
-    BY replica ORDER BY ts) minus ROW_NUMBER() over only the high samples gives a constant per run. Ticket B: SHOW
-    REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT * FROM relay_log shows
-    3 rows not applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes it.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    slot_name, slot_type, active, active_pid, restart_lsn FROM pg_replication_slots; and SELECT * FROM slot_notes;
+    Which slot''s owner no longer exists? Which one is merely between connector restarts? Ticket B: SELECT name,
+    state, (SELECT head_pos FROM bookings_replicas_primary) - applied_pos FROM bookings_replicas; a stopped replica
+    can look ''close''.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Find runs of consecutive samples above the threshold
-    with a gaps-and-islands query and report each incident''s start, end, length and worst lag. (Complete solution.sql
+  content: 'What has to be true when you are done. Ticket A: Identify which of three inactive/active replication
+    slots is abandoned, drop only that one, and cap how much WAL a slot may ever retain. (Complete solution.sql
     so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
-    to: turn noisy samples into incidents with a gaps-and-islands query). Ticket B: Stop fetching, let the SQL thread
-    apply everything already in the relay log, then detach the replica and make it writable, in that order. (Complete
-    solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
-    not seen; Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes).'
+    to: tell abandoned slots from slots that are only temporarily inactive). Ticket B: List every replica that needs
+    attention, with its byte lag and reason (List every replica that needs attention, with its byte lag and reason;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: Because the ROW_NUMBER over ALL samples is taken before filtering, a run of consecutive
-    high samples shares the same (rn_all - rn_high) value. Group by replica and that value. Ticket B: SHOW REPLICA
-    STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT * FROM relay_log shows 3 rows not
-    applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes it.'
+  content: 'Approach. Ticket A: Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).
+    Ticket B: SELECT name, state, (SELECT head_pos FROM bookings_replicas_primary) - applied_pos FROM bookings_replicas;
+    a stopped replica can look ''close''.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: Check the SQL thread has applied everything: SELECT * FROM relay_log;
-    applied = 1 for all rows and Executed_Gtid_Set equals Retrieved_Gtid_Set. Ticket A: Because the ROW_NUMBER over
-    ALL samples is taken before filtering, a run of consecutive high samples shares the same (rn_all - rn_high)
-    value. Group by replica and that value.'
+  content: 'Approach, the other side. Ticket B: Two conditions joined by OR, and a CASE that decides which reason
+    applies (state wins). Ticket A: Drop only the abandoned one: SELECT pg_drop_replication_slot(''old_reporting'');
+    (an active slot cannot be dropped: that is a safety net, not a thing to bypass by terminating the standby).'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: Strictly greater than 60 (exactly 60 is fine). Check r1 gives one incident of 4 minutes, r2 gives one of 3, and the single 65 s blip is ignored. Write the statements in solution.sql and use Run to check each one. Ticket B: Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF; (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql and use Run to check each one.
+    Near-solution. Ticket A: Verify with SELECT slot_name FROM pg_replication_slots; and SELECT name, setting, unit FROM pg_settings WHERE name = 'max_slot_wal_keep_size'; Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE VIEW v_bad_bookings_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes, CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason FROM bookings_replicas, bookings_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 5000;
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
-    CREATE VIEW lag_incidents AS
-    WITH numbered AS (
-      SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
-    ),
-    high AS (
-      SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
-    )
-    SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
-    FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
+    -- ===== Ticket A: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+    SELECT pg_drop_replication_slot('old_reporting');
+    ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+    SELECT pg_reload_conf();
 
 
-    -- ===== Ticket B: The primary is dead: promote the replica without losing the transactions it has already received =====
-    STOP REPLICA IO_THREAD;
-    SELECT * FROM relay_log;
-    STOP REPLICA;
-    RESET REPLICA ALL;
-    SET GLOBAL super_read_only = OFF;
-    SET GLOBAL read_only = OFF;
-summary: '2 tickets at once: A: Find runs of consecutive samples above the threshold with a gaps-and-islands query
-  and report each incident''s start, end, length and worst lag. B: Stop fetching, let the SQL thread apply everything
-  already in the relay log, then detach the replica and make it writable, in that order.'
-estimated_minutes: 60
+    -- ===== Ticket B: The booking replication alert misses a stopped replica =====
+    CREATE VIEW v_bad_bookings_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes,
+      CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason
+    FROM bookings_replicas, bookings_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 5000;
+summary: '2 tickets at once: A: Identify which of three inactive/active replication slots is abandoned, drop only
+  that one, and cap how much WAL a slot may ever retain. B: List every replica that needs attention, with its byte
+  lag and reason'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database administration SQL literacy
-- Basic MySQL SQL literacy
+- Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
 - postgresql
 - fix
 - hands-on
 - replication
-- database
-- lag
-- gaps-and-islands
-- monitoring
-- window-functions
-- mysql
-- failover
-- promote
-- relay-log
-- read-only
+- postgresql
+- replication-slots
+- wal
+- disk
+- max_slot_wal_keep_size
 linked_tutorial: postgresql-dba-zero-hero
 what_you_will_learn:
-- Turn noisy samples into incidents with a gaps-and-islands query
-- Apply a minimum-duration rule with HAVING
-- 'Handle boundaries: strict threshold and an incident still open at the end'
-- 'Order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
-- Know that RESET REPLICA ALL discards unapplied relay-log events
-- Understand read_only vs super_read_only
+- Tell abandoned slots from slots that are only temporarily inactive
+- Drop a slot safely and know why an active slot cannot be dropped
+- Bound slot retention with max_slot_wal_keep_size and a reload
+- measure replication lag in log position and treat a stopped replica as its own alarm
 limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
-- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
-  replication are modelled, not real.'
-- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
-  rejected as unsupported by the stand-in.
-- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
-  MySQL''s syntax error.'
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQL editor on SQLite
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
@@ -160,7 +137,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)'
+  title: pg_wal holds 186 GB because a decommissioned server's slot still exists
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -169,115 +146,85 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: 'The primary is dead: promote the replica without losing the transactions it has already received'
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  title: The booking replication alert misses a stopped replica
+  description: List every replica that needs attention, with its byte lag and reason
+  background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
-    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+    error_message: List every replica that needs attention, with its byte lag and reason
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
-    visible and hidden check passes.'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: List every replica that needs
+    attention, with its byte lag and reason'
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: database-engineering-zero-hero
+  reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s)): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (pg_wal holds 186 GB because a decommissioned server's slot still exists): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE VIEW lag_incidents AS
-  WITH numbered AS (
-    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
-  ),
-  high AS (
-    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
-  )
-  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
-  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
 
   Reference solution (solution.sql):
-  CREATE VIEW lag_incidents AS
-  WITH numbered AS (
-    SELECT replica, ts, lag_seconds, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_all FROM lag_samples
-  ),
-  high AS (
-    SELECT replica, ts, lag_seconds, rn_all, ROW_NUMBER() OVER (PARTITION BY replica ORDER BY ts) AS rn_high FROM numbered WHERE lag_seconds > 60
-  )
-  SELECT replica, MIN(ts) AS started_at, MAX(ts) AS ended_at, COUNT(*) AS minutes, MAX(lag_seconds) AS worst_lag_seconds
-  FROM high GROUP BY replica, rn_all - rn_high HAVING COUNT(*) >= 3;
+  SELECT pg_drop_replication_slot('old_reporting');
+  ALTER SYSTEM SET max_slot_wal_keep_size = '100GB';
+  SELECT pg_reload_conf();
 
-  Ticket B (The primary is dead: promote the replica without losing the transactions it has already received): One correct solution (others pass too: the grader tests behaviour):
-
-  STOP REPLICA IO_THREAD;
-  SELECT * FROM relay_log;
-  STOP REPLICA;
-  RESET REPLICA ALL;
-  SET GLOBAL super_read_only = OFF;
-  SET GLOBAL read_only = OFF;
-
-  Reference solution (solution.sql):
-  STOP REPLICA IO_THREAD;
-  SELECT * FROM relay_log;
-  STOP REPLICA;
-  RESET REPLICA ALL;
-  SET GLOBAL super_read_only = OFF;
-  SET GLOBAL read_only = OFF;
+  Ticket B (The booking replication alert misses a stopped replica): Delay in seconds of a stopped replica says nothing; the log position and the thread state do.
 graded_family: practice_composite
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
+  dialect: postgresql
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE lag_samples (replica TEXT NOT NULL, ts TEXT NOT NULL, lag_seconds INTEGER NOT NULL, PRIMARY KEY (replica, ts));
-      INSERT INTO lag_samples VALUES
-       ('r1','2026-10-26 10:00:00',2),('r1','2026-10-26 10:01:00',3),('r1','2026-10-26 10:02:00',75),('r1','2026-10-26 10:03:00',140),('r1','2026-10-26 10:04:00',210),('r1','2026-10-26 10:05:00',90),
-       ('r1','2026-10-26 10:06:00',4),('r1','2026-10-26 10:07:00',65),('r1','2026-10-26 10:08:00',3),('r1','2026-10-26 10:09:00',2),
-       ('r2','2026-10-26 10:00:00',1),('r2','2026-10-26 10:01:00',1),('r2','2026-10-26 10:02:00',61),('r2','2026-10-26 10:03:00',62),('r2','2026-10-26 10:04:00',63),('r2','2026-10-26 10:05:00',2),
-       ('r2','2026-10-26 10:06:00',2),('r2','2026-10-26 10:07:00',2),('r2','2026-10-26 10:08:00',500),('r2','2026-10-26 10:09:00',800);
+      CREATE TABLE slot_notes (slot_name TEXT PRIMARY KEY, owner TEXT, note TEXT);
+      INSERT INTO slot_notes VALUES
+        ('standby1',      'db-standby-1',    'streaming standby, in service'),
+        ('old_reporting', 'reporting-db01',  'server decommissioned 2026-09-02, nothing reads this slot any more'),
+        ('cdc_orders',    'debezium',        'CDC connector, restarts nightly at 03:00, resumes from this slot');
+      INSERT INTO pg_catalog.pg_replication_slots (slot_name, plugin, slot_type, active, active_pid, restart_lsn, wal_status, safe_wal_size) VALUES
+        ('standby1',      NULL,       'physical', 1, 5120, '0/9F000000', 'reserved', NULL),
+        ('old_reporting', NULL,       'physical', 0, NULL, '0/05000000', 'reserved', NULL),
+        ('cdc_orders',    'pgoutput', 'logical',  0, NULL, '0/9E000000', 'reserved', NULL);
+      INSERT INTO pg_catalog.pg_stat_replication (pid, usename, application_name, client_addr, state, sent_lsn, replay_lsn, sync_state) VALUES (5120, 'replicator', 'standby1', '10.0.9.4', 'streaming', '0/9F000000', '0/9F000000', 'async');
+      UPDATE __lab.server_state SET v = '186000000000' WHERE k = 'wal_bytes';
+      UPDATE pg_catalog.pg_settings SET setting = '-1' WHERE name = 'max_slot_wal_keep_size';
+      CREATE TEMP TRIGGER slot_dropped_frees_wal AFTER DELETE ON pg_catalog.pg_replication_slots WHEN OLD.slot_name = 'old_reporting'
+      BEGIN
+        UPDATE server_state SET v = '4000000000' WHERE k = 'wal_bytes';
+      END;
     readonly: true
-  - path: ticket_b_schema.sql
+  - path: ticket_b_schema_repl_lag_2.sql
     content: |
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
-      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');
-      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
-      INSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com', 'Dora'), (3, 5, 'eli@x.com', 'Eli');
-      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');
-      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,
-          Seconds_Behind_Source, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
-      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,
-              '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');
-      CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
-      WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
-      BEGIN
-        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
-      CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
-      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
-      BEGIN
-        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
+      CREATE TABLE bookings_replicas_primary (head_pos INTEGER NOT NULL);
+      INSERT INTO bookings_replicas_primary VALUES (600000);
+      CREATE TABLE bookings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);
+      INSERT INTO bookings_replicas (name, state, applied_pos, delay_s) VALUES
+        ('rail-standby', 'streaming', 597910, 1),
+        ('air-standby', 'streaming', 594859, 4),
+        ('coach-standby', 'stopped', 599971, 90000),
+        ('ferry-standby', 'streaming', 595000, 2),
+        ('booking-dr', 'streaming', 585000, 12);
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: The lag alert fires on every blip: report real incidents (3 or more consecutive minutes above 60 s) =====
-      -- CREATE VIEW lag_incidents AS ... (gaps and islands: ROW_NUMBER differences)
+      -- ===== Ticket A: pg_wal holds 186 GB because a decommissioned server's slot still exists =====
+      -- SELECT slot_name, slot_type, active, restart_lsn FROM pg_replication_slots;
+      -- SELECT * FROM slot_notes;
 
 
-      -- ===== Ticket B: The primary is dead: promote the replica without losing the transactions it has already received =====
-      -- SHOW REPLICA STATUS\G
-      -- SELECT * FROM relay_log;
+      -- ===== Ticket B: The booking replication alert misses a stopped replica =====
+      -- The booking replication alert misses a stopped replica
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: the incidents found'
+  - name: 'A: the abandoned slot is gone'
     code: |
       def raises(sql, params=()):
           try:
@@ -287,8 +234,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT replica, started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents ORDER BY replica, started_at') == [('r1','2026-10-26 10:02:00','2026-10-26 10:05:00',4,210),('r2','2026-10-26 10:02:00','2026-10-26 10:04:00',3,63)]
-  - name: 'B: accounts 3, 4 and 5 were applied'
+      assert rows("SELECT COUNT(*) FROM pg_replication_slots WHERE slot_name = 'old_reporting'")[0][0] == 0
+  - name: 'A: the standby and CDC slots remain'
     code: |
       def raises(sql, params=()):
           try:
@@ -298,8 +245,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]
-  - name: 'B: the server accepts writes'
+      assert rows('SELECT slot_name FROM pg_replication_slots ORDER BY slot_name') == [('cdc_orders',), ('standby1',)]
+  - name: 'B: the stopped replica is reported'
     code: |
       def raises(sql, params=()):
           try:
@@ -309,9 +256,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql_err("INSERT INTO accounts (id, email, name) VALUES (100, 'new@x.com', 'New')") is None
+      _FIXTURE = "CREATE TABLE bookings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO bookings_replicas_primary VALUES (600000);\nCREATE TABLE bookings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO bookings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('rail-standby', 'streaming', 597910, 1),\n  ('air-standby', 'streaming', 594859, 4),\n  ('coach-standby', 'stopped', 599971, 90000),\n  ('ferry-standby', 'streaming', 595000, 2),\n  ('booking-dr', 'streaming', 585000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert ('coach-standby', 'stopped') in rows('SELECT name, reason FROM v_bad_bookings_replicas')
   hidden_tests:
-  - name: 'A: a single blip is not an incident'
+  - name: 'A: WAL on disk dropped'
     code: |
       def raises(sql, params=()):
           try:
@@ -321,8 +273,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1' AND started_at = '2026-10-26 10:07:00'")[0][0] == 0
-  - name: 'A: two samples are not enough'
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 20 * 1024 ** 3
+  - name: 'A: slot retention is capped and loaded'
     code: |
       def raises(sql, params=()):
           try:
@@ -332,8 +284,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'")[0][0] == 0
-  - name: 'A: an open incident ends at the last sample once it has three samples'
+      v = int(sql("SELECT setting FROM pg_settings WHERE name = 'max_slot_wal_keep_size'")[0][0])
+      assert 1000 <= v <= 200000, v
+  - name: 'A: the streaming standby is still connected'
     code: |
       def raises(sql, params=()):
           try:
@@ -343,9 +296,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO lag_samples VALUES ('r2','2026-10-26 10:10:00',900)")
-      assert rows("SELECT started_at, ended_at, minutes, worst_lag_seconds FROM lag_incidents WHERE replica = 'r2' AND started_at = '2026-10-26 10:08:00'") == [('2026-10-26 10:08:00','2026-10-26 10:10:00',3,900)]
-  - name: 'A: exactly 60 seconds is not above the threshold'
+      assert rows('SELECT COUNT(*) FROM pg_stat_replication WHERE pid = 5120')[0][0] == 1
+  - name: 'A: the standby slot is still active'
     code: |
       def raises(sql, params=()):
           try:
@@ -355,9 +307,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE lag_samples SET lag_seconds = 60 WHERE replica = 'r1' AND ts = '2026-10-26 10:03:00'")
-      assert rows("SELECT COUNT(*) FROM lag_incidents WHERE replica = 'r1'")[0][0] == 0
-  - name: 'A: samples are untouched'
+      assert rows("SELECT active FROM pg_replication_slots WHERE slot_name = 'standby1'")[0][0] == 1
+  - name: 'A: the CDC slot kept its position'
     code: |
       def raises(sql, params=()):
           try:
@@ -367,8 +318,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM lag_samples') == 20
-  - name: 'B: the replica configuration was reset'
+      assert rows("SELECT restart_lsn FROM pg_replication_slots WHERE slot_name = 'cdc_orders'")[0][0] == '0/9E000000'
+  - name: 'B: exactly the bad ones'
     code: |
       def raises(sql, params=()):
           try:
@@ -378,9 +329,13 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT Source_Host, Replica_IO_Running, Replica_SQL_Running FROM __lab.replica_status')[0]
-      assert r == (None, 'No', 'No'), r
-  - name: 'B: read_only and super_read_only are OFF'
+      _FIXTURE = "CREATE TABLE bookings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO bookings_replicas_primary VALUES (600000);\nCREATE TABLE bookings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO bookings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('rail-standby', 'streaming', 597910, 1),\n  ('air-standby', 'streaming', 594859, 4),\n  ('coach-standby', 'stopped', 599971, 90000),\n  ('ferry-standby', 'streaming', 595000, 2),\n  ('booking-dr', 'streaming', 585000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert sorted(rows('SELECT name, reason FROM v_bad_bookings_replicas')) == sorted([('air-standby', 'lagging'), ('coach-standby', 'stopped'), ('booking-dr', 'lagging')])
+  - name: 'B: lag follows the primary'
     code: |
       def raises(sql, params=()):
           try:
@@ -390,68 +345,24 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'OFF' and sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'OFF'
-  - name: 'B: the relay log was fully applied'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
-  - name: 'B: the original rows are untouched'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]
-  - name: 'B: GTID mode untouched'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
-  - name: 'B: exactly five replicated rows plus nothing invented'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM accounts WHERE id < 100')[0][0] == 5
+      _FIXTURE = "CREATE TABLE bookings_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO bookings_replicas_primary VALUES (600000);\nCREATE TABLE bookings_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO bookings_replicas (name, state, applied_pos, delay_s) VALUES\n  ('rail-standby', 'streaming', 597910, 1),\n  ('air-standby', 'streaming', 594859, 4),\n  ('coach-standby', 'stopped', 599971, 90000),\n  ('ferry-standby', 'streaming', 595000, 2),\n  ('booking-dr', 'streaming', 585000, 12);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('UPDATE bookings_replicas_primary SET head_pos = head_pos + 1')
+      assert ('ferry-standby', 5001, 'lagging') in rows('SELECT * FROM v_bad_bookings_replicas')
   timeout: 30
-  dialect: mysql
-  instructions: |
-    Ticket A: Create a view lag_incidents(replica, started_at, ended_at, minutes, worst_lag_seconds): one row per run of CONSECUTIVE samples (per replica, ordered by ts) with lag_seconds > 60 and at least 3 samples in the run. An incident that is still open at the last sample is reported with the last sample as ended_at.
-
-    Expected: r1 10:02 to 10:05 (4 minutes, worst 210) and r2 10:08 to 10:09 is only 2 samples: not an incident; r2 10:02-10:04 (3 minutes, worst 63) is one.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    Ticket B: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+  instructions: |-
+    Ticket A: Use pg_replication_slots (active, restart_lsn) and the lab table slot_notes (who owns each slot). The server's WAL volume is __lab.server_state wal_bytes.
 
     After your script:
-      - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
-      - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
-      - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
-      - gtid_mode is still ON.
+      - the abandoned slot is dropped, and ONLY that one: the streaming standby slot and the CDC slot still exist;
+      - WAL retained on disk fell below 20 GB;
+      - max_slot_wal_keep_size is set (it is -1, unlimited) to between 1,000 MB and 200,000 MB and applied with a reload, so a future abandoned slot cannot fill the disk.
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Create view v_bad_bookings_replicas(name, lag_bytes, reason). lag_bytes = bookings_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 5000 (reason 'lagging').

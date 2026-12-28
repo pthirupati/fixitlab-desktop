@@ -1,13 +1,13 @@
-title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
-  behind / Looking up one agent's tickets reads every item row
+title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page
+  / EXPLAIN says ''Using temporary'' for a GROUP BY that runs every minute'
 slug: academy-mysql-021-learn-indexes-3
 technology: mysql
 category: Learn
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2100
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,113 +15,134 @@ jira_priority: Low
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
+  TICKET A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even though it is never scanned.
 
-  TICKET B (Looking up one agent's tickets reads every item row): The join between tickets_owners and tickets_items has no index on the joining column of tickets_items: one agent costs a scan of 2811 rows.
+  TICKET B (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'clicks per user' query runs every minute and scans every row of events (type ALL) with Using temporary. The first attempt, an index on kind alone, still left a temporary table.
 
-  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
 
-  OBJECTIVE: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build left behind.
-  Task: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
+  OBJECTIVE: A: Use scan counts and the index definitions to drop unused and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign key).
+  Task: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+    - uq_customers_email is kept (it enforces uniqueness);
+    - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+    - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+    - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+    - no data changes.
 
-  After your script:
-    - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
-    - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
-    - the script left no open transaction, and the 5,000 orders are untouched.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Read EXPLAIN's type and Extra columns and add one composite index that serves both the filter and the grouping from the index alone.
+  Task: The query is exactly:
+
+    SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+  Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
 
   schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block'
-- Index the join column of tickets_items and clean up nothing else
-- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX
-  CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked
-  invalid: it is maintained on every write but never used by queries. solution.sql contains the starting point;
-  the tests fail until you finish it. B: The join between tickets_owners and tickets_items has no index on the joining
-  column of tickets_items: one agent costs a scan of 2811 rows.'
+- 'Learn to: separate unused, redundant and constraint-enforcing indexes'
+- 'Learn to: read type, key and Extra in EXPLAIN'
+initial_state: 'A: Inserts into orders maintain six secondary indexes. index_usage shows which ones were scanned
+  in the last 90 days. Some indexes are unused, one is a prefix of another, and one enforces a business rule even
+  though it is never scanned. solution.sql contains the starting point; the tests fail until you finish it. B: The
+  ''clicks per user'' query runs every minute and scans every row of events (type ALL) with Using temporary. The
+  first attempt, an index on kind alone, still left a temporary table. solution.sql contains the starting point;
+  the tests fail until you finish it.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
-    the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. The concurrent build
-    uses several transactions of its own, so it refuses to start inside yours. Ticket B: EXPLAIN QUERY PLAN the
-    join: which of tickets_owners and tickets_items is scanned?'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM index_usage ORDER BY scans_90d; and PRAGMA index_list(orders). An index with 0 scans costs every INSERT
+    and UPDATE and helps no query. Check each index''s note too. Ticket B: EXPLAIN SELECT user_id, COUNT(*) FROM
+    events WHERE kind = ''click'' GROUP BY user_id; type ALL means a full scan, and Using temporary means the GROUP
+    BY is built in a temporary table.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Run CREATE INDEX CONCURRENTLY outside a transaction
-    block, and drop the invalid index a failed concurrent build left behind. (Complete solution.sql so the visible
-    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: know why
-    CREATE INDEX CONCURRENTLY cannot run inside a transaction block). Ticket B: Index the join column of tickets_items
-    and clean up nothing else (Index the join column of tickets_items and clean up nothing else; Pass Check Solution:
-    hidden tests cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Use scan counts and the index definitions to drop unused
+    and redundant indexes, keeping the unique constraint and the one that serves the busy query (and the foreign
+    key). (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against
+    data you have not seen; Learn to: separate unused, redundant and constraint-enforcing indexes). Ticket B: Read
+    EXPLAIN''s type and Extra columns and add one composite index that serves both the filter and the grouping from
+    the index alone. (Complete solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your
+    SQL against data you have not seen; Learn to: read type, key and Extra in EXPLAIN).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp with indisvalid
-    = false: a failed concurrent build leaves an invalid index that still slows every INSERT and UPDATE. Ticket
-    B: EXPLAIN QUERY PLAN the join: which of tickets_owners and tickets_items is scanned?'
+  content: 'Approach. Ticket A: idx_orders_status has 3 scans and only two distinct values: a scan through half
+    the table via the index is no better than reading the table. idx_orders_created and idx_orders_total are unused.
+    Ticket B: EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = ''click'' GROUP BY user_id; type ALL means
+    a full scan, and Using temporary means the GROUP BY is built in a temporary table.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: The parent side is found through its UNIQUE constraint; the child
-    side needs its own index on the column used in ON. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows
-    idx_orders_customer_tmp with indisvalid = false: a failed concurrent build leaves an invalid index that still
-    slows every INSERT and UPDATE.'
+  content: 'Approach, the other side. Ticket B: Put the grouping column right after the equality column: the index
+    (kind, user_id) returns the clicks already sorted by user_id, so GROUP BY streams from the index. Ticket A:
+    idx_orders_status has 3 scans and only two distinct values: a scan through half the table via the index is no
+    better than reading the table. idx_orders_created and idx_orders_total are unused.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid; is empty. Write the statements in solution.sql and use Run to check each one. Ticket B: CREATE INDEX ix_tickets_items_owner ON tickets_items(owner_code);
+    Near-solution. Ticket A: DROP INDEX idx_customers_region; DROP INDEX idx_orders_customer; DROP INDEX idx_orders_status; DROP INDEX idx_orders_created; DROP INDEX idx_orders_total; Write the statements in solution.sql and use Run to check each one. Ticket B: Verify with EXPLAIN: key = idx_events_kind_user and no Using temporary. Keep to two secondary indexes or fewer. Write the statements in solution.sql and use Run to check each one.
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
-    DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
-    CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+    -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+    DROP INDEX idx_customers_region;
+    DROP INDEX idx_orders_customer;
+    DROP INDEX idx_orders_status;
+    DROP INDEX idx_orders_created;
+    DROP INDEX idx_orders_total;
 
 
-    -- ===== Ticket B: Looking up one agent's tickets reads every item row =====
-    CREATE INDEX ix_tickets_items_owner ON tickets_items(owner_code);
-summary: '2 tickets at once: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid
-  index a failed concurrent build left behind. B: Index the join column of tickets_items and clean up nothing else'
-estimated_minutes: 35
+    -- ===== Ticket B: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+    CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+    EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+summary: '2 tickets at once: A: Use scan counts and the index definitions to drop unused and redundant indexes,
+  keeping the unique constraint and the one that serves the busy query (and the foreign key). B: Read EXPLAIN''s
+  type and Extra columns and add one composite index that serves both the filter and the grouping from the index
+  alone.'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic PostgreSQL SQL literacy
-- Basic SQL
+- Basic database administration SQL literacy
+- Basic MySQL SQL literacy
 tags:
 - mysql
 - fix
 - hands-on
 - indexes
-- postgresql
+- database
 - index
-- concurrently
-- invalid-index
-- migration
+- audit
+- write-amplification
+- foreign-keys
+- mysql
+- explain
+- group-by
+- using-temporary
 linked_tutorial: mysql-dba-zero-hero
 what_you_will_learn:
-- Know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block
-- Find and remove an INVALID index left by a failed concurrent build
-- Choose the concurrent forms to avoid blocking writes on a busy table
-- index the child side of a join
+- Separate unused, redundant and constraint-enforcing indexes
+- Keep the index that serves both a hot query and the foreign key
+- Verify the plans after dropping
+- Read type, key and Extra in EXPLAIN
+- 'Order composite index columns: equality, then grouping/sorting columns'
+- Recognise a covering index (Using index)
 limitations:
-- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
-  are modelled, not real.'
-- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
-  from SQLite's planner without costs.
-- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
-  syntax error.
-- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
-  file) in a real SQLite engine.'
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
+  replication are modelled, not real.'
+- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
+  rejected as unsupported by the stand-in.
+- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
+  MySQL''s syntax error.'
 environment:
   nodes:
   - role: primary
-    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
@@ -132,8 +153,8 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
-    behind
+  title: 'Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history
+    page'
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -142,68 +163,89 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: Looking up one agent's tickets reads every item row
-  description: Index the join column of tickets_items and clean up nothing else
-  background: Graded by running your work and testing the resulting behaviour.
+  title: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
   validation:
     type: script
     script: hidden_tests
-    error_message: Index the join column of tickets_items and clean up nothing else
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Index the join column of tickets_items
-    and clean up nothing else'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
+    visible and hidden check passes.'
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: postgresql-dba-zero-hero
+  reference_docs: database-engineering-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page): One correct solution (others pass too: the grader tests behaviour):
 
-  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
-  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
   Reference solution (solution.sql):
-  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
-  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+  DROP INDEX idx_customers_region;
+  DROP INDEX idx_orders_customer;
+  DROP INDEX idx_orders_status;
+  DROP INDEX idx_orders_created;
+  DROP INDEX idx_orders_total;
 
-  Ticket B (Looking up one agent's tickets reads every item row): Without an index on the joining column the engine reads every child row for each parent.
+  Ticket B (EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+  Reference solution (solution.sql):
+  CREATE INDEX idx_events_kind_user ON events (kind, user_id);
+  EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
 graded_family: practice_composite
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  dialect: postgresql
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, total_cents INTEGER NOT NULL);
-      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000) SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, 500 + (n * 31) % 9000 FROM seq;
-      CREATE INDEX idx_orders_customer_tmp ON orders (customer_id);
-      INSERT INTO __lab.invalid_idx VALUES ('idx_orders_customer_tmp');
-      LAB LOG 'ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently; the index was left INVALID';
+      CREATE TABLE customers (id INTEGER PRIMARY KEY, email TEXT NOT NULL, region TEXT NOT NULL);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), status TEXT NOT NULL, created_at TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO customers WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 300) SELECT n, 'c' || n || '@x.com', 'r' || (n % 5) FROM seq;
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000) SELECT n, 1 + n % 300, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, '2026-' || substr('0' || (1 + n % 12), -2) || '-01', 100 + n FROM seq;
+      CREATE UNIQUE INDEX uq_customers_email ON customers (email);
+      CREATE INDEX idx_customers_region ON customers (region);
+      CREATE INDEX idx_orders_customer ON orders (customer_id);
+      CREATE INDEX idx_orders_customer_created ON orders (customer_id, created_at);
+      CREATE INDEX idx_orders_status ON orders (status);
+      CREATE INDEX idx_orders_created ON orders (created_at);
+      CREATE INDEX idx_orders_total ON orders (total_cents);
+      CREATE TABLE index_usage (index_name TEXT PRIMARY KEY, scans_90d INTEGER NOT NULL, note TEXT);
+      INSERT INTO index_usage VALUES
+        ('uq_customers_email', 0, 'enforces uniqueness of email'), ('idx_customers_region', 0, NULL), ('idx_orders_customer', 12, 'prefix of idx_orders_customer_created'),
+        ('idx_orders_customer_created', 48210, 'customer history page'), ('idx_orders_status', 3, 'low selectivity: 2 values'), ('idx_orders_created', 0, NULL), ('idx_orders_total', 0, NULL);
     readonly: true
-  - path: ticket_b_schema_plan_join_index_3.sql
+  - path: ticket_b_schema.sql
     content: |
-      CREATE TABLE tickets_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
-      CREATE TABLE tickets_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);
-      INSERT INTO tickets_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 196) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'billing' ELSE 'other' END FROM seq;
-      INSERT INTO tickets_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2811) SELECT n, 'C' || (n % 196 + 1), n % 87 + 1 FROM seq;
+      CREATE TABLE events (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, kind TEXT NOT NULL, created_at TEXT NOT NULL, payload TEXT);
+      INSERT INTO events (id, user_id, kind, created_at, payload) WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 3000)
+        SELECT n, 1 + (n * 7919) % 900, CASE WHEN n % 11 = 0 THEN 'purchase' WHEN n % 3 = 0 THEN 'click' ELSE 'view' END,
+               CONCAT('2026-', LPAD(1 + n % 12, 2, '0'), '-', LPAD(1 + n % 28, 2, '0'), ' 10:00:00'), REPEAT('x', 40) FROM seq;
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
-      BEGIN;
-      CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
-      COMMIT;
+      -- ===== Ticket A: Seven indexes, writes are slow: drop the dead weight without breaking uniqueness or the order history page =====
+      -- SELECT * FROM index_usage ORDER BY scans_90d;
+      -- DROP INDEX ...;
 
 
-      -- ===== Ticket B: Looking up one agent's tickets reads every item row =====
-      -- Looking up one agent's tickets reads every item row
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+      -- ===== Ticket B: EXPLAIN says 'Using temporary' for a GROUP BY that runs every minute =====
+      -- EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
     readonly: false
   visible_tests:
-  - name: 'A: the index exists'
+  - name: 'A: the unique index survived'
     code: |
       def raises(sql, params=()):
           try:
@@ -213,8 +255,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer'")[0][0] == 1
-  - name: 'A: no invalid index is left'
+      assert 'uq_customers_email' in indexes('customers')
+  - name: 'A: the history query still uses an index'
     code: |
       def raises(sql, params=()):
           try:
@@ -224,8 +266,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM pg_index WHERE NOT indisvalid')[0][0] == 0
-  - name: 'B: both sides of the join are searched'
+      p = plan('SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at')
+      assert 'idx_orders_customer_created' in p and 'TEMP B-TREE' not in p, p
+  - name: 'B: the plan uses an index'
     code: |
       def raises(sql, params=()):
           try:
@@ -235,15 +278,22 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE tickets_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 196) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'billing' ELSE 'other' END FROM seq;\nINSERT INTO tickets_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2811) SELECT n, 'C' || (n % 196 + 1), n % 87 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      p = plan("SELECT i.id, i.amount FROM tickets_owners o JOIN tickets_items i ON i.owner_code = o.code WHERE o.code = 'C35'")
-      assert 'SCAN' not in p, p
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert r[0][5] is not None, r
+  - name: 'B: no temporary table'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'temporary' not in (r[0][-1] or ''), r
   hidden_tests:
-  - name: 'A: the index covers customer_id'
+  - name: 'A: exactly the useful indexes remain on orders'
     code: |
       def raises(sql, params=()):
           try:
@@ -253,8 +303,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [r[1] for r in rows("SELECT 0, name FROM pragma_index_info('idx_orders_customer')")] == ['customer_id']
-  - name: 'A: the leftover was dropped'
+      assert sorted(i for i in indexes('orders') if 'autoindex' not in i) == ['idx_orders_customer_created']
+  - name: 'A: customers keeps only the unique index'
     code: |
       def raises(sql, params=()):
           try:
@@ -264,8 +314,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer_tmp'")[0][0] == 0
-  - name: 'A: it was built concurrently'
+      assert sorted(i for i in indexes('customers') if 'autoindex' not in i) == ['uq_customers_email']
+  - name: 'A: uniqueness is still enforced'
     code: |
       def raises(sql, params=()):
           try:
@@ -275,8 +325,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any('CREATE INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-4:]
-  - name: 'A: no transaction was left open'
+      assert raises("INSERT INTO customers VALUES (9999, 'c1@x.com', 'r1')")
+  - name: 'A: deleting by customer uses an index'
     code: |
       def raises(sql, params=()):
           try:
@@ -286,8 +336,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert engine.xact is False and not db.in_transaction
-  - name: 'A: the data is untouched'
+      p = plan('DELETE FROM orders WHERE customer_id = 7')
+      assert 'USING' in p and 'INDEX' in p, p
+  - name: 'A: no data was changed'
     code: |
       def raises(sql, params=()):
           try:
@@ -297,8 +348,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 5000
-  - name: 'A: the leftover was dropped without a table lock'
+      assert scalar('SELECT COUNT(*) FROM orders') == 3000 and scalar('SELECT COUNT(*) FROM customers') == 300
+  - name: 'B: the plan is covering (Using index)'
     code: |
       def raises(sql, params=()):
           try:
@@ -308,8 +359,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any('DROP INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-6:]
-  - name: 'B: same rows as before'
+      r = sql("EXPLAIN SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id")
+      assert 'Using index' in (r[0][-1] or ''), r
+  - name: 'B: the index starts with the filter column'
     code: |
       def raises(sql, params=()):
           try:
@@ -319,13 +371,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE tickets_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 196) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'billing' ELSE 'other' END FROM seq;\nINSERT INTO tickets_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2811) SELECT n, 'C' || (n % 196 + 1), n % 87 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      assert sorted(rows("SELECT i.id, i.amount FROM tickets_owners o JOIN tickets_items i ON i.owner_code = o.code WHERE o.code = 'C35'")) == sorted(orig().execute("SELECT i.id, i.amount FROM tickets_owners o JOIN tickets_items i ON i.owner_code = o.code WHERE o.code = 'C35'").fetchall())
-  - name: 'B: any owner is a search'
+      cols = {name: [c[1] for c in rows("SELECT 0, name FROM pragma_index_info('" + name + "')")] for name in indexes('events')}
+      assert any(v[:2] == ['kind', 'user_id'] for v in cols.values()), cols
+  - name: 'B: same result as a full scan'
     code: |
       def raises(sql, params=()):
           try:
@@ -335,25 +383,49 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_owners (id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, area TEXT NOT NULL);\nCREATE TABLE tickets_items (id INTEGER PRIMARY KEY, owner_code TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO tickets_owners WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 196) SELECT n, 'C' || n, CASE WHEN n % 5 = 0 THEN 'billing' ELSE 'other' END FROM seq;\nINSERT INTO tickets_items WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 2811) SELECT n, 'C' || (n % 196 + 1), n % 87 + 1 FROM seq;\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      for code in ('C1', 'C196'):
-          p = plan('SELECT i.id FROM tickets_owners o JOIN tickets_items i ON i.owner_code = o.code WHERE o.code = ?', (code,))
-          assert 'SCAN' not in p, p
+      a = sorted(rows("SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id"))
+      b = sorted(rows("SELECT user_id, COUNT(*) FROM events NOT INDEXED WHERE kind = 'click' GROUP BY user_id"))
+      assert a == b and len(a) > 100
+  - name: 'B: at most two secondary indexes'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert len([i for i in indexes('events') if 'autoindex' not in i]) <= 2, indexes('events')
+  - name: 'B: the data is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT COUNT(*) FROM events')[0][0] == 3000
   timeout: 30
-  instructions: |-
-    Ticket A: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
-
-    After your script:
-      - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
-      - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
-      - the script left no open transaction, and the 5,000 orders are untouched.
+  dialect: mysql
+  instructions: |
+    Ticket A: Read index_usage and the index definitions (PRAGMA index_list / index_info or sqlite_master). In solution.sql DROP the indexes that only cost writes, so that afterwards:
+      - uq_customers_email is kept (it enforces uniqueness);
+      - idx_orders_customer_created is kept: it serves the history page AND, as its first column is customer_id, the foreign key lookups;
+      - the redundant prefix index, the unused indexes and the useless low-selectivity indexes are dropped;
+      - the query `SELECT * FROM orders WHERE customer_id = 7 ORDER BY created_at` still uses an index, and deleting a customer's orders by customer_id does too;
+      - no data changes.
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+    Ticket B: The query is exactly:
 
-    Ticket B: Make the lookup of one owner's items a search on both tables. Do not change the data or the existing tables.
+      SELECT user_id, COUNT(*) FROM events WHERE kind = 'click' GROUP BY user_id;
+
+    Use EXPLAIN on it. After your script the plan must use an index (key not NULL), must not say Using temporary, and ideally 'Using index' (covering). The rows returned must not change, and the events table may have at most 2 secondary indexes.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.

@@ -137,7 +137,7 @@ export default function GpuConsole({
   }
   const saveFile = async (path, content) => {
     const res = await run(() => gpuApi.writeFile(sessionId, path, content), `Saved ${path}`)
-    return !!res && res.ok !== false
+    return res || false
   }
 
   const chromeProps = {
@@ -150,7 +150,14 @@ export default function GpuConsole({
   const content = () => {
     if (loading && !state) return <p className="text-sm text-slate-500">Loading the node…</p>
     if (nav === 'node') return <NodeView node={node} limitations={state?.limitations} />
-    if (nav === 'files') return <div className="mt-2" style={{ minHeight: '62vh' }}><GpuFiles files={files} onSave={saveFile} busy={busy} /></div>
+    if (nav === 'files') {
+      return (
+        <div className="mt-2">
+          <GpuFiles files={files} onSave={saveFile} busy={busy} draftKey={`gpu:${sessionId}`}
+            terminal={<DockerTerminal lines={termLines} onRun={runCli} busy={false} prompt={`root@${node.hostname || 'gpu-node'}:~# `} testPrefix="gpu" placeholder="nvidia-smi" />} />
+        </div>
+      )
+    }
     return (
       <div className="mt-2" style={{ height: 'max(420px, calc(100vh - 190px))' }}>
         <DockerTerminal lines={termLines} onRun={runCli} busy={false} banner={BANNER} prompt={`root@${node.hostname || 'gpu-node'}:~# `}

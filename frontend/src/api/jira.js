@@ -1,6 +1,7 @@
 import api from './client'
 
 export const jiraApi = {
+  getBoard: () => api.get('/jira/board/'),
   getUserTickets: () => api.get('/jira/tickets/', { silentError: true }),
   getScenarioTicket: (scenarioId, params = {}) =>
     api.get(`/jira/tickets/scenario/${scenarioId}/`, { params }),

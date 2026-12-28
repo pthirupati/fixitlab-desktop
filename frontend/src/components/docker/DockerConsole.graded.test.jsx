@@ -30,6 +30,8 @@ return { api }
 })
 vi.mock('../../api/docker', () => ({ dockerApi: api, default: api }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }, Toaster: () => null }))
+// CodeMirror does not take fireEvent.change, so a textarea stands in for it.
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea value={value} onChange={(e) => onChange(e.target.value)} /> }))
 vi.mock('../lab/LabChromeBar', () => ({ default: () => null }))
 
 import DockerConsole from './DockerConsole'
@@ -71,7 +73,7 @@ describe('graded Docker console', () => {
   it('saves project files through the engine', async () => {
     await open()
     fireEvent.click(screen.getByText('Files'))
-    const editor = screen.getByTestId('docker-file-editor')
+    const editor = (await screen.findByTestId('docker-file-editor')).querySelector('textarea')
     fireEvent.change(editor, { target: { value: 'FROM alpine\n' } })
     fireEvent.click(screen.getByTestId('docker-file-save'))
     await waitFor(() => expect(api.writeFile).toHaveBeenCalledWith('s1', 'Dockerfile', 'FROM alpine\n'))

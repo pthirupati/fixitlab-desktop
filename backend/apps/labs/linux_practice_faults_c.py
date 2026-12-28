@@ -708,6 +708,8 @@ def x_raid(n):
 
     def setup(state):
         px(state)["raid"] = {"want": 2, "members": ["/dev/sdb"], "failed": [bad], "spare": [spare]}
+        for dev in ("/dev/sdb", bad, spare):
+            state.add_block_device(dev, "10G", "disk")
         put(state, "/root/DISKS.txt", f"md0 is RAID1. {bad} failed with I/O errors; the replacement disk is {spare}.\n", "644")
         put(state, "/proc/mdstat", "Personalities : [raid1]\nmd0 : active raid1 sdb[0]\n      10476544 blocks super 1.2 [2/1] [U_]\n", "444")
 
@@ -722,6 +724,9 @@ def x_raid(n):
 def x_mpath(n):
     def setup(state):
         px(state)["mpath"] = {}
+        for dev in ("/dev/sdb", "/dev/sdc"):  # the two paths to the one LUN
+            if dev not in state.block_devices:
+                state.add_block_device(dev, "100G", "disk")
         put(state, "/usr/sbin/multipathd", "bin", "755")
         L.add_unit(state, "multipathd", "[Unit]\nDescription=Device-Mapper Multipath\n\n[Service]\nType=simple\nExecStart=/usr/sbin/multipathd -d\n\n[Install]\nWantedBy=multi-user.target\n")
 
@@ -981,6 +986,8 @@ def x_mbr(n):
 
     def setup(state):
         px(state)["mbr"] = {"disk": disk, "mbr_ok": False, "cfg_ok": False}
+        if disk not in state.block_devices:
+            state.add_block_device(disk, "50G", "disk")
         L.mkdir(state, "/boot/grub2", "755")
         put(state, "/root/RECOVERY.txt", f"Booted from rescue media and chrooted. The boot loader on {disk} was overwritten; grub.cfg is missing.\n", "644")
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Activity, Plus, Trash2 } from 'lucide-react'
+import { Plus, Trash2 } from 'lucide-react'
 import { ACCOUNT, useAwsStore } from '../../store/awsStore'
 import { arn } from '../../lib/ids'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, Modal, SectionLabel, Tabs } from '../../ui/primitives'
@@ -777,9 +777,6 @@ export function BillingDashboard() {
             </div>
           ))}
         </div>
-      </div>
-      <div style={{ marginTop: 16 }}>
-        <Button icon={Activity}>Open Cost Explorer</Button>
       </div>
     </div>
   )

@@ -74,6 +74,8 @@ def evaluate(state: dict) -> list[dict]:
         for h in hosts:
             srv = by_host.get(h)
             if srv is None:
+                if any(a.get("hostname") == h for a in state.get("retired_assets") or []):
+                    members.append({"host": h, "status": "down", "why": ["removed from the rack"]})
                 continue
             status, why = server_health(srv)
             members.append({"host": h, "status": status, "why": why})

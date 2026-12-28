@@ -77,6 +77,12 @@ export function createBargeInDetector(cfg = {}) {
     room(level) {
       ambient = level < ambient ? level : ambient + (level - ambient) * 0.01
     },
+    /** What fired turned out not to be a voice: keep listening for a real interruption. */
+    rearm() {
+      fired = false
+      overSince = 0
+      lastOverAt = 0
+    },
     ttsEnded() {
       active = false
       audible = false

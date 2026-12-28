@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from . import constants as C
+from .change import required_actions
 from .models import ItsmTicket, ItsmWorkNote
 
 
@@ -46,6 +47,10 @@ def serialize_ticket(ticket: ItsmTicket, *, include_notes: bool = False, include
         "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
         "resolved_at": ticket.resolved_at.isoformat() if ticket.resolved_at else None,
     }
+    if ticket.ticket_type == C.TYPE_CHANGE:
+        data["change"] = (ticket.action_params or {}).get("change") or {}
+    elif not ticket.parent_id and ticket.scenario:
+        data["change_required"] = required_actions(ticket.scenario)
     if include_children:
         data["children"] = [
             serialize_ticket(c, include_notes=False, include_children=False)

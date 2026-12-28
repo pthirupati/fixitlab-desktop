@@ -17,6 +17,8 @@ const Scenarios = lazyWithRetry(() => import('../pages/Scenarios'))
 const ScenarioDetail = lazyWithRetry(() => import('../pages/ScenarioDetail'))
 const LabRunner = lazyWithRetry(() => import('../pages/LabRunner'))
 const JiraTicketPage = lazyWithRetry(() => import('../pages/JiraTicketPage'))
+const JiraBoard = lazyWithRetry(() => import('../pages/JiraBoard'))
+const CompanyCmdb = lazyWithRetry(() => import('../pages/CompanyCmdb'))
 const Profile = lazyWithRetry(() => import('../pages/Profile'))
 const Bookmarks = lazyWithRetry(() => import('../pages/Bookmarks'))
 const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
@@ -105,6 +107,8 @@ export default function AppRouter() {
           <Route path="/scenarios" element={<Scenarios />} />
           <Route path="/scenarios/:slug" element={<ScenarioDetail />} />
           <Route path="/lab/:sessionId" element={<LabRunner />} />
+          <Route path="/jira" element={<JiraBoard />} />
+          <Route path="/cmdb" element={<CompanyCmdb />} />
           <Route path="/jira/:issueKey" element={<JiraTicketPage />} />
           <Route path="/tutorials" element={<Tutorials />} />
           <Route path="/tutorials/:slug" element={<TutorialDetail />} />

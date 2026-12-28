@@ -155,7 +155,6 @@ export default function ConsoleHome() {
               <HeartPulse size={18} style={{ color: 'var(--aws-success)' }} />
               <span>Open and recent issues — <strong>No issues</strong></span>
             </div>
-            <a style={{ display: 'inline-block', marginTop: 12 }}>View all AWS Health events</a>
           </WidgetShell>
         )
       case 'trusted-advisor':

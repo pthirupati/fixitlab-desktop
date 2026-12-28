@@ -758,6 +758,7 @@ from . import linux_labs_rhel  # noqa: E402,F401
 from . import linux_labs_sec  # noqa: E402,F401
 from . import linux_labs_boot  # noqa: E402,F401
 from . import linux_labs_ops  # noqa: E402,F401
+from . import linux_labs_vuln  # noqa: E402,F401  (security advisory labs)
 from . import linux_script_labs2  # noqa: E402,F401
 from . import linux_script_labs3  # noqa: E402,F401
 from . import linux_script_labs4  # noqa: E402,F401

@@ -128,6 +128,16 @@ def load_scenario_hosted_as(slug: str) -> str | None:
     return None
 
 
+# Where a technology's Lab Servers run when the scenario does not say (`hosted_as:` in scenario.yaml overrides,
+# `hosted_as: linux` for no hypervisor). One fixed platform per technology — never a hash of the slug.
+DEFAULT_HOSTING = {tech: "vmware" for tech in (
+    "linux", "rhel-linux", "shell-script", "kubernetes", "docker", "database", "mysql", "postgresql")}
+
+
+def scenario_links_vmware(slug: str) -> bool:
+    return _load_scenario_yaml(slug).get("vmware_link") is True
+
+
 def resolve_host_platform(
     sim_type: str = "",
     slug: str = "",
@@ -179,10 +189,14 @@ def resolve_host_platform(
     if low.startswith(("academy-datacenter", "datacenter-", "dc-")) or tech == "datacenter":
         return "datacenter"
 
+    if (tech in DEFAULT_HOSTING and st not in ("windows", "windows-server")
+            and not low.startswith(("win-", "windows-", "academy-windows"))):
+        return DEFAULT_HOSTING[tech]
+
     # App / coding / automation techs must not rotate onto fake cloud DMI
     # (PeopleSoft looking like EC2, JS academy looking like Azure, etc.).
     _NO_ROTATE = (
-        "peoplesoft", "javascript", "react", "java", "html", "shell-script", "nodejs",
+        "peoplesoft", "javascript", "react", "java", "html", "nodejs",
         "python", "ansible", "ansible-awx", "gitops", "ai-ml", "data-science",
         "prompt-engineering", "ai-infra", "gpu",
     )
@@ -204,6 +218,7 @@ def resolve_host_platform(
 _WINDOWS_HOSTED_AS = "Hosted as: Windows Server 2022 lab server (the same machine as the Windows desktop and PowerShell)"
 _CONTAINER_HOSTED_AS = "Hosted as: Docker container host (Linux lab server)"
 _KUBERNETES_HOSTED_AS = "Hosted as: Kubernetes node (Linux lab server)"
+_VMWARE_ROLE_HOSTED_AS = "Hosted as: {role} on a VMware Virtual Machine (same guest as vCenter)"
 
 
 def hosted_as_line(
@@ -229,6 +244,13 @@ def hosted_as_line(
             return _KUBERNETES_HOSTED_AS
         if tech == "docker" or st == "docker" or low.startswith(("docker-", "academy-docker")):
             return _CONTAINER_HOSTED_AS
+    if platform == "vmware":
+        tech = (tech_slug or "").strip().lower()
+        low = (slug or "").lower()
+        if tech == "kubernetes" or _st == "kubernetes" or low.startswith(("k8s-", "kubernetes-", "academy-kubernetes")):
+            return _VMWARE_ROLE_HOSTED_AS.format(role="Kubernetes node")
+        if tech == "docker" or _st == "docker" or low.startswith(("docker-", "academy-docker")):
+            return _VMWARE_ROLE_HOSTED_AS.format(role="Docker container host")
     return _HOSTED_AS.get(platform, _HOSTED_AS["linux"])
 
 

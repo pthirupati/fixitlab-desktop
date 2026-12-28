@@ -1,0 +1,1 @@
+"""FixItLab support assistant."""
