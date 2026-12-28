@@ -3,6 +3,30 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.1.0]
+
+Fixes to labs, simulators and interviews, and new company-wide tools.
+
+Fixed
+- The terminal is no longer hidden behind the sidebar, and the hide and show controls work.
+- Finishing or closing a lab returns you to that technology's scenarios.
+- HTML runs and previews in the code editor.
+- Disks that a lab creates now appear in `lsblk` and `fdisk`.
+- Interviews reuse speech and language models you already have, and ignore noise that is not speech.
+
+New
+- vCenter: remove disks, network cards and other devices; lab servers appear there.
+- Datacenter inventory (CMDB), with cabling and part installation.
+- `terraform apply` creates resources you can open in the matching cloud console.
+- A ticket board, change requests with automated approval before risky actions, and a company inventory.
+- Vulnerability labs, CI/CD labs and a new set of AI support-bot labs.
+- An AMD MI300X simulator and fixes to NVIDIA GPU behaviour. All GPU output is simulated.
+- Simulator state is saved between sessions for Kubernetes, Docker and VMware.
+- After an interview you can remove the models the app downloaded.
+
+Changed
+- Tutorial quizzes are graded by the app, and answers appear after you pass.
+
 ## [1.0.2]
 
 Keeps the app's building blocks up to date. There are no new features.
