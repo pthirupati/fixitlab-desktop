@@ -45,7 +45,7 @@ const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
     })
     term.open(hostRef.current)
     termRef.current = term
-    term.writeln('FixitLab IDE terminal (local) — type help, clear, or echo …')
+    term.writeln('Run log. This is not a shell: use the Run and Check Solution buttons (type help, clear or echo).')
     if (initialText) {
       initialText.split('\n').forEach((ln) => { if (ln) term.writeln(ln) })
     }
@@ -62,7 +62,7 @@ const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
         } else if (cmd.startsWith('echo ')) {
           term.writeln(cmd.slice(5))
         } else if (cmd) {
-          term.writeln(`lab: command not found: ${cmd.split(/\s+/)[0]}`)
+          term.writeln(`lab: command not found: ${cmd.split(/\s+/)[0]} (this IDE has no shell; use Run or Check Solution)`)
         }
         lineRef.current = ''
         term.write('$ ')

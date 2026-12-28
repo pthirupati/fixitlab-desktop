@@ -35,6 +35,12 @@ def _join(x, y, sql):
             x = x.rstrip() + "\n;"
     return x.rstrip() + "\n\n\n" + y.rstrip() + "\n"
 
+def ticket_prose(text):
+    """In a combined lab the fixtures are renamed per ticket, so no file is called schema.sql any more."""
+    text = re.sub(r"(?<![\w./])schema\.sql is read-only and applied", "The ticket schema files are read-only and applied", text)
+    text = re.sub(r"(?<![\w./])schema\.sql(?![\w])", "the ticket schema file", text)
+    return text.replace(". the ticket schema file", ". The ticket schema file")
+
 def compose(a, b):
     sql = a["lang"] == "sql"
     entry, files, ref = a["entry"], [], {}
@@ -44,6 +50,8 @@ def compose(a, b):
         chunks = []
         for n, p in ((1, a), (2, b)):
             src = p["files"][entry]["content"] if key == "start" else p["ref"].get(entry, p["files"][entry]["content"])
+            if sql and "schema.sql" in p["files"]:
+                src = ticket_prose(src)
             chunks.append(f"{mark} ===== Ticket {'AB'[n - 1]}: {p['d']['title']} =====\n{src}")
         text[key] = _join(chunks[0], chunks[1], sql)
     for tag, p in (("a", a), ("b", b)):
@@ -68,4 +76,6 @@ def compose(a, b):
     if a["spec"].get("instructions"):
         spec["instructions"] = f"Ticket A: {a['spec']['instructions']}\nTicket B: {b['spec'].get('instructions', '')}"
     spec["kind"] = "fix"
+    if sql and spec.get("instructions") and any("schema.sql" in p["files"] for p in (a, b)):
+        spec["instructions"] = ticket_prose(spec["instructions"])
     return spec, ref

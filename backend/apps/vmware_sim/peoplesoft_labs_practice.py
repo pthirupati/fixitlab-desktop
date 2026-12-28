@@ -99,13 +99,13 @@ def _up(domain, label):
 
 F("psnt-down", "a stopped Windows process scheduler", "Requests sent to server PSNT stay Queued.",
   "The PSNT Process Scheduler domain is running", "Open the Server List in Process Monitor.", "The PSNT scheduler domain is down.",
-  "view_servers", [("domain_admin", {"domain": "PRCS_PSNT", "op": "start"})], "Boot the Process Scheduler domain PRCS_PSNT (server PSNT) in PSADMIN.",
+  "Process Monitor > Server List", [("domain_admin", {"domain": "PRCS_PSNT", "op": "start"})], "Boot the Process Scheduler domain PRCS_PSNT (server PSNT) in PSADMIN.",
   "A request stays Queued until a scheduler agent picks it up.", ("app", "engine", "process", "scheduler"),
   _down("PRCS_PSNT"), _up("PRCS_PSNT", "PSNT"), res=("psnt",))
 
 F("psunx-down", "a stopped Unix process scheduler", "Nothing submitted to server PSUNX starts.",
   "The PSUNX Process Scheduler domain is running", "Compare the two servers in the Server List.", "The PSUNX scheduler domain is down.",
-  "view_servers", [("domain_admin", {"domain": "PRCS_PSUNX", "op": "start"})], "Boot the Process Scheduler domain PRCS_PSUNX (server PSUNX) in PSADMIN.",
+  "Process Monitor > Server List", [("domain_admin", {"domain": "PRCS_PSUNX", "op": "start"})], "Boot the Process Scheduler domain PRCS_PSUNX (server PSUNX) in PSADMIN.",
   "Each server name has its own domain; one being up says nothing about the other.", ("process", "scheduler", "batch"),
   _down("PRCS_PSUNX"), _up("PRCS_PSUNX", "PSUNX"), res=("psunx",))
 
@@ -121,7 +121,7 @@ def _cat_ok(server, cat):
 for _key, _server, _cat in (("cat-ae", "PSUNX", "Application Engine"), ("cat-sqr", "PSNT", "SQR Report")):
     F(_key, f"{_cat} concurrency set to zero on {_server}", f"{_cat} requests on {_server} stay Queued although the server is up.",
       f"{_server} runs {_cat} requests again (Max Concurrent at least 1)", f"Read the process categories of server {_server}.",
-      f"Max Concurrent for {_cat} on {_server} is 0.", "view_servers",
+      f"Max Concurrent for {_cat} on {_server} is 0.", "Process Monitor > Server List",
       [("set_category_max", {"server": _server, "category": _cat, "max": 3})],
       f"Set Max Concurrent of category {_cat} on {_server} to 3.",
       "A concurrency of 0 holds every request of that category in the queue.", ("process", "scheduler", "server"),
@@ -129,7 +129,7 @@ for _key, _server, _cat in (("cat-ae", "PSUNX", "Application Engine"), ("cat-sqr
 
 F("runcontrol", "a run control with an invalid ledger group", "The nightly journal post with run control gl_nightly ends in Error.",
   "Run control gl_nightly uses the ledger group ACTUALS", "Read the parameters of run control gl_nightly.",
-  "Its ledger group is 'ACTUAL', which does not exist.", "SELECT * FROM the run control of GL_JOURNAL_POST",
+  "Its ledger group is 'ACTUAL', which does not exist.", "Process Monitor > Run Control",
   [("save_run_control", {"id": "gl_nightly", "params": {"LEDGER_GROUP": "ACTUALS"}})],
   "Save run control gl_nightly with LEDGER_GROUP = ACTUALS.", "An Error request is fixed at its input, then submitted again.",
   ("app", "engine", "process", "financials"),
@@ -195,7 +195,7 @@ def _repo_seed(s):
 
 F("repo-full", "a full report repository", "Finished reports are not posted: the report repository has no space left.",
   "The report repository is below 80% full and recent reports are kept", "Open the repository usage and the report ages.",
-  "Old reports fill the repository.", "view_repo", [("purge_reports", {"older_than_days": 100})],
+  "Old reports fill the repository.", "Database & Repository > Report repository", [("purge_reports", {"older_than_days": 100})],
   "Purge reports older than 100 days.", "Retention has to be run, or distribution fails for everyone.",
   ("reports", "process", "report", "distribution"), _repo_seed,
   lambda s: yes(adm_mod.repo_used_gb(_adm(s)) < 0.8 * _adm(s)["repo"]["capacity_gb"], "the report repository is still nearly full"),
@@ -203,7 +203,7 @@ F("repo-full", "a full report repository", "Finished reports are not posted: the
 
 F("report-node", "a wrong report distribution port", "Reports run but show Not Posted: the report node points at the wrong port.",
   "Report node PSFT_RPT points at psweb01 port 8000", "Compare the report node with the web server's HTTP port.",
-  "PSFT_RPT uses port 8080 while the web server listens on 8000.", "view_distribution",
+  "PSFT_RPT uses port 8080 while the web server listens on 8000.", "Data Setup > Report Nodes",
   [("set_report_node", {"name": "PSFT_RPT", "host": "psweb01", "port": 8000})], "Save report node PSFT_RPT with psweb01 port 8000.",
   "Distribution is an HTTP post to the web server, so the node must match it.", ("reports", "report", "xml", "publisher", "distribution"),
   lambda s: _o(s)["report_nodes"]["PSFT_RPT"].update(port=8080),
@@ -326,7 +326,7 @@ def _scope_bu(s):
 
 F("nvision", "an nVision scope on the wrong business unit", "The trial balance report prints 'No data selected'.",
   "Scope SCOPE_US selects business unit US001", "Compare the scope's business units with the layout.",
-  "SCOPE_US selects US002, the layout reports US001.", "run_nvision",
+  "SCOPE_US selects US002, the layout reports US001.", "Query, nVision, Workflow > nVision",
   [("set_nv_scope", {"scope": "SCOPE_US", "business_units": ["US001"]})], "Set the business unit of scope SCOPE_US to US001.",
   "A scope that does not intersect the layout returns no rows.", ("nvision", "reports", "report", "tree"),
   lambda s: None, lambda s: yes(_scope_bu(s) == ["US001"], "SCOPE_US does not select US001"))
@@ -343,7 +343,7 @@ def _wf_seed(s):
 
 F("workflow", "an approval routed to someone who left", "Expense report ER-5100 has waited for weeks on an approver who left.",
   "ER-5100 is approved by an eligible approver", "Open the worklist and check who ER-5100 is routed to.",
-  "It is routed to MGR_OKAFOR, whose account is locked.", "wf_view",
+  "It is routed to MGR_OKAFOR, whose account is locked.", "Query, nVision, Workflow > Workflow worklist",
   [("wf_reassign", {"id": "ER-5100", "to": "MGR_SILVA"}), ("login", {"oprid": "MGR_SILVA"}), ("wf_approve", {"id": "ER-5100"}),
    ("login", {"oprid": "PS"})],
   "Reassign ER-5100 to MGR_SILVA, sign in as MGR_SILVA, approve it, and sign back in as PS.",
@@ -358,7 +358,7 @@ def _ldap(s):
 
 F("ldap", "directory sign-on pointing at the plaintext port", "Single sign-on fails for everyone: the directory refuses the connection.",
   "Directory authentication uses TLS on port 636", "Test the directory connection.", "It is configured for port 389 without SSL.",
-  "ldap_test", [("ldap_set", {"port": 636, "ssl": True}), ("ldap_test", {})], "Set the directory port to 636 with SSL and test it.",
+  "Authentication > Test connection", [("ldap_set", {"port": 636, "ssl": True}), ("ldap_test", {})], "Set the directory port to 636 with SSL and test it.",
   "Credentials must never cross the network in clear text.", ("ldap", "sso", "security", "sign"),
   lambda s: _ldap(s).update(port=389, ssl=False, tested_ok=False),
   lambda s: yes(_ldap(s)["port"] == 636 and _ldap(s)["ssl"] and _ldap(s)["auth_enabled"], "the directory is not reached over TLS"))

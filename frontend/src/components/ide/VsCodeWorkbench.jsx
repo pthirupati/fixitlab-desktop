@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { PanelRight, X } from 'lucide-react'
 import '../../styles/vscode-workbench.css'
 
@@ -38,6 +38,9 @@ export default function VsCodeWorkbench({
   children,
 }) {
   const [drawerOpen, setDrawerOpen] = useState(Boolean(rightPanelDefaultOpen))
+  // On wide screens the docked panel is shown; mounting the drawer too would run the
+  // panel twice (a second HTML preview, with every script and console line repeated).
+  const wideScreen = useWideScreen()
   const style = {
     ...(accent ? { '--vsc-accent': accent, '--vsc-status': accent } : {}),
     ...(sidebarWidth ? { '--vsc-sidebar-w': `${sidebarWidth}px` } : {}),
@@ -103,7 +106,7 @@ export default function VsCodeWorkbench({
 
             {/* Below lg: a bottom sheet, so instructions/preview stay reachable
                 without stealing width from an already-narrow editor. */}
-            {!drawerOpen && (
+            {!wideScreen && !drawerOpen && (
               <button
                 type="button"
                 className="vsc-right-drawer-toggle lg:hidden"
@@ -113,7 +116,7 @@ export default function VsCodeWorkbench({
                 <PanelRight size={13} /> {rightPanelLabel}
               </button>
             )}
-            {drawerOpen && (
+            {!wideScreen && drawerOpen && (
               <>
                 <button
                   type="button"
@@ -153,6 +156,21 @@ export default function VsCodeWorkbench({
       {children}
     </div>
   )
+}
+
+const WIDE_QUERY = '(min-width: 1024px)'
+
+function useWideScreen() {
+  const query = () => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia(WIDE_QUERY) : null)
+  const [wide, setWide] = useState(() => Boolean(query()?.matches))
+  useEffect(() => {
+    const list = query()
+    if (!list?.addEventListener) return undefined
+    const update = () => setWide(Boolean(list.matches))
+    list.addEventListener('change', update)
+    return () => list.removeEventListener('change', update)
+  }, [])
+  return wide
 }
 
 export function VscFileItem({ active, onClick, children, className = '' }) {

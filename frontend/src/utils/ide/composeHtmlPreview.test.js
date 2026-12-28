@@ -373,3 +373,12 @@ describe('preview shows what the learner typed', () => {
     expect(unlinkedCssPaths({ 'index.html': '<p>', 'b.css': '' })).toEqual([])
   })
 })
+
+describe('preview links and forms', () => {
+  it('keeps the learner page in the frame for in-page links, other links and forms', () => {
+    const doc = composeHtmlPreview({ 'index.html': '<html><head></head><body><a href="#a">a</a></body></html>' })
+    expect(doc).toContain('location.hash = href')
+    expect(doc).toContain('Link not opened in the preview: ')
+    expect(doc).toContain("window.addEventListener('submit'")
+  })
+})

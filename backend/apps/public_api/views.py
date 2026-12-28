@@ -1764,12 +1764,17 @@ class IdeDraftView(APIView):
                 return Response({"error": "Draft too large"}, status=400)
             clean[path] = content
         from django.utils import timezone
-        draft = {
-            "files": clean,
-            "ts": int(timezone.now().timestamp() * 1000),
-            "updated_at": timezone.now().isoformat(),
-        }
+        session.refresh_from_db(fields=["simulation_snapshot"])
         snap = session.simulation_snapshot if isinstance(session.simulation_snapshot, dict) else {}
+        now = int(timezone.now().timestamp() * 1000)
+        sent = request.data.get("ts")
+        ts = int(sent) if isinstance(sent, (int, float)) and not isinstance(sent, bool) and 0 < sent < now + 86_400_000 else now
+        old = snap.get("ide_draft") if isinstance(snap.get("ide_draft"), dict) else None
+        old_ts = old.get("ts") if old else None
+        # A save that was written earlier but arrives later must not replace newer code.
+        if isinstance(old_ts, int) and ts < old_ts < now + 86_400_000:
+            return Response({"ok": True, "stale": True, "draft": old})
+        draft = {"files": clean, "ts": ts, "updated_at": timezone.now().isoformat()}
         snap = dict(snap)
         snap["ide_draft"] = draft
         session.simulation_snapshot = snap

@@ -113,6 +113,12 @@ def wrong_database(part: str, tech: str) -> bool:
     return bool(other) and part.startswith(ONE_DATABASE[other])
 
 
+def mixes_databases(parts) -> bool:
+    """True when one lab would hold a MySQL ticket and a PostgreSQL ticket (also in the cross-engine `database` technology)."""
+    ids = [PREFIX + p if p in T.FAMILIES else p for p in parts]
+    return all(any(i.startswith(prefixes) for i in ids) for prefixes in ONE_DATABASE.values())
+
+
 def on_topic(part: str, kind: str, topic: str, sc: dict) -> bool:
     if part.startswith(PREFIX):
         fam = T.FAMILIES[part[len(PREFIX):].split("@")[0]]
@@ -249,7 +255,8 @@ def candidates(slug: str, kind: str, topic: str, tech: str, sc: dict, used: set,
                 hashlib.sha1(f"{slug}{p}".encode()).hexdigest())
 
     for p in sorted(pairs, key=key):
-        yield list(p)
+        if not mixes_databases(p):
+            yield list(p)
 
 
 def select(mine: list, table: dict, sc: dict, refs: dict, check, report: bool = True):
@@ -263,7 +270,7 @@ def select(mine: list, table: dict, sc: dict, refs: dict, check, report: bool = 
         old = table[slug]["parts"]
         was = any(on_topic(p, kind, topic, sc) for p in old)
         before += was
-        if kind == "generic" and was and not any(p.startswith(PREFIX) or wrong_database(p, tech) for p in old):
+        if kind == "generic" and was and not mixes_databases(old) and not any(p.startswith(PREFIX) or wrong_database(p, tech) for p in old):
             kept.append(slug)                      # already grades a fault of its technology
             after += 1
             continue

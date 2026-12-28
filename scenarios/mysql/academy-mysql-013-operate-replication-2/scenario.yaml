@@ -1,5 +1,5 @@
-title: 'The primary is dead: promote the replica without losing the transactions it has already received / VACUUM
-  runs on bookings but dead rows do not go away'
+title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing / The payment
+  replication alert misses a stopped replica
 slug: academy-mysql-013-operate-replication-2
 technology: mysql
 category: Build
@@ -7,7 +7,7 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2700
+time_limit: 2400
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,86 +15,96 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (The primary is dead: promote the replica without losing the transactions it has already received): The primary is dead: promote the replica without losing the transactions it has already received. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts 3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only = OFF right away.
+  TICKET A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The lag alert fires for a quiet replica that has applied every event, and stays silent for a replica whose SQL thread died on a duplicate key, because its lag is NULL.
 
-  TICKET B (VACUUM runs on bookings but dead rows do not go away): bookings_horizon lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 87000.
+  TICKET B (The payment replication alert misses a stopped replica): The only check compares delay_s of streaming replicas. One replica of treasury stopped days ago and another is far behind in bytes.
 
-  ENVIRONMENT: FixitLab SQL editor. A MySQL 8.0 dialect layer running on SQLite (a stand-in, not a MySQL server): SHOW PROCESSLIST, SHOW VARIABLES, SET GLOBAL, KILL, SHOW REPLICA STATUS, START/STOP REPLICA, GRANT/REVOKE, ALTER USER, RESTART and the mysql client's shell escape (\! tail -n 20 /var/log/mysql/error.log) act on a modelled server: its processlist, variables, replica state and accounts are small tables whose values are facts written for this lab, and the consequences (a killed blocker releases its waiters, a restart re-reads my.cnf) are modelled rules. There is no real InnoDB, no network and no second server.
+  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
 
-  OBJECTIVE: A: Stop fetching, let the SQL thread apply everything already in the relay log, then detach the replica and make it writable, in that order.
-  Task: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+  OBJECTIVE: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one has no lag number, and an errored one is an incident.
+  Task: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
 
-  After your script:
-    - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
-    - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
-    - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
-    - gtid_mode is still ON.
+      replica_health(channel, state, seconds_behind)
 
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  with these rules, evaluated in order:
+    - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+    - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+    - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+  The checks change the rows afterwards.
 
-  This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Create view v_holders_bookings_horizon(kind, name, age) with age = 87000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+  The ticket schema files are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_bad_payments_replicas(name, lag_bytes, reason). lag_bytes = payments_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 5000 (reason 'lagging').
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and replication are modelled, not real. Only the statements the lab needs are modelled; everything else answers with the real server's error text or is rejected as unsupported by the stand-in. SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with MySQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+  LIMITATIONS: The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions, multi-source channels) and Seconds_Behind_Source has further quirks. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
-- Remove exactly the holders that keep the horizon more than 10000 transactions old
+- 'Learn to: judge replication health from positions, not just clocks'
+- List every replica that needs attention, with its byte lag and reason
 - 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: db-primary is gone. The replica shows Seconds_Behind_Source 187: three transactions (accounts
-  3, 4 and 5) were received but not applied yet. A teammate wants to run RESET REPLICA ALL and SET GLOBAL read_only
-  = OFF right away. solution.sql contains the starting point; the tests fail until you finish it. B: bookings_horizon
-  lists everything that can hold back the cleanup horizon with its xmin. The current transaction id is 87000.'
+initial_state: 'A: The lag alert fires for a quiet replica that has applied every event, and stays silent for a
+  replica whose SQL thread died on a duplicate key, because its lag is NULL. solution.sql contains the starting
+  point; the tests fail until you finish it. B: The only check compares delay_s of streaming replicas. One replica
+  of treasury stopped days ago and another is far behind in bytes.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SHOW
-    REPLICA STATUS\G: Retrieved_Gtid_Set is 1-5 but Executed_Gtid_Set is 1-2, and SELECT * FROM relay_log shows
-    3 rows not applied. Those transactions exist only in the relay log: RESET REPLICA ALL deletes it. Ticket B:
-    An old transaction, an abandoned replication slot and a forgotten prepared transaction all pin old row versions.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Compare
+    the channels ''idle-caught'' and ''broken'' in replica_status. One has old timestamps but nothing left to apply;
+    the other has a dead SQL thread. What does the current view say about each? Ticket B: SELECT name, state, (SELECT
+    head_pos FROM payments_replicas_primary) - applied_pos FROM payments_replicas; a stopped replica can look ''close''.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Stop fetching, let the SQL thread apply everything
-    already in the relay log, then detach the replica and make it writable, in that order. (Complete solution.sql
-    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
-    to: order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes). Ticket B:
-    Remove exactly the holders that keep the horizon more than 10000 transactions old (Remove exactly the holders
-    that keep the horizon more than 10000 transactions old; Pass Check Solution: hidden tests cover rows and cases
-    you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Classify replicas correctly: an idle caught-up replica
+    is healthy, a stopped one has no lag number, and an errored one is an incident. (Complete solution.sql so the
+    visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to:
+    judge replication health from positions, not just clocks). Ticket B: List every replica that needs attention,
+    with its byte lag and reason (List every replica that needs attention, with its byte lag and reason; Pass Check
+    Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: Check the SQL thread has applied everything: SELECT * FROM relay_log; applied =
-    1 for all rows and Executed_Gtid_Set equals Retrieved_Gtid_Set. Ticket B: An old transaction, an abandoned replication
-    slot and a forgotten prepared transaction all pin old row versions.'
+  content: 'Approach. Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error'' if
+    last_error is set, otherwise ''stopped''. The alert should key on state, not on a number. Ticket B: SELECT name,
+    state, (SELECT head_pos FROM payments_replicas_primary) - applied_pos FROM payments_replicas; a stopped replica
+    can look ''close''.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: Age is 87000 - xmin; NULL xmin holds nothing back. Ticket A: Check
-    the SQL thread has applied everything: SELECT * FROM relay_log; applied = 1 for all rows and Executed_Gtid_Set
-    equals Retrieved_Gtid_Set.'
+  content: 'Approach, the other side. Ticket B: Two conditions joined by OR, and a CASE that decides which reason
+    applies (state wins). Ticket A: A stopped thread means seconds_behind is NULL and the state says so: ''error''
+    if last_error is set, otherwise ''stopped''. The alert should key on state, not on a number.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: Finally open for writes: SET GLOBAL super_read_only = OFF; SET GLOBAL read_only = OFF; (super first, it is the stricter one), then test an INSERT. Write the statements in solution.sql and use Run to check each one. Ticket B: DELETE FROM bookings_horizon WHERE 87000 - xmin > 10000; and CREATE VIEW v_holders_bookings_horizon with the same condition.
+    Near-solution. Ticket A: In solution.sql create replica_health(channel, state, seconds_behind) with two CASE expressions that test the conditions in the same order: thread stopped, then exec_pos >= source_pos, then the time difference. Ticket B: CREATE VIEW v_bad_payments_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes, CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason FROM payments_replicas, payments_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 5000;
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
-    STOP REPLICA IO_THREAD;
-    SELECT * FROM relay_log;
-    STOP REPLICA;
-    RESET REPLICA ALL;
-    SET GLOBAL super_read_only = OFF;
-    SET GLOBAL read_only = OFF;
+    -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+    CREATE VIEW replica_health AS
+    SELECT channel,
+           CASE
+             WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+             WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+             WHEN exec_pos >= source_pos THEN 'ok'
+             WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+             ELSE 'ok'
+           END AS state,
+           CASE
+             WHEN io_running = 0 OR sql_running = 0 THEN NULL
+             WHEN exec_pos >= source_pos THEN 0
+             ELSE now_ts - last_event_ts
+           END AS seconds_behind
+    FROM replica_status;
 
 
-    -- ===== Ticket B: VACUUM runs on bookings but dead rows do not go away =====
-    DELETE FROM bookings_horizon WHERE xmin IS NOT NULL AND 87000 - xmin > 10000;
-    CREATE VIEW v_holders_bookings_horizon AS SELECT kind, name, 87000 - xmin AS age FROM bookings_horizon WHERE 87000 - xmin > 10000 ORDER BY age DESC;
-summary: '2 tickets at once: A: Stop fetching, let the SQL thread apply everything already in the relay log, then
-  detach the replica and make it writable, in that order. B: Remove exactly the holders that keep the horizon more
-  than 10000 transactions old'
-estimated_minutes: 45
+    -- ===== Ticket B: The payment replication alert misses a stopped replica =====
+    CREATE VIEW v_bad_payments_replicas AS SELECT name, p.head_pos - applied_pos AS lag_bytes,
+      CASE WHEN state <> 'streaming' THEN 'stopped' ELSE 'lagging' END AS reason
+    FROM payments_replicas, payments_replicas_primary p WHERE state <> 'streaming' OR p.head_pos - applied_pos > 5000;
+summary: '2 tickets at once: A: Classify replicas correctly: an idle caught-up replica is healthy, a stopped one
+  has no lag number, and an errored one is an incident. B: List every replica that needs attention, with its byte
+  lag and reason'
+estimated_minutes: 40
 xp_reward: 100
 prerequisites:
 - Basic MySQL SQL literacy
@@ -104,29 +114,24 @@ tags:
 - fix
 - hands-on
 - replication
-- failover
-- promote
-- relay-log
-- read-only
+- lag
+- monitoring
+- 'null'
 linked_tutorial: mysql-dba-zero-hero
 what_you_will_learn:
-- 'Order the steps of a replica promotion: stop IO, drain the relay log, detach, open for writes'
-- Know that RESET REPLICA ALL discards unapplied relay-log events
-- Understand read_only vs super_read_only
-- find what holds back VACUUM's horizon
+- Judge replication health from positions, not just clocks
+- Treat a NULL lag as a state to alert on
+- Order CASE branches so earlier rules take precedence
+- measure replication lag in log position and treat a stopped replica as its own alarm
 limitations:
-- 'This is a MySQL dialect layer on SQLite, not a MySQL server: storage engines, the optimizer, the binary log and
-  replication are modelled, not real.'
-- Only the statements the lab needs are modelled; everything else answers with the real server's error text or is
-  rejected as unsupported by the stand-in.
-- 'SQL that belongs to PostgreSQL or SQLite alone (:: casts, ILIKE, RETURNING, PRAGMA, strftime) is rejected with
-  MySQL''s syntax error.'
+- The status rows are written facts; real SHOW REPLICA STATUS has many more columns (GTID sets, relay log positions,
+  multi-source channels) and Seconds_Behind_Source has further quirks.
 - 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
   file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: 'FixitLab SQL console: MySQL 8.0 dialect layer on SQLite'
+    os: FixitLab SQL editor on SQLite
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
@@ -137,7 +142,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'The primary is dead: promote the replica without losing the transactions it has already received'
+  title: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -146,97 +151,104 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: VACUUM runs on bookings but dead rows do not go away
-  description: Remove exactly the holders that keep the horizon more than 10000 transactions old
+  title: The payment replication alert misses a stopped replica
+  description: List every replica that needs attention, with its byte lag and reason
   background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
-    error_message: Remove exactly the holders that keep the horizon more than 10000 transactions old
+    error_message: List every replica that needs attention, with its byte lag and reason
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Remove exactly the holders that
-    keep the horizon more than 10000 transactions old'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: List every replica that needs
+    attention, with its byte lag and reason'
   files_changed:
   - solution.sql
   commands_run: []
   reference_docs: mysql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (The primary is dead: promote the replica without losing the transactions it has already received): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing): One correct solution (others pass too: the grader tests behaviour):
 
-  STOP REPLICA IO_THREAD;
-  SELECT * FROM relay_log;
-  STOP REPLICA;
-  RESET REPLICA ALL;
-  SET GLOBAL super_read_only = OFF;
-  SET GLOBAL read_only = OFF;
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
   Reference solution (solution.sql):
-  STOP REPLICA IO_THREAD;
-  SELECT * FROM relay_log;
-  STOP REPLICA;
-  RESET REPLICA ALL;
-  SET GLOBAL super_read_only = OFF;
-  SET GLOBAL read_only = OFF;
+  CREATE VIEW replica_health AS
+  SELECT channel,
+         CASE
+           WHEN last_error IS NOT NULL AND (io_running = 0 OR sql_running = 0) THEN 'error'
+           WHEN io_running = 0 OR sql_running = 0 THEN 'stopped'
+           WHEN exec_pos >= source_pos THEN 'ok'
+           WHEN now_ts - last_event_ts > 30 THEN 'lagging'
+           ELSE 'ok'
+         END AS state,
+         CASE
+           WHEN io_running = 0 OR sql_running = 0 THEN NULL
+           WHEN exec_pos >= source_pos THEN 0
+           ELSE now_ts - last_event_ts
+         END AS seconds_behind
+  FROM replica_status;
 
-  Ticket B (VACUUM runs on bookings but dead rows do not go away): VACUUM may only remove row versions older than the oldest xmin anyone still needs.
+  Ticket B (The payment replication alert misses a stopped replica): Delay in seconds of a stopped replica says nothing; the log position and the thread state do.
 graded_family: practice_composite
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
-  dialect: mysql
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE accounts (id INTEGER PRIMARY KEY, email TEXT NOT NULL, name TEXT, created_by TEXT DEFAULT 'app');
-      INSERT INTO accounts VALUES (1,'ann@x.com','Ann','app'),(2,'bo@x.com','Bo','app');
-      CREATE TABLE relay_log (seq INTEGER PRIMARY KEY, id INTEGER, email TEXT, name TEXT, applied INTEGER DEFAULT 0);
-      INSERT INTO relay_log (seq, id, email, name) VALUES (1, 3, 'cy@x.com', 'Cy'), (2, 4, 'dora@x.com', 'Dora'), (3, 5, 'eli@x.com', 'Eli');
-      UPDATE performance_schema.global_variables SET VARIABLE_VALUE='ON' WHERE VARIABLE_NAME IN ('read_only','super_read_only','gtid_mode','enforce_gtid_consistency');
-      INSERT INTO __lab.replica_status (Replica_IO_State, Source_Host, Source_User, Source_Port, Source_Log_File, Read_Source_Log_Pos, Replica_IO_Running, Replica_SQL_Running,
-          Seconds_Behind_Source, Auto_Position, Executed_Gtid_Set, Retrieved_Gtid_Set)
-      VALUES ('Waiting for source to send event', 'db-primary', 'repl', 3306, 'binlog.000512', 9120, 'Yes', 'Yes', 187, 1,
-              '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-2', '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5');
-      CREATE TEMP TRIGGER drain_on_io_stop AFTER UPDATE OF Replica_IO_Running ON __lab.replica_status
-      WHEN NEW.Replica_IO_Running = 'No' AND OLD.Replica_IO_Running = 'Yes' AND NEW.Replica_SQL_Running = 'Yes'
-      BEGIN
-        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
-      CREATE TEMP TRIGGER drain_on_sql_start AFTER UPDATE OF Replica_SQL_Running ON __lab.replica_status
-      WHEN NEW.Replica_SQL_Running = 'Yes' AND OLD.Replica_SQL_Running = 'No'
-      BEGIN
-        INSERT INTO accounts (id, email, name, created_by) SELECT id, email, name, 'repl' FROM main.relay_log WHERE applied = 0 ORDER BY seq;
-        UPDATE relay_log SET applied = 1 WHERE applied = 0;
-        UPDATE replica_status SET Seconds_Behind_Source = 0, Executed_Gtid_Set = '3e11fa47-71ca-11e1-9e33-c80aa9429562:1-5';
-      END;
+      -- MODELLED SHOW REPLICA STATUS rows. Positions are bytes in the source's binary log; times are epoch seconds.
+      CREATE TABLE replica_status (
+        channel TEXT PRIMARY KEY, io_running INTEGER NOT NULL, sql_running INTEGER NOT NULL,
+        source_pos INTEGER NOT NULL, exec_pos INTEGER NOT NULL, last_event_ts INTEGER NOT NULL, now_ts INTEGER NOT NULL, last_error TEXT);
+      INSERT INTO replica_status VALUES
+       ('busy-ok',      1, 1, 9000, 8800, 1000000, 1000004, NULL),
+       ('busy-lagging', 1, 1, 9000, 4000, 1000000, 1000300, NULL),
+       ('idle-caught',  1, 1, 5000, 5000,  900000, 1000000, NULL),
+       ('sql-stopped',  1, 0, 7000, 3000,  999000, 1000000, NULL),
+       ('io-stopped',   0, 1, 7000, 7000,  999900, 1000000, NULL),
+       ('broken',       1, 0, 8000, 2000,  990000, 1000000, 'Duplicate entry 77 for key PRIMARY');
     readonly: true
-  - path: ticket_b_schema_vac_horizon_2.sql
+  - path: ticket_b_schema_repl_lag_6.sql
     content: |
-      CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);
-      INSERT INTO bookings_horizon (kind, name, state, xmin) VALUES
-        ('session', '4101', 'active', 86989),
-        ('session', '4102', 'idle in transaction', 52090),
-        ('slot', 'standby_a', 'active', 86487),
-        ('slot', 'old_etl', 'inactive', 53485),
-        ('prepared', 'tx_batch', 'prepared', 57090),
-        ('session', '4103', 'idle', NULL);
+      CREATE TABLE payments_replicas_primary (head_pos INTEGER NOT NULL);
+      INSERT INTO payments_replicas_primary VALUES (500000);
+      CREATE TABLE payments_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);
+      INSERT INTO payments_replicas (name, state, applied_pos, delay_s) VALUES
+        ('card-standby', 'streaming', 499819, 1),
+        ('bank-standby', 'streaming', 494638, 4),
+        ('wallet-standby', 'stopped', 499982, 90000),
+        ('cash-standby', 'streaming', 495000, 2),
+        ('payment-dr', 'streaming', 485000, 12);
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: The primary is dead: promote the replica without losing the transactions it has already received =====
-      -- SHOW REPLICA STATUS\G
-      -- SELECT * FROM relay_log;
+      -- ===== Ticket A: The replica 'is 10,000 seconds behind' but nothing is wrong, and the broken one says nothing =====
+      -- Broken: lag from the timestamps only.
+      CREATE VIEW replica_health AS SELECT channel, CASE WHEN now_ts - last_event_ts > 30 THEN 'lagging' ELSE 'ok' END AS state,
+             now_ts - last_event_ts AS seconds_behind FROM replica_status;
 
 
-      -- ===== Ticket B: VACUUM runs on bookings but dead rows do not go away =====
-      -- VACUUM runs on bookings but dead rows do not go away
+      -- ===== Ticket B: The payment replication alert misses a stopped replica =====
+      -- The payment replication alert misses a stopped replica
       -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: accounts 3, 4 and 5 were applied'
+  - name: 'A: an idle replica that applied everything is ok with zero lag'
     code: |
       def raises(sql, params=()):
           try:
@@ -246,8 +258,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id >= 3 ORDER BY id') == [(3,'repl'),(4,'repl'),(5,'repl')]
-  - name: 'A: the server accepts writes'
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['idle-caught'] == ('ok', 0), r
+  - name: 'A: a replica with a dead SQL thread and an error is an error'
     code: |
       def raises(sql, params=()):
           try:
@@ -257,8 +270,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql_err("INSERT INTO accounts (id, email, name) VALUES (100, 'new@x.com', 'New')") is None
-  - name: 'B: nothing old holds the horizon'
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'] == ('error', None), r
+  - name: 'B: the stopped replica is reported'
     code: |
       def raises(sql, params=()):
           try:
@@ -268,14 +282,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      _FIXTURE = "CREATE TABLE payments_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO payments_replicas_primary VALUES (500000);\nCREATE TABLE payments_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO payments_replicas (name, state, applied_pos, delay_s) VALUES\n  ('card-standby', 'streaming', 499819, 1),\n  ('bank-standby', 'streaming', 494638, 4),\n  ('wallet-standby', 'stopped', 499982, 90000),\n  ('cash-standby', 'streaming', 495000, 2),\n  ('payment-dr', 'streaming', 485000, 12);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert scalar('SELECT MIN(xmin) FROM bookings_horizon') >= 77000
+      assert ('wallet-standby', 'stopped') in rows('SELECT name, reason FROM v_bad_payments_replicas')
   hidden_tests:
-  - name: 'A: the replica configuration was reset'
+  - name: 'A: a replica that is really behind is lagging'
     code: |
       def raises(sql, params=()):
           try:
@@ -285,9 +299,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT Source_Host, Replica_IO_Running, Replica_SQL_Running FROM __lab.replica_status')[0]
-      assert r == (None, 'No', 'No'), r
-  - name: 'A: read_only and super_read_only are OFF'
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('lagging', 300), r
+  - name: 'A: small lag is ok'
     code: |
       def raises(sql, params=()):
           try:
@@ -297,8 +311,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'super_read_only'")[0][1] == 'OFF' and sql("SHOW VARIABLES LIKE 'read_only'")[0][1] == 'OFF'
-  - name: 'A: the relay log was fully applied'
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-ok'] == ('ok', 4), r
+  - name: 'A: stopped threads have no lag number'
     code: |
       def raises(sql, params=()):
           try:
@@ -308,8 +323,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM relay_log WHERE applied = 1')[0][0] == 3
-  - name: 'A: the original rows are untouched'
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['sql-stopped'] == ('stopped', None) and r['io-stopped'] == ('stopped', None), r
+  - name: 'A: exactly 30 seconds is still ok, 31 is lagging'
     code: |
       def raises(sql, params=()):
           try:
@@ -319,8 +335,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT id, created_by FROM accounts WHERE id <= 2 ORDER BY id') == [(1,'app'),(2,'app')]
-  - name: 'A: GTID mode untouched'
+      db.execute("INSERT INTO replica_status VALUES ('x30', 1, 1, 10, 5, 100, 130, NULL), ('x31', 1, 1, 10, 5, 100, 131, NULL)")
+      r = dict((x[0], x[1]) for x in rows('SELECT channel, state FROM replica_health'))
+      assert r['x30'] == 'ok' and r['x31'] == 'lagging', r
+  - name: 'A: catching up flips the state'
     code: |
       def raises(sql, params=()):
           try:
@@ -330,8 +348,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert sql("SHOW VARIABLES LIKE 'gtid_mode'")[0][1] == 'ON'
-  - name: 'A: exactly five replicated rows plus nothing invented'
+      db.execute("UPDATE replica_status SET exec_pos = 9000 WHERE channel = 'busy-lagging'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['busy-lagging'] == ('ok', 0), r
+  - name: 'A: restarting the thread without clearing the error'
     code: |
       def raises(sql, params=()):
           try:
@@ -341,8 +361,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT COUNT(*) FROM accounts WHERE id < 100')[0][0] == 5
-  - name: 'B: healthy holders remain'
+      db.execute("UPDATE replica_status SET sql_running = 1 WHERE channel = 'broken'")
+      r = dict((x[0], x[1:]) for x in rows('SELECT channel, state, seconds_behind FROM replica_health'))
+      assert r['broken'][0] in ('lagging',), r
+  - name: 'A: one row per channel'
     code: |
       def raises(sql, params=()):
           try:
@@ -352,13 +374,24 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      assert scalar('SELECT COUNT(*) FROM replica_health') == scalar('SELECT COUNT(*) FROM replica_status')
+  - name: 'B: exactly the bad ones'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE payments_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO payments_replicas_primary VALUES (500000);\nCREATE TABLE payments_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO payments_replicas (name, state, applied_pos, delay_s) VALUES\n  ('card-standby', 'streaming', 499819, 1),\n  ('bank-standby', 'streaming', 494638, 4),\n  ('wallet-standby', 'stopped', 499982, 90000),\n  ('cash-standby', 'streaming', 495000, 2),\n  ('payment-dr', 'streaming', 485000, 12);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert sorted(r[0] for r in rows('SELECT name FROM bookings_horizon')) == ['4101', '4103', 'standby_a']
-  - name: 'B: the view catches a new offender'
+      assert sorted(rows('SELECT name, reason FROM v_bad_payments_replicas')) == sorted([('bank-standby', 'lagging'), ('wallet-standby', 'stopped'), ('payment-dr', 'lagging')])
+  - name: 'B: lag follows the primary'
     code: |
       def raises(sql, params=()):
           try:
@@ -368,25 +401,25 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE bookings_horizon (kind TEXT NOT NULL, name TEXT NOT NULL, state TEXT NOT NULL, xmin INTEGER);\nINSERT INTO bookings_horizon (kind, name, state, xmin) VALUES\n  ('session', '4101', 'active', 86989),\n  ('session', '4102', 'idle in transaction', 52090),\n  ('slot', 'standby_a', 'active', 86487),\n  ('slot', 'old_etl', 'inactive', 53485),\n  ('prepared', 'tx_batch', 'prepared', 57090),\n  ('session', '4103', 'idle', NULL);\n"
+      _FIXTURE = "CREATE TABLE payments_replicas_primary (head_pos INTEGER NOT NULL);\nINSERT INTO payments_replicas_primary VALUES (500000);\nCREATE TABLE payments_replicas (name TEXT PRIMARY KEY, state TEXT NOT NULL, applied_pos INTEGER NOT NULL, delay_s INTEGER NOT NULL);\nINSERT INTO payments_replicas (name, state, applied_pos, delay_s) VALUES\n  ('card-standby', 'streaming', 499819, 1),\n  ('bank-standby', 'streaming', 494638, 4),\n  ('wallet-standby', 'stopped', 499982, 90000),\n  ('cash-standby', 'streaming', 495000, 2),\n  ('payment-dr', 'streaming', 485000, 12);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      db.execute("INSERT INTO bookings_horizon VALUES ('slot', 'ghost', 'inactive', 57000), ('session', '9', 'active', 86995)")
-      assert rows('SELECT * FROM v_holders_bookings_horizon') == [('slot', 'ghost', 30000)]
+      db.execute('UPDATE payments_replicas_primary SET head_pos = head_pos + 1')
+      assert ('cash-standby', 5001, 'lagging') in rows('SELECT * FROM v_bad_payments_replicas')
   timeout: 30
   instructions: |-
-    Ticket A: You are on the replica that will become the new primary. Look at SHOW REPLICA STATUS\G (Retrieved_Gtid_Set 1-5, Executed_Gtid_Set 1-2) and the relay_log table.
+    Ticket A: replica_status is a MODELLED copy of SHOW REPLICA STATUS (one row per channel; positions are byte offsets in the source's binary log, times are epoch seconds). Create the view
 
-    After your script:
-      - accounts 3, 4 and 5 exist, applied by the replica (created_by 'repl'): nothing that was already retrieved is lost;
-      - the replica configuration is gone (RESET REPLICA ALL: Source_Host empty, both threads stopped);
-      - the server is writable: super_read_only and read_only are OFF, and an INSERT works;
-      - gtid_mode is still ON.
+        replica_health(channel, state, seconds_behind)
 
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    with these rules, evaluated in order:
+      - if either thread is not running (io_running or sql_running = 0): seconds_behind is NULL and state is 'error' when last_error is not NULL, otherwise 'stopped';
+      - else if exec_pos >= source_pos the replica has applied everything the source has: state 'ok' and seconds_behind 0, however old the last event is;
+      - else seconds_behind = now_ts - last_event_ts, state 'lagging' when that is more than 30 seconds, otherwise 'ok'.
+    The checks change the rows afterwards.
 
-    This lab runs on the MySQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+    The ticket schema files are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    Ticket B: Create view v_holders_bookings_horizon(kind, name, age) with age = 87000 - xmin for holders whose age is above 10000, oldest first. Then remove those holders (delete their rows) but leave healthy sessions and the active standby slot.
+    Ticket B: Create view v_bad_payments_replicas(name, lag_bytes, reason). lag_bytes = payments_replicas_primary.head_pos - applied_pos. Include a replica if its state is not 'streaming' (reason 'stopped') or else if lag_bytes is greater than 5000 (reason 'lagging').

@@ -216,6 +216,25 @@ const NAV_BRIDGE = `<script>
         parent.postMessage({ type: ${JSON.stringify(PREVIEW_NAV_TYPE)}, href: href }, '*');
       } catch (err) { /* ignore */ }
     }, true);
+    // The frame has no address of its own: any other relative link or a form post would load
+    // the FixItLab page (or nothing) over the learner's page. Run after their handlers.
+    var note = function (text) {
+      try { parent.postMessage({ type: ${JSON.stringify(PREVIEW_LOG_TYPE)}, level: 'warn', text: text }, '*'); } catch (err) {}
+    };
+    window.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      if (!a || e.defaultPrevented) return;
+      var href = (a.getAttribute('href') || '').trim();
+      if (/^(?:javascript:|mailto:|tel:)/i.test(href)) return;
+      e.preventDefault();
+      if (href.charAt(0) === '#') { if (href.length > 1) location.hash = href; return; }
+      note('Link not opened in the preview: ' + href);
+    });
+    window.addEventListener('submit', function (e) {
+      if (e.defaultPrevented) return;
+      e.preventDefault();
+      note('Form submitted. The preview has no server, so the page stays as it is.');
+    });
   } catch (e) { /* never let the bridge break the preview */ }
 })();
 </script>`

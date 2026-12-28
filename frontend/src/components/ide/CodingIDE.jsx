@@ -83,9 +83,9 @@ function loadDraft(sessionId) {
   }
 }
 
-function saveDraft(sessionId, files) {
+function saveDraft(sessionId, files, ts = Date.now()) {
   try {
-    localStorage.setItem(draftKey(sessionId), JSON.stringify({ files, ts: Date.now() }))
+    localStorage.setItem(draftKey(sessionId), JSON.stringify({ files, ts }))
     return true
   } catch {
     return false // quota / private mode — autosave silently degrades
@@ -156,7 +156,12 @@ function TestRow({ name, passed, message, hidden }) {
  *   onSolved    (result) => void  — called once the backend confirms a pass
  *   solved      boolean — externally controlled solved state (locks the editor)
  */
-export default function CodingIDE({ sessionId, scenario, onSolved, solved: solvedProp = false, practice = false }) {
+export default function CodingIDE(props) {
+  // One mounted IDE per lab session: files, drafts and results of one lab must never carry into the next.
+  return <CodingIDESession key={props.sessionId} {...props} />
+}
+
+function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = false, practice = false }) {
   // No IDE-local login gate: the lab session already authenticates the learner.
   // The previous gate compared hardcoded credentials client-side and printed
   // them on screen next to an autofill button, so it gated nothing and only
@@ -183,6 +188,9 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   const [terminalText, setTerminalText] = useState('')  // action transcript
   const [debugText, setDebugText] = useState('')   // diagnostics + mentor summary
   const [testResults, setTestResults] = useState(null)
+  // The files each result came from, so a result of older code is never shown as current.
+  const [ranFiles, setRanFiles] = useState(null)
+  const [checkedFiles, setCheckedFiles] = useState(null)
   // SQL labs: last Run response (rendered as a result grid / client-style text), schema navigator and console hand-off
   const [sqlRes, setSqlRes] = useState(null)
   const [sqlView, setSqlView] = useState('text')
@@ -373,11 +381,34 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   }, [sessionId])
 
   const pendingDraftRef = useRef(null)
-  useEffect(() => {
-    const flush = () => { if (pendingDraftRef.current) saveDraft(sessionId, pendingDraftRef.current) }
-    window.addEventListener('pagehide', flush)
-    return () => { window.removeEventListener('pagehide', flush); flush() }
+  const autosaveTimerRef = useRef(null)
+
+  // Both copies carry the same edit time, so the server can refuse a save that arrives late
+  // and the next load can tell which copy holds the latest code.
+  const persistDraft = useCallback((editable) => {
+    clearTimeout(autosaveTimerRef.current)
+    pendingDraftRef.current = null
+    const ts = Date.now()
+    const local = saveDraft(sessionId, editable, ts)
+    labApi.saveIdeDraft(sessionId, editable, ts).then((data) => {
+      if (data?.draft) serverDraftRef.current = data.draft
+    }).catch(() => {})
+    return local
   }, [sessionId])
+
+  const flushDraft = useCallback(() => {
+    if (!pendingDraftRef.current) return
+    if (persistDraft(pendingDraftRef.current) && mountedRef.current) {
+      setSavedAt(Date.now())
+      setDirtyPaths(new Set())
+    }
+  }, [persistDraft])
+
+  // Leaving the lab inside the autosave delay must not lose the last edit.
+  useEffect(() => {
+    window.addEventListener('pagehide', flushDraft)
+    return () => { window.removeEventListener('pagehide', flushDraft); flushDraft() }
+  }, [flushDraft])
 
   // ── Autosave editable files to localStorage + server (debounced) ──
   useEffect(() => {
@@ -388,18 +419,9 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     })
     if (Object.keys(editable).length === 0) return
     pendingDraftRef.current = editable
-    const id = setTimeout(() => {
-      pendingDraftRef.current = null
-      if (saveDraft(sessionId, editable)) {
-        setSavedAt(Date.now())
-        setDirtyPaths(new Set())
-      }
-      labApi.saveIdeDraft(sessionId, editable).then((data) => {
-        if (data?.draft) serverDraftRef.current = data.draft
-      }).catch(() => {})
-    }, 600)
-    return () => clearTimeout(id)
-  }, [files, readonlyPaths, sessionId, loading])
+    autosaveTimerRef.current = setTimeout(flushDraft, 600)
+    return () => clearTimeout(autosaveTimerRef.current)
+  }, [files, readonlyPaths, loading, flushDraft])
 
   // Advisory diagnostics for the Problems panel — the same ones the editor
   // gutter shows. These NEVER gate Check Solution; grading is server-side only.
@@ -494,6 +516,8 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // ── Run (client-side, instant) ──
   const handleRun = useCallback(async () => {
     if (running || checking) return
+    flushDraft()
+    setRanFiles(files)
     setRunning(true)
     setBottomTab('output')
     setOutput('')
@@ -559,7 +583,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
         `Run · lang=${language} · file=${entrypoint} · lines=${lineCount} · stdout=${stdout.length}b · stderr=${stderr.length}b`
       ))
     }
-  }, [running, checking, composedSource, learnerSource, isPython, isJs, isPage, isSql, spec, language, entrypoint, files, sessionId, appendTerminal])
+  }, [running, checking, flushDraft, composedSource, learnerSource, isPython, isJs, isPage, isSql, spec, language, entrypoint, files, sessionId, appendTerminal])
 
   // ── Run visible tests in-browser for fast feedback (no completion here) ──
   const runVisibleTests = useCallback(async () => {
@@ -583,6 +607,8 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
   // ── Check Solution: authoritative backend grade (visible + HIDDEN tests) ──
   const handleCheck = useCallback(async () => {
     if (checking || running || solved) return
+    flushDraft()
+    setCheckedFiles(files)
     setChecking(true)
     setBottomTab('tests')
     setTestResults(null)
@@ -662,7 +688,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     } finally {
       if (mountedRef.current) setChecking(false)
     }
-  }, [checking, running, solved, canRunInBrowser, runVisibleTests, sessionId, language, files, entrypoint, spec, onSolved, appendTerminal])
+  }, [checking, running, solved, flushDraft, canRunInBrowser, runVisibleTests, sessionId, language, files, entrypoint, spec, onSolved, appendTerminal])
 
   // ── AI Mentor (rule-based, free) ──
   const askMentor = useCallback(async (requested = 'all', { unlock = false } = {}) => {
@@ -712,20 +738,16 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     })
     const live = editorRef.current?.getValue?.()
     if (typeof live === 'string' && activePath in editable) editable[activePath] = live
-    if (saveDraft(sessionId, editable)) {
-      pendingDraftRef.current = null
+    if (persistDraft(editable)) {
       setSavedAt(Date.now())
       setDirtyPaths(new Set())
       dirtyRef.current = false
       appendTerminal('saved to browser + server')
       toast.success('Saved', { duration: 1400 })
-      labApi.saveIdeDraft(sessionId, editable).then((data) => {
-        if (data?.draft) serverDraftRef.current = data.draft
-      }).catch(() => {})
     } else {
       toast.error('Could not save (storage unavailable)')
     }
-  }, [files, readonlyPaths, sessionId, appendTerminal, activePath])
+  }, [files, readonlyPaths, persistDraft, appendTerminal, activePath])
 
   // ── Explorer: folders, files, tabs ──
   const toggleDir = useCallback((path) => {
@@ -916,10 +938,17 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
       setSpec(s)
       applySpecFiles(s, { mergeDraft: false, announce: false })
       clearDraft(sessionId)
+      clearTimeout(autosaveTimerRef.current)
       pendingDraftRef.current = null
       serverDraftRef.current = null
+      setTestResults(null)
+      setSqlRes(null)
+      setOutput('')
+      setLogsText('')
+      setRanFiles(null)
+      setCheckedFiles(null)
       const starters = Object.fromEntries((s.files || []).filter((f) => f?.path && !f.readonly).map((f) => [f.path, f.content || '']))
-      labApi.saveIdeDraft(sessionId, starters).catch(() => {})
+      labApi.saveIdeDraft(sessionId, starters, Date.now()).catch(() => {})
       appendTerminal('reloaded starter files from server')
       toast.success('Starter files reloaded')
     } catch (err) {
@@ -1039,6 +1068,11 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
     )
   }
 
+  const staleNote = (from, action) => from && from !== files ? (
+    <p data-testid="ide-stale-result" role="status" className="mb-1.5 text-[11px] font-sans text-amber-400">
+      The files changed after this result. {action} again to test the latest code.
+    </p>
+  ) : null
   const visibleTests = spec?.visible_tests || []
   const hiddenCount = spec?.hidden_test_count || 0
   const objectives = scenario?.objectives || []
@@ -1360,6 +1394,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
             {bottomTab === 'api' && (
               <IdeApiClientPanel sessionId={sessionId} disabled={solved} />
             )}
+            {bottomTab === 'output' && output && staleNote(ranFiles, 'Run')}
             {bottomTab === 'output' && (isSql && sqlRes && (sqlRes.statements || []).length ? (
               <div>
                 <div className="flex gap-2 pb-1 text-[11px] text-[var(--vsc-muted)] items-center">
@@ -1395,6 +1430,7 @@ export default function CodingIDE({ sessionId, scenario, onSolved, solved: solve
                   <p className="text-xs text-[var(--vsc-muted)]">Click Check Solution to run all tests on the server.</p>
                 ) : (
                   <>
+                    {staleNote(checkedFiles, 'Check Solution')}
                     <div className="flex items-center justify-between mb-1 text-xs">
                       <span>{testResults.passed_count}/{testResults.total_count} passed{testResults.preview && ' (preview)'}</span>
                       {testResults.hidden_total > 0 && <span className="text-[var(--vsc-muted)] flex items-center gap-1"><EyeOff size={10} /> {testResults.hidden_total} hidden</span>}

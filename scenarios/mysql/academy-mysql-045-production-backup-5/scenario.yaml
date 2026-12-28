@@ -1,151 +1,328 @@
-title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? / The
-  ticket server cannot do point-in-time recovery: WAL is not archived'
 slug: academy-mysql-045-production-backup-5
-technology: mysql
-category: Fix
+title: 'Prune invoice backups without breaking a restore chain / The booking backup reports success: prove it'
+summary: '2 tickets at once: A: Keep the two newest chains with a verified full backup and delete everything else
+  B: Write a verification view that lists every missing or altered row'
 difficulty: hard
+time_limit: 1800
+estimated_minutes: 30
+category: Fix
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2700
 max_score: 100
-is_free: false
 infrastructure_type: docker
-jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
+  TICKET A (Prune invoice backups without breaking a restore chain): invoices_backups lists full and incremental backups grouped in chains. The newest full (chain 5) failed verification (verified = 0). Old sets fill the store.
 
-  TICKET B (The ticket server cannot do point-in-time recovery: WAL is not archived): Backups are nightly only. The runbook wants every WAL segment archived to /backup/ticket/wal/ and a standby attached later.
+  TICKET B (The booking backup reports success: prove it): bookings_src_copy was produced by last night's job, which exited 0. Nobody compared it with bookings_src.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
-
-  OBJECTIVE: A: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
-  Task: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
-    - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
-    - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
-    - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
-  Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
-
-  Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
-
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit ticket_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/ticket/wal/%f only when that file does not exist yet, and at least 2 WAL senders.
+  OBJECTIVE: A: Delete from invoices_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two. B: Create view v_diff_bookings_src(id, problem) listing every id of bookings_src that is absent from bookings_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair bookings_src_copy so that the view is empty.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server is a model: the tests read your configuration file.
+  LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
-- Complete solution.sql so the visible tests pass
-- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
-- Enable WAL archiving that never overwrites an archived segment
+- Keep the two newest chains with a verified full backup and delete everything else
 - 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full
-  and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is ''restore
-  the last full, apply incrementals, replay binlogs to the target'', but nobody has written the plan as data. solution.sql
-  contains the starting point; the tests fail until you finish it. B: Backups are nightly only. The runbook wants
-  every WAL segment archived to /backup/ticket/wal/ and a standby attached later.'
+- Write a verification view that lists every missing or altered row
+initial_state: 'A: invoices_backups lists full and incremental backups grouped in chains. The newest full (chain
+  5) failed verification (verified = 0). Old sets fill the store. B: bookings_src_copy was produced by last night''s
+  job, which exited 0. Nobody compared it with bookings_src.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Break
-    it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND verified = 1 AND taken_at
-    < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it a view (chosen_full) so
-    the later pieces can use it. Ticket B: Which settings in ticket_wal.conf must change before any segment can
-    be archived?'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    chain, day, verified FROM invoices_backups WHERE kind = ''full'' ORDER BY day DESC. Ticket B: Count and SUM(amount)
+    of bookings_src and bookings_src_copy.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Build the point-in-time restore plan from the backup
-    catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified
-    chain, then the binary logs that cover the rest, and report what makes the plan unsafe. (Complete solution.sql
-    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
-    to: choose the newest verified full backup and an unbroken incremental chain). Ticket B: Enable WAL archiving
-    that never overwrites an archived segment (Enable WAL archiving that never overwrites an archived segment; Pass
-    Check Solution: hidden tests cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Keep the two newest chains with a verified full backup
+    and delete everything else (Keep the two newest chains with a verified full backup and delete everything else;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen). Ticket B: Write a verification view
+    that lists every missing or altered row (Write a verification view that lists every missing or altered row;
+    Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: The binary logs start where the last restored backup ends: last_restored = the later
-    of the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
-    AND first_event_at < target. Ticket B: Which settings in ticket_wal.conf must change before any segment can
-    be archived?'
+  content: 'Approach. Ticket A: First pick the chain numbers to keep (verified fulls only, newest two), then delete
+    by chain, never by single row or age. Ticket B: Count and SUM(amount) of bookings_src and bookings_src_copy.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: archive_command gets %p (path) and %f (file name). It must fail,
-    not overwrite, when the target exists. Ticket A: The binary logs start where the last restored backup ends:
-    last_restored = the later of the full''s time and the last chained incremental''s time. A log is needed when
-    last_event_at > last_restored AND first_event_at < target.'
+  content: 'Approach, the other side. Ticket B: A LEFT JOIN from the source finds both missing rows (NULL on the
+    right) and rows whose columns differ. Ticket A: First pick the chain numbers to keep (verified fulls only, newest
+    two), then delete by chain, never by single row or age.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: plan_problems has two sources: unverified incrementals between the full and the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check each one. Ticket B: archive_command = 'test ! -f /backup/ticket/wal/%f && cp %p /backup/ticket/wal/%f' with wal_level = replica and archive_mode = on.
-
-    Reference solution (ticket_wal.conf):
-    wal_level = replica
-    archive_mode = on
-    archive_command = 'test ! -f /backup/ticket/wal/%f && cp %p /backup/ticket/wal/%f'
-    max_wal_senders = 5
-
+    Near-solution. Ticket A: DELETE FROM invoices_backups WHERE chain NOT IN (SELECT chain FROM invoices_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2); Ticket B: CREATE VIEW v_diff_bookings_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem FROM bookings_src s LEFT JOIN bookings_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount; then INSERT OR REPLACE the listed rows.
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
-    CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
-
-    CREATE VIEW chain AS
-    SELECT b.taken_at, b.file FROM backups b, chosen_full f
-     WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-       AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-    CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-    CREATE VIEW restore_plan AS
-    WITH parts AS (
-      SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-      UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-      UNION ALL
-      SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-    )
-    SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-    CREATE VIEW plan_problems AS
-    SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-     WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-    UNION ALL
-    SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-     WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-       AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+    -- ===== Ticket A: Prune invoice backups without breaking a restore chain =====
+    DELETE FROM invoices_backups WHERE chain NOT IN (SELECT chain FROM invoices_backups WHERE kind = 'full' AND verified = 1 ORDER BY day DESC LIMIT 2);
 
 
-    -- ===== Ticket B: The ticket server cannot do point-in-time recovery: WAL is not archived =====
-    -- The ticket server cannot do point-in-time recovery: WAL is not archived
-    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
-summary: '2 tickets at once: A: Build the point-in-time restore plan from the backup catalogue: the newest verified
-  full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that
-  cover the rest, and report what makes the plan unsafe. B: Enable WAL archiving that never overwrites an archived
-  segment'
-estimated_minutes: 45
-xp_reward: 100
+    -- ===== Ticket B: The booking backup reports success: prove it =====
+    CREATE VIEW v_diff_bookings_src AS SELECT s.id, CASE WHEN c.id IS NULL THEN 'missing' ELSE 'different' END AS problem
+    FROM bookings_src s LEFT JOIN bookings_src_copy c ON c.id = s.id WHERE c.id IS NULL OR c.area <> s.area OR c.amount <> s.amount;
+    INSERT OR REPLACE INTO bookings_src_copy SELECT * FROM bookings_src WHERE id IN (SELECT id FROM v_diff_bookings_src);
+what_you_will_learn:
+- apply retention to whole backup chains and ignore unverified fulls
+- verify a backup by comparing content, not exit codes
 prerequisites:
-- Basic database administration SQL literacy
 - Basic SQL
+solution:
+  summary: 'A: Keep the two newest chains with a verified full backup and delete everything else B: Write a verification
+    view that lists every missing or altered row'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''
+solution_explanation: |-
+  Ticket A (Prune invoice backups without breaking a restore chain): An incremental without its full is useless, and a backup that failed verification is not a backup.
+
+  Ticket B (The booking backup reports success: prove it): An exit code proves the job ran, not that the rows are right.
+limitations:
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
+tasks:
+- id: task_1
+  title: Prune invoice backups without breaking a restore chain
+  description: Keep the two newest chains with a verified full backup and delete everything else
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Keep the two newest chains with a verified full backup and delete everything else
+- id: task_2
+  title: 'The booking backup reports success: prove it'
+  description: Write a verification view that lists every missing or altered row
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Write a verification view that lists every missing or altered row
+coding_mode: true
+technology: mysql
+is_free: false
+xp_reward: 100
+linked_tutorial: mysql-dba-zero-hero
 tags:
 - mysql
 - fix
 - hands-on
 - backup
-- database
-- point-in-time-recovery
-- restore-plan
-- window-functions
-linked_tutorial: mysql-dba-zero-hero
-what_you_will_learn:
-- Choose the newest verified full backup and an unbroken incremental chain
-- Select the binary logs that overlap the interval to the target time
-- 'Report why a plan is unsafe: a broken chain or a gap in the logs'
-- configure safe WAL archiving
-limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
-- 'The server is a model: the tests read your configuration file.'
+jira_priority: Medium
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema_backup_retention_1.sql
+    content: |
+      CREATE TABLE invoices_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO invoices_backups (id, chain, kind, day, verified) VALUES
+        (1, 1, 'full', 10, 1),
+        (2, 1, 'incr', 11, 1),
+        (3, 2, 'full', 20, 1),
+        (4, 2, 'incr', 21, 1),
+        (5, 2, 'incr', 22, 1),
+        (6, 3, 'full', 30, 1),
+        (7, 3, 'incr', 31, 1),
+        (8, 3, 'incr', 32, 1),
+        (9, 3, 'incr', 33, 1),
+        (10, 4, 'full', 40, 1),
+        (11, 4, 'incr', 41, 1),
+        (12, 4, 'incr', 42, 1),
+        (13, 4, 'incr', 43, 1),
+        (14, 5, 'full', 50, 0);
+    readonly: true
+  - path: ticket_b_schema_backup_verify_2.sql
+    content: |
+      CREATE TABLE bookings_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO bookings_src (id, area, amount) VALUES
+        (1, 'rail', 447),
+        (2, 'rail', 187),
+        (3, 'ferry', 269),
+        (4, 'coach', 443),
+        (5, 'coach', 423),
+        (6, 'ferry', 448),
+        (7, 'air', 153),
+        (8, 'ferry', 293),
+        (9, 'air', 13),
+        (10, 'ferry', 475),
+        (11, 'rail', 75),
+        (12, 'ferry', 29),
+        (13, 'air', 211),
+        (14, 'rail', 416),
+        (15, 'coach', 76),
+        (16, 'coach', 69),
+        (17, 'rail', 498),
+        (18, 'coach', 494),
+        (19, 'ferry', 379),
+        (20, 'rail', 462),
+        (21, 'ferry', 438),
+        (22, 'air', 451),
+        (23, 'coach', 180),
+        (24, 'coach', 145),
+        (25, 'air', 430),
+        (26, 'air', 423),
+        (27, 'ferry', 38),
+        (28, 'coach', 486),
+        (29, 'rail', 197),
+        (30, 'rail', 108),
+        (31, 'air', 367),
+        (32, 'air', 9),
+        (33, 'coach', 471);
+      CREATE TABLE bookings_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO bookings_src_copy (id, area, amount) VALUES
+        (1, 'rail', 447),
+        (2, 'rail', 188),
+        (3, 'ferry', 269),
+        (4, 'coach', 443),
+        (5, 'coach', 423),
+        (6, 'ferry', 448),
+        (7, 'air', 153),
+        (8, 'ferry', 293),
+        (9, 'air', 13),
+        (10, 'ferry', 475),
+        (11, 'rail', 75),
+        (12, 'ferry', 29),
+        (13, 'air', 211),
+        (14, 'rail', 416),
+        (15, 'coach', 76),
+        (16, 'coach', 69),
+        (17, 'rail', 498),
+        (18, 'coach', 494),
+        (19, 'ferry', 379),
+        (20, 'rail', 462),
+        (21, 'ferry', 438),
+        (22, 'air', 451),
+        (23, 'coach', 180),
+        (24, 'coach', 145),
+        (25, 'air', 430),
+        (26, 'air', 423),
+        (27, 'ferry', 38),
+        (29, 'rail', 197),
+        (30, 'rail', 108),
+        (31, 'air', 367);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Prune invoice backups without breaking a restore chain =====
+      -- Prune invoice backups without breaking a restore chain
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+
+
+      -- ===== Ticket B: The booking backup reports success: prove it =====
+      -- The booking backup reports success: prove it
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: two chains remain'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO invoices_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 2, 'full', 20, 1),\n  (4, 2, 'incr', 21, 1),\n  (5, 2, 'incr', 22, 1),\n  (6, 3, 'full', 30, 1),\n  (7, 3, 'incr', 31, 1),\n  (8, 3, 'incr', 32, 1),\n  (9, 3, 'incr', 33, 1),\n  (10, 4, 'full', 40, 1),\n  (11, 4, 'incr', 41, 1),\n  (12, 4, 'incr', 42, 1),\n  (13, 4, 'incr', 43, 1),\n  (14, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM invoices_backups WHERE kind = 'full'") == 2
+  - name: 'B: the copy now equals the source'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 187),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (28, 'coach', 486),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367),\n  (32, 'air', 9),\n  (33, 'coach', 471);\nCREATE TABLE bookings_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src_copy (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 188),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM bookings_src_copy ORDER BY id') == orig().execute('SELECT * FROM bookings_src ORDER BY id').fetchall()
+  - name: 'B: the view is empty afterwards'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 187),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (28, 'coach', 486),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367),\n  (32, 'air', 9),\n  (33, 'coach', 471);\nCREATE TABLE bookings_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src_copy (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 188),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM v_diff_bookings_src') == []
+  hidden_tests:
+  - name: 'A: they are the newest verified chains, complete'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE invoices_backups (id INTEGER PRIMARY KEY, chain INTEGER NOT NULL, kind TEXT NOT NULL, day INTEGER NOT NULL, verified INTEGER NOT NULL);\nINSERT INTO invoices_backups (id, chain, kind, day, verified) VALUES\n  (1, 1, 'full', 10, 1),\n  (2, 1, 'incr', 11, 1),\n  (3, 2, 'full', 20, 1),\n  (4, 2, 'incr', 21, 1),\n  (5, 2, 'incr', 22, 1),\n  (6, 3, 'full', 30, 1),\n  (7, 3, 'incr', 31, 1),\n  (8, 3, 'incr', 32, 1),\n  (9, 3, 'incr', 33, 1),\n  (10, 4, 'full', 40, 1),\n  (11, 4, 'incr', 41, 1),\n  (12, 4, 'incr', 42, 1),\n  (13, 4, 'incr', 43, 1),\n  (14, 5, 'full', 50, 0);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id FROM invoices_backups ORDER BY id') == [(6,), (7,), (8,), (9,), (10,), (11,), (12,), (13,)]
+  - name: 'B: the view detects new damage'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 187),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (28, 'coach', 486),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367),\n  (32, 'air', 9),\n  (33, 'coach', 471);\nCREATE TABLE bookings_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src_copy (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 188),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute('DELETE FROM bookings_src_copy WHERE id = 2')
+      db.execute('UPDATE bookings_src_copy SET amount = amount + 5 WHERE id = 3')
+      assert sorted(rows('SELECT id, problem FROM v_diff_bookings_src')) == [(2, 'missing'), (3, 'different')]
+  - name: 'B: the source is untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE bookings_src (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 187),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (28, 'coach', 486),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367),\n  (32, 'air', 9),\n  (33, 'coach', 471);\nCREATE TABLE bookings_src_copy (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO bookings_src_copy (id, area, amount) VALUES\n  (1, 'rail', 447),\n  (2, 'rail', 188),\n  (3, 'ferry', 269),\n  (4, 'coach', 443),\n  (5, 'coach', 423),\n  (6, 'ferry', 448),\n  (7, 'air', 153),\n  (8, 'ferry', 293),\n  (9, 'air', 13),\n  (10, 'ferry', 475),\n  (11, 'rail', 75),\n  (12, 'ferry', 29),\n  (13, 'air', 211),\n  (14, 'rail', 416),\n  (15, 'coach', 76),\n  (16, 'coach', 69),\n  (17, 'rail', 498),\n  (18, 'coach', 494),\n  (19, 'ferry', 379),\n  (20, 'rail', 462),\n  (21, 'ferry', 438),\n  (22, 'air', 451),\n  (23, 'coach', 180),\n  (24, 'coach', 145),\n  (25, 'air', 430),\n  (26, 'air', 423),\n  (27, 'ferry', 38),\n  (29, 'rail', 197),\n  (30, 'rail', 108),\n  (31, 'air', 367);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT * FROM bookings_src ORDER BY id') == orig().execute('SELECT * FROM bookings_src ORDER BY id').fetchall()
+  timeout: 24
+  instructions: |-
+    Ticket A: Delete from invoices_backups every backup that is not part of the two newest chains whose FULL backup is verified. A chain is kept or removed as a whole; an unverified full must not count as one of the two.
+    Ticket B: Create view v_diff_bookings_src(id, problem) listing every id of bookings_src that is absent from bookings_src_copy (problem 'missing') or has another area or amount there (problem 'different'). Then repair bookings_src_copy so that the view is empty.
 environment:
   nodes:
   - role: primary
@@ -158,354 +335,3 @@ environment:
   credentials:
   - user: root
     password: lab123
-tasks:
-- id: task_1
-  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
-  validation:
-    type: script
-    script: hidden_tests
-    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
-- id: task_2
-  title: 'The ticket server cannot do point-in-time recovery: WAL is not archived'
-  description: Enable WAL archiving that never overwrites an archived segment
-  background: Graded by running your work and testing the resulting behaviour.
-  validation:
-    type: script
-    script: hidden_tests
-    error_message: Enable WAL archiving that never overwrites an archived segment
-solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Enable WAL archiving that never
-    overwrites an archived segment'
-  files_changed:
-  - solution.sql
-  - ticket_wal.conf
-  commands_run: []
-  reference_docs: database-engineering-zero-hero
-coding_mode: true
-solution_explanation: |-
-  Ticket A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
-
-  CREATE VIEW chain AS
-  SELECT b.taken_at, b.file FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-  CREATE VIEW restore_plan AS
-  WITH parts AS (
-    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-    UNION ALL
-    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-  CREATE VIEW plan_problems AS
-  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-  UNION ALL
-  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
-
-  Reference solution (solution.sql):
-  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
-
-  CREATE VIEW chain AS
-  SELECT b.taken_at, b.file FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-  CREATE VIEW restore_plan AS
-  WITH parts AS (
-    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-    UNION ALL
-    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-  CREATE VIEW plan_problems AS
-  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-  UNION ALL
-  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
-
-  Ticket B (The ticket server cannot do point-in-time recovery: WAL is not archived): PITR needs a complete, immutable chain of segments.
-graded_family: practice_composite
-coding_spec:
-  language: sql
-  entrypoint: solution.sql
-  kind: fix
-  files:
-  - path: ticket_a_schema.sql
-    content: |
-      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
-      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
-        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
-        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
-        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
-        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
-        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
-        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
-      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
-      INSERT INTO binlogs VALUES
-        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
-        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
-      CREATE TABLE restore_request (target_time TEXT NOT NULL);
-      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
-    readonly: true
-  - path: ticket_b_schema_wal_archive_conf_3.sql
-    content: |
-      CREATE TABLE tickets_wal_target (path TEXT);
-      INSERT INTO tickets_wal_target VALUES ('/backup/ticket/wal');
-    readonly: true
-  - path: ticket_wal.conf
-    content: |
-      wal_level = minimal
-      archive_mode = off
-      archive_command = ''
-      max_wal_senders = 0
-    readonly: false
-  - path: solution.sql
-    content: |
-      -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
-      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
-      -- CREATE VIEW plan_problems AS ...
-
-
-      -- ===== Ticket B: The ticket server cannot do point-in-time recovery: WAL is not archived =====
-      -- The ticket server cannot do point-in-time recovery: WAL is not archived
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
-    readonly: false
-  visible_tests:
-  - name: 'A: the plan lists the right files in order'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
-  - name: 'A: no problems for this target'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT problem FROM plan_problems') == []
-  - name: 'B: archiving is switched on'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_wal_target (path TEXT);\nINSERT INTO tickets_wal_target VALUES ('/backup/ticket/wal');\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['ticket_wal.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert cfg('archive_mode') in ('on', 'always')
-      assert cfg('wal_level') in ('replica', 'logical')
-  hidden_tests:
-  - name: 'A: a broken chain stops at the unverified incremental and is reported'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
-      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
-      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
-  - name: 'A: an unverified full is never chosen'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
-      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
-  - name: 'A: steps are consecutive from 1'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
-      assert s == list(range(1, len(s) + 1)), s
-  - name: 'A: the plan follows restore_request, not a literal time'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
-  - name: 'A: tables untouched'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
-  - name: 'B: the command copies the segment to the archive'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_wal_target (path TEXT);\nINSERT INTO tickets_wal_target VALUES ('/backup/ticket/wal');\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['ticket_wal.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      c = cfg('archive_command')
-      steps = [s.strip() for s in c.split('&&')]
-      copy = steps[-1].split()
-      assert copy[0] == 'cp' and copy[1] == '%p', 'the last step must copy the WAL file %p'
-      assert copy[2] == '/backup/ticket/wal/%f', 'destination must be /backup/ticket/wal/%f, got ' + copy[2]
-  - name: 'B: an existing segment is never overwritten'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_wal_target (path TEXT);\nINSERT INTO tickets_wal_target VALUES ('/backup/ticket/wal');\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['ticket_wal.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      c = cfg('archive_command')
-      assert c.split('&&')[0].split() == ['test', '!', '-f', '/backup/ticket/wal/%f'], c
-  - name: 'B: a standby can connect later'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_wal_target (path TEXT);\nINSERT INTO tickets_wal_target VALUES ('/backup/ticket/wal');\n"
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['ticket_wal.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert int(cfg('max_wal_senders')) >= 2
-  timeout: 30
-  dialect: postgresql
-  instructions: |-
-    Ticket A: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
-      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
-      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
-      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
-    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
-
-    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    Ticket B: Edit ticket_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/ticket/wal/%f only when that file does not exist yet, and at least 2 WAL senders.

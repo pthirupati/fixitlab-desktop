@@ -1,5 +1,5 @@
-title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? / The
-  nightly CRM-to-billing diff never notices a phone number appearing'
+title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo / The shipment server cannot
+  do point-in-time recovery: WAL is not archived'
 slug: postgresql-lab-49
 technology: postgresql
 category: Fix
@@ -7,7 +7,7 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 3000
+time_limit: 2700
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,155 +15,126 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
+  TICKET A (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): pg_wal is 53 GB: the archiver has been failing for six days on a path typo. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve.
 
-  TICKET B (The nightly CRM-to-billing diff never notices a phone number appearing): The nightly CRM-to-billing diff never notices a phone number appearing. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The reconciliation job reports 2 differences. Support knows of at least five: a phone number filled in, a tier cleared, an email changed, and customers present on only one side.
+  TICKET B (The shipment server cannot do point-in-time recovery: WAL is not archived): Backups are nightly only. The runbook wants every WAL segment archived to /backup/shipment/wal/ and a standby attached later.
 
-  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: A: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
-  Task: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
-    - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
-    - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
-    - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
-  Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+  OBJECTIVE: A: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving.
+  Task: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
 
-  Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+  After your script:
+    - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+    - archive_mode is still on and wal_level is still replica;
+    - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
 
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Rewrite a comparison that treats NULL as 'unknown' so it detects changes to and from NULL, and missing rows on either side.
-  Task: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+  The ticket schema files are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-      customer_diff(id, changed_columns)
-
-  in solution.sql with one row per customer that differs:
-    - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
-    - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
-  The starter compares with <> and misses everything that involves NULL.
-
-  (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
-
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads. B: Edit shipment_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/shipment/wal/%f only when that file does not exist yet, and at least 2 WAL senders.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are the same.
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server is a model: the tests read your configuration file.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
-- 'Learn to: use NULL-safe comparison (IS DISTINCT FROM / IS NOT)'
-initial_state: 'A: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full
-  and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is ''restore
-  the last full, apply incrementals, replay binlogs to the target'', but nobody has written the plan as data. solution.sql
-  contains the starting point; the tests fail until you finish it. B: The reconciliation job reports 2 differences.
-  Support knows of at least five: a phone number filled in, a tier cleared, an email changed, and customers present
-  on only one side. solution.sql contains the starting point; the tests fail until you finish it.'
+- 'Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log'
+- Enable WAL archiving that never overwrites an archived segment
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The data disk is 91% full because pg_wal keeps every segment that was not archived. pg_stat_archiver
+  shows failed_count 4,812 and a last_failed_wal; the log says cp cannot create regular file in /mnt/archve. solution.sql
+  contains the starting point; the tests fail until you finish it. B: Backups are nightly only. The runbook wants
+  every WAL segment archived to /backup/shipment/wal/ and a standby attached later.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Break
-    it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND verified = 1 AND taken_at
-    < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it a view (chosen_full) so
-    the later pieces can use it. Ticket B: Customer 2 has phone NULL in crm_customers and ''222'' in billing_customers.
-    What does NULL <> ''222'' evaluate to, and what does WHERE do with that?'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
+    * FROM pg_stat_archiver; failed_count is 4812 and last_archived_time is 6 days ago. \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
+    shows the failing command and the cp error. Ticket B: Which settings in shipment_wal.conf must change before
+    any segment can be archived?'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Build the point-in-time restore plan from the backup
-    catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified
-    chain, then the binary logs that cover the rest, and report what makes the plan unsafe. (Complete solution.sql
-    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
-    to: choose the newest verified full backup and an unbroken incremental chain). Ticket B: Rewrite a comparison
-    that treats NULL as ''unknown'' so it detects changes to and from NULL, and missing rows on either side. (Complete
+  content: 'What has to be true when you are done. Ticket A: Read pg_stat_archiver and the server log, fix archive_command
+    in postgresql.conf, reload, and confirm the archiver drains the backlog without disabling archiving. (Complete
     solution.sql so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have
-    not seen; Learn to: use NULL-safe comparison (IS DISTINCT FROM / IS NOT)).'
+    not seen; Learn to: diagnose WAL archiving failures from pg_stat_archiver and the server log). Ticket B: Enable
+    WAL archiving that never overwrites an archived segment (Enable WAL archiving that never overwrites an archived
+    segment; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: The binary logs start where the last restored backup ends: last_restored = the later
-    of the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
-    AND first_event_at < target. Ticket B: Customer 2 has phone NULL in crm_customers and ''222'' in billing_customers.
-    What does NULL <> ''222'' evaluate to, and what does WHERE do with that?'
+  content: 'Approach. Ticket A: Fix the typo in postgresql.conf: archive_command = ''test ! -f /mnt/archive/%f &&
+    cp %p /mnt/archive/%f'' (both occurrences of the directory must agree). Ticket B: Which settings in shipment_wal.conf
+    must change before any segment can be archived?'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: For matched ids build the list with one CASE per column in the order
-    email, phone, tier, concatenate with ||, and TRIM the trailing space. Ticket A: The binary logs start where
-    the last restored backup ends: last_restored = the later of the full''s time and the last chained incremental''s
-    time. A log is needed when last_event_at > last_restored AND first_event_at < target.'
+  content: 'Approach, the other side. Ticket B: archive_command gets %p (path) and %f (file name). It must fail,
+    not overwrite, when the target exists. Ticket A: Fix the typo in postgresql.conf: archive_command = ''test !
+    -f /mnt/archive/%f && cp %p /mnt/archive/%f'' (both occurrences of the directory must agree).'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: plan_problems has two sources: unverified incrementals between the full and the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check each one. Ticket B: In solution.sql: customer_diff = SELECT id, TRIM(CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END || ... phone ... tier) for rows where any column IS NOT, UNION ALL the 'missing in billing' ids, UNION ALL the 'missing in crm' ids.
+    Near-solution. Ticket A: Verify with SELECT * FROM pg_stat_archiver; (last_archived_time recent, archived_count growing) and check the log again. Write the statements in solution.sql and use Run to check each one. Ticket B: archive_command = 'test ! -f /backup/shipment/wal/%f && cp %p /backup/shipment/wal/%f' with wal_level = replica and archive_mode = on.
+
+    Reference solution (postgresql.conf):
+    # PostgreSQL configuration (FixitLab lab copy)
+    archive_mode = on
+    archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+    wal_level = replica
+    max_wal_senders = 10
+
+
+    Reference solution (shipment_wal.conf):
+    wal_level = replica
+    archive_mode = on
+    archive_command = 'test ! -f /backup/shipment/wal/%f && cp %p /backup/shipment/wal/%f'
+    max_wal_senders = 5
+
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
-    CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
-
-    CREATE VIEW chain AS
-    SELECT b.taken_at, b.file FROM backups b, chosen_full f
-     WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-       AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-    CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-    CREATE VIEW restore_plan AS
-    WITH parts AS (
-      SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-      UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-      UNION ALL
-      SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-    )
-    SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-    CREATE VIEW plan_problems AS
-    SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-     WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-    UNION ALL
-    SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-     WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-       AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+    -- ===== Ticket A: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+    SELECT pg_reload_conf();
+    SELECT * FROM pg_stat_archiver;
 
 
-    -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
-    CREATE VIEW customer_diff AS
-    SELECT c.id,
-           TRIM(
-             (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
-             (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
-             (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
-    FROM crm_customers c JOIN billing_customers b ON b.id = c.id
-    WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
-    UNION ALL
-    SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
-    UNION ALL
-    SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
-summary: '2 tickets at once: A: Build the point-in-time restore plan from the backup catalogue: the newest verified
-  full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that
-  cover the rest, and report what makes the plan unsafe. B: Rewrite a comparison that treats NULL as ''unknown''
-  so it detects changes to and from NULL, and missing rows on either side.'
-estimated_minutes: 50
+    -- ===== Ticket B: The shipment server cannot do point-in-time recovery: WAL is not archived =====
+    -- The shipment server cannot do point-in-time recovery: WAL is not archived
+    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+summary: '2 tickets at once: A: Read pg_stat_archiver and the server log, fix archive_command in postgresql.conf,
+  reload, and confirm the archiver drains the backlog without disabling archiving. B: Enable WAL archiving that
+  never overwrites an archived segment'
+estimated_minutes: 45
 xp_reward: 100
 prerequisites:
-- Basic database administration SQL literacy
 - Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
+- postgresql
 - fix
 - hands-on
-- postgresql
+- wal
+- archive_command
+- pg_stat_archiver
+- disk
+- reload
 linked_tutorial: postgresql-dba-zero-hero
 what_you_will_learn:
-- Choose the newest verified full backup and an unbroken incremental chain
-- Select the binary logs that overlap the interval to the target time
-- 'Report why a plan is unsafe: a broken chain or a gap in the logs'
-- Use NULL-safe comparison (IS DISTINCT FROM / IS NOT)
-- Report missing rows on both sides of a reconciliation
-- Test NULL edge cases explicitly
+- Diagnose WAL archiving failures from pg_stat_archiver and the server log
+- Fix archive_command in the configuration and apply it with a reload
+- Avoid 'fixes' that silence the error and lose the WAL (/bin/true, archive_mode off)
+- configure safe WAL archiving
 limitations:
-- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
-- IS NOT is SQLite's spelling; PostgreSQL uses IS DISTINCT FROM and MySQL uses <=>. The semantics being tested are
-  the same.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server is a model: the tests read your configuration file.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQL editor on SQLite
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
@@ -174,7 +145,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
+  title: 'pg_wal is 53 GB: the archiver has been failing for six days on a path typo'
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -183,156 +154,111 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: The nightly CRM-to-billing diff never notices a phone number appearing
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  title: 'The shipment server cannot do point-in-time recovery: WAL is not archived'
+  description: Enable WAL archiving that never overwrites an archived segment
+  background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
-    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+    error_message: Enable WAL archiving that never overwrites an archived segment
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
-    visible and hidden check passes.'
+  summary: 'A: Edit postgresql.conf, solution.sql so that every visible and hidden check passes. B: Enable WAL archiving
+    that never overwrites an archived segment'
   files_changed:
+  - postgresql.conf
   - solution.sql
+  - shipment_wal.conf
   commands_run: []
-  reference_docs: database-engineering-zero-hero
+  reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (pg_wal is 53 GB: the archiver has been failing for six days on a path typo): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+  -- postgresql.conf
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
 
-  CREATE VIEW chain AS
-  SELECT b.taken_at, b.file FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
 
-  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+  -- solution.sql
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
 
-  CREATE VIEW restore_plan AS
-  WITH parts AS (
-    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-    UNION ALL
-    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-  CREATE VIEW plan_problems AS
-  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-  UNION ALL
-  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+  Reference solution (postgresql.conf):
+  # PostgreSQL configuration (FixitLab lab copy)
+  archive_mode = on
+  archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archive/%f'
+  wal_level = replica
+  max_wal_senders = 10
 
   Reference solution (solution.sql):
-  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+  SELECT pg_reload_conf();
+  SELECT * FROM pg_stat_archiver;
 
-  CREATE VIEW chain AS
-  SELECT b.taken_at, b.file FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
-
-  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
-
-  CREATE VIEW restore_plan AS
-  WITH parts AS (
-    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
-    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
-    UNION ALL
-    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
-  )
-  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
-
-  CREATE VIEW plan_problems AS
-  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
-   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
-  UNION ALL
-  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
-   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
-     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
-
-  Ticket B (The nightly CRM-to-billing diff never notices a phone number appearing): One correct solution (others pass too: the grader tests behaviour):
-
-  CREATE VIEW customer_diff AS
-  SELECT c.id,
-         TRIM(
-           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
-           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
-           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
-  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
-  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
-  UNION ALL
-  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
-  UNION ALL
-  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
-
-  Reference solution (solution.sql):
-  CREATE VIEW customer_diff AS
-  SELECT c.id,
-         TRIM(
-           (CASE WHEN c.email IS NOT b.email THEN 'email ' ELSE '' END) ||
-           (CASE WHEN c.phone IS NOT b.phone THEN 'phone ' ELSE '' END) ||
-           (CASE WHEN c.tier  IS NOT b.tier  THEN 'tier'  ELSE '' END)) AS changed_columns
-  FROM crm_customers c JOIN billing_customers b ON b.id = c.id
-  WHERE c.email IS NOT b.email OR c.phone IS NOT b.phone OR c.tier IS NOT b.tier
-  UNION ALL
-  SELECT c.id, 'missing in billing' FROM crm_customers c WHERE c.id NOT IN (SELECT id FROM billing_customers)
-  UNION ALL
-  SELECT b.id, 'missing in crm' FROM billing_customers b WHERE b.id NOT IN (SELECT id FROM crm_customers);
+  Ticket B (The shipment server cannot do point-in-time recovery: WAL is not archived): PITR needs a complete, immutable chain of segments.
 graded_family: practice_composite
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
+  dialect: postgresql
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
-      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
-        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
-        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
-        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
-        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
-        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
-        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
-      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
-      INSERT INTO binlogs VALUES
-        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
-        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
-      CREATE TABLE restore_request (target_time TEXT NOT NULL);
-      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
+      UPDATE pg_catalog.pg_settings SET setting = 'on' WHERE name = 'archive_mode';
+      UPDATE pg_catalog.pg_settings SET setting = 'replica' WHERE name = 'wal_level';
+      UPDATE pg_catalog.pg_settings SET setting = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f' WHERE name = 'archive_command';
+      UPDATE pg_catalog.pg_stat_archiver SET archived_count = 8120, last_archived_wal = '000000010000000000000041', last_archived_time = now() - interval '6 days',
+             failed_count = 4812, last_failed_wal = '000000010000000000000042', last_failed_time = now() - interval '20 seconds';
+      UPDATE __lab.server_state SET v = '53000000000' WHERE k = 'wal_bytes';
+      CREATE TABLE ticket (id INTEGER PRIMARY KEY, note TEXT);
+      INSERT INTO ticket VALUES (1, 'INC-5230: pg_wal is 53 GB and growing, disk 91 percent');
+      LAB LOG 'LOG:  archive command failed with exit code 1';
+      LAB LOG 'DETAIL:  The failed archive command was: test ! -f /mnt/archive/000000010000000000000042 && cp pg_wal/000000010000000000000042 /mnt/archve/000000010000000000000042';
+      LAB LOG 'cp: cannot create regular file ''/mnt/archve/000000010000000000000042'': No such file or directory';
+      LAB LOG 'WARNING:  archiving write-ahead log file "000000010000000000000042" failed too many times, will try again later';
+      CREATE TEMP TRIGGER archive_command_fixed AFTER UPDATE OF setting ON pg_catalog.pg_settings
+      WHEN NEW.name = 'archive_command' AND NEW.setting LIKE '%cp %p /mnt/archive/%f%'
+      BEGIN
+        UPDATE pg_stat_archiver SET archived_count = archived_count + 60, last_archived_wal = '00000001000000000000009E', last_archived_time = now();
+        UPDATE server_state SET v = '2000000000' WHERE k = 'wal_bytes';
+      END;
     readonly: true
-  - path: ticket_b_schema.sql
+  - path: ticket_b_schema_wal_archive_conf_0.sql
     content: |
-      CREATE TABLE crm_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
-      CREATE TABLE billing_customers (id INTEGER PRIMARY KEY, email TEXT, phone TEXT, tier TEXT);
-      INSERT INTO crm_customers VALUES
-       (1,'a@x.test','111','gold'), (2,'b@x.test',NULL,'basic'), (3,NULL,'333','gold'), (4,'d@x.test','444',NULL),
-       (5,'e@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (7,'g@x.test','777','gold');
-      INSERT INTO billing_customers VALUES
-       (1,'a@x.test','111','gold'), (2,'b@x.test','222','basic'), (3,NULL,'333','gold'), (4,'d@x.test','444','basic'),
-       (5,'e2@x.test','555','basic'), (6,'f@x.test',NULL,NULL), (8,'h@x.test','888','gold');
+      CREATE TABLE shipments_wal_target (path TEXT);
+      INSERT INTO shipments_wal_target VALUES ('/backup/shipment/wal');
     readonly: true
+  - path: postgresql.conf
+    content: |
+      # PostgreSQL configuration (FixitLab lab copy)
+      archive_mode = on
+      archive_command = 'test ! -f /mnt/archive/%f && cp %p /mnt/archve/%f'
+      wal_level = replica
+      max_wal_senders = 10
+    readonly: false
+  - path: shipment_wal.conf
+    content: |
+      wal_level = minimal
+      archive_mode = off
+      archive_command = ''
+      max_wal_senders = 0
+    readonly: false
   - path: solution.sql
     content: |
-      -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
-      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
-      -- CREATE VIEW plan_problems AS ...
+      -- ===== Ticket A: pg_wal is 53 GB: the archiver has been failing for six days on a path typo =====
+      -- SELECT * FROM pg_stat_archiver;
+      -- \! tail -n 6 /var/log/postgresql/postgresql-16-main.log
 
 
-      -- ===== Ticket B: The nightly CRM-to-billing diff never notices a phone number appearing =====
-      -- Broken: <> is unknown when either side is NULL, so those rows are silently skipped.
-      CREATE VIEW customer_diff AS
-      SELECT c.id, 'changed' AS changed_columns
-      FROM crm_customers c JOIN billing_customers b ON b.id = c.id
-      WHERE c.email <> b.email OR c.phone <> b.phone OR c.tier <> b.tier;
+      -- ===== Ticket B: The shipment server cannot do point-in-time recovery: WAL is not archived =====
+      -- The shipment server cannot do point-in-time recovery: WAL is not archived
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: the plan lists the right files in order'
+  - name: 'A: the archiver is archiving again'
     code: |
       def raises(sql, params=()):
           try:
@@ -342,8 +268,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
-  - name: 'A: no problems for this target'
+      assert rows("SELECT __age(last_archived_time) < 600 FROM pg_stat_archiver")[0][0] == 1, rows('SELECT * FROM pg_stat_archiver')
+  - name: 'A: the command targets /mnt/archive'
     code: |
       def raises(sql, params=()):
           try:
@@ -353,8 +279,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert rows('SELECT problem FROM plan_problems') == []
-  - name: 'B: a phone number that appeared is detected'
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert '/mnt/archive/%f' in v and 'archve' not in v, v
+  - name: 'B: archiving is switched on'
     code: |
       def raises(sql, params=()):
           try:
@@ -364,22 +291,28 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r.get(2) == 'phone', r
-  - name: 'B: NULL equal to NULL is not a difference'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert 3 not in r and 6 not in r, r
+      _FIXTURE = "CREATE TABLE shipments_wal_target (path TEXT);\nINSERT INTO shipments_wal_target VALUES ('/backup/shipment/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert cfg('archive_mode') in ('on', 'always')
+      assert cfg('wal_level') in ('replica', 'logical')
   hidden_tests:
-  - name: 'A: a broken chain stops at the unverified incremental and is reported'
+  - name: 'A: the WAL backlog drained'
     code: |
       def raises(sql, params=()):
           try:
@@ -389,11 +322,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
-      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
-      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
-  - name: 'A: an unverified full is never chosen'
+      assert int(rows("SELECT v FROM __lab.server_state WHERE k = 'wal_bytes'")[0][0]) < 10 * 1024 ** 3
+  - name: 'A: archiving was not switched off'
     code: |
       def raises(sql, params=()):
           try:
@@ -403,9 +333,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
-      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
-  - name: 'A: steps are consecutive from 1'
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'archive_mode'")[0][0] == 'on'
+  - name: 'A: wal_level was not lowered'
     code: |
       def raises(sql, params=()):
           try:
@@ -415,9 +344,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
-      assert s == list(range(1, len(s) + 1)), s
-  - name: 'A: the plan follows restore_request, not a literal time'
+      assert sql("SELECT setting FROM pg_settings WHERE name = 'wal_level'")[0][0] == 'replica'
+  - name: 'A: the command really copies the file'
     code: |
       def raises(sql, params=()):
           try:
@@ -427,9 +355,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
-      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
-  - name: 'A: tables untouched'
+      v = sql("SELECT setting FROM pg_settings WHERE name = 'archive_command'")[0][0]
+      assert 'cp %p /mnt/archive/%f' in v and v != '/bin/true', v
+  - name: 'A: the file and the running setting agree'
     code: |
       def raises(sql, params=()):
           try:
@@ -439,8 +367,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
-  - name: 'B: a tier that was cleared or set is detected'
+      assert 'archve' not in FILES['postgresql.conf'] and '/mnt/archive/%f' in FILES['postgresql.conf']
+  - name: 'B: the command copies the segment to the archive'
     code: |
       def raises(sql, params=()):
           try:
@@ -450,9 +378,30 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r.get(4) == 'tier', r
-  - name: 'B: a plain change is detected'
+      _FIXTURE = "CREATE TABLE shipments_wal_target (path TEXT);\nINSERT INTO shipments_wal_target VALUES ('/backup/shipment/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      c = cfg('archive_command')
+      steps = [s.strip() for s in c.split('&&')]
+      copy = steps[-1].split()
+      assert copy[0] == 'cp' and copy[1] == '%p', 'the last step must copy the WAL file %p'
+      assert copy[2] == '/backup/shipment/wal/%f', 'destination must be /backup/shipment/wal/%f, got ' + copy[2]
+  - name: 'B: an existing segment is never overwritten'
     code: |
       def raises(sql, params=()):
           try:
@@ -462,9 +411,27 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r.get(5) == 'email', r
-  - name: 'B: customers on only one side are reported'
+      _FIXTURE = "CREATE TABLE shipments_wal_target (path TEXT);\nINSERT INTO shipments_wal_target VALUES ('/backup/shipment/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      c = cfg('archive_command')
+      assert c.split('&&')[0].split() == ['test', '!', '-f', '/backup/shipment/wal/%f'], c
+  - name: 'B: a standby can connect later'
     code: |
       def raises(sql, params=()):
           try:
@@ -474,92 +441,36 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r.get(7) == 'missing in billing' and r.get(8) == 'missing in crm', r
-  - name: 'B: the exact set of differences'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [x[0] for x in rows('SELECT id FROM customer_diff ORDER BY id')] == [2, 4, 5, 7, 8]
-  - name: 'B: several columns at once keep their order'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE billing_customers SET email = 'zz', phone = NULL, tier = 'x' WHERE id = 1")
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r[1] == 'email phone tier', r
-  - name: 'B: a difference reappears when data changes'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE billing_customers SET phone = NULL WHERE id = 2")
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert 2 not in r, r
-  - name: 'B: an empty string is not NULL'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("UPDATE billing_customers SET phone = '' WHERE id = 6")
-      r = dict(rows('SELECT id, changed_columns FROM customer_diff'))
-      assert r.get(6) == 'phone', r
-  - name: 'B: a new NULL-vs-NULL pair stays equal'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO crm_customers VALUES (50, NULL, NULL, NULL)")
-      db.execute("INSERT INTO billing_customers VALUES (50, NULL, NULL, NULL)")
-      assert 50 not in dict(rows('SELECT id, changed_columns FROM customer_diff'))
+      _FIXTURE = "CREATE TABLE shipments_wal_target (path TEXT);\nINSERT INTO shipments_wal_target VALUES ('/backup/shipment/wal');\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      import re
+      def cfg(name):
+          out = {}
+          for line in FILES['shipment_wal.conf'].splitlines():
+              line = line.split('#')[0].strip()
+              if '=' in line:
+                  k, val = line.split('=', 1)
+                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
+          return out[name.replace('-', '_')] if name else out
+      def size(s):
+          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
+          assert m, 'not a size: ' + s
+          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
+      assert int(cfg('max_wal_senders')) >= 2
   timeout: 30
-  instructions: |
-    Ticket A: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
-      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
-      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
-      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
-    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+  instructions: |-
+    Ticket A: Read SELECT * FROM pg_stat_archiver; and the log: `\! tail -n 6 /var/log/postgresql/postgresql-16-main.log`. postgresql.conf is open in the editor; archive_command is applied by a reload (SELECT pg_reload_conf();), no restart.
 
-    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+    After your script:
+      - archive_command copies to /mnt/archive/%f (the correct directory) and is not a command that hides the failure (such as /bin/true);
+      - archive_mode is still on and wal_level is still replica;
+      - the archiver is working again: pg_stat_archiver.last_archived_time is recent and the WAL backlog (__lab.server_state wal_bytes) fell below 10 GB.
 
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    The ticket schema files are read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    Ticket B: crm_customers and billing_customers share (id, email, phone, tier). Create the view
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. postgresql.conf is a configuration file the modelled server reads when it restarts or reloads.
 
-        customer_diff(id, changed_columns)
-
-    in solution.sql with one row per customer that differs:
-      - for customers on both sides: changed_columns lists the differing column names in the order email, phone, tier, separated by a single space ('email phone'). NULL and NULL are EQUAL for this purpose; NULL versus a value is a difference;
-      - customers only in crm: changed_columns = 'missing in billing'; only in billing: 'missing in crm'.
-    The starter compares with <> and misses everything that involves NULL.
-
-    (PostgreSQL spells the NULL-safe comparison IS DISTINCT FROM; SQLite spells it IS NOT.)
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+    Ticket B: Edit shipment_wal.conf: wal_level replica (or logical), archive_mode on, an archive_command that copies %p to /backup/shipment/wal/%f only when that file does not exist yet, and at least 2 WAL senders.
