@@ -13,7 +13,9 @@ from . import gpu_shell as sh
 from . import gpu_smi  # noqa: F401
 from . import gpu_stack as stack
 from . import gpu_ext  # noqa: F401  (registers commands)
+from . import gpu_nvidia  # noqa: F401  (registers commands)
 from .gpu_fleet.amd import cli as amd_cli
+from .gpu_fleet.amd import host as amd_host  # noqa: F401  (registers the AMD host commands)
 
 amd_cli.guard_nvidia_tools()
 

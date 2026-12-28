@@ -114,22 +114,22 @@ _c("xt-nvidia-driver-cuda-secret", "Driver, CUDA Image and the Serving Pod's Pas
    b(B.l_nvidia_driver), b(B.l_nvidia_cuda), b(B.k_secret, "serving", "model-api", "features-db"), host="gpu-nvidia-01")
 
 # ── AMD + ROCm + containers + Kubernetes ────────────────────────────────────
-_c("xt-amd-driver-and-plugin", "MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster", "gpu", "medium",
+_c("xt-amd-driver-and-plugin", "MI300X Node: amdgpu Blacklisted and No GPUs in the Cluster", "amd", "medium",
    "The MI300X node gpu-amd-01 has been useless since a debugging session.",
    b(B.l_amd_driver), b(B.k_gpu_plugin, "amd"), host="gpu-amd-01")
-_c("xt-amd-kfd-permissions-and-pod", "ROCm Permission Denied for a User and a Pending amd.com/gpu Pod", "gpu", "medium",
+_c("xt-amd-kfd-permissions-and-pod", "ROCm Permission Denied for a User and a Pending amd.com/gpu Pod", "amd", "medium",
    "The research team cannot use the AMD node, neither from a shell nor from the cluster.",
    b(B.l_amd_group, "mluser"), b(B.k_gpu_pod, "research", "trainer", "amd"), host="gpu-amd-01")
-_c("xt-amd-rocm-image-and-pod", "ROCm Container Without Devices and a Pod That Will Not Schedule", "gpu", "medium",
+_c("xt-amd-rocm-image-and-pod", "ROCm Container Without Devices and a Pod That Will Not Schedule", "amd", "medium",
    "The migration from NVIDIA to AMD left both deployment paths broken.",
    b(B.l_amd_container), b(B.k_gpu_pod, "serving", "llm-server", "amd"), host="gpu-amd-01")
-_c("xt-amd-rocm-image-and-plugin", "Old ROCm Image in the Start Script and a Missing AMD Device Plugin", "gpu", "medium",
+_c("xt-amd-rocm-image-and-plugin", "Old ROCm Image in the Start Script and a Missing AMD Device Plugin", "amd", "medium",
    "The AMD node was rebuilt from an outdated runbook.",
    b(B.l_amd_container), b(B.k_gpu_plugin, "amd"), host="gpu-amd-01")
-_c("xt-amd-driver-group-oom", "ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor", "gpu", "hard",
+_c("xt-amd-driver-group-oom", "ROCm From the Ground Up: Module, Group Access and a Crashing Preprocessor", "amd", "hard",
    "Nothing on the AMD training platform works this morning.",
    b(B.l_amd_driver), b(B.l_amd_group, "trainer"), b(B.k_oom, "research", "preprocessor", "128Mi", 320), host="gpu-amd-01")
-_c("xt-amd-driver-and-monitoring", "AMD GPUs Missing and the GPU Metrics Are Not Scraped", "gpu", "medium",
+_c("xt-amd-driver-and-monitoring", "AMD GPUs Missing and the GPU Metrics Are Not Scraped", "amd", "medium",
    "The AMD node lost its GPUs and nobody noticed, because it was never monitored.",
    b(B.l_amd_driver), b(B.m_missing_job, "amd-gpu", "gpu-amd-01", 5000), host="gpu-amd-01")
 

@@ -31,6 +31,7 @@ const PLAYGROUND_TO_TECHNOLOGY = {
   simulation: 'simulation',
   baremetal: 'baremetal',
   gpu: 'gpu',
+  amd: 'gpu',
   html: 'html',
   nodejs: 'nodejs',
   postgresql: 'postgresql',

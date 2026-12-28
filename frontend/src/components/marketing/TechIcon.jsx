@@ -128,6 +128,7 @@ const SLUG_ALIASES = {
   'ai-infrastructure': 'gpu',
   'gpu-nvidia': 'gpu',
   nvidia: 'gpu',
+  amd: 'gpu',
   terraform: 'devops',
   'web-servers': 'html',
   webservers: 'html',

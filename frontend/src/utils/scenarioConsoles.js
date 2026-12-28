@@ -36,6 +36,7 @@ const CONSOLE_TO_KIND = {
   k8s: 'k8s',
   docker: 'docker',
   gpu: 'gpu',
+  amd: 'gpu',
   netlab: 'netlab',
   terraform: 'terraform',
   awx: 'awx',

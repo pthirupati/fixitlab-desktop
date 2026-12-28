@@ -1,7 +1,7 @@
 """Registry of interactive lessons.  Modules are imported explicitly so that frozen (PyInstaller) builds include them."""
 from __future__ import annotations
 
-from . import (ansible, cloud, datacenter, docker, git, kubernetes, linux_basics, linux_network, linux_services, netapp,
+from . import (ansible, cloud, datacenter, docker, git, gpu, kubernetes, linux_basics, linux_network, linux_services, netapp,
                networking, projects, security, shell_scripting, terraform)
 from .base import Lesson
 
@@ -21,6 +21,7 @@ LESSONS: tuple[Lesson, ...] = (
     *security.LESSONS,
     *datacenter.LESSONS,
     *projects.LESSONS,
+    *gpu.LESSONS,
 )
 _BY_SLUG = {lesson.slug: lesson for lesson in LESSONS}
 

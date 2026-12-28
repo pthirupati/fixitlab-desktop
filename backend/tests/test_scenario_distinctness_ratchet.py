@@ -17,7 +17,7 @@ SCENARIOS_DIR = Path(settings.BASE_DIR).parent / "scenarios"
 FLOORS = {
     "ai-infra": 40, "ai-ml": 21, "ansible": 32, "aws": 10, "azure": 31, "baremetal": 28,
     "commvault": 29, "data-science": 150, "database": 24, "datacenter": 36, "dellemc": 31,
-    "devops": 30, "cybersecurity": 19, "devsecops-supplychain": 25, "docker": 37, "fde": 20, "gcp": 37, "gitops": 27, "gpu": 15,
+    "devops": 30, "cybersecurity": 19, "devsecops-supplychain": 25, "docker": 37, "fde": 20, "gcp": 37, "gitops": 27, "gpu": 15, "amd": 20,
     "grafana": 10, "html": 58, "java": 10,"javascript": 60, "kubernetes": 36, "linux": 59,
     "mysql": 39, "netapp": 39, "networking": 49, "nmap": 12, "nodejs": 15, "openstack": 30,
     "opentelemetry": 27, "peoplesoft": 30, "postgresql": 39, "prometheus": 10,

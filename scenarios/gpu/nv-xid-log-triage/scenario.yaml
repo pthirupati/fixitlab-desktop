@@ -1,0 +1,180 @@
+title: 'Read the kernel log: four Xids, four different actions'
+slug: nv-xid-log-triage
+technology: gpu
+category: Operate
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The overnight log of gpu-node-07 has Xid events on four GPUs. Capture a bug report, write
+  the triage file /root/xid-triage.txt (the runbook /root/runbook.txt gives the format and the actions), then carry
+  out the one action that needs a GPU reset. A training job runs on GPU 0 and must stay up.
+
+
+  ENVIRONMENT: A simulated NVIDIA GPU server reached through the lab terminal (typed commands, real command grammar):
+  gpu-node-07, Ubuntu 22.04, Docker and a single-node Kubernetes. A live checklist shows each task as the node reaches
+  that state.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and every constraint
+  must hold. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. The bug report file holds only the lab''s kernel log. Action names follow NVIDIA''s Xid
+  catalog; the NVLink follow-up itself is not part of this lab.'
+initial_state: The overnight log of gpu-node-07 has Xid events on four GPUs. Capture a bug report, write the triage
+  file /root/xid-triage.txt (the runbook /root/runbook.txt gives the format and the actions), then carry out the
+  one action that needs a GPU reset. A training job runs on GPU 0 and must stay up.
+objectives:
+- Capture the evidence before changing anything
+- Record PCI address, Xid and action for each event
+- Reset the GPU whose Xid calls for it
+- Bring the GPU services back
+hints:
+- order: 1
+  cost: 0
+  content: 'Each Xid line starts with the PCI address: 0000:0f, 0000:4e and so on.'
+- order: 2
+  cost: 10
+  content: cat /root/runbook.txt for the line format and the action of each code.
+- order: 3
+  cost: 25
+  content: Only one of the four events is a double-bit ECC error.
+- order: 4
+  cost: 40
+  content: A GPU can be reset only when nothing holds it, including nvidia-persistenced and DCGM.
+- order: 5
+  cost: 60
+  content: 'Lines: ''0000:0f 43 IGNORE'', ''0000:4e 74 WORKFLOW_NVLINK_ERR'', ''0000:90 94 RESTART_APP'', ''0000:b7
+    48 WORKFLOW_XID_48''; then reset GPU 6.'
+summary: Capture the evidence before changing anything; Record PCI address, Xid and action for each event; Reset
+  the GPU whose Xid calls for it; Bring the GPU services back.
+estimated_minutes: 45
+xp_reward: 260
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- xid
+- log
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Capture the evidence before changing anything
+- Record PCI address, Xid and action for each event
+- Reset the GPU whose Xid calls for it
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Read the kernel log: four Xids, four different actions'
+  description: Capture the evidence before changing anything; Record PCI address, Xid and action for each event;
+    Reset the GPU whose Xid calls for it; Bring the GPU services back.
+  background: The overnight log of gpu-node-07 has Xid events on four GPUs. Capture a bug report, write the triage
+    file /root/xid-triage.txt (the runbook /root/runbook.txt gives the format and the actions), then carry out the
+    one action that needs a GPU reset. A training job runs on GPU 0 and must stay up.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: At least one checklist task or constraint does not hold on the node yet.
+solution:
+  summary: cat /root/runbook.txt; dmesg | grep -i xid; nvidia-bug-report.sh --output-file /root/xid.log; printf
+    '0000:0f 43 IGNORE\n0000:4e 74 WORKFLOW_NVLINK_ERR\n0000:90 94 RESTART_APP\n0000:b7 48 WORKFLOW_XID_48\n' >
+    /root/xid-triage.txt; systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced; nvidia-smi -r -i 6; systemctl
+    start nvidia-persistenced nvidia-dcgm dcgm-exporter
+  files_changed: []
+  commands_run:
+  - cat /root/runbook.txt
+  - dmesg | grep -i xid
+  - nvidia-bug-report.sh --output-file /root/xid.log
+  - printf '0000:0f 43 IGNORE\n0000:4e 74 WORKFLOW_NVLINK_ERR\n0000:90 94 RESTART_APP\n0000:b7 48 WORKFLOW_XID_48\n'
+    > /root/xid-triage.txt
+  - systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced
+  - nvidia-smi -r -i 6
+  - systemctl start nvidia-persistenced nvidia-dcgm dcgm-exporter
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: evidence
+    command: '# task:evidence'
+    next_on: task_check
+    title: Capture the evidence before changing anything
+    instruction: nvidia-bug-report.sh --output-file /root/xid.log Press Check this task when you are done; the check
+      reads the live state of the node.
+    expected_output: Capture the evidence before changing anything
+  - step: 2
+    task: triage
+    command: '# task:triage'
+    next_on: task_check
+    title: Record PCI address, Xid and action for each event
+    instruction: dmesg | grep -i xid, then write the four lines. Press Check this task when you are done; the check
+      reads the live state of the node.
+    expected_output: Record PCI address, Xid and action for each event
+  - step: 3
+    task: reset
+    command: '# task:reset'
+    next_on: task_check
+    title: Reset the GPU whose Xid calls for it
+    instruction: Stop DCGM and persistence, then nvidia-smi -r -i <index>. Press Check this task when you are done;
+      the check reads the live state of the node.
+    expected_output: Reset the GPU whose Xid calls for it
+  - step: 4
+    task: restore
+    command: '# task:restore'
+    next_on: task_check
+    title: Bring the GPU services back
+    instruction: systemctl start nvidia-persistenced nvidia-dcgm dcgm-exporter Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Bring the GPU services back
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- The bug report file holds only the lab's kernel log. Action names follow NVIDIA's Xid catalog; the NVLink follow-up
+  itself is not part of this lab.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. cat /root/runbook.txt
+
+  2. dmesg | grep -i xid
+
+  3. nvidia-bug-report.sh --output-file /root/xid.log
+
+  4. printf ''0000:0f 43 IGNORE\n0000:4e 74 WORKFLOW_NVLINK_ERR\n0000:90 94 RESTART_APP\n0000:b7 48 WORKFLOW_XID_48\n''
+  > /root/xid-triage.txt
+
+  5. systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced
+
+  6. nvidia-smi -r -i 6
+
+  7. systemctl start nvidia-persistenced nvidia-dcgm dcgm-exporter'
