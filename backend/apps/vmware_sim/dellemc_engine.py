@@ -11,7 +11,7 @@ import copy
 import json
 import logging
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import dellemc_model as m
 from . import dellemc_platforms as pf
@@ -24,19 +24,12 @@ SESSION_TTL = 7200
 logger = logging.getLogger(__name__)
 
 
-def _session_key(session_id: str) -> str:
-    return f"dellemc_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "dellemc")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "dellemc", entry)
 
 
 def _event(state: dict, message: str, severity: str = "info") -> None:
@@ -61,8 +54,9 @@ def _ensure(session_id: str, slug: str = "") -> dict:
 _ensure_session = _ensure
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "dellemc")
 
 
 def _derived(state: dict) -> dict:
@@ -75,6 +69,7 @@ def _derived(state: dict) -> dict:
     }
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     live = None
@@ -113,6 +108,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     return {"session_id": str(session_id), "scenario_slug": slug, "state": state, "goal": state.get("goal", {}), "events": state.get("events", [])}
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Run one console action. Malformed input is refused with a readable error and leaves the array unchanged."""
     if not isinstance(action, str) or not action:
@@ -120,12 +116,42 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if payload is not None and not isinstance(payload, dict):
         return {"ok": False, "error": "Invalid request: the payload must be an object"}
     try:
-        return _apply_action(session_id, action, payload or {})
+        result = _apply_action(session_id, action, payload or {})
+        if result.get("ok"):
+            _reflect_in_vmware(session_id)
+        return result
     except (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError, ArithmeticError) as exc:
         logger.warning("dellemc action %s refused for malformed input: %s: %s", action, type(exc).__name__, exc)
         if isinstance(exc, ValueError) and str(exc).endswith(("must be a number", "must be a finite number")):
             return {"ok": False, "error": f"Invalid request: {exc}"}
         return {"ok": False, "error": f"Invalid request: one of the values for {action.replace('_', ' ')} has the wrong type or format"}
+
+
+def _reflect_in_vmware(session_id: str) -> None:
+    """Bring vCenter up to date at once, so the resource index and its events do not wait for the next console read."""
+    entry = _load(session_id)
+    if not entry or not fabric_dell.linked(entry.get("scenario_slug")):
+        return
+    try:
+        fabric_dell.refresh(session_id, na_entry=entry)
+    except Exception:  # the array change is already saved; the next read of either console retries
+        logger.warning("dellemc: could not reflect a change in vCenter for %s", session_id, exc_info=True)
+
+
+def _resources(entry: dict) -> list[dict]:
+    """Arrays and volumes for the shared resource index (see sim_store)."""
+    state = entry.get("state") or {}
+    out, arrays = [], {}
+    for a in state.get("arrays", []):
+        row = sim_store.resource("dellemc", "storage_array", a["id"], "up" if a.get("health", "normal") == "normal" else "degraded")
+        arrays[a["id"]] = row["id"]
+        out.append(row)
+    groups = {g["name"]: g.get("array") for g in state.get("storage_groups", [])}
+    for v in state.get("volumes", []):
+        parent = arrays.get(groups.get(v.get("storage_group"))) or next(iter(arrays.values()), None)
+        out.append(sim_store.resource("dellemc", "volume", v["id"], "up" if v.get("status", "Ready") == "Ready" else "down",
+                                      depends_on=[parent] if parent else [], attrs={"size_gb": v.get("size_gb")}))
+    return out
 
 
 def _apply_action(session_id: str, action: str, payload: dict) -> dict:
@@ -210,3 +236,6 @@ def validate_dellemc_task(session_id: str, scenario_slug: str, task_id: str) -> 
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("dellemc", prefix="dellemc_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)

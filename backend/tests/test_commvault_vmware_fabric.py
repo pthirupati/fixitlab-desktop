@@ -11,6 +11,7 @@ from apps.vmware_sim import fabric_cv as fc
 from tests.test_commvault_labs import _Lab
 
 API, DB = "api-prod-01.fixitlab.local", "db-prod-01.fixitlab.local"
+WEB, MON = "web-prod-01.fixitlab.local", "monitor-prod-01.fixitlab.local"
 
 
 def _v(lab, act, **p):
@@ -40,7 +41,31 @@ def _fix_deleted_vm(lab):
     _v(lab, "power_on", vm_id=vm["id"])
 
 
+def _fix_clean_point(lab):
+    _v(lab, "power_off", vm_id="vm-db")
+    clean = min((p for p in lab.state()["recovery_points"] if p["client"] == DB and p.get("vm_spec")),
+                key=lambda p: p["created_ts"])
+    lab.act("restore_vm", client=DB, recovery_point=clean["id"], overwrite=True)
+    lab.settle()
+    vm = next(v for v in _vstate(lab)["vms"] if v["name"] == "db-prod-01")
+    _v(lab, "power_on", vm_id=vm["id"])
+
+
+def _fix_protect_drill(lab):
+    _v(lab, "expand_datastore", datastore="datastore-ssd-01", gb=500)
+    for client in (WEB, API, DB, MON):
+        lab.act("vsa_add_vm", client=client)  # refused for the one already in the group
+        lab.act("run_backup", client=client)
+    lab.settle()
+    lab.act("restore_vm", client=DB, name="db-prod-01-drill")
+    lab.settle()
+    vm = next(v for v in _vstate(lab)["vms"] if v["name"] == "db-prod-01-drill")
+    _v(lab, "power_on", vm_id=vm["id"])
+
+
 VMWARE_FIXES = {
+    "cv-vmware-restore-clean-point": _fix_clean_point,
+    "cv-vmware-project-protect-drill": _fix_protect_drill,
     "cv-vmware-backup-datastore-full": _fix_datastore_full,
     "cv-vmware-backup-stale-snapshots": _fix_stale_snapshots,
     "cv-vmware-restore-deleted-vm": _fix_deleted_vm,
@@ -130,6 +155,26 @@ class FabricLabTests(SimpleTestCase):
         self.assertEqual(job["status"], "failed")
         self.assertFalse(job["verified"])
         self.assertNotIn("db-prod-01", [v["name"] for v in _vstate(lab)["vms"]])
+
+    def test_restoring_the_newest_point_brings_the_infection_back(self):
+        lab = self._lab("cv-vmware-restore-clean-point")
+        self.assertFalse(lab.done())
+        self.assertIn("powered on", lab.act("restore_vm", client=DB, overwrite=True)["error"])
+        _v(lab, "power_off", vm_id="vm-db")
+        self.assertTrue(lab.act("restore_vm", client=DB, overwrite=True)["ok"])  # default = newest point
+        lab.settle()
+        vm = next(v for v in _vstate(lab)["vms"] if v["name"] == "db-prod-01")
+        _v(lab, "power_on", vm_id=vm["id"])
+        self.assertIn("after the attack", lab.msg())
+
+    def test_drill_must_not_overwrite_production_and_the_copy_is_its_own_client(self):
+        lab = self._lab("cv-vmware-project-protect-drill")
+        _fix_protect_drill(lab)
+        self.assertTrue(lab.done(), lab.msg())
+        names = {c["name"] for c in lab.state()["clients"]}
+        self.assertLessEqual({DB, "db-prod-01-drill.fixitlab.local"}, names)
+        _v(lab, "power_off", vm_id="vm-db")
+        self.assertIn("production db-prod-01", lab.msg())
 
     def test_group_membership_is_required_and_validated(self):
         lab = self._lab("cv-vmware-backup-datastore-full")

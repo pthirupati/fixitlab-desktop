@@ -108,6 +108,29 @@ TASKS: dict[str, list[tuple[str, str, str, object]]] = {
          lambda s: _ok(bool(cvl._view(s, cvl.DB).get("present")), "VM exists", "db-prod-01 does not exist in vCenter yet")),
         ("poweron", "Power on the restored VM", "VMware console → db-prod-01 → Power on.", _final("cv-vmware-restore-deleted-vm")),
     ],
+    "cv-vmware-restore-clean-point": [
+        ("stop", "Take the infected db-prod-01 out of service (VMware console)", "VMware → db-prod-01 → Power off.",
+         lambda s: (lambda v: _ok(bool(v.get("restored_by")) or v.get("power") == "poweredOff", "stopped",
+                                  "the infected db-prod-01 is still running"))(cvl._view(s, cvl.DB))),
+        ("restore", "Restore db-prod-01 from the backup taken before the attack",
+         "Commvault → Virtual Machines → Restore VM: check each recovery point's date before choosing.",
+         lambda s: (lambda v: _ok(bool(v.get("restored_by")) and any(
+             j.get("id") == v["restored_by"].get("job") and j.get("recovery_point") == min(
+                 cvl._vm_points(s, cvl.DB), key=lambda p: p["created_ts"])["id"] for j in s.get("jobs", [])),
+             "clean restore", "db-prod-01 has not been restored from the pre-attack backup"))(cvl._view(s, cvl.DB))),
+        ("boot", "Power on the clean db-prod-01", "VMware console → db-prod-01 → Power on.",
+         _final("cv-vmware-restore-clean-point")),
+    ],
+    "cv-vmware-project-protect-drill": [
+        ("group", "Put all four VMs in the VMware-Prod VM group", "Commvault → Virtual Machines → Add to VM group.",
+         lambda s: (lambda r: _ok(r[0], "grouped", r[1]))(cvl._all_in_group(s))),
+        ("backup", "Complete a VM backup of each of the four VMs", "Back up each VM; read the reason if one is refused.",
+         lambda s: (lambda r: _ok(r[0], "backed up", r[1]))(cvl._all_backed_up(s))),
+        ("drill", "Restore db-prod-01 as a new VM named db-prod-01-drill", "Restore VM with a new name; do not overwrite.",
+         lambda s: (lambda r: _ok(r[0], "restored", r[1]))(cvl._drill_restored(s))),
+        ("boot", "Power on db-prod-01-drill and leave production running", "VMware console → db-prod-01-drill → Power on.",
+         _final("cv-vmware-project-protect-drill")),
+    ],
     "cv-vm-backup-missing-client": [
         ("register", "Register the migrated VM as a Commvault client", "Client Computers → Add client, then complete the registration.",
          lambda s: _ok(not (s.get("broken") or {}).get("missing_client"), "registered", "the new client has not been registered yet")),

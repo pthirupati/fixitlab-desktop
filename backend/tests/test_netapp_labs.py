@@ -251,7 +251,27 @@ def _fix_vmw_initiator(lab):
     lab.vm("rescan_hba", host_id="host-02")
 
 
+def _fix_vmw_snapshots_fill(lab):
+    for name in ("pre-upgrade.1", "pre-upgrade.2"):
+        lab.act("delete_snapshot", volume="vol_vmware_nfs", name=name)
+    lab.vm("power_on", vm_name="monitor-prod-01")
+    lab.act("modify_autodelete", volume="vol_vmware_nfs", enabled=True)
+
+
+def _fix_vmw_app_datastore(lab):
+    lab.act("create_volume", name="vol_app_nfs", svm="svm-prod", aggregate="aggr1", size_gb=500)
+    lab.act("assign_export_policy", volume="vol_app_nfs", policy="pol_vmware")
+    ds = lab.vm("create_datastore", name="datastore-app-01", type="NFS", server="10.0.10.50", folder="/vol_app_nfs")
+    lab.vm("add_disk", vm_name="api-prod-01", size_gb=100, datastore_id=ds.get("datastore_id"))
+    for command in ("rescan-scsi-bus.sh", "mkfs.ext4 /dev/sdb", "mkdir -p /data", "mount /dev/sdb /data"):
+        lab.vm("guest_exec", vm_id="vm-api", command=command)
+    lab.act("modify_volume", name="vol_app_nfs", autosize_mode="grow", autosize_max_gb=750)
+    lab.act("take_snapshot", volume="vol_app_nfs", name="baseline")
+
+
 FIXES = {
+    "na-vmware-snapshots-fill-datastore": _fix_vmw_snapshots_fill,
+    "na-vmware-project-app-datastore": _fix_vmw_app_datastore,
     "na-vmware-nfs-datastore-denied": _fix_vmw_nfs_denied,
     "na-vmware-nfs-datastore-full": _fix_vmw_nfs_full,
     "na-vmware-vmfs-extend-lun": _fix_vmw_vmfs_extend,

@@ -79,4 +79,4 @@ class NetappSeedTests(TestCase):
         retired = Scenario.objects.filter(technology__slug="netapp", is_active=False)
         self.assertEqual(retired.count(), 0)
         self.assertEqual(len(composites("netapp")), 149)
-        self.assertEqual(Scenario.objects.filter(technology__slug="netapp").count(), 188)
+        self.assertEqual(Scenario.objects.filter(technology__slug="netapp").count(), 190)

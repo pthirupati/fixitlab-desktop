@@ -1052,6 +1052,17 @@ def drop_session(session_id: str) -> None:
     sim_store.delete(session_id, "vmware")
 
 
+def _backing_ids(backing: dict) -> list[str]:
+    """Resource ids of the array object a datastore sits on."""
+    if backing.get("kind") == "nfs":
+        return [f"netapp:volume:{backing['volume']}"]
+    if backing.get("kind") == "lun":
+        return [f"netapp:lun:{backing['lun']}"]
+    if backing.get("kind") == "powermax":
+        return [f"dellemc:volume:{backing['lun']}"]
+    return []
+
+
 def _resources(entry: dict) -> list[dict]:
     """Hosts, datastores and VMs for the shared resource index (see sim_store)."""
     state = entry.get("state") or {}
@@ -1063,7 +1074,12 @@ def _resources(entry: dict) -> list[dict]:
         out.append(row)
     for ds in state.get("datastores", []):
         down = ds.get("accessible") is False or ds.get("status") in ("inaccessible", "offline")
-        row = sim_store.resource("vmware", "datastore", ds.get("name") or ds["id"], "down" if down else "up")
+        backing = ds.get("backing") or {}
+        impaired = bool(backing) and (ds.get("read_only") or float(ds.get("free_gb") or 0) <= 0
+                                      or len(ds.get("mounted_hosts", [])) < len(ds.get("host_status", {})))
+        row = sim_store.resource("vmware", "datastore", ds.get("name") or ds["id"],
+                                 "down" if down else "degraded" if impaired else "up",
+                                 depends_on=_backing_ids(backing))
         stores[ds["id"]] = row["id"]
         out.append(row)
     for vm in state.get("vms", []):
@@ -1071,9 +1087,9 @@ def _resources(entry: dict) -> list[dict]:
             continue
         on = vm.get("power") == "poweredOn"
         out.append(sim_store.resource(
-            "vmware", "vm", vm["name"], "up" if on else "down",
+            "vmware", "vm", vm["name"], ("degraded" if vm.get("storage_state") else "up") if on else "down",
             depends_on=[x for x in (hosts.get(vm.get("host_id")), stores.get(vm.get("datastore_id"))) if x],
-            attrs={"power": vm.get("power"), "ip": vm.get("ip") or ""},
+            attrs={"power": vm.get("power"), "ip": vm.get("ip") or "", "storage_state": vm.get("storage_state") or "ok"},
         ))
     return out
 
@@ -1115,10 +1131,25 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if payload is not None and not isinstance(payload, dict):
         return {"ok": False, "error": "Invalid request: the payload must be an object"}
     try:
-        return _apply_action(session_id, action, payload)
+        result = _apply_action(session_id, action, payload)
+        if result.get("ok"):
+            _reflect_in_storage(session_id)
+        return result
     except (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError, ArithmeticError) as exc:
         logger.warning("vmware action %s refused for malformed input: %s: %s", action, type(exc).__name__, exc)
         return {"ok": False, "error": f"Invalid request: one of the values for {action.replace('_', ' ')} has the wrong type or format"}
+
+
+def _reflect_in_storage(session_id: str) -> None:
+    """After a vCenter change, update the array that backs the datastores (VMDKs take space there)."""
+    entry = _load_session(str(session_id))
+    fab_mod = _fabric_for((entry or {}).get("scenario_slug"))
+    if not fab_mod:
+        return
+    try:
+        fab_mod.refresh(str(session_id), vm_entry=entry)
+    except Exception:  # the vCenter change is already saved; the next read of either console retries
+        logger.warning("vmware: could not reflect a change on the array for %s", session_id, exc_info=True)
 
 
 def _apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
