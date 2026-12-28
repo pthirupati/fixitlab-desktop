@@ -1541,6 +1541,10 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if state.get("graded"):
         slug = entry.get("scenario_slug") or scenario_slug
         awx_ops.decorate_projects(state)
+        from . import awx_cli
+        for project in state.get("projects") or []:
+            project["working"] = awx_cli.working_files(state, project.get("id"))
+            project["pushed"] = awx_cli.pushed_files(state, project.get("id"))
         from . import awx_ext
         awx_ext.decorate(state)
         lab = LABS.lab_block(entry["state"], slug)
@@ -1571,6 +1575,21 @@ def drop_session(session_id: str) -> None:
     cache.delete(_session_key(str(session_id)))
 
 
+_LAUNCHES = {"launch_template", "launch_workflow", "workflow_launch", "launch_as", "relaunch_job"}
+
+
+def _change_refusal(session_id: str, action: str, payload: dict) -> str | None:
+    """Change control: running automation against managed hosts is a deployment (dry runs are not)."""
+    if action == "cli":
+        from . import awx_cli
+        if not awx_cli.deploys(str(payload.get("command") or "")):
+            return None
+    elif action not in _LAUNCHES or str(payload.get("job_type") or "") == "check":
+        return None
+    from apps.itsm.change import blocked
+    return blocked(session_id, "deploy")
+
+
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -1589,6 +1608,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": False, "error": "Sign in to AWX first"}
 
     if state.get("graded"):
+        refusal = _change_refusal(session_id, action, payload)
+        if refusal:
+            return {"ok": False, "error": refusal}
         handled = awx_ops.apply(state, action, payload)
         if handled is not None:
             _save(session_id, entry)

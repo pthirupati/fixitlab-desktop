@@ -200,8 +200,58 @@ def tick(state: dict) -> None:
         cicd_gitops.tick(state)
 
 
+# ── change control ────────────────────────────────────────────────────────────────
+
+_ROLLBACKS = {"revert_commit", "argo_rollback", "rollout_undo", "helm_rollback"}
+_DELETES = {"delete_object", "delete_tag"}
+
+
+def change_kind(state: dict, action: str, payload: dict) -> str:
+    """Which change-controlled activity this action is ("" when it does not touch production)."""
+    r = state["repo"]
+    main = r["default_branch"]
+    if action in _ROLLBACKS:
+        return "rollback" if action != "revert_commit" or str(payload.get("branch") or main) == main else ""
+    if action in _DELETES:
+        return "delete"
+    if action in ("save_file", "delete_file"):
+        return "deploy" if str(payload.get("branch") or main) == main else ""
+    if action == "merge_pr":
+        pr = next((p for p in state["prs"] if str(p["number"]) == str(payload.get("number"))), None)
+        return "deploy" if pr and pr["base"] == main else ""
+    return "deploy" if action in ("approve_deployment", "argo_sync", "edit_live", "run_workflow") else ""
+
+
+def change_refusal(state: dict, action: str, payload: dict) -> str | None:
+    """The change gate of the lab session this state belongs to (scenarios that do not opt in are never refused)."""
+    kind = change_kind(state, action, payload)
+    if not kind:
+        return None
+    from apps.itsm.change import blocked
+    return blocked(state.get("session_id"), kind)
+
+
 def handle_action(state: dict, action: str, payload: dict) -> dict | None:
     r = state["repo"]
+    if action == "cli":
+        from . import cicd_terminal
+        return cicd_terminal.run_command(state, str(payload.get("command") or ""))
+    refusal = change_refusal(state, action, payload)
+    if refusal:
+        return _err(refusal)
+    if action in ("write_file", "checkout_branch"):
+        from . import cicd_terminal
+        branch = str(payload.get("branch") or r["default_branch"])
+        if branch not in r["branches"]:
+            return _err(f"Branch {branch} does not exist")
+        if action == "checkout_branch":
+            cicd_terminal.state_of(state)["branch"] = branch
+            return _result(f"Switched to {branch}")
+        content = payload.get("content")
+        if content is not None and not isinstance(content, str):
+            return _err("File content is missing")
+        err = cicd_terminal.write(state, branch, str(payload.get("path") or ""), content)
+        return _err(err) if err else _result("Saved to the working copy (not committed yet)")
     if action == "save_file":
         branch, path, content = str(payload.get("branch") or "main"), str(payload.get("path") or ""), payload.get("content")
         if not PATH_RE.match(path) or ".." in path.split("/") or path.startswith("/"):
@@ -216,11 +266,15 @@ def handle_action(state: dict, action: str, payload: dict) -> dict | None:
         if cur.get(path) == content:
             return _err("Nothing to commit: the file is unchanged")
         msg = str(payload.get("message") or "").strip()[:200] or f"Update {path}"
+        from . import cicd_terminal
+        cicd_terminal.forget(state, branch, path)
         return _commit_and_run(state, branch, {path: content}, msg)
     if action == "delete_file":
         branch, path = str(payload.get("branch") or "main"), str(payload.get("path") or "")
         if path not in repo.files_at(r, branch):
             return _err("File not found")
+        from . import cicd_terminal
+        cicd_terminal.forget(state, branch, path)
         return _commit_and_run(state, branch, {path: None}, str(payload.get("message") or f"Delete {path}")[:200])
     if action == "create_branch":
         name, src = str(payload.get("name") or "").strip(), str(payload.get("from") or r["default_branch"])
@@ -604,6 +658,38 @@ def _helm_view(state: dict) -> list[dict]:
     return cicd_helm.view(state)
 
 
+def delivery_view(state: dict) -> list[dict]:
+    """Source -> build -> artifact -> deploy -> monitor for every Deployment, joined from the live state."""
+    r = state["repo"]
+    images = state["registry"]["images"]
+    out = []
+    for key, o in sorted(state["cluster"]["objects"].items()):
+        ns, kind, name = key.split("/")
+        if kind != "Deployment" or ns in ("kube-system", "argocd", "flux-system"):
+            continue
+        containers = (((o.get("spec") or {}).get("template") or {}).get("spec") or {}).get("containers") or [{}]
+        image = str(containers[0].get("image") or "")
+        base, _, tag = image.partition("@")[0].rpartition(":")
+        if not base or "/" in tag:
+            base, tag = image, "latest"
+        entry = (images.get(base) or {}).get("tags", {}).get(tag)
+        built_from = str((entry or {}).get("built_from") or "")
+        sha = next((s for s in r["commits"] if built_from and (s.startswith(built_from[:7]) or built_from.startswith(s))), "")
+        commit = r["commits"].get(sha)
+        run = next((x for x in state["runs"] if sha and x["sha"] == sha), None)
+        health = kube.workload_status(state, o)
+        out.append({
+            "namespace": ns, "name": name,
+            "source": {"sha": sha, "message": commit["message"], "author": commit["author"]} if commit else None,
+            "build": {"run_id": run["id"], "number": run["number"], "workflow": run["workflow"],
+                      "result": run["conclusion"] or run["status"]} if run else None,
+            "artifact": {"image": image, "in_registry": entry is not None, "digest": str((entry or {}).get("digest") or "")[:19]},
+            "deploy": {"revision": o.get("_revision", 1), "ready": health.get("ready", 0), "desired": health.get("desired", 0)},
+            "monitor": {"health": health["health"], "reason": health.get("reason", ""), "errors": kube.service_errors(state, ns, name)[:5]},
+        })
+    return out
+
+
 def view(state: dict) -> dict:
     r = state["repo"]
     branches = {}
@@ -636,7 +722,10 @@ def view(state: dict) -> dict:
         "cloud": {"roles": {arn: {"trust_sub": spec.get("trust_sub", [])} for arn, spec in (state.get("cloud") or {}).get("roles", {}).items()}},
         "cluster": cluster_view(state), "helm": _helm_view(state), "prs": prs, "db": state.get("db") or {},
         "ui": state.get("ui") or {"tabs": ["code", "actions"], "default": "code"},
+        "delivery": delivery_view(state),
     }
+    from . import cicd_terminal
+    out["cli"] = cicd_terminal.view(state)
     if state.get("argo", {}).get("apps") or state.get("flux"):
         from . import cicd_gitops
         out["argo"] = cicd_gitops.argo_view(state)

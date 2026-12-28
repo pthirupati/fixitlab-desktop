@@ -714,6 +714,9 @@ def apply(state: dict, action: str, p: dict) -> dict | None:
     if action in table:
         res = table[action](state, p)
         return res
+    if action == "cli_write_file":
+        from . import awx_cli
+        return awx_cli.write_working_file(state, p)
     if action == "cli":
         from . import awx_cli
         return awx_cli.run_command(state, str(p.get("command") or ""))

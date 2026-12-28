@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import api from '../../api/client'
 import ChangeSection from './ChangeSection'
+import ProblemSection from './ProblemSection'
 
 // ── ServiceNow-style helpers ──────────────────────────────────────────────────
 const STATE_STYLE = {
@@ -231,6 +232,7 @@ export default function ItsmTicketPanel({
       )}
 
       <ChangeSection ticket={view} onUpdated={setAskedTicket} />
+      <ProblemSection ticket={view} onUpdated={setAskedTicket} />
 
       {/* Sub-tickets */}
       {view.children?.length > 0 && (

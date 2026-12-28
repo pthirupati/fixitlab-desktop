@@ -237,6 +237,7 @@ def sync_project(state: dict, project: dict) -> dict:
         project["sync_log"] = lines
         return {"ok": False, "error": "Project sync failed: " + gal["errors"][0].splitlines()[0], "detail": project["last_error"]}
     project["files"] = {**copy.deepcopy(probe["files"]), **gal["files"]}
+    ((state.get("cli") or {}).get("pushed") or {}).pop(str(project.get("id")), None)
     project["roles_installed"] = gal["roles"]
     project["collections"] = gal["collections"]
     project["playbooks"] = discover_playbooks(project["files"])
@@ -496,9 +497,14 @@ def _action_project_commit(state: dict, p: dict) -> dict:
         return _err("Cannot push: the project's SCM settings do not resolve to a repository. " + probe["error"].splitlines()[0])
     repo, branch = probe["repo"], probe["branch"]
     files = repo["branches"][branch]["files"]
+    # The editor and the terminal share one working tree: what is pushed is no longer a local edit.
+    overlay = (state.get("cli") or {}).get("overlay") or {}
+    if overlay.get(f"{proj['id']}:{path}") == content:
+        overlay.pop(f"{proj['id']}:{path}")
     if files.get(path) == content:
         return {"ok": True, "message": "Nothing to commit — file unchanged", "revision": repo["branches"][branch]["rev"]}
     files[path] = content
+    state.setdefault("cli", {}).setdefault("pushed", {}).setdefault(str(proj["id"]), {})[path] = content
     rev = hashlib.sha1(f"{branch}:{path}:{content}:{time.time()}".encode()).hexdigest()[:7]
     repo["branches"][branch]["rev"] = rev
     _event(state, f"Committed {path} to {branch} ({rev}) — sync the project to pick it up", "info")

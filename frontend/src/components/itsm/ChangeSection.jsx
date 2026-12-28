@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { itsmApi } from '../../api/itsm'
 
-const ACTION_LABELS = { reboot: 'Reboot', poweroff: 'Power off', patch: 'Patch' }
+const ACTION_LABELS = { reboot: 'Reboot', poweroff: 'Power off', patch: 'Patch', deploy: 'Deploy', rollback: 'Rollback', delete: 'Delete' }
 const STAGE_LABELS = {
   rejected: 'Rejected by CAB',
   scheduled: 'Approved, waiting to start',
@@ -11,7 +11,7 @@ const STAGE_LABELS = {
 }
 const FIELDS = [
   ['justification', 'Why is the change needed?'],
-  ['implementation_plan', 'Implementation plan (every step, including any patching or reboot)'],
+  ['implementation_plan', 'Implementation plan (every step, naming each action ticked above)'],
   ['backout_plan', 'Backout plan if it goes wrong'],
   ['verification_plan', 'How will you verify it?'],
   ['impact', 'Impacted service or users'],

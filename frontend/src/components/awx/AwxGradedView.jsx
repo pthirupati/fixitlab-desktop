@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Play, RefreshCw, Plus, FolderGit2, GitCommit, Pencil, ChevronRight, AlertTriangle } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
+import { Play, RefreshCw, Plus, FolderGit2, Pencil, ChevronRight, AlertTriangle } from 'lucide-react'
 import { awxApi } from '../../api/awx'
 import { SimDataTable, SimStatusBadge, SimModal, SimTerminalLog } from '../sim/shared'
 import { Field, Check, Footer, inputCls, btnGhost, toYaml } from './awxUi'
+import LabShell from '../ide/LabShell'
+import RepoWorkbench from '../ide/RepoWorkbench'
 import { AccessView, InventorySources, NotificationsView, SchedulesView, TerminalView, WorkflowsView } from './AwxGradedExtras'
 
 /* Controller pages for graded Ansible/AWX labs. Every control here maps to one engine action; the state it edits is the same
@@ -40,34 +42,29 @@ function ProjectEditor({ project, creds, onClose, run, sessionId, busy }) {
 }
 
 function ProjectFiles({ project, run, sessionId, busy }) {
-  const names = Object.keys(project.files || {}).sort()
-  const [path, setPath] = useState(names[0] || '')
-  const [text, setText] = useState(project.files?.[names[0]] || '')
   const [msg, setMsg] = useState('')
-  useEffect(() => {
-    const first = names.includes(path) ? path : names[0] || ''
-    setPath(first)
-    setText(project.files?.[first] || '')
-    // reload when the checkout changes (new sync), not on every keystroke
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.revision, project.id])
-  if (!names.length) return <div className="text-xs text-slate-500">No checkout yet — sync the project to fetch its files.</div>
+  const [prompt, setPrompt] = useState('runner@awx-control:~/project$')
+  const files = { ...(project.files || {}), ...(project.pushed || {}) }
+  if (!Object.keys(files).length) return <div className="text-xs text-slate-500">No checkout yet — sync the project to fetch its files.</div>
   return (
     <div className="space-y-2" data-testid="awx-project-files">
-      <div className="flex items-center gap-2 flex-wrap">
-        <select className="border border-slate-300 rounded px-2 py-1 text-xs bg-white" value={path} data-testid="awx-file-select"
-          onChange={(e) => { setPath(e.target.value); setText(project.files[e.target.value] || ''); setMsg('') }}>
-          {names.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
-        <button type="button" className="awx-btn-launch text-[11px] py-1 px-2 flex items-center gap-1" disabled={busy || text === project.files[path]} data-testid="awx-file-commit"
-          onClick={() => run(() => awxApi.action(sessionId, 'project_commit_file', { project_id: project.id, path, content: text }), 'Committed').then((r) => setMsg(r?.message || ''))}>
-          <GitCommit size={12} /> Commit &amp; push to {project.scm_branch || 'default branch'}
-        </button>
-        {msg && <span className="text-[11px] text-slate-600">{msg}</span>}
-      </div>
-      <textarea className="w-full h-64 font-mono text-xs border border-slate-300 rounded p-2 bg-white text-slate-900" spellCheck={false}
-        value={text} onChange={(e) => setText(e.target.value)} data-testid="awx-file-editor" aria-label={`Edit ${path}`} />
-      <p className="text-[11px] text-slate-500">Stand-in for a git push from your workstation. A job runs the last SYNCED checkout, so sync the project after committing.</p>
+      <RepoWorkbench
+        key={project.id}
+        files={files}
+        changes={project.working || {}}
+        busy={busy}
+        height={560}
+        askMessage={false}
+        commitLabel={`Commit & push to ${project.scm_branch || 'default branch'}`}
+        ids={{ tree: 'awx-file-tree', file: 'awx-file-', commit: 'awx-file-commit', save: 'awx-file-save' }}
+        onSave={(path, content) => run(() => awxApi.action(sessionId, 'cli_write_file', { project_id: project.id, path, content }))}
+        onCommit={(path, content) => run(() => awxApi.action(sessionId, 'project_commit_file', { project_id: project.id, path, content }), 'Committed')
+          .then((r) => { setMsg(r?.message || ''); return r })}
+        terminal={<LabShell testPrefix="awx-files" prompt={prompt} intro="Control node shell. It shares the working copy with the editor above; type help."
+          run={(command) => Promise.resolve(run(() => awxApi.action(sessionId, 'cli', { command }))).then((r) => { if (r?.prompt) setPrompt(r.prompt); return r })} />}
+      />
+      {msg && <p className="text-[11px] text-slate-600">{msg}</p>}
+      <p className="text-[11px] text-slate-500">Commit and push stands in for git on your workstation. A job runs the last SYNCED checkout, so sync the project after committing.</p>
     </div>
   )
 }

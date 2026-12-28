@@ -1,6 +1,6 @@
 """Change control for scenarios that opt in.
 
-A scenario opts in with ``itsm_config: {change_required: [reboot, poweroff, patch]}``. The learner then raises a change
+A scenario opts in with ``itsm_config: {change_required: [reboot, poweroff, patch, deploy, rollback, delete]}``. The learner then raises a change
 request from the incident, the CAB (automated, rule based) approves or rejects it, and the listed actions are
 refused until an approved change is in its implementation step. Scenarios that do not opt in are never affected.
 
@@ -11,6 +11,8 @@ consoles read is a small cache entry, so it can be checked from shell code witho
 
 from __future__ import annotations
 
+import logging
+
 from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
@@ -18,8 +20,19 @@ from django.utils import timezone
 from . import constants as C
 from .models import ItsmTicket, ItsmWorkNote
 
-ACTIONS = ("reboot", "poweroff", "patch")
+logger = logging.getLogger(__name__)
+
+ACTIONS = ("reboot", "poweroff", "patch", "deploy", "rollback", "delete")
 GATE_TTL = 12 * 3600
+
+_HOST_ACTIONS = {"reboot": "reboot", "poweroff": "power off", "patch": "install updates on"}
+_RELEASE_ACTIONS = {"deploy": "deploy to production", "rollback": "roll back production", "delete": "delete production resources"}
+# What the implementation plan has to mention for each thing it asks permission for.
+_PLAN_WORDS = {
+    "deploy": ("deploy", "release", "sync", "merge", "promot", "rollout", "commit", "push", "launch", "playbook"),
+    "rollback": ("roll back", "rollback", "revert", "undo", "previous"),
+    "delete": ("delete", "remove", "prune", "decommission"),
+}
 
 STAGE_REJECTED = "rejected"
 STAGE_SCHEDULED = "scheduled"
@@ -54,10 +67,15 @@ def _gate_key(session_id) -> str:
     return f"change_gate:{session_id}"
 
 
+def _ticket_key(session_id) -> str:
+    return f"itsm_ticket:{session_id}"
+
+
 def publish_gate(parent: ItsmTicket) -> None:
     """Write what the lab session of ``parent`` may do right now."""
     if not parent.session_id or not parent.scenario:
         return
+    cache.set(_ticket_key(parent.session_id), str(parent.pk), GATE_TTL)
     required = required_actions(parent.scenario)
     if not required:
         cache.delete(_gate_key(parent.session_id))
@@ -71,16 +89,47 @@ def publish_gate(parent: ItsmTicket) -> None:
               GATE_TTL)
 
 
+def record_event(session_id, body: str) -> None:
+    """Write something that happened in the lab to the audit trail of its incident (and of the change being implemented).
+
+    Does nothing for labs without a ticket, without touching the database. Never breaks the action being recorded.
+    """
+    parent_id = cache.get(_ticket_key(session_id)) if session_id else None
+    if not parent_id:
+        return
+    try:
+        with transaction.atomic():
+            parent = ItsmTicket.objects.get(pk=parent_id)
+            targets = [parent] + [c for c in parent.children.filter(ticket_type=C.TYPE_CHANGE, session_id=session_id)
+                                  if data_of(c).get("stage") == STAGE_IMPLEMENT]
+            for ticket in targets:
+                last = ticket.notes.order_by("-created_at", "-id").first()
+                if not last or last.body != body:
+                    _note(ticket, body, author="Audit")
+    except Exception:  # noqa: BLE001 - the audit trail must not change what the lab does
+        logger.warning("could not write the audit note for lab session %s", session_id, exc_info=True)
+
+
 def blocked(session_id, action: str) -> str | None:
-    """The refusal message for ``action`` on this lab session, or None when it may go ahead."""
+    """The refusal message for ``action`` on this lab session, or None when it may go ahead.
+
+    Call it at the moment the action is attempted: both outcomes go into the ticket's audit trail.
+    """
     if not session_id:
         return None
     gate = cache.get(_gate_key(session_id))
-    if not gate or action not in gate.get("required", []) or action in gate.get("approved", []):
+    if not gate or action not in gate.get("required", []):
         return None
-    word = {"reboot": "reboot", "poweroff": "power off", "patch": "install updates on"}[action]
+    if action in gate.get("approved", []):
+        record_event(session_id, f"Change-controlled action under an approved change: {action}.")
+        return None
+    record_event(session_id, f"Refused: {action} attempted without an approved change.")
+    if action in _HOST_ACTIONS:
+        head = f"Change control: you may not {_HOST_ACTIONS[action]} this server without an approved change."
+    else:
+        head = f"Change control: you may not {_RELEASE_ACTIONS[action]} without an approved change."
     return (
-        f"Change control: you may not {word} this server without an approved change.\n"
+        f"{head}\n"
         f"Open the Ticket tab for {gate.get('number', 'the incident')}, raise a change request that covers the {action}, "
         "wait for CAB approval, then press Start implementation."
     )
@@ -94,7 +143,7 @@ def cab_review(parent: ItsmTicket, info: dict) -> tuple[bool, list[str], str]:
     text = {k: str(info.get(k) or "").strip() for k in FIELDS}
     actions = info.get("actions") or []
     if not actions:
-        problems.append("Say what the change covers (reboot, power off or patching).")
+        problems.append("Say what the change covers: tick at least one action.")
     if len(text["justification"]) < 20:
         problems.append("Justification is too short: explain why the change is needed (20 characters or more).")
     plan = text["implementation_plan"].lower()
@@ -106,6 +155,9 @@ def cab_review(parent: ItsmTicket, info: dict) -> tuple[bool, list[str], str]:
             problems.append("Implementation plan never mentions the reboot or power-off it asks permission for.")
         if "patch" in actions and not any(w in plan for w in ("patch", "update", "upgrade", "dnf")):
             problems.append("Implementation plan never mentions the update it asks permission for.")
+        for action, words in _PLAN_WORDS.items():
+            if action in actions and not any(w in plan for w in words):
+                problems.append(f"Implementation plan never mentions the {action} it asks permission for.")
     if len(text["backout_plan"]) < 20:
         problems.append("Backout plan is too short: say how you return to the previous state if it goes wrong.")
     if len(text["verification_plan"]) < 15:
@@ -115,7 +167,7 @@ def cab_review(parent: ItsmTicket, info: dict) -> tuple[bool, list[str], str]:
     emergency = info.get("change_type") == "emergency"
     if emergency and parent.priority not in (C.PRIORITY_CRITICAL, C.PRIORITY_HIGH):
         problems.append("Emergency changes are only for priority 1 or 2 incidents. Raise it as a normal change.")
-    risk = "high" if emergency or "poweroff" in actions else "medium"
+    risk = "high" if emergency or {"poweroff", "delete"} & set(actions) else "medium"
     return (not problems), problems, risk
 
 

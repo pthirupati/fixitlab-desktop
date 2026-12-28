@@ -477,6 +477,25 @@ def drop_session(session_id: str) -> None:
 clear_session = drop_session
 
 
+def _unhealthy(state: dict) -> set[str]:
+    from . import cicd_kube
+    out = set()
+    for key, obj in state["cluster"]["objects"].items():
+        ns, kind, name = key.split("/")
+        if kind == "Deployment" and cicd_kube.workload_status(state, obj)["health"] == "Degraded":
+            out.add(f"{ns}/{name}")
+    return out
+
+
+def _record_health(session_id: str, before: set[str], after: set[str]) -> None:
+    """A deployment breaking or recovering is written to the lab's incident (when the lab has one)."""
+    from apps.itsm.change import record_event
+    for name in sorted(after - before):
+        record_event(session_id, f"Monitoring: deployment {name} became Degraded.")
+    for name in sorted(before - after):
+        record_event(session_id, f"Monitoring: deployment {name} is no longer Degraded.")
+
+
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -485,12 +504,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     state = entry["state"]
     if state.get("graded"):
         from . import cicd_graded
+        state["session_id"] = str(session_id)
+        unhealthy = _unhealthy(state)
         res = cicd_graded.handle_action(state, action, payload)
+        if res is not None and res.get("ok"):
+            _record_health(session_id, unhealthy, _unhealthy(state))
         if res is None:
             return {"ok": False, "error": f"Unknown action: {action}"}
         if res.get("ok"):
-            state.setdefault("events", []).insert(0, {"time": _now_iso(), "message": res.get("message") or action, "severity": "info"})
-            del state["events"][40:]
+            if action not in ("cli", "write_file", "checkout_branch"):
+                state.setdefault("events", []).insert(0, {"time": _now_iso(), "message": res.get("message") or action, "severity": "info"})
+                del state["events"][40:]
             _save(session_id, entry)
         return res
     fault = state.setdefault("fault", {"kind": None, "job": None, "summary": ""})

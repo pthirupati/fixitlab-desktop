@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  Boxes, Cloud, Code2, Database, GitPullRequest, KeyRound, Package, Play, Rocket, Server, Settings, Waves,
+  Activity, Boxes, Cloud, Code2, Database, GitPullRequest, KeyRound, Package, Play, Rocket, Server, Settings, Waves,
 } from 'lucide-react'
 import LabChromeBar from '../lab/LabChromeBar'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
@@ -12,6 +12,7 @@ import ArgoPanel from './lab/ArgoPanel'
 import CachePanel from './lab/CachePanel'
 import ClusterPanel from './lab/ClusterPanel'
 import CodePanel from './lab/CodePanel'
+import DeliveryPanel from './lab/DeliveryPanel'
 import FluxPanel from './lab/FluxPanel'
 import HelmPanel from './lab/HelmPanel'
 import IamPanel from './lab/IamPanel'
@@ -33,6 +34,7 @@ const TABS = {
   helm: { label: 'Helm', icon: Package, Panel: HelmPanel },
   argocd: { label: 'Argo CD', icon: Rocket, Panel: ArgoPanel },
   flux: { label: 'Flux', icon: Waves, Panel: FluxPanel },
+  delivery: { label: 'Delivery', icon: Activity, Panel: DeliveryPanel },
 }
 
 /**
@@ -49,6 +51,7 @@ export default function CicdLabConsole({
 
   const view = state?.view
   const tabs = (view?.ui?.tabs || ['code', 'actions']).filter((t) => TABS[t])
+  if (view?.delivery?.length) tabs.push('delivery')
   const active = tab && tabs.includes(tab) ? tab : (view?.ui?.default && tabs.includes(view.ui.default) ? view.ui.default : tabs[0])
   const lab = state?.lab || null
   const act = (action, payload, msg) => run(action, payload || {}, msg)

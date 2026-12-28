@@ -49,6 +49,8 @@ def serialize_ticket(ticket: ItsmTicket, *, include_notes: bool = False, include
     }
     if ticket.ticket_type == C.TYPE_CHANGE:
         data["change"] = (ticket.action_params or {}).get("change") or {}
+    elif ticket.ticket_type == C.TYPE_PROBLEM:
+        data["problem"] = (ticket.action_params or {}).get("problem") or {}
     elif not ticket.parent_id and ticket.scenario:
         data["change_required"] = required_actions(ticket.scenario)
     if include_children:
