@@ -403,7 +403,7 @@ class Terminal:
 
     def cmd_kubectl(self, args):
         from . import cicd_kubectl
-        words = [a for a in args if not a.startswith("-")]
+        words = cicd_kubectl._opts(list(args))[1]        # flag values (`-n web get`) are not the verb
         verb = words[0] if words else ""
         dry = any(a.startswith("--dry-run") for a in args)
         if verb in ("get", "describe") and any("secret" in w.lower() for w in words[1:]) and (verb == "describe" or any(a.startswith(("-o", "--output")) for a in args)):
@@ -429,11 +429,11 @@ class Terminal:
 
     def cmd_helm(self, args):
         from . import cicd_kubectl
-        words = [a for a in args if not a.startswith("-")]
+        words = [a for i, a in enumerate(args) if not a.startswith("-") and not (i and args[i - 1] in ("-n", "--namespace"))]
         verb = words[0] if words else ""
         if verb == "rollback":
             ns = next((args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-n", "--namespace")), "default")
-            rest = [w for w in words[1:] if w != ns]
+            rest = words[1:]
             if not rest:
                 raise CliError('Error: "helm rollback" requires at least 1 argument')
             return self.act("helm_rollback", namespace=ns, name=rest[0], revision=rest[1] if len(rest) > 1 else None)

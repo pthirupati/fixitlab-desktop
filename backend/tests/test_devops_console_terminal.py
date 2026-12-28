@@ -59,6 +59,7 @@ class TerminalTests(SimpleTestCase):
 
     def test_shell_grammar_and_refusals(self):
         self.assertIn("web-frontend", self.cli("cd apps && ls"))
+        self.assertIn("web-frontend", self.cli("kubectl -n web get deployments"))
         self.cli("nonsense", rc=127)
         self.cli("kubectl exec -it x -- sh", rc=1)
         self.cli("cat missing.yaml", rc=1)
