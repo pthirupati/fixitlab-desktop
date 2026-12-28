@@ -627,7 +627,7 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
     if cmd == "help":
         return ("hostname, hostnamectl set-hostname <name>, uptime, uname -a, lspci, lscpu, free -h, numactl -H,\n"
                 "lsblk, df -h, nvme list, smartctl -a /dev/nvme0n1, lsmod, cat /etc/os-release, cat /proc/meminfo,\n"
-                "dmidecode -t system|bios|baseboard|memory, dmesg, sensors, diagbundle,\n"
+                "dmidecode -t system|bios|baseboard|memory, dmesg, sensors, diagbundle (lab tooling),\n"
                 "ipmitool sensor|sdr type fan|sel list|sel elist|fru print|mc info|lan print 1|chassis identify,\n"
                 "nvidia-smi [-L|-q -d POWER|--query-gpu=index,temperature.gpu --format=csv|topo -m|nvlink -s],\n"
                 "rocm-smi [--showtemp|--showpower|--showid], dcgmi diag -r 1, ibstat, ibstatus,\n"
@@ -653,7 +653,8 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
         return f" up 12 days,  load average: {0.5 * len(_gpus(dev)) if is_gpu else 1.2:.2f}", here
     if cmd in ("diagbundle", "sosreport") or (cmd == "nvidia-bug-report.sh" and dev.get("gpu_vendor") != "amd"):
         hw.collect_diag(dev)
-        return f"Support bundle written to /var/tmp/{dev['id']}-bundle.tar.gz and attached to the service record.", here
+        note = " (diagbundle is lab tooling, not a vendor command.)" if cmd == "diagbundle" else ""
+        return f"Support bundle written to /var/tmp/{dev['id']}-bundle.tar.gz and attached to the service record.{note}", here
     if cmd == "amd-smi" and dev.get("gpu_vendor") == "amd":
         if not _driver_loaded(dev):
             return "amdsmi: amdgpu driver is not loaded", here

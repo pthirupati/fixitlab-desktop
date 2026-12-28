@@ -386,7 +386,7 @@ def nccl_perf(S: dict, env: dict, nodes: int) -> dict:
     p2p_off = env.get("NCCL_P2P_DISABLE") == "1"
     ib_off = env.get("NCCL_IB_DISABLE") == "1"
     ifname = env.get("NCCL_SOCKET_IFNAME", "")
-    fabric = gpu_smi.fabric_ok(S) and all(g["links_up"] == 12 for g in S["gpus"])
+    fabric = gpu_smi.fabric_ok(S) and M.all_links_up(S) and any(g["links_up"] for g in S["gpus"])
     intra = 232.0 if (fabric and not p2p_off) else (96.0 if not p2p_off else 17.5)
     transport = "P2P/CUMEM" if not p2p_off and fabric else "SHM/direct/direct"
     hang = ""

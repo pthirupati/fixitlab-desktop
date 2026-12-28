@@ -13,27 +13,17 @@ from __future__ import annotations
 import hashlib
 import re
 
+from .gpu_fleet.catalog import MIG_80GB, NVIDIA
+from .gpu_fleet.device import all_links_up, mig_table, row_remapping  # noqa: F401  (part of this module's interface)
+
 BASE_CLOCK = 1_793_000_000  # 2026-10-26, the lab clock starts here
 
-# ── SKUs (list-price datasheet values; temperature thresholds are modelled, not datasheet) ───────────────────────────────
-SKUS = {
-    "a100-80": dict(name="NVIDIA A100-SXM4-80GB", mem=81920, pl_def=400, pl_min=100, pl_max=400, boost=1410, idle_w=62,
-                    arch="Ampere", cc="8.0", slow_temp=85, shut_temp=92, hbm="HBM2e"),
-    "h100-80": dict(name="NVIDIA H100 80GB HBM3", mem=81559, pl_def=700, pl_min=200, pl_max=700, boost=1980, idle_w=72,
-                    arch="Hopper", cc="9.0", slow_temp=87, shut_temp=92, hbm="HBM3"),
-    "a100-pcie-80": dict(name="NVIDIA A100 80GB PCIe", mem=81920, pl_def=300, pl_min=150, pl_max=300, boost=1410, idle_w=48,
-                         arch="Ampere", cc="8.0", slow_temp=85, shut_temp=92, hbm="HBM2e"),
-    "v100-pcie-32": dict(name="Tesla V100-PCIE-32GB", mem=32510, pl_def=250, pl_min=100, pl_max=250, boost=1380, idle_w=40,
-                         arch="Volta", cc="7.0", slow_temp=87, shut_temp=92, hbm="HBM2"),
-    "l40s": dict(name="NVIDIA L40S", mem=46068, pl_def=350, pl_min=200, pl_max=350, boost=2520, idle_w=36,
-                 arch="Ada Lovelace", cc="8.9", slow_temp=88, shut_temp=95, hbm="GDDR6"),
-}
+# ── SKUs: the facts live in gpu_fleet.catalog; this module keeps the node model's public names ─────────────────────────
+SKUS = NVIDIA
 BUS_IDS = ["00000000:07:00.0", "00000000:0F:00.0", "00000000:47:00.0", "00000000:4E:00.0",
            "00000000:87:00.0", "00000000:90:00.0", "00000000:B7:00.0", "00000000:BD:00.0"]
-# MIG profiles of an A100-SXM4-80GB: id -> (name, compute slices, memory slices, max instances). IDs as printed by
-# `nvidia-smi mig -lgip` (19 = 1g.10gb ... 0 = 7g.80gb); slices/instances from NVIDIA's MIG user guide.
-MIG_PROFILES = {19: ("1g.10gb", 1, 1, 7), 20: ("1g.10gb+me", 1, 1, 1), 15: ("1g.20gb", 1, 2, 4), 14: ("2g.20gb", 2, 2, 3),
-                9: ("3g.40gb", 3, 4, 2), 5: ("4g.40gb", 4, 4, 1), 0: ("7g.80gb", 7, 8, 1)}
+# The A100 80GB table; per-card tables come from `mig_table(g)`.
+MIG_PROFILES = MIG_80GB
 # driver branch -> highest CUDA version the driver supports (what `nvidia-smi` prints as "CUDA Version")
 DRIVER_CUDA = [(560, "12.6"), (555, "12.5"), (550, "12.4"), (545, "12.3"), (535, "12.2"), (530, "12.1"), (525, "12.0"),
                (520, "11.8"), (515, "11.7"), (510, "11.6"), (470, "11.4"), (450, "11.0")]
@@ -82,7 +72,7 @@ def new_gpu(seed: str, idx: int, sku: str) -> dict:
             "ecc_c": {"vol_sbe": 0, "vol_dbe": 0, "agg_sbe": 0, "agg_dbe": 0},
             "retired": {"sbe": 0, "dbe": 0, "pending": False}, "mig_mode": "Disabled", "mig_pending": None, "gis": [],
             "pl": s["pl_def"], "k": 0.085, "pcie": {"gen_max": {"Volta": 3, "Ampere": 4}.get(s["arch"], 5), "w_max": 16, "w_cur": 16},
-            "links_up": 12, "off_bus": False, "gtt": None, "locked_clocks": None, "cm": "Default"}
+            "links_up": s["nvlinks"], "off_bus": False, "gtt": None, "locked_clocks": None, "cm": "Default"}
 
 
 def new_node(seed: str, *, sku: str = "a100-80", gpus: int = 8, hostname: str = "gpu-node-07", driver: str = "535.129.03") -> dict:
@@ -206,7 +196,7 @@ def view(S: dict, g: dict) -> dict:
 def mig_free(g: dict) -> tuple[int, int]:
     c = m = 0
     for gi in g["gis"]:
-        _, cs, ms, _ = MIG_PROFILES[gi["profile"]]
+        _, cs, ms, _ = mig_table(g)[gi["profile"]]
         c += cs
         m += ms
     return 7 - c, 8 - m

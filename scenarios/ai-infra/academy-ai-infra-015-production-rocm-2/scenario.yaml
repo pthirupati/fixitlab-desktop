@@ -13,6 +13,7 @@ environment:
     ip: 127.0.0.1
     specs: local offline lab environment
   pre_installed:
+  - amd-smi
   - rocm-smi
   - rocminfo
   - docker
@@ -24,18 +25,18 @@ dual_terminal: false
 title: amdgpu driver blacklisted / Stale HSA override crashes kernels
 summary: '2 tickets at once: A: gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). rocm-smi reports
   ''ERROR: amdgpu not found in modules'': an image hardening script blacklisted it. B: gpu-node-07 is an AMD Instinct
-  MI300X host (8 accelerators, ROCm). Every kernel aborts with ''invalid code object'': a workaround forces the
-  ISA of a consumer card.'
+  MI300X host (8 accelerators, ROCm). Every kernel aborts with ''invalid code object'': a leftover workaround overrides
+  the ISA of a GPU that ROCm supports natively.'
 initial_state: 'A: gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). rocm-smi reports ''ERROR:
   amdgpu not found in modules'': an image hardening script blacklisted it. B: gpu-node-07 is an AMD Instinct MI300X
-  host (8 accelerators, ROCm). Every kernel aborts with ''invalid code object'': a workaround forces the ISA of
-  a consumer card.'
+  host (8 accelerators, ROCm). Every kernel aborts with ''invalid code object'': a leftover workaround overrides
+  the ISA of a GPU that ROCm supports natively.'
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets are open on the same system at the same time, and every one must be closed in this one session.
 
   TICKET A (amdgpu driver blacklisted): gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). rocm-smi reports 'ERROR: amdgpu not found in modules': an image hardening script blacklisted it.
 
-  TICKET B (Stale HSA override crashes kernels): gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). Every kernel aborts with 'invalid code object': a workaround forces the ISA of a consumer card.
+  TICKET B (Stale HSA override crashes kernels): gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). Every kernel aborts with 'invalid code object': a leftover workaround overrides the ISA of a GPU that ROCm supports natively.
 
   ENVIRONMENT: A physical server (gpu-node-07, Ubuntu 22.04) that you reach through the lab terminal (typed commands) and a Files tab.
 
@@ -67,9 +68,9 @@ hints:
     ROCm). rocm-smi reports ''ERROR: amdgpu not found in modules'': an image hardening script blacklisted it. (Resolved
     on the running system: amdgpu driver blacklisted; Survives a restart: amdgpu driver blacklisted; Confirmed with
     `lsmod amdgpu`: amdgpu driver blacklisted). Ticket B: gpu-node-07 is an AMD Instinct MI300X host (8 accelerators,
-    ROCm). Every kernel aborts with ''invalid code object'': a workaround forces the ISA of a consumer card. (Resolved
-    on the running system: Stale HSA override crashes kernels; Survives a restart: Stale HSA override crashes kernels;
-    Confirmed with `rocminfo`: Stale HSA override crashes kernels).'
+    ROCm). Every kernel aborts with ''invalid code object'': a leftover workaround overrides the ISA of a GPU that
+    ROCm supports natively. (Resolved on the running system: Stale HSA override crashes kernels; Survives a restart:
+    Stale HSA override crashes kernels; Confirmed with `rocminfo`: Stale HSA override crashes kernels).'
 - order: 3
   cost: 25
   content: 'Approach. Ticket A: For ''gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm)'': work
@@ -86,8 +87,7 @@ hints:
   cost: 60
   content: 'Near-solution. Ticket A: Commands: sed -i ''s|^install\ amdgpu\ /bin/false$|install amdgpu /sbin/modprobe
     --ignore-install amdgpu|'' /etc/modprobe.d/hardening.conf ; update-initramfs -u ; modprobe amdgpu ; lsmod amdgpu
-    Ticket B: Commands: sed -i ''s|^HSA_OVERRIDE_GFX_VERSION=10\.3\.0$|HSA_OVERRIDE_GFX_VERSION=9.4.2|'' /etc/environment.d/rocm.conf
-    ; rocminfo'
+    Ticket B: Commands: sed -i ''/^HSA_OVERRIDE_GFX_VERSION=/d'' /etc/environment.d/rocm.conf ; rocminfo'
 what_you_will_learn:
 - amdgpu driver blacklisted
 - Stale HSA override crashes kernels
@@ -95,7 +95,7 @@ prerequisites:
 - Basic Linux command line
 solution:
   summary: 'A: sed -i ''s|^install\ amdgpu\ /bin/false$|install amdgpu /sbin/modprobe --ignore-install amdgpu|''
-    /etc/modprobe.d/hardening.conf ; update-initramfs -u ; modprobe amdgpu ; lsmod amdgpu B: sed -i ''s|^HSA_OVERRIDE_GFX_VERSION=10\.3\.0$|HSA_OVERRIDE_GFX_VERSION=9.4.2|''
+    /etc/modprobe.d/hardening.conf ; update-initramfs -u ; modprobe amdgpu ; lsmod amdgpu B: sed -i ''/^HSA_OVERRIDE_GFX_VERSION=/d''
     /etc/environment.d/rocm.conf ; rocminfo'
   files_changed:
   - /etc/modprobe.d/hardening.conf
@@ -105,13 +105,13 @@ solution:
   - update-initramfs -u
   - modprobe amdgpu
   - lsmod amdgpu
-  - sed -i 's|^HSA_OVERRIDE_GFX_VERSION=10\.3\.0$|HSA_OVERRIDE_GFX_VERSION=9.4.2|' /etc/environment.d/rocm.conf
+  - sed -i '/^HSA_OVERRIDE_GFX_VERSION=/d' /etc/environment.d/rocm.conf
   - rocminfo
   reference_docs: ''
 solution_explanation: |-
   Ticket A (amdgpu driver blacklisted): For 'gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm)': work on the `install amdgpu` entry in /etc/modprobe.d/hardening.conf; `modprobe amdgpu ...`. Confirm with `lsmod amdgpu`. Commands, in order: sed -i 's|^install\ amdgpu\ /bin/false$|install amdgpu /sbin/modprobe --ignore-install amdgpu|' /etc/modprobe.d/hardening.conf ; update-initramfs -u ; modprobe amdgpu ; lsmod amdgpu
 
-  Ticket B (Stale HSA override crashes kernels): For 'gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm)': work on the `HSA_OVERRIDE_GFX_VERSION` entry in /etc/environment.d/rocm.conf. Confirm with `rocminfo`. Commands, in order: sed -i 's|^HSA_OVERRIDE_GFX_VERSION=10\.3\.0$|HSA_OVERRIDE_GFX_VERSION=9.4.2|' /etc/environment.d/rocm.conf ; rocminfo
+  Ticket B (Stale HSA override crashes kernels): For 'gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm)': work on the `HSA_OVERRIDE_GFX_VERSION` entry in /etc/environment.d/rocm.conf. Confirm with `rocminfo`. Commands, in order: sed -i '/^HSA_OVERRIDE_GFX_VERSION=/d' /etc/environment.d/rocm.conf ; rocminfo
 tasks:
 - id: task_1
   title: 'Resolved on the running system: amdgpu driver blacklisted'

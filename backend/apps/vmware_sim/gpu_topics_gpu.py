@@ -1,6 +1,8 @@
 """GPU node topic faults: driver, CUDA, MIG, DCGM, container toolkit, power, thermal, scheduling, monitoring, nvidia-smi."""
 import re
 
+from .gpu_fleet import device
+from .gpu_topics import FAULTS
 from .gpu_topics_dsl import act, bios, conf, fault, grub, idrac, mod, nvsmi, svc, sysctl, tool
 
 
@@ -187,17 +189,20 @@ rma("gpu-ecc-pages-retired", "nvidia-smi dcgm", "GPU close to its retired page l
     ("kubectl drain gpu-node-07 --ignore-daemonsets", r"drain gpu-node-07.*", "60 (near limit), node drained", ["60 (near limit), node in service"]),
     ("dcops-ticket replace-gpu 1", r"replace-gpu 1", "0, node drained", ["60 (near limit), node drained"]),
     ("kubectl uncordon gpu-node-07", r"uncordon gpu-node-07", "0, node in service", ["0, node drained"]),
+    sku="v100-pcie-32",
     extra=[("nvidia-smi", r"-q -i 1 -d PAGE_RETIREMENT", "Runbook: drain, dcops-ticket replace-gpu 1, uncordon")])
 rma("gpu-h200-hbm3e-row-remap-pending", "nvidia-smi", "Row remap pending until a GPU reset", "GPU 2 shows a pending row remap; it takes effect only after a GPU reset with the clients stopped.",
     "nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.pending --format=csv", "GPU 2 remap pending", "Yes, clients running", "No",
     ("systemctl stop inference-worker", r"stop inference-worker", "Yes, clients stopped", ["Yes, clients running"]),
     ("nvidia-smi --gpu-reset -i 2", r"(--gpu-reset -i 2|-r -i 2|-i 2 (-r|--gpu-reset))", "No", ["Yes, clients stopped"]),
+    sku="h200-141",
     extra=[("nvidia-smi", r"--query-remapped-rows=.*", "Stop the client service (inference-worker) before resetting GPU 2.")])
 rma("gpu-h100-hbm3-ecc-uncorrectable", "nvidia-smi dcgm", "Uncorrectable HBM3 ECC errors", "Jobs on GPU 5 die with XID 48. Run the reset, confirm, and RMA if errors persist.",
     "nvidia-smi -q -i 5 -d ECC", "GPU 5 volatile DBE", "14, clients running", "0 (replacement GPU)",
     ("kubectl drain gpu-node-07 --ignore-daemonsets", r"drain gpu-node-07.*", "14, node drained", ["14, clients running"]),
     ("nvidia-smi --gpu-reset -i 5", r"(--gpu-reset -i 5|-r -i 5)", "3 after reset (persisting)", ["14, node drained"]),
     ("dcops-ticket replace-gpu 5", r"replace-gpu 5", "0 (replacement GPU)", ["3 after reset (persisting)"]),
+    sku="h100-80",
     extra=[("nvidia-smi", r"-q -i 5 -d ECC", "Runbook: drain, reset GPU 5, re-read; if errors persist, dcops-ticket replace-gpu 5")])
 rma("gpu-xid-48-dbe-ecc", "nvidia-smi", "XID 48 double-bit ECC error", "dmesg shows Xid 48 on GPU 6. Capture the evidence, drain and reset.",
     "nvidia-smi -q -i 6 -d ECC", "GPU 6 state", "Xid 48, in service", "reset, errors cleared, in service",
@@ -217,11 +222,26 @@ rma("gpu-h100-fallen-off-bus-pcie", "nvidia-smi", "H100 fell off the PCIe bus", 
     ("kubectl drain gpu-node-07 --ignore-daemonsets", r"drain gpu-node-07.*", "off the bus, node drained", ["off the bus, node in service"]),
     ("ipmitool chassis power cycle", r"chassis power cycle", "present Gen5 x16, node drained", ["off the bus, node drained"]),
     ("kubectl uncordon gpu-node-07", r"uncordon gpu-node-07", "present Gen5 x16, node in service", ["present Gen5 x16, node drained"]),
+    sku="h100-80",
     extra=[("nvidia-smi", r"-q -i 4 -d PCIE", "Runbook: drain, ipmitool chassis power cycle (a warm reboot keeps the card lost), uncordon")])
 rma("gpu-nvlink-lane-down-h100", "nvidia-smi", "H100 NVLink lane down", "nvidia-smi nvlink reports link 7 of GPU 2 inactive; the fabric recovers with a GPU reset after clients stop.",
     "nvidia-smi nvlink --status -i 2 -l 7", "GPU 2 link 7", "<inactive>, clients running", "26.562 GB/s",
     ("systemctl stop inference-worker", r"stop inference-worker", "<inactive>, clients stopped", ["<inactive>, clients running"]),
     ("nvidia-smi --gpu-reset -i 2", r"(--gpu-reset -i 2|-r -i 2)", "26.562 GB/s", ["<inactive>, clients stopped"]),
+    sku="h100-80",
     extra=[("nvidia-smi", r"nvlink --status -i 2 -l 7", "Stop the client service (inference-worker), then reset GPU 2.")])
 
 smi("gpu-power-cap-too-low-throttle", "power nvidia-smi", "Power cap set too low throttles the GPUs", "Training steps take 2.3 times longer: every GPU reports SW power cap active at 150 W.", "POWER_LIMIT", "150", "400", "-pl")
+
+
+# ── the part each fault needs ───────────────────────────────────────────────
+def _lane_down(S, value):
+    device.set_link_down(S["gpus"][2], 7 if "inactive" in value else None)
+
+
+FAULTS["gpu-nvlink-lane-down-h100"].knobs[0].effect = _lane_down
+# These quote A100 facts (400 W default, sm_80, the A100 vBIOS image, A100 MIG profile names).
+for _key, _fault in FAULTS.items():
+    if _key in ("gpu-vbios-mismatch", "gpu-power-cap-cluster", "gpu-power-cap-too-low-throttle", "gpu-cuda-arch-mismatch") or (
+            _fault.topic.startswith("mig") and not _fault.sku):
+        _fault.sku = "a100-80"
