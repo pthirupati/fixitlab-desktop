@@ -975,13 +975,16 @@ def _app_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict
 
 def _program_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict | None:
     """The two kinds of container that do more than their image contract: a simulated AI workload, and a Python
-    application the learner built, which is started for real in the coding sandbox."""
+    application the learner built, which is started for real in the coding sandbox. A pod that sets its own command runs
+    that instead, so neither applies."""
+    if c.get("command"):
+        return None
     if defn.get("workload"):
         from . import k8s_aiwork
         result = k8s_aiwork.outcome(state, pod, c, defn, env)
         pod["_worklog"] = result["log"]
         return result["fail"]
-    if c.get("command") or c.get("args"):
+    if c.get("args"):
         return None
     from . import k8s_apprun
     content = k8s_apprun.content_of(state, pod, defn)
