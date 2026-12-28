@@ -3,6 +3,7 @@ import re
 
 from django.test import SimpleTestCase
 
+from apps.labs.provisioner.simulation import linux_world
 from apps.labs.provisioner.simulation.block_view import nodes, split_partition
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.labs.provisioner.simulation.server_identity import _scenarios_root
@@ -49,6 +50,7 @@ class NamedDeviceSweepTests(SimpleTestCase):
 class NewPartitionTests(SimpleTestCase):
     def setUp(self):
         self.shell = RHELShell(scenario_slug="linux-disk-create-filesystem")
+        linux_world.install(self.shell)  # as the lab engine does: mkfs and mount belong to the Linux world
 
     def test_lsblk_and_fdisk_show_the_new_partition_and_its_disk(self):
         table = nodes(self.shell.state)

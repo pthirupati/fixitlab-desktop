@@ -88,7 +88,7 @@ def scenario(spec: dict, number: int) -> dict:
             "Pass Check Solution: hidden tests cover cases you have not seen",
         ],
         "initial_state": spec["symptom"],
-        "hints": [{"order": i + 1, "cost": cost, "content": f"{HINT_LABELS[i]} — {text}"}
+        "hints": [{"order": i + 1, "cost": cost, "content": f"{HINT_LABELS[i]} — {text}" + (f" The file to change is {module}." if i == 0 else "")}
                   for i, (cost, text) in enumerate(spec["hints"])],
         "coding_spec": {
             "language": "python",

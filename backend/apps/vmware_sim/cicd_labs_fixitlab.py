@@ -175,6 +175,9 @@ def _gate_t1(p: P):
 
 
 def _gate_t2(p: P):
+    ok, why = _gate_t1(p)
+    if not ok:
+        return ok, why  # a green evals job says nothing while its failure cannot fail it
     run = p.latest(RELEASE)
     if not p.current(run):
         return False, "No release run has used the current commit of main yet"
@@ -184,6 +187,11 @@ def _gate_t2(p: P):
     if not p.run_ok(run):
         return False, "The release run on the current commit is not green"
     return True, ""
+
+
+def _gate_t3(p: P):
+    ok, why = _gate_t2(p)
+    return _live_from_head(p) if ok else (ok, why)
 
 
 def _gate_keep(p: P):
@@ -210,7 +218,7 @@ LABS.register(
         ("evals-green", "The evals pass on the current commit of main and the release run is green",
          "Open the failed eval in the run log and find the setting it checks under config/.", pred(_gate_t2)),
         ("production", "supportbot runs the image built from the current commit and is Healthy",
-         "Check the Cluster tab after the run.", pred(_live_from_head)),
+         "Check the Cluster tab after the run.", pred(_gate_t3)),
     ],
     constraints=[pred(_gate_keep), pred(_pipeline_kept)],
     limitations=["The evals are two modelled jest files that read the retrieval settings; no language model runs in this pipeline."],
