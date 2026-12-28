@@ -21,6 +21,8 @@ from typing import Any
 
 from django.core.cache import cache
 
+from . import sim_store
+
 logger = logging.getLogger(__name__)
 
 IDENTITY_TTL = 86400
@@ -34,10 +36,6 @@ def _identity_key(session_id: str, server_id: str) -> str:
 
 def _index_key(session_id: str) -> str:
     return f"server_identity_index:{session_id}"
-
-
-def _events_key(session_id: str) -> str:
-    return f"server_identity_events:{session_id}"
 
 
 def _now_iso() -> str:
@@ -331,17 +329,19 @@ def publish_event(
         # has SOME trace_id even when the caller has nothing to correlate.
         "trace_id": trace_id or payload.get("trace_id") or uuid.uuid4().hex[:16],
     }
-    raw = cache.get(_events_key(sid))
-    events = json.loads(raw) if isinstance(raw, str) else (raw or [])
-    events.insert(0, event)
-    events = events[:EVENTS_MAX]
-    cache.set(_events_key(sid), json.dumps(events, default=str), EVENTS_TTL)
+    with sim_store.lock(sid):
+        events = _events(sid)
+        events.insert(0, event)
+        sim_store.save(sid, "events", events[:EVENTS_MAX])
     return event
 
 
+def _events(session_id: str) -> list[dict]:
+    return sim_store.load(str(session_id), "events") or []
+
+
 def consume_events(session_id: str, after_id: str | None = None) -> list[dict]:
-    raw = cache.get(_events_key(str(session_id)))
-    events = json.loads(raw) if isinstance(raw, str) else (raw or [])
+    events = _events(session_id)
     if not after_id:
         return list(events)
     out = []
@@ -355,9 +355,7 @@ def consume_events(session_id: str, after_id: str | None = None) -> list[dict]:
 def events_for_trace(session_id: str, trace_id: str) -> list[dict]:
     """Every LabServer event recorded under a given trace_id, oldest first —
     reconstructs the full cross-engine story for one logical learner action."""
-    raw = cache.get(_events_key(str(session_id)))
-    events = json.loads(raw) if isinstance(raw, str) else (raw or [])
-    matched = [ev for ev in events if ev.get("trace_id") == trace_id]
+    matched = [ev for ev in _events(session_id) if ev.get("trace_id") == trace_id]
     return list(reversed(matched))
 
 
@@ -366,7 +364,7 @@ def drop_session(session_id: str) -> None:
     for server_id in list(cache.get(_index_key(sid)) or []):
         cache.delete(_identity_key(sid, server_id))
     cache.delete(_index_key(sid))
-    cache.delete(_events_key(sid))
+    sim_store.delete(sid, "events")
 
 
 def set_gpu(
@@ -1248,8 +1246,9 @@ def _apply_manifest_to_session_shell(session_id: str, manifest: dict) -> None:
         logger.debug("apply_image_manifest failed for session %s", session_id, exc_info=True)
 
 
-def sync_k8s_nodes(session_id: str, nodes: list[dict] | None) -> None:
-    """Mirror Kubernetes cluster nodes into this session's LabServer registry."""
+def sync_k8s_nodes(session_id: str, nodes: list[dict] | None, *, keep_powered: bool = False) -> None:
+    """Mirror Kubernetes cluster nodes into this session's LabServer registry. A node that has not changed is left
+    alone, so polling a console does not flood the event feed."""
     for node in nodes or []:
         if not isinstance(node, dict):
             continue
@@ -1259,8 +1258,8 @@ def sync_k8s_nodes(session_id: str, nodes: list[dict] | None) -> None:
         status = (node.get("status") or "Unknown").lower()
         roles = node.get("roles") or []
         role = "control-plane" if any("control" in str(r) or r == "master" for r in roles) else "worker"
-        power = "on" if status == "ready" else "off"
-        upsert_server(
+        power = "on" if keep_powered or status == "ready" else "off"
+        _upsert_if_changed(
             session_id,
             {
                 "id": f"k8s-{name}",
@@ -1280,6 +1279,16 @@ def sync_k8s_nodes(session_id: str, nodes: list[dict] | None) -> None:
             },
             source="kubernetes",
         )
+
+
+def _upsert_if_changed(session_id: str, patch: dict, *, source: str) -> None:
+    current = get_server(str(session_id), patch["id"])
+    if current:
+        tags = current.get("tags") or {}
+        same = all(current.get(k) == v for k, v in patch.items() if k not in ("id", "tags"))
+        if same and all(tags.get(k) == v for k, v in patch["tags"].items()):
+            return
+    upsert_server(session_id, patch, source=source)
 
 
 # Persona defaults for scenario-scoped LabServer seeding (terminal = this host).
@@ -1496,3 +1505,6 @@ def seed_scenario_lab_servers(
             "sensors": {"inlet_c": 22.0},
         }
     return upsert_server(sid, patch, source=defaults.get("source", "lab"))
+
+
+sim_store.register("events", prefix="server_identity_events", ttl=EVENTS_TTL, drop=drop_session)

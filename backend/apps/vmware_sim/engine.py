@@ -6,7 +6,6 @@ Replicates the full vSphere 6.x/7.x inventory, actions, and validation logic.
 from __future__ import annotations
 
 import copy
-import json
 import random
 import re
 import time
@@ -15,7 +14,8 @@ from typing import Any
 import logging
 
 import django
-from django.core.cache import cache
+
+from apps.labs.provisioner.simulation import sim_store
 
 from . import fabric, fabric_dell, vmware_labs, vmware_ops
 from .vsphere_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -24,12 +24,7 @@ logger = logging.getLogger(__name__)
 
 SESSION_TTL = 7200  # 2-hour TTL for VMware lab sessions
 
-# Sessions stored in Django cache (Redis in production) for multi-worker safety
-# Key: "vmware_session:{session_id}"  Value: JSON-serialized session dict
-
-
-def _session_key(session_id: str) -> str:
-    return f"vmware_session:{session_id}"
+# Sessions live in sim_store: a database row per lab, with the Django cache in front of it.
 
 
 def _fabric_for(slug: str | None):
@@ -102,14 +97,11 @@ def _bridge_k8s_node(entry: dict, vm: dict, kind: str) -> None:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "vmware")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "vmware", entry)
 
 
 def _now_iso() -> str:
@@ -971,6 +963,7 @@ def _consume_guest_power(session_id: str, state: dict) -> bool:
     return True
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -992,6 +985,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -1053,8 +1047,35 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "vmware")
+
+
+def _resources(entry: dict) -> list[dict]:
+    """Hosts, datastores and VMs for the shared resource index (see sim_store)."""
+    state = entry.get("state") or {}
+    out, hosts, stores = [], {}, {}
+    for host in state.get("hosts", []):
+        status = "down" if host.get("status") != "connected" else "maintenance" if host.get("maintenance") else "up"
+        row = sim_store.resource("vmware", "hypervisor", host.get("name") or host["id"], status)
+        hosts[host["id"]] = row["id"]
+        out.append(row)
+    for ds in state.get("datastores", []):
+        down = ds.get("accessible") is False or ds.get("status") in ("inaccessible", "offline")
+        row = sim_store.resource("vmware", "datastore", ds.get("name") or ds["id"], "down" if down else "up")
+        stores[ds["id"]] = row["id"]
+        out.append(row)
+    for vm in state.get("vms", []):
+        if not vm.get("name"):
+            continue
+        on = vm.get("power") == "poweredOn"
+        out.append(sim_store.resource(
+            "vmware", "vm", vm["name"], "up" if on else "down",
+            depends_on=[x for x in (hosts.get(vm.get("host_id")), stores.get(vm.get("datastore_id"))) if x],
+            attrs={"power": vm.get("power"), "ip": vm.get("ip") or ""},
+        ))
+    return out
 
 
 def _find_vm(state: dict, vm_id: str | None = None, vm_name: str | None = None) -> dict | None:
@@ -1084,6 +1105,7 @@ def _find_ds(state: dict, ds_id: str | None = None, ds_name: str | None = None) 
     return None
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Run one console action. A malformed request (wrong types, junk values) is refused with an error the learner can
     read instead of crashing the request: nothing is saved unless a handler completes, so a refused call leaves the
@@ -3540,6 +3562,7 @@ _KNOWN_RULES = frozenset({
 })
 
 
+@sim_store.locked
 def validate_vmware_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -3746,6 +3769,7 @@ def validate_vmware_lab(session_id: str, scenario_slug: str = "") -> tuple[bool,
     return True, f"{target} is poweredOn — validation passed"
 
 
+@sim_store.locked
 def vmware_lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = copy.deepcopy(entry["state"])
@@ -3753,6 +3777,7 @@ def vmware_lab_task_results(session_id: str, scenario_slug: str = "") -> list[di
     return vmware_labs.task_results(state, entry.get("scenario_slug") or scenario_slug)
 
 
+@sim_store.locked
 def validate_vmware_task(session_id: str, scenario_slug: str, task_id: str) -> tuple[bool, str]:
     results = vmware_lab_task_results(session_id, scenario_slug)
     if results is None:
@@ -3761,3 +3786,6 @@ def validate_vmware_task(session_id: str, scenario_slug: str, task_id: str) -> t
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("vmware", prefix="vmware_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)

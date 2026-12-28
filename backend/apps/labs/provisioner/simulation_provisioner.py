@@ -2068,3 +2068,13 @@ class SimulationProvisioner:
         except Exception:  # noqa: BLE001
             pass
         drop_sim_session(str(session.id))
+        try:
+            from .simulation import sim_store
+
+            # A solved lab's consoles stay readable until the cache expires; a stopped one is removed outright.
+            if session.status == "COMPLETED":
+                sim_store.forget(session.id)
+            else:
+                sim_store.drop_environment(session.id)
+        except Exception:  # noqa: BLE001
+            logger.exception("Simulator state cleanup failed for session %s", session.id)

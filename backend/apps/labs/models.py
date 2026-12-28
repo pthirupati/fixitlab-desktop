@@ -291,3 +291,21 @@ class Postmortem(models.Model):
     def __str__(self):
         return f"Postmortem {self.title or self.id}"
 
+
+
+class SimDocument(models.Model):
+    """One simulator engine's state in one environment (see provisioner/simulation/sim_store.py). ``env_id`` is a
+    lab session id, or the id of an environment the user keeps between labs."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="sim_documents")
+    env_id = models.UUIDField()
+    engine = models.CharField(max_length=40)
+    schema_version = models.PositiveIntegerField(default=1)
+    data = models.TextField()
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["env_id", "engine"], name="uniq_simdocument_env_engine")]
+
+    def __str__(self):
+        return f"{self.engine} state of {self.env_id}"

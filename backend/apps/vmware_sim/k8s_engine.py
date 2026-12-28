@@ -7,22 +7,24 @@ pending scheduling, ConfigMaps, Secrets, PVCs, RBAC, and more.
 from __future__ import annotations
 
 import copy
-import json
+import logging
 import random
 import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+
+from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_labs, k8s_world
 from .graded_labs import GRADED_REFUSAL
 from .k8s_v2_facades import apply_v2_action, ensure_v2
 
+logger = logging.getLogger(__name__)
+
 SESSION_TTL = 7200  # 2-hour TTL matching VMware sessions
 
-# Sessions stored in Django cache (Redis in production) for multi-worker safety
-# Key: "k8s_session:{session_id}"  Value: JSON-serialized session dict
+# Sessions live in sim_store: a database row per lab, with the Django cache in front of it.
 
 # Wall-clock durations (seconds) for graceful lifecycle transitions. Kept short
 # so a learner watches a drain / termination complete within one lab sitting.
@@ -32,19 +34,12 @@ POD_GRACE_SECONDS = 6        # default terminationGracePeriodSeconds feel
 NODE_DRAIN_SECONDS = 12      # cordoned -> draining -> drained window
 
 
-def _session_key(session_id: str) -> str:
-    return f"k8s_session:{session_id}"
-
-
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "kubernetes")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "kubernetes", entry)
 
 
 def _now() -> float:
@@ -694,6 +689,7 @@ def _apply_scenario_preset(state: dict, scenario_slug: str) -> None:
                               involved_object="worker", namespace="production"))
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -730,10 +726,13 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
             "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     if entry["state"].get("graded"):
-        return _graded_state_view(session_id, entry, scenario_slug)
+        view = _graded_state_view(session_id, entry, scenario_slug)
+        _mirror_graded_nodes(session_id, view["cluster"]["nodes"])
+        return view
     ensure_v2(entry["state"])
     # Advance graceful termination / node drain on read so the cluster reflects
     # wall-clock time even when no action has been taken since a drain started.
@@ -782,8 +781,61 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "kubernetes")
+
+
+def _resources(entry: dict) -> list[dict]:
+    """The cluster, its nodes, deployments and pods for the shared resource index (see sim_store)."""
+    state = entry.get("state") or {}
+    if state.get("graded"):
+        k8s_world.project(state)  # the object-model cluster keeps objects; these are its flat lists
+    cluster = sim_store.resource("kubernetes", "k8s_cluster", state.get("cluster_name") or "cluster", "up")
+    out = [cluster]
+    nodes = {}
+    for node in state.get("nodes", []):
+        row = sim_store.resource(
+            "kubernetes", "k8s_node", node["name"], "up" if node.get("status") == "Ready" else "down",
+            depends_on=[cluster["id"]],
+            attrs={"status": node.get("status"), "unschedulable": bool(node.get("unschedulable"))},
+        )
+        nodes[node["name"]] = row["id"]
+        out.append(row)
+    for dep in state.get("deployments", []):
+        wanted, ready = dep.get("replicas", 0), dep.get("readyReplicas", 0)
+        status = "up" if ready >= wanted else "degraded" if ready else "down"
+        out.append(sim_store.resource(
+            "kubernetes", "deployment", dep["name"], status, scope=dep.get("namespace") or "",
+            depends_on=[cluster["id"]], attrs={"replicas": wanted, "ready": ready},
+        ))
+    for pod in state.get("pods", []):
+        ready = all(c.get("state") == "running" for c in pod.get("containers", []))
+        phase = pod.get("phase")
+        status = "up" if phase == "Succeeded" or (phase == "Running" and ready) else "pending" if phase == "Pending" else "down"
+        out.append(sim_store.resource(
+            "kubernetes", "pod", pod["name"], status, scope=pod.get("namespace") or "",
+            depends_on=[nodes[pod["node"]]] if pod.get("node") in nodes else [cluster["id"]], attrs={"phase": phase},
+        ))
+    return out
+
+
+def _mirror_graded_nodes(session_id: str, nodes: list[dict]) -> None:
+    """Put a graded cluster's nodes in the session's server registry. Only beside an existing primary server, so a
+    node never becomes "the lab terminal's machine", and always powered on: NotReady is not a power state, and
+    powering a node off here would also cut `ssh` to the very node the learner has to repair."""
+    try:
+        from apps.labs.provisioner.simulation.server_identity import list_servers, sync_k8s_nodes
+
+        if not any((s.get("tags") or {}).get("role") == "primary" for s in list_servers(session_id)):
+            return
+        sync_k8s_nodes(session_id, [
+            {**n, "cpu_capacity": (n.get("capacity") or {}).get("cpu"),
+             "mem_capacity": (n.get("capacity") or {}).get("memory")}
+            for n in nodes
+        ], keep_powered=True)
+    except Exception:
+        logger.debug("graded node mirror skipped for session %s", session_id, exc_info=True)
 
 
 # ---------------------------------------------------------------------------
@@ -899,6 +951,7 @@ def _tick(state: dict, now: float | None = None) -> bool:
 # Action handler
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -1516,6 +1569,7 @@ def kubernetes_http_api(url_or_path: str, state: dict | None = None) -> tuple[in
 # Validation
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_k8s_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -1641,6 +1695,7 @@ def _line_for(action: str, p: dict) -> str | None:
     return None
 
 
+@sim_store.locked
 def run_command(session_id: str, line: str, scenario_slug: str = "", files: dict | None = None) -> dict:
     """The terminal entry point: run one command line against the lab cluster. Returns {ok, output, exit_code}.
 
@@ -1709,6 +1764,7 @@ def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> 
     return {"ok": False, "error": GRADED_REFUSAL + f" ({action} is a one-click training tool; use kubectl or the Manifest editor.)"}
 
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -1717,6 +1773,7 @@ def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | N
     return k8s_labs.LABS.task_results(state, state.get("lab_slug") or scenario_slug)
 
 
+@sim_store.locked
 def validate_k8s_task(session_id: str, scenario_slug: str, task_id: str) -> tuple[bool, str]:
     results = lab_task_results(session_id, scenario_slug)
     if results is None:
@@ -1725,3 +1782,6 @@ def validate_k8s_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
         if r["id"] == task_id:
             return bool(r["done"]), "Done." if r["done"] else (r["detail"] or "Not done yet.")
     return False, f"Unknown task {task_id}"
+
+
+sim_store.register("kubernetes", prefix="k8s_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)

@@ -8,35 +8,26 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import json
 import random
 import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .docker_v2_facades import apply_v2_action, ensure_v2
 
 SESSION_TTL = 7200  # 2-hour TTL matching VMware/K8s sessions
 
-# Sessions stored in Django cache (Redis in production) for multi-worker safety
-# Key: "docker_session:{session_id}"  Value: JSON-serialized session dict
-
-
-def _session_key(session_id: str) -> str:
-    return f"docker_session:{session_id}"
+# Sessions live in sim_store: a database row per lab, with the Django cache in front of it.
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "docker")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "docker", entry)
 
 
 def _now_iso() -> str:
@@ -573,6 +564,7 @@ def _apply_scenario_preset(state: dict, scenario_slug: str) -> None:
         })
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -589,6 +581,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -636,8 +629,34 @@ def _host_disk(state: dict) -> int:
     return dmn.host_usage_gb(state)["pct"]
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "docker")
+
+
+def _resources(entry: dict) -> list[dict]:
+    """Containers, networks and volumes for the shared resource index (see sim_store)."""
+    state = entry.get("state") or {}
+    out = []
+    for net in state.get("networks", []):
+        if net.get("name"):
+            out.append(sim_store.resource("docker", "network", net["name"], "up"))
+    for vol in state.get("volumes", []):
+        if vol.get("name"):
+            out.append(sim_store.resource("docker", "volume", vol["name"], "up"))
+    networks = {r["name"]: r["id"] for r in out if r["kind"] == "network"}
+    for c in state.get("containers", []):
+        name = c.get("shortName") or str(c.get("name") or "").lstrip("/")
+        if not name:
+            continue
+        running = c.get("state") == "running"
+        network = c.get("network") or c.get("networkMode")
+        out.append(sim_store.resource(
+            "docker", "container", name, "up" if running else "down",
+            depends_on=[networks[network]] if network in networks else [],
+            attrs={"state": c.get("state"), "image": c.get("image") or ""},
+        ))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -796,6 +815,7 @@ def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
 # Action handler
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -1597,6 +1617,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 # Validation
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_docker_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -1679,6 +1700,7 @@ def validate_docker_lab(session_id: str, scenario_slug: str = "") -> tuple[bool,
 # Per-task results (graded labs)
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     from .docker_labs import LABS
     if not LABS.has_lab(scenario_slug):
@@ -1687,6 +1709,7 @@ def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | N
     return LABS.task_results(entry["state"], scenario_slug)
 
 
+@sim_store.locked
 def validate_docker_task(session_id: str, scenario_slug: str, task_id: str) -> tuple[bool, str] | None:
     results = lab_task_results(session_id, scenario_slug)
     if results is None:
@@ -1695,3 +1718,6 @@ def validate_docker_task(session_id: str, scenario_slug: str, task_id: str) -> t
         if t["id"] == task_id:
             return (True, "Task complete") if t["done"] else (False, t["detail"] or "Not done yet")
     return False, f"Unknown task {task_id}"
+
+
+sim_store.register("docker", prefix="docker_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)

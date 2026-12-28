@@ -56,23 +56,17 @@ CATALOGUE = [
 SERVER_KINDS = ("hypervisor", "vm", "k8s_node")
 
 
-def _vmware_status(session_id: str) -> dict:
-    from apps.vmware_sim.engine import _load_session
+# Resource kinds that can be a company CI, matched by name.
+OVERLAY_KINDS = ("hypervisor", "datastore", "vm", "k8s_node")
 
-    state = (_load_session(session_id) or {}).get("state") or {}
+
+def _status(session_id: str) -> dict:
+    """{name: "up"|"down"} from the lab's resource index. Loads existing state only."""
+    from apps.labs.provisioner.simulation import sim_store
+
     return {
-        vm.get("name"): ("up" if vm.get("power") == "poweredOn" else "down")
-        for vm in state.get("vms", []) if vm.get("name")
-    }
-
-
-def _k8s_status(session_id: str) -> dict:
-    from apps.vmware_sim.k8s_engine import _load_session
-
-    state = (_load_session(session_id) or {}).get("state") or {}
-    return {
-        node.get("name"): ("up" if node.get("status") == "Ready" else "down")
-        for node in state.get("nodes", []) if node.get("name")
+        r["name"]: ("up" if r["status"] == "up" else "down")
+        for r in sim_store.resources(session_id) if r["kind"] in OVERLAY_KINDS
     }
 
 
@@ -89,7 +83,7 @@ def _lab_overlay(user) -> tuple[list, dict]:
         sid = str(session.id)
         title = session.scenario.title
         # Newest first, so the first lab that reports a CI wins.
-        for name, status in {**_vmware_status(sid), **_k8s_status(sid)}.items():
+        for name, status in _status(sid).items():
             seen.setdefault(name, (status, title))
         labs.append({
             "session_id": sid,
