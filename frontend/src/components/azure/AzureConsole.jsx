@@ -16,6 +16,7 @@ import { renderAzureV2Page } from './AzureV2Panels'
 import { renderAzureLabPage, GRADED_NAV } from './AzureLabPanels2'
 import CloudDeletePanel from '../sim/shared/CloudDeletePanel'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
+import CloudResourceDetail, { collectionOf } from '../sim/shared/CloudResourceDetail'
 import '../../styles/sim-products.css'
 import './azure.css'
 
@@ -172,6 +173,8 @@ export default function AzureConsole({
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteUpn, setInviteUpn] = useState('partner@fabrikam.com')
   const [tasksOpen, setTasksOpen] = useState(true)
+  const [detail, setDetail] = useState(null)
+  const [attachVm, setAttachVm] = useState('')
 
   const st = state?.state || EMPTY_OBJ
   const loggedIn = st?.session?.logged_in
@@ -272,8 +275,9 @@ export default function AzureConsole({
     backLabel: simTerminalOpen ? 'Hide terminal' : (onExit ? 'Close' : 'Terminal'),
   }
 
-  const breadcrumbs = [{ label: st?.subscription?.name || 'Subscription', onClick: () => setNav('overview') }]
-  if (nav !== 'overview') breadcrumbs.push({ label: sidebar.find((s) => s.key === nav)?.label || nav })
+  const breadcrumbs = [{ label: st?.subscription?.name || 'Subscription', onClick: () => goNav('overview') }]
+  if (nav !== 'overview') breadcrumbs.push({ label: sidebar.find((s) => s.key === nav)?.label || nav, onClick: detail ? () => setDetail(null) : undefined })
+  if (detail) breadcrumbs.push({ label: detail.name })
 
   if (loading) {
     return (
@@ -374,6 +378,17 @@ export default function AzureConsole({
     setRuleModalNsg(null)
   }
 
+  const openDetail = (collection, name) => setDetail({ collection, name })
+  const goNav = (key) => { setDetail(null); setNav(key) }
+  const nameLink = (collection) => (r) => (
+    <button type="button" className="text-sky-700 hover:underline font-semibold" onClick={(e) => { e.stopPropagation(); openDetail(collection, r.name) }}>
+      {r.name}
+    </button>
+  )
+  const inGroup = (group) => Object.entries(st)
+    .reduce((n, [key, rows]) => n + (key !== 'resource_groups' && Array.isArray(rows) ? rows.filter((r) => r?.resource_group === group).length : 0), 0)
+  const attachVmName = attachVm || vms[0]?.name || ''
+
   const renderOverview = () => (
     <div className="space-y-4">
       <div className="flex justify-between items-center flex-wrap gap-2">
@@ -385,8 +400,8 @@ export default function AzureConsole({
       <SimDataTable columns={[
         { key: 'name', label: 'Name', sortable: true },
         { key: 'location', label: 'Region', sortable: true },
-        { key: 'resources', label: 'Resources', render: () => vms.length + vnets.length + nsgs.length + disks.length + storageAccounts.length },
-      ]} searchKeys={['name', 'location', 'resources']} rows={resourceGroups} />
+        { key: 'resources', label: 'Resources', render: (r) => inGroup(r.name) },
+      ]} searchKeys={['name', 'location']} rows={resourceGroups} onRowClick={(r) => openDetail('resource_groups', r.name)} />
       <h2 className="text-lg font-semibold pt-2">Subscription glance</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
         <div className="az-tile"><Server size={16} /> <div><div className="az-tile-num">{vms.length}</div><div className="az-tile-label">VMs</div></div></div>
@@ -420,18 +435,22 @@ export default function AzureConsole({
                 Disassociate
               </button>
             ) : (
-              <button type="button" className="az-btn-sm" disabled={!vms.length} onClick={(e) => {
-                e.stopPropagation()
-                const vmName = vms[0]?.name
-                if (!vmName) return
-                run(() => azureApi.associatePublicIp(sessionId, r.name, vmName), `Associated to ${vmName}`)
-              }}>
-                Associate
-              </button>
+              <span className="inline-flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <select aria-label={`Virtual machine for ${r.name}`} className="border border-slate-300 rounded px-1 py-0.5 text-xs" defaultValue={vms[0]?.name || ''} id={`pip-vm-${r.name}`}>
+                  {vms.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+                </select>
+                <button type="button" className="az-btn-sm" disabled={!vms.length} onClick={() => {
+                  const vmName = document.getElementById(`pip-vm-${r.name}`)?.value
+                  if (!vmName) return
+                  run(() => azureApi.associatePublicIp(sessionId, r.name, vmName), `Associated to ${vmName}`)
+                }}>
+                  Associate
+                </button>
+              </span>
             )}
           </div>
         ) },
-      ]} searchKeys={['name', 'ip', 'sku', 'allocation', 'attached_to']} rows={publicIps} />
+      ]} searchKeys={['name', 'ip', 'sku', 'allocation', 'attached_to']} rows={publicIps} onRowClick={(r) => openDetail('public_ips', r.name)} />
     </div>
   )
 
@@ -480,7 +499,7 @@ export default function AzureConsole({
             </button>
           </div>
         ) },
-      ]} searchKeys={['name', 'power_state', 'size', 'private_ip', 'public_ip', 'resource_group']} rows={vms} onRowClick={(r) => { setVmDetail(r); setResizeTo(r.size) }} />
+      ]} searchKeys={['name', 'power_state', 'size', 'private_ip', 'public_ip', 'resource_group']} rows={vms} onRowClick={(r) => openDetail('vms', r.name)} />
     </div>
   )
 
@@ -510,14 +529,14 @@ export default function AzureConsole({
               <Plus size={11} /> Add subnet
             </button>
           ) },
-        ]} searchKeys={['name', 'address_space', 'subnets']} rows={vnets} />
+        ]} searchKeys={['name', 'address_space', 'subnets']} rows={vnets} onRowClick={(r) => openDetail('vnets', r.name)} />
       </div>
       <div>
         <h2 className="text-lg font-semibold mb-2">Network security groups</h2>
         {nsgs.map((nsg) => (
           <div key={nsg.name} className="az-panel mb-3">
             <div className="flex items-center justify-between mb-2">
-              <span className="font-semibold text-sm flex items-center gap-1.5"><Shield size={14} /> {nsg.name}</span>
+              <span className="font-semibold text-sm flex items-center gap-1.5"><Shield size={14} /> {nameLink('nsgs')(nsg)}</span>
               <button type="button" className="az-btn-sm" onClick={() => {
                 setRuleModalNsg(nsg.name); setRuleName('AllowRule'); setRulePort('22')
                 setRulePriority(200); setRuleAccess('Allow'); setRuleProtocol('TCP'); setRuleSource('*')
@@ -560,7 +579,7 @@ export default function AzureConsole({
         <div key={lb.name} className="az-panel">
           <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
             <div>
-              <div className="font-semibold text-sm flex items-center gap-1.5"><Layers size={14} /> {lb.name}</div>
+              <div className="font-semibold text-sm flex items-center gap-1.5"><Layers size={14} /> {nameLink('load_balancers')(lb)}</div>
               <div className="text-xs text-slate-500">Frontend {lb.frontend_ip} · SKU {lb.sku} · Backend {(lb.backend_pool || []).join(', ')}</div>
             </div>
             <button type="button" className="az-btn-sm" onClick={() => { setLbRuleModal(lb.name); setLbRuleName('https'); setLbFront(443); setLbBack(443) }}>
@@ -613,7 +632,7 @@ export default function AzureConsole({
               </button>
             ) : null}
             {r.state === 'Unattached' ? (
-              <button type="button" className="az-btn-sm" onClick={(e) => { e.stopPropagation(); setAttachTarget(r.name) }}>
+              <button type="button" className="az-btn-sm" onClick={(e) => { e.stopPropagation(); setAttachTarget(r.name); setAttachVm('') }}>
                 <Link2 size={11} /> Attach
               </button>
             ) : null}
@@ -625,12 +644,12 @@ export default function AzureConsole({
             </button>
           </div>
         ) },
-      ]} searchKeys={['name', 'size_gb', 'sku', 'state', 'attached_to']} rows={disks} />
+      ]} searchKeys={['name', 'size_gb', 'sku', 'state', 'attached_to']} rows={disks} onRowClick={(r) => openDetail('disks', r.name)} />
       {snapshots.length > 0 && (
         <>
           <h2 className="text-lg font-semibold pt-2">Snapshots</h2>
           <SimDataTable columns={[
-            { key: 'name', label: 'Name' },
+            { key: 'name', label: 'Name', render: nameLink('snapshots') },
             { key: 'source_disk', label: 'Source disk' },
             { key: 'size_gb', label: 'Size', render: (r) => `${r.size_gb} GiB` },
             { key: 'created', label: 'Created' },
@@ -652,7 +671,7 @@ export default function AzureConsole({
         <div key={sa.name} className="az-panel mb-3">
           <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
             <div>
-              <div className="font-semibold text-sm flex items-center gap-1.5"><Database size={14} /> {sa.name}</div>
+              <div className="font-semibold text-sm flex items-center gap-1.5"><Database size={14} /> {nameLink('storage_accounts')(sa)}</div>
               <div className="text-xs text-slate-500">{sa.sku} · {sa.kind} · {sa.access_tier} · HTTPS only: {sa.https_only ? 'Yes' : 'No'}</div>
             </div>
             <button type="button" className="az-btn-sm" onClick={() => { setContainerModal(sa.name); setContainerName('logs') }}>
@@ -675,7 +694,7 @@ export default function AzureConsole({
       {keyVaults.map((kv) => (
         <div key={kv.name} className="az-panel">
           <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-            <div className="font-semibold text-sm flex items-center gap-1.5"><KeyRound size={14} /> {kv.name}</div>
+            <div className="font-semibold text-sm flex items-center gap-1.5"><KeyRound size={14} /> {nameLink('key_vaults')(kv)}</div>
             <div className="flex gap-2 flex-wrap">
               <button type="button" className="az-btn-sm" onClick={() => { setSecretModal(kv.name); setSecretName('new-secret') }}>
                 <Plus size={11} /> Set secret
@@ -737,6 +756,13 @@ export default function AzureConsole({
   )
 
   const renderContent = () => {
+    if (detail) {
+      return (
+        <CloudResourceDetail key={`${detail.collection}/${detail.name}`} provider="azure" collection={detail.collection} name={detail.name}
+          st={st} busy={busy} sizes={VM_SIZE_OPTIONS.map((o) => o.value)} onBack={() => setDetail(null)} onOpen={openDetail}
+          onAction={(action, payload) => run(() => azureApi.action(sessionId, action, payload), 'Done')} />
+      )
+    }
     if (graded) {
       const labPage = renderAzureLabPage({ nav, st, sessionId, run, busy })
       if (labPage) return labPage
@@ -749,6 +775,7 @@ export default function AzureConsole({
       createCaOpen, setCreateCaOpen, caName, setCaName,
       createAksOpen, setCreateAksOpen, aksName, setAksName,
       inviteOpen, setInviteOpen, inviteUpn, setInviteUpn,
+      nameLink,
     })
     if (v2) return v2
     if (nav === 'vms') return renderVms()
@@ -770,7 +797,11 @@ export default function AzureConsole({
           services={searchServices}
           resources={searchResources}
           placeholder="Search resources, services… (/)"
-          onSelect={(hit) => { if (hit.navKey) setNav(hit.navKey) }}
+          onSelect={(hit) => {
+            if (hit.navKey) goNav(hit.navKey)
+            const collection = hit.meta && collectionOf('azure', st, hit.meta)
+            if (collection) openDetail(collection, hit.meta.name || hit.meta.id)
+          }}
         />
         <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={() => setCloudShellOpen((o) => !o)}>
           <Terminal size={13} /> {cloudShellOpen ? 'Hide Cloud Shell' : 'Cloud Shell'}
@@ -795,11 +826,11 @@ export default function AzureConsole({
       </div>
 
       <div className="flex flex-1 min-h-0">
-        <SimSidebar sections={sidebar} activeKey={nav} onSelect={setNav} accent={ACCENT}
+        <SimSidebar sections={sidebar} activeKey={nav} onSelect={goNav} accent={ACCENT}
           className="!w-[220px] !bg-[#04223f] az-sidebar" />
         <main className="flex-1 overflow-auto p-5 bg-[#f5f7fa]" style={{ paddingBottom: cloudShellOpen ? 12 : undefined }}>{renderContent()}
-          <CloudDeletePanel provider="azure" nav={nav} st={st} busy={busy}
-            onDelete={(payload) => run(() => azureApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />
+          {!detail && <CloudDeletePanel provider="azure" nav={nav} st={st} busy={busy}
+            onDelete={(payload) => run(() => azureApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />}
         </main>
         {st.lab && tasksOpen && (
           <SimLabTasksPanel lab={st.lab} title={goal.title} testPrefix="az" accent="#0078d4" border="#d8dde3" ink="#04223f"
@@ -815,11 +846,13 @@ export default function AzureConsole({
           provider="azure"
           accent={ACCENT}
           onClose={() => setCloudShellOpen(false)}
-          onRawLine={graded ? async (line) => {
-            const res = await azureApi.azCli(sessionId, line)
+          onRawLine={async (line) => {
+            const res = graded
+              ? await azureApi.azCli(sessionId, line)
+              : await azureApi.action(sessionId, 'cloud_shell', { command: line })
             await refresh()
             return res
-          } : undefined}
+          }}
           onCommand={async (action, payload) => {
             const res = await azureApi.action(sessionId, action, payload)
             await run(() => Promise.resolve(res), res?.message || 'Cloud Shell command')
@@ -880,12 +913,16 @@ export default function AzureConsole({
       <SimModal shellClass="az-shell" open={!!attachTarget} onClose={() => setAttachTarget(null)} title={`Attach disk — ${attachTarget || ''}`}
         footer={<>
           <button type="button" className="text-sm px-3" onClick={() => setAttachTarget(null)}>Cancel</button>
-          <button type="button" className="az-btn-primary" disabled={busy || !vms.length} onClick={() => {
-            run(() => azureApi.attachDisk(sessionId, vms[0].name, attachTarget), 'Disk attached')
+          <button type="button" className="az-btn-primary" disabled={busy || !attachVmName} onClick={() => {
+            run(() => azureApi.attachDisk(sessionId, attachVmName, attachTarget), 'Disk attached')
             setAttachTarget(null)
-          }}>Attach to {vms[0]?.name || 'VM'}</button>
+          }}>Attach to {attachVmName || 'VM'}</button>
         </>}>
-        <p className="text-sm text-slate-300">Attach this managed disk to <span className="font-mono">{vms[0]?.name}</span>.</p>
+        <label className="block text-sm">Virtual machine
+          <select className="w-full mt-1 border rounded px-2 py-1.5 text-slate-900" value={attachVmName} onChange={(e) => setAttachVm(e.target.value)}>
+            {vms.map((v) => <option key={v.name} value={v.name}>{v.name}</option>)}
+          </select>
+        </label>
       </SimModal>
 
       <SimModal shellClass="az-shell" open={createDiskModal} onClose={() => setCreateDiskModal(false)} title="Create managed disk"

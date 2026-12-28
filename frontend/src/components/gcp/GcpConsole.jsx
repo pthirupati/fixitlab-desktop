@@ -15,6 +15,7 @@ import CloudShellPanel from '../lab/CloudShellPanel'
 import { renderGcpV2Page } from './GcpV2Panels'
 import CloudDeletePanel from '../sim/shared/CloudDeletePanel'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
+import CloudResourceDetail, { collectionOf, rowName } from '../sim/shared/CloudResourceDetail'
 import {
   GCP_ROLES, FirewallRuleModal, SshModal, InstanceConfigModal, AttachDiskModal, ResizeDiskModal, BucketCard,
   RoutesSection, NatPage, ConnectivityPage, MonitoringPage, LoggingPage, HealthChecksSection,
@@ -108,6 +109,29 @@ function statusBadge(status) {
   return 'pending'
 }
 
+function AddSubnetForm({ networks, busy, onAdd }) {
+  const [network, setNetwork] = useState('')
+  const [name, setName] = useState('subnet-app')
+  const [range, setRange] = useState('10.128.32.0/20')
+  const net = network || networks[0]?.name || ''
+  return (
+    <form className="flex flex-wrap items-end gap-2 text-xs" onSubmit={(e) => { e.preventDefault(); if (net && name.trim() && range.trim()) onAdd(net, name.trim(), range.trim()) }}>
+      <label>Network
+        <select className="block border rounded px-1 py-1" value={net} onChange={(e) => setNetwork(e.target.value)}>
+          {networks.map((n) => <option key={n.name} value={n.name}>{n.name}</option>)}
+        </select>
+      </label>
+      <label>Subnet name
+        <input className="block border rounded px-1 py-1" value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
+      <label>IP range
+        <input className="block border rounded px-1 py-1 font-mono" value={range} onChange={(e) => setRange(e.target.value)} />
+      </label>
+      <button type="submit" className="gcp-btn-sm" disabled={busy || !net}><Plus size={11} /> Add subnet</button>
+    </form>
+  )
+}
+
 export default function GcpConsole({
   sessionId, scenario, onExit, onStop, onHints, onCheck, onExtend,
   hintsLabel, checkDisabled, extendDisabled, embedded = false,
@@ -127,6 +151,7 @@ export default function GcpConsole({
   const [configTarget, setConfigTarget] = useState(null)
   const [resizeDiskTarget, setResizeDiskTarget] = useState(null)
   const [tasksOpen, setTasksOpen] = useState(true)
+  const [detail, setDetail] = useState(null)
   const [attachTarget, setAttachTarget] = useState(null)
   const [createDiskModal, setCreateDiskModal] = useState(false)
   const [newDiskName, setNewDiskName] = useState('disk-new')
@@ -242,8 +267,9 @@ export default function GcpConsole({
     backLabel: simTerminalOpen ? 'Hide terminal' : (onExit ? 'Close' : 'Terminal'),
   }
 
-  const breadcrumbs = [{ label: st?.project?.name || 'Project', onClick: () => setNav('overview') }]
-  if (nav !== 'overview') breadcrumbs.push({ label: SIDEBAR.find((s) => s.key === nav)?.label || nav })
+  const breadcrumbs = [{ label: st?.project?.name || 'Project', onClick: () => goNav('overview') }]
+  if (nav !== 'overview') breadcrumbs.push({ label: SIDEBAR.find((s) => s.key === nav)?.label || nav, onClick: detail ? () => setDetail(null) : undefined })
+  if (detail) breadcrumbs.push({ label: detail.name })
 
   if (loading) {
     return (
@@ -338,6 +364,14 @@ export default function GcpConsole({
     run(() => fn(sessionId, inst.name), `${op[0].toUpperCase()}${op.slice(1)} requested`)
   }
 
+  const openDetail = (collection, name) => setDetail({ collection, name })
+  const goNav = (key) => { setDetail(null); setNav(key) }
+  const nameLink = (collection) => (r) => (
+    <button type="button" className="text-sky-700 hover:underline font-semibold" onClick={(e) => { e.stopPropagation(); openDetail(collection, rowName(r)) }}>
+      {rowName(r)}
+    </button>
+  )
+
   const renderOverview = () => (
     <div className="space-y-4">
       <h2 className="text-lg font-semibold">Project</h2>
@@ -413,7 +447,7 @@ export default function GcpConsole({
             </button>
           </div>
         ) },
-      ]} searchKeys={['name', 'status', 'machine_type', 'internal_ip', 'zone']} rows={instances} onRowClick={(r) => { setInstanceDetail(r); setResizeTo(r.machine_type); setEditTags((r.tags || []).join(' ')) }} />
+      ]} searchKeys={['name', 'status', 'machine_type', 'internal_ip', 'zone']} rows={instances} onRowClick={(r) => openDetail('instances', r.name)} />
     </div>
   )
 
@@ -432,7 +466,7 @@ export default function GcpConsole({
           { key: 'name', label: 'Name', sortable: true },
           { key: 'mode', label: 'Subnet mode', sortable: true },
           { key: 'subnets', label: 'Subnets', render: (r) => (r.subnets || []).map((s) => `${s.name} (${s.range})`).join(', ') },
-        ]} searchKeys={['name', 'mode', 'subnets']} rows={networks} />
+        ]} searchKeys={['name', 'mode', 'subnets']} rows={networks} onRowClick={(r) => openDetail('networks', r.name)} />
       </div>
       <div className="overflow-x-auto">
         <div className="flex items-center justify-between mb-2">
@@ -443,7 +477,7 @@ export default function GcpConsole({
         </div>
         <SimDataTable columns={[
           { key: 'priority', label: 'Priority', sortable: true },
-          { key: 'name', label: 'Name', sortable: true },
+          { key: 'name', label: 'Name', sortable: true, render: nameLink('firewall_rules') },
           ...(networks.length > 1 ? [{ key: 'network', label: 'Network', sortable: true }] : []),
           { key: 'direction', label: 'Direction', sortable: true },
           { key: 'protocols', label: 'Protocols', sortable: true },
@@ -507,12 +541,12 @@ export default function GcpConsole({
             </button>
           </div>
         ) },
-      ]} searchKeys={['name', 'size_gb', 'type', 'attached_to']} rows={disks} />
+      ]} searchKeys={['name', 'size_gb', 'type', 'attached_to']} rows={disks} onRowClick={(r) => openDetail('disks', r.name)} />
       {snapshots.length > 0 && (
         <>
           <h2 className="text-lg font-semibold pt-2">Snapshots</h2>
           <SimDataTable columns={[
-            { key: 'name', label: 'Name' },
+            { key: 'name', label: 'Name', render: nameLink('snapshots') },
             { key: 'source_disk', label: 'Source disk' },
             { key: 'size_gb', label: 'Size', render: (r) => `${r.size_gb} GB` },
             { key: 'status', label: 'Status' },
@@ -531,7 +565,12 @@ export default function GcpConsole({
           <Plus size={14} /> Create bucket
         </button>
       </div>
-      {buckets.map((b) => <BucketCard key={b.name} b={b} sessionId={sessionId} busy={busy} run={run} />)}
+      {buckets.map((b) => (
+        <div key={b.name}>
+          <button type="button" className="text-xs text-sky-700 hover:underline" onClick={() => openDetail('buckets', b.name)}>Details for {b.name}</button>
+          <BucketCard b={b} sessionId={sessionId} busy={busy} run={run} />
+        </div>
+      ))}
     </div>
   )
 
@@ -567,6 +606,13 @@ export default function GcpConsole({
   )
 
   const renderContent = () => {
+    if (detail) {
+      return (
+        <CloudResourceDetail key={`${detail.collection}/${detail.name}`} provider="gcp" collection={detail.collection} name={detail.name}
+          st={st} busy={busy} sizes={MACHINE_TYPE_OPTIONS.map((o) => o.value)} onBack={() => setDetail(null)} onOpen={openDetail}
+          onAction={(action, payload) => run(() => gcpApi.action(sessionId, action, payload), 'Done')} />
+      )
+    }
     const v2 = renderGcpV2Page({
       nav, st, sessionId, busy, run,
       createRunOpen, setCreateRunOpen, runName, setRunName,
@@ -575,6 +621,7 @@ export default function GcpConsole({
       createFnOpen, setCreateFnOpen, fnName, setFnName,
       createSqlOpen, setCreateSqlOpen, sqlName, setSqlName,
       createSecOpen, setCreateSecOpen, secName, setSecName,
+      nameLink,
     })
     const ops = { busy, run, st, sessionId }
     if (nav === 'lb' && v2) return <>{v2}<HealthChecksSection st={st} sessionId={sessionId} busy={busy} run={run} /></>
@@ -602,18 +649,14 @@ export default function GcpConsole({
             </button>
           </div>
           <SimDataTable columns={[
-            { key: 'name', label: 'Name' },
+            { key: 'name', label: 'Name', render: nameLink('forwarding_rules') },
             { key: 'ip', label: 'IP' },
             { key: 'port', label: 'Port' },
             { key: 'target', label: 'Target' },
           ]} searchKeys={['name', 'ip', 'port', 'target']} rows={forwardingRules} />
         </div>
-        <button type="button" className="gcp-btn-sm" onClick={() => {
-          const net = networks[0]?.name || 'vpc-prod'
-          run(() => gcpApi.createSubnet(sessionId, net, `subnet-${Date.now().toString(36).slice(-4)}`, '10.128.32.0/20'), 'Subnet created')
-        }}>
-          <Plus size={11} /> Add subnet to {networks[0]?.name || 'VPC'}
-        </button>
+        <AddSubnetForm networks={networks} busy={busy}
+          onAdd={(net, name, range) => run(() => gcpApi.createSubnet(sessionId, net, name, range), 'Subnet created')} />
       </div>
     )
     if (nav === 'disks') return renderDisks()
@@ -631,7 +674,11 @@ export default function GcpConsole({
           services={searchServices}
           resources={searchResources}
           placeholder="Search resources, services… (/)"
-          onSelect={(hit) => { if (hit.navKey) setNav(hit.navKey) }}
+          onSelect={(hit) => {
+            if (hit.navKey) goNav(hit.navKey)
+            const collection = hit.meta && collectionOf('gcp', st, hit.meta)
+            if (collection) openDetail(collection, rowName(hit.meta))
+          }}
         />
         <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={() => setCloudShellOpen((o) => !o)}>
           <Terminal size={13} /> {cloudShellOpen ? 'Hide Cloud Shell' : 'Cloud Shell'}
@@ -656,11 +703,11 @@ export default function GcpConsole({
       </div>
 
       <div className="flex flex-1 min-h-0">
-        <SimSidebar sections={SIDEBAR} activeKey={nav} onSelect={setNav} accent={ACCENT}
+        <SimSidebar sections={SIDEBAR} activeKey={nav} onSelect={goNav} accent={ACCENT}
           className="!w-[220px] !bg-[#0b1b33] gcp-sidebar" />
         <section aria-label="Console content" className="flex-1 overflow-auto p-5 pb-20 bg-[#f8f9fa]">{renderContent()}
-          <CloudDeletePanel provider="gcp" nav={nav} st={st} busy={busy}
-            onDelete={(payload) => run(() => gcpApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />
+          {!detail && <CloudDeletePanel provider="gcp" nav={nav} st={st} busy={busy}
+            onDelete={(payload) => run(() => gcpApi.action(sessionId, 'delete_resource', payload), 'Deleted')} />}
         </section>
         {st.lab && tasksOpen && (
           <SimLabTasksPanel lab={st.lab} title={goal.title} onCollapse={() => setTasksOpen(false)} testPrefix="gcp"
@@ -695,9 +742,10 @@ export default function GcpConsole({
             const name = instanceDetail.name
             run(async () => {
               if (resizeTo && resizeTo !== instanceDetail.machine_type) {
-                await gcpApi.setMachineType(sessionId, name, resizeTo)
+                const resized = await gcpApi.setMachineType(sessionId, name, resizeTo)
+                if (resized?.ok === false) return resized
               }
-              await gcpApi.setNetworkTags(sessionId, name, tags)
+              return gcpApi.setNetworkTags(sessionId, name, tags)
             }, 'Instance updated')
             setInstanceDetail(null)
           }}>Save</button>

@@ -21,7 +21,8 @@ def _drop(state: dict, key: str, row: dict) -> None:
 
 
 _AZURE = {"resource_group": "resource_groups", "vnet": "vnets", "nsg": "nsgs", "storage_account": "storage_accounts",
-          "public_ip": "public_ips", "load_balancer": "load_balancers", "key_vault": "key_vaults", "snapshot": "snapshots"}
+          "public_ip": "public_ips", "load_balancer": "load_balancers", "key_vault": "key_vaults", "snapshot": "snapshots",
+          "disk": "disks"}
 
 
 def azure(state: dict, payload: dict) -> dict:
@@ -48,6 +49,8 @@ def azure(state: dict, payload: dict) -> dict:
         for coll, rows in list(state.items()):
             if isinstance(rows, list):
                 state[coll] = [r for r in rows if not (isinstance(r, dict) and r.get("resource_group") == name)]
+    elif kind == "disk" and (row.get("attached_to") or row.get("state") == "Attached"):
+        return _no(f"OperationNotAllowed: disk '{name}' is attached to {row.get('attached_to')}: detach it before deleting it")
     elif kind == "vnet" and any(v.get("vnet") == name for v in vms):
         return _no(f"InUseSubnetCannotBeDeleted: virtual network '{name}' is in use by a virtual machine")
     elif kind == "nsg":
