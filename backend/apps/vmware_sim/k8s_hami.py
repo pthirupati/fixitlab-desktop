@@ -107,9 +107,9 @@ CHARTS = {
 
 def register_images(state: dict) -> None:
     from . import k8s_world as W
-    W.add_image(state, MOCK_IMAGE, W.imgdef(0, entrypoint=["nvml-mock"], binaries=W.PUBLIC_BINARIES + ["nvidia-smi"],
+    W.add_image(state, MOCK_IMAGE, W.imgdef(0, entrypoint=["nvml-mock"], binaries=W.PUBLIC_BINARIES + ["nvml-mock", "nvidia-smi"],
                                             log_start=f"mock driver root written to {DRIVER_ROOT}"))
-    W.add_image(state, PLUGIN_IMAGE, W.imgdef(0, entrypoint=["hami"], log_start="HAMi starting"))
+    W.add_image(state, PLUGIN_IMAGE, W.imgdef(0, entrypoint=["hami"], binaries=W.PUBLIC_BINARIES + ["hami"], log_start="HAMi starting"))
 
 
 def uuid_of(node: str, index: int) -> str:
