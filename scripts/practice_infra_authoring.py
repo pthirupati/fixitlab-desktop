@@ -263,9 +263,21 @@ def build(lab: dict, parts: list, spec: dict | None) -> dict:
     if servers:
         out["lab_servers"] = list(servers.values())
     if spec is not None:
+        if any(f["path"].startswith("ticket_") for f in spec["files"]) and not any(f["path"] == "schema.sql" for f in spec["files"]):
+            out = _prose(out)
         out["coding_mode"] = True
         out["coding_spec"] = spec
     return out
+
+
+def _prose(value):
+    if isinstance(value, str):
+        return lib.ticket_prose(value)
+    if isinstance(value, list):
+        return [_prose(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _prose(v) for k, v in value.items()}
+    return value
 
 
 def bm_part(key: str, template: dict) -> dict:

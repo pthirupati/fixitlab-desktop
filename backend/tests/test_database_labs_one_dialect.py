@@ -1,4 +1,5 @@
 """A combined-ticket database lab holds MySQL tickets or PostgreSQL tickets, never both (scripts/practice_topic_authoring.py)."""
+import re
 import sys
 from pathlib import Path
 
@@ -25,3 +26,16 @@ class OneDatabasePerLab(SimpleTestCase):
         self.assertTrue(topic.mixes_databases(["database-pitr-restore-plan-from-catalogue", "pgx-connection-budget-pools"]))
         self.assertTrue(topic.mixes_databases(["topic:innodb-durability@2", "topic:wal-gap@3"]))
         self.assertFalse(topic.mixes_databases(["pg-promote-standby-replay-paused", "topic:vac-horizon@2"]))
+
+
+class CombinedLabsNameRealFiles(SimpleTestCase):
+    def test_no_combined_lab_points_at_a_schema_file_it_does_not_have(self):
+        scenarios = Path(settings.BASE_DIR).parent / "scenarios"
+        wrong = []
+        for path in scenarios.glob("*/*/scenario.yaml"):
+            text = path.read_text(encoding="utf-8")
+            if "schema.sql" not in text or "path: ticket_a_" not in text or "path: schema.sql" in text:
+                continue
+            if re.search(r"(?<![\w./])schema\.sql(?!\w)", text):
+                wrong.append(path.parent.name)
+        self.assertEqual(wrong, [])
