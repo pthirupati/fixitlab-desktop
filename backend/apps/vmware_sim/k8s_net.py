@@ -12,6 +12,7 @@ import re
 from typing import Any
 from urllib.parse import urlparse
 
+from . import k8s_gateway
 from . import k8s_model as M
 
 # --------------------------------------------------------------------------- RBAC
@@ -528,6 +529,12 @@ def ingress_route(state: dict, host: str, path: str) -> tuple[dict | None, dict 
                 rank = (len((p.get("path") or "/").rstrip("/")), 1 if pt == "Exact" else 0)
                 if best is None or rank > best[0]:
                     best = (rank, ing, p, rule)
+    if best is None:
+        for route, rule, p in k8s_gateway.routes(state):
+            if _host_matches(rule.get("host"), host) and _path_matches(p["pathType"], p["path"], path):
+                rank = (len(p["path"].rstrip("/")), 1 if p["pathType"] == "Exact" else 0)
+                if best is None or rank > best[0]:
+                    best = (rank, route, p, rule)
     if best is None:
         return None, None, None
     return best[1], best[2], best[3]

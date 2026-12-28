@@ -97,8 +97,10 @@ def used(state: dict, node_name: str, resource: str, skip: dict | None = None) -
 def shortages(state: dict, pod: dict, node: dict) -> list[str]:
     alloc = (node.get("status") or {}).get("allocatable") or {}
     name = M.name_of(node)
+    from . import k8s_hami
+    shared = k8s_hami.VIRTUAL if k8s_hami.is_hami_node(node) else ()  # HAMi accounts these per card itself
     return [f"Insufficient {res}" for res, n in sorted(pod_requests(pod).items())
-            if n and used(state, name, res, pod) + n > int(str(alloc.get(res, 0)))]
+            if res not in shared and n and used(state, name, res, pod) + n > int(str(alloc.get(res, 0)))]
 
 
 def allocate(state: dict, pod: dict, node: dict) -> None:
@@ -243,6 +245,10 @@ def _exec_missing(prog: str) -> tuple[str, int]:
 def exec_tool(state: dict, pod: dict, container: dict, cmd: list[str]) -> tuple[str, int]:
     """`kubectl exec POD -- nvidia-smi|amd-smi|...`, or a container whose command is one of them."""
     prog = cmd[0]
+    from . import k8s_hami
+    mock = k8s_hami.nvidia_smi(state, pod, cmd)
+    if mock is not None:
+        return mock
     node = _node_of(state, pod)
     gpu = (node or {}).get("_host", {}).get("gpu")
     defn = M.lookup_image(state, container["image"])[2] or {}

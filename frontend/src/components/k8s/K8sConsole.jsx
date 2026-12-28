@@ -17,6 +17,7 @@ import K8sClusterBar from './K8sClusterBar'
 import K8sLabBrowser from './K8sLabBrowser'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
+import K8sCloudView from './K8sCloudView'
 import './k8s.css'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
@@ -103,6 +104,7 @@ export default function K8sConsole({
   const SIDEBAR = graded
     // Only the object-model cluster has files the backend saves, so only it gets the editor.
     ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
+      ...(state?.cluster?.cloud ? [{ key: 'cloud', label: state.cluster.cloud.title, icon: Server }] : []),
       ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
     : isOpenShift
       ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
@@ -532,6 +534,11 @@ export default function K8sConsole({
     <div className={simPanelRoot(embedded, 'bg-[#f5f7fb] text-slate-900')}>
       <LabChromeBar title={isOpenShift ? 'OpenShift Console' : 'Kubernetes Console'} subtitle={scenario?.title || slug} accent={accent} {...chromeProps} />
       {workspace && <K8sClusterBar workspace={workspace} busy={busy} run={run} />}
+      {state?.cluster?.api_error && (
+        <p role="alert" data-testid="k8s-api-error" className="shrink-0 px-3 py-1 text-xs font-mono bg-red-50 text-red-900 border-b border-red-200">
+          {state.cluster.api_error}
+        </p>
+      )}
       {state && !graded && inRouter && (
         <p className="shrink-0 px-3 py-1 text-xs bg-blue-50 text-blue-900 border-b border-blue-200">
           This lab has no code editor. To write and deploy your own code, open <Link to="/kubernetes" className="underline font-semibold">your own cluster</Link>.
@@ -566,7 +573,7 @@ export default function K8sConsole({
             )}
             {hasBrowser && nav === 'browser'
               ? <K8sLabBrowser sessionId={sessionId} cluster={rawCluster} forwards={workspace?.forwards || []} />
-              : renderContent()}
+              : nav === 'cloud' && state?.cluster?.cloud ? <K8sCloudView cloud={state.cluster.cloud} /> : renderContent()}
           </main>
           )}
           {graded && nav !== 'editor' && (

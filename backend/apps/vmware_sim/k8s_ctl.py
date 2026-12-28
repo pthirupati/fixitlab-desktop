@@ -13,6 +13,8 @@ import math
 from typing import Any
 
 from . import k8s_api as A
+from . import k8s_admission
+from . import k8s_gateway
 from . import k8s_model as M
 from . import k8s_net as N
 
@@ -131,6 +133,8 @@ def host_unit(node: dict, unit: str) -> dict:
 
 
 def _nodes(state: dict) -> None:
+    from . import k8s_kubeadm
+    no_network = k8s_kubeadm.network_problem(state)
     for node in M.objs(state, "Node").values():
         st = node.setdefault("status", {})
         kubelet = host_unit(node, "kubelet")
@@ -146,6 +150,9 @@ def _nodes(state: dict) -> None:
             ready = ("False", "KubeletNotReady", "container runtime is down")
             taints += [{"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"},
                        {"key": "node.kubernetes.io/not-ready", "effect": "NoExecute"}]
+        elif no_network:
+            ready = ("False", "KubeletNotReady", no_network)
+            taints += [{"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"}]
         else:
             ready = ("True", "KubeletReady", "kubelet is posting ready status")
         if node["spec"].get("unschedulable"):
@@ -427,6 +434,10 @@ def _daemonsets(state: dict) -> None:
             A.pod_spec_defaults(pod["spec"])
             pod["spec"]["nodeName"] = nname
             A._new_meta(state, pod)
+            refused = k8s_admission.admit(state, ns, pod)
+            if refused:
+                A.record_event(state, ds, "Warning", "FailedCreate", f"Error creating: {refused}")
+                continue
             idx = int(node.get("_idx", 0)) + 1
             node["_idx"] = idx
             pod["metadata"]["_ip"] = f"10.244.{int(node.get('_cidr', 1))}.{9 + idx}"
@@ -530,7 +541,7 @@ def _schedule(state: dict) -> None:
             _unschedulable(state, pod, msg)
             continue
         req_cpu, req_mem = pod_requests(pod)
-        from . import k8s_gpu
+        from . import k8s_gpu, k8s_hami
         for node in nodes:
             nname = M.name_of(node)
             taints = node["spec"].get("taints") or []
@@ -563,12 +574,13 @@ def _schedule(state: dict) -> None:
             if upods + 1 > apods:
                 short.append("Too many pods")
             short += k8s_gpu.shortages(state, pod, node)
+            short += k8s_hami.shortages(state, pod, node)
             if short:
                 for s in short:
                     reasons[s] = reasons.get(s, 0) + 1
                 victims_possible += 1
                 continue
-            frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node)
+            frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node) + k8s_hami.score(state, pod, node)
             feasible.append((frac, nname, node))
         if not feasible:
             parts = sorted(f"{n} {m}" for m, n in reasons.items())
@@ -580,12 +592,14 @@ def _schedule(state: dict) -> None:
                 pre.append(f"{nopre} Preemption is not helpful for scheduling")
             msg = f"0/{total} nodes are available: {', '.join(parts)}. preemption: 0/{total} nodes are available: {', '.join(pre)}."
             _unschedulable(state, pod, msg)
+            k8s_hami.unschedulable(state, pod, reasons)
             continue
         feasible.sort(key=lambda x: (x[0], x[1]))
         chosen = feasible[0][2]
         cname = M.name_of(chosen)
         pod["spec"]["nodeName"] = cname
         k8s_gpu.allocate(state, pod, chosen)
+        k8s_hami.allocate(state, pod, chosen)
         pod["status"]["conditions"] = [{"type": "PodScheduled", "status": "True"}]
         idx = int(chosen.get("_idx", 0)) + 1
         chosen["_idx"] = idx
@@ -671,6 +685,11 @@ def _pvc_binding(state: dict) -> None:
             A.record_event(state, pvc, "Normal", "WaitForFirstConsumer" if sc.get("volumeBindingMode") == "WaitForFirstConsumer" else "FailedBinding",
                            "waiting for first consumer to be created before binding" if sc.get("volumeBindingMode") == "WaitForFirstConsumer"
                            else "no persistent volumes available for this claim and no storage class is set")
+            continue
+        if sc.get("provisioner") == "ebs.csi.aws.com" and state.get("cloud") and "aws-ebs-csi-driver" not in state["cloud"]["addons"]:
+            st["phase"] = "Pending"
+            A.record_event(state, pvc, "Normal", "ExternalProvisioning",
+                           "Waiting for a volume to be created either by the external provisioner 'ebs.csi.aws.com' or manually by the system administrator.")
             continue
         if not _can_provision(state, pvc, sc):
             bad = sorted(modes - set((sc.get("parameters") or {}).get("_accessModes", "ReadWriteOnce,ReadWriteOncePod").split(",")))
@@ -1513,6 +1532,7 @@ def _misc_status(state: dict) -> None:
         state.setdefault("external_dns", {})["_lb_ip"] = lb
     for ing in M.listing(state, "Ingress"):
         ing["status"] = {"loadBalancer": {"ingress": [{"ip": lb}]}} if lb and N.ingress_class_handled(state, ing) else {"loadBalancer": {}}
+    k8s_gateway.sync(state, lb)
     for q in M.listing(state, "ResourceQuota"):
         ns = M.ns_of(q)
         active = [p for p in M.listing(state, "Pod", ns) if not is_terminating(p)]
@@ -1545,27 +1565,38 @@ def _sig(state: dict) -> str:
 
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
-    from . import k8s_gpu
+    from . import k8s_gpu, k8s_hami, k8s_kubeadm
+    if state.get("uninitialized"):
+        return
+    scheduler_up = not k8s_kubeadm.component_problem(state, "kube-scheduler")
+    controllers_up = not k8s_kubeadm.component_problem(state, "kube-controller-manager")
     for _ in range(60):
         before = _sig(state)
         _gc(state)
         _nodes(state)
         _pvc_binding(state)
-        _deployments(state)
-        _replicasets(state)
-        X.workloads(state)
+        if controllers_up:
+            _deployments(state)
+            _replicasets(state)
+            X.workloads(state)
         k8s_gpu.sync(state)
-        _schedule(state)
+        k8s_hami.sync(state)
+        if scheduler_up:
+            _schedule(state)
         _pvc_binding(state)
         _kubelet(state)
         _statuses(state)
         X.statuses(state)
         X.autoscalers(state)
         _endpoints(state)
-        _daemonsets(state)
+        if controllers_up:
+            _daemonsets(state)
         if _sig(state) == before:
             break
     _misc_status(state)
+    if state.get("cloud"):
+        from . import k8s_managed
+        k8s_managed.autoscale(state)
 
 
 def pods_of_deployment(state: dict, dep: dict) -> list[dict]:

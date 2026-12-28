@@ -1,0 +1,117 @@
+title: A vGPU Job That Can Never Be Scheduled
+slug: k8s-hami-pending-vgpu
+technology: kubernetes
+category: Fix
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: A vGPU Job That Can Never Be Scheduled.
+
+
+  ENVIRONMENT: FixitLab''s simulated cluster: control plane cp-1 and one worker, worker-1, with mock GPUs. The terminal runs kubectl and helm; the Code editor holds the files under /home/lab.
+
+
+  TICKET: The report pod needs two GPUs with 20000 MiB and half the compute on each, but its manifest (hami/report.yaml) has been Pending since it was written. Find out why HAMi rejects it and fix the manifest. Do not touch the serve pods.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint must hold.
+
+
+  LIMITATIONS: A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. GPUs are mocked (nvml-mock, four GB300 per node) and HAMi is modelled: this is scheduling only. There is no CUDA, memory and core limits are not enforced at run time and there are no DCGM metrics. Reference: https://project-hami.io/tutorials/labs/nvml-mock'
+initial_state: The report pod needs two GPUs with 20000 MiB and half the compute on each, but its manifest (hami/report.yaml) has been Pending since it was written. Find out why HAMi rejects it and fix the manifest. Do not touch the serve pods.
+objectives:
+- Read HAMi's scheduling events for the pod
+- report runs on two cards with the required memory and cores
+hints:
+- order: 1
+  cost: 0
+  content: kubectl describe pod report and read the events.
+- order: 2
+  cost: 10
+  content: '40 vGPUs does not mean one pod can take any number: each vGPU of a pod is on a different physical card.'
+- order: 3
+  cost: 25
+  content: The node has four cards, and the manifest asks for five.
+- order: 4
+  cost: 40
+  content: 'The manifest also pins a GPU UUID that no card has: nvidia.com/use-gpuuuid.'
+- order: 5
+  cost: 60
+  content: Set nvidia.com/gpu to "2", remove the use-gpuuuid annotation, then kubectl delete pod report and kubectl apply -f hami/report.yaml.
+summary: Debug a vGPU request HAMi can never satisfy.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- fix
+- hands-on
+- kubernetes
+- gpu
+- hami
+- troubleshooting
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Read HAMi's scheduling events for the pod
+- report runs on two cards with the required memory and cores
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - helm
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: A vGPU Job That Can Never Be Scheduled
+  description: Debug a vGPU request HAMi can never satisfy.
+  background: The report pod needs two GPUs with 20000 MiB and half the compute on each, but its manifest (hami/report.yaml) has been Pending since it was written. Find out why HAMi rejects it and fix the manifest. Do not touch the serve pods.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task in the checklist is complete.
+solution:
+  summary: "kubectl describe pod report; kubectl delete pod report; kubectl apply -f - <<EOF\napiVersion: v1\nkind: Pod\nmetadata: {name: report, namespace: default, labels: {app: report}}\nspec:\n  containers:\n  - name: report\n    image: docker.io/library/busybox:1.36\n    command: [\"sleep\", \"3600\"]\n    env: [{name: CUDA_DISABLE_CONTROL, value: \"true\"}]\n    resources: {limits: {nvidia.com/gpu: \"2\", nvidia.com/gpumem: \"20000\", nvidia.com/gpucores: \"50\"}}\nEOF"
+  files_changed: []
+  commands_run:
+  - kubectl describe pod report
+  - kubectl delete pod report
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: Pod\nmetadata: {name: report, namespace: default, labels: {app: report}}\nspec:\n  containers:\n  - name: report\n    image: docker.io/library/busybox:1.36\n    command: [\"sleep\", \"3600\"]\n    env: [{name: CUDA_DISABLE_CONTROL, value: \"true\"}]\n    resources: {limits: {nvidia.com/gpu: \"2\", nvidia.com/gpumem: \"20000\", nvidia.com/gpucores: \"50\"}}\nEOF"
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Read HAMi's scheduling events for the pod
+    instruction: kubectl describe pod report. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: Read HAMi's scheduling events for the pod
+  - step: 2
+    task: running
+    command: '# task:running'
+    next_on: task_check
+    title: report runs on two cards with the required memory and cores
+    instruction: Correct the manifest and recreate the pod. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: report runs on two cards with the required memory and cores
+limitations:
+- 'A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. GPUs are mocked (nvml-mock, four GB300 per node) and HAMi is modelled: this is scheduling only. There is no CUDA, memory and core limits are not enforced at run time and there are no DCGM metrics. Reference: https://project-hami.io/tutorials/labs/nvml-mock'

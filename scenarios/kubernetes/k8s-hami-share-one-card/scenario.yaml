@@ -1,0 +1,125 @@
+title: Pack Small Inference Pods onto One GPU with HAMi
+slug: k8s-hami-share-one-card
+technology: kubernetes
+category: Optimize
+scenario_type: optimize
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: Pack Small Inference Pods onto One GPU with HAMi.
+
+
+  ENVIRONMENT: FixitLab''s simulated cluster: control plane cp-1 and one worker, worker-1, with mock GPUs. The terminal runs kubectl and helm; the Code editor holds the files under /home/lab.
+
+
+  TICKET: Each embed replica takes a whole GB300 although it needs about 20000 MiB, so one replica and the finetune pod (three whole GPUs) are Pending. Make all five embed replicas share a single card so finetune can run. finetune must not change.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint must hold.
+
+
+  LIMITATIONS: A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. GPUs are mocked (nvml-mock, four GB300 per node) and HAMi is modelled: this is scheduling only. There is no CUDA, memory and core limits are not enforced at run time and there are no DCGM metrics. Reference: https://project-hami.io/tutorials/labs/nvml-mock'
+initial_state: Each embed replica takes a whole GB300 although it needs about 20000 MiB, so one replica and the finetune pod (three whole GPUs) are Pending. Make all five embed replicas share a single card so finetune can run. finetune must not change.
+objectives:
+- All five embed replicas run with 20000 MiB each
+- The five replicas sit on one physical card
+- finetune runs on three whole GPUs
+hints:
+- order: 1
+  cost: 0
+  content: kubectl describe pod on a Pending pod shows HAMi's FilteringFailed event.
+- order: 2
+  cost: 10
+  content: Without nvidia.com/gpumem a vGPU request takes the whole card's memory.
+- order: 3
+  cost: 25
+  content: Five times 20000 MiB fits on one 284672 MiB card.
+- order: 4
+  cost: 40
+  content: 'hami.io/gpu-scheduler-policy: binpack on the pod template prefers the fullest card that fits.'
+- order: 5
+  cost: 60
+  content: kubectl set resources deployment embed --limits=nvidia.com/gpu=1,nvidia.com/gpumem=20000
+summary: Use HAMi memory limits and binpack to share a GPU.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- optimize
+- hands-on
+- kubernetes
+- gpu
+- hami
+- scheduling
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- All five embed replicas run with 20000 MiB each
+- The five replicas sit on one physical card
+- finetune runs on three whole GPUs
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - helm
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Pack Small Inference Pods onto One GPU with HAMi
+  description: Use HAMi memory limits and binpack to share a GPU.
+  background: Each embed replica takes a whole GB300 although it needs about 20000 MiB, so one replica and the finetune pod (three whole GPUs) are Pending. Make all five embed replicas share a single card so finetune can run. finetune must not change.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task in the checklist is complete.
+solution:
+  summary: kubectl patch deployment embed --type=merge -p '{"spec":{"template":{"metadata":{"annotations":{"hami.io/gpu-scheduler-policy":"binpack"}}}}}}'; kubectl set resources deployment embed --limits=nvidia.com/gpu=1,nvidia.com/gpumem=20000
+  files_changed: []
+  commands_run:
+  - kubectl patch deployment embed --type=merge -p '{"spec":{"template":{"metadata":{"annotations":{"hami.io/gpu-scheduler-policy":"binpack"}}}}}}'
+  - kubectl set resources deployment embed --limits=nvidia.com/gpu=1,nvidia.com/gpumem=20000
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: shared
+    command: '# task:shared'
+    next_on: task_check
+    title: All five embed replicas run with 20000 MiB each
+    instruction: Limit each replica's GPU memory. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: All five embed replicas run with 20000 MiB each
+  - step: 2
+    task: packed
+    command: '# task:packed'
+    next_on: task_check
+    title: The five replicas sit on one physical card
+    instruction: Use the binpack policy and check hami.io/vgpu-devices-allocated. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: The five replicas sit on one physical card
+  - step: 3
+    task: finetune
+    command: '# task:finetune'
+    next_on: task_check
+    title: finetune runs on three whole GPUs
+    instruction: kubectl describe pod finetune. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: finetune runs on three whole GPUs
+limitations:
+- 'A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. GPUs are mocked (nvml-mock, four GB300 per node) and HAMi is modelled: this is scheduling only. There is no CUDA, memory and core limits are not enforced at run time and there are no DCGM metrics. Reference: https://project-hami.io/tutorials/labs/nvml-mock'

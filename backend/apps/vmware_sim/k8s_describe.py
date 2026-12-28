@@ -321,6 +321,16 @@ def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: b
             default = (o["metadata"].get("annotations") or {}).get("storageclass.kubernetes.io/is-default-class") == "true"
             R.append([M.name_of(o) + (" (default)" if default else ""), o.get("provisioner", ""), o.get("reclaimPolicy", "Delete"),
                       o.get("volumeBindingMode", "Immediate"), str(bool(o.get("allowVolumeExpansion"))).lower(), ag(o)])
+    elif kind == "GatewayClass":
+        H = ["NAME", "CONTROLLER", "ACCEPTED", "AGE"]
+        R = [[M.name_of(o), (o.get("spec") or {}).get("controllerName", ""), _condition(o, "Accepted"), ag(o)] for o in items]
+    elif kind == "Gateway":
+        H = ["NAME", "CLASS", "ADDRESS", "PROGRAMMED", "AGE"]
+        R = [[M.name_of(o), o["spec"].get("gatewayClassName", ""), ",".join(a["value"] for a in (o.get("status") or {}).get("addresses") or []),
+              _condition(o, "Programmed"), ag(o)] for o in items]
+    elif kind == "HTTPRoute":
+        H = ["NAME", "HOSTNAMES", "AGE"]
+        R = [[M.name_of(o), json.dumps(o["spec"].get("hostnames") or []), ag(o)] for o in items]
     elif kind == "IngressClass":
         H = ["NAME", "CONTROLLER", "PARAMETERS", "AGE"]
         R = [[M.name_of(o), (o.get("spec") or {}).get("controller", ""), "<none>", ag(o)] for o in items]
@@ -928,6 +938,19 @@ def describe_limitrange(state: dict, o: dict) -> str:
     return "\n".join(L)
 
 
+def _condition(o: dict, kind: str) -> str:
+    return next((c["status"] for c in (o.get("status") or {}).get("conditions") or [] if c["type"] == kind), "Unknown")
+
+
+def describe_gateway_api(state: dict, o: dict) -> str:
+    L = [_kv("Name", M.name_of(o))]
+    if M.namespaced(o["kind"]):
+        L.append(_kv("Namespace", M.ns_of(o)))
+    L += [_kv("Labels", _labels(o)), _kv("Annotations", _annotations(o)), "Spec:", json.dumps(o.get("spec") or {}, indent=2),
+          "Status:", json.dumps(o.get("status") or {}, indent=2)]
+    return "\n".join(L)
+
+
 def describe_generic(state: dict, o: dict) -> str:
     L = [_kv("Name", M.name_of(o))]
     if M.namespaced(o["kind"]):
@@ -995,4 +1018,4 @@ DESCRIBERS = {"DaemonSet": describe_daemonset, "StatefulSet": describe_statefuls
 
 
 def describe(state: dict, o: dict) -> str:
-    return DESCRIBERS.get(o["kind"], describe_generic)(state, o)
+    return DESCRIBERS.get(o["kind"], describe_gateway_api if o["kind"] in ("GatewayClass", "Gateway", "HTTPRoute") else describe_generic)(state, o)
