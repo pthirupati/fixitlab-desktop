@@ -26,6 +26,8 @@ from .views import (
     K8sSimActionView,
     K8sSimReleaseView,
     K8sSimStateView,
+    K8sWorkspaceActionView,
+    K8sWorkspaceStateView,
     MonitoringSimActionView,
     MonitoringSimDemoActionView,
     MonitoringSimDemoStateView,
@@ -98,6 +100,8 @@ urlpatterns = [
     path("sessions/<uuid:session_id>/release/", VMwareSimReleaseView.as_view(), name="vmware-sim-release"),
 
     # Kubernetes simulation
+    path("k8s/workspace/", K8sWorkspaceStateView.as_view(), name="k8s-workspace-state"),
+    path("k8s/workspace/action/", K8sWorkspaceActionView.as_view(), name="k8s-workspace-action"),
     path("k8s/sessions/<uuid:session_id>/", K8sSimStateView.as_view(), name="k8s-sim-state"),
     path("k8s/sessions/<uuid:session_id>/action/", K8sSimActionView.as_view(), name="k8s-sim-action"),
     path("k8s/sessions/<uuid:session_id>/release/", K8sSimReleaseView.as_view(), name="k8s-sim-release"),

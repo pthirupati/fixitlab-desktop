@@ -297,7 +297,45 @@ def _serve(defn: dict, path: str, method: str = "GET") -> tuple[int, str]:
     return int(code), body
 
 
-def _to_pod(state: dict, src: dict | None, src_ip: str, dst: dict, port: int, path: str, host_label: str, via_svc: dict | None = None) -> dict:
+def _built_response(state: dict, pod: dict, defn: dict, path: str, method: str) -> dict | None:
+    """The answer of an image the learner built (see k8s_build), from the files it was built with. None for the
+    catalogue images, which keep their fixed contract."""
+    if not defn.get("digest"):
+        return None
+    pinned = next((d for d in (pod["metadata"].get("_digests") or {}).values()
+                   if d in (state.get("image_content") or {})), defn["digest"])
+    content = (state.get("image_content") or {}).get(pinned) or {}
+    if content.get("kind") == "code":
+        return _result(True, status=501, body="Not simulated: this simulator does not execute application code, so there is no "
+                                              "response from your program. The image was built and the pod is scheduled from it.")
+    if content.get("kind") != "static":
+        return None
+    if method not in ("GET", "HEAD"):
+        return _result(True, status=405, body="<html><head><title>405 Not Allowed</title></head><body><h1>405 Not Allowed</h1></body></html>")
+    files = content.get("files") or {}
+    body = files.get(path + "index.html" if path.endswith("/") else path)
+    if body is None and path == "/":
+        body = defn.get("banner", "")
+    if body is None:
+        return _result(True, status=404, body="<html><head><title>404 Not Found</title></head><body><h1>404 Not Found</h1></body></html>")
+    return _result(True, status=200, body="" if method == "HEAD" else body)
+
+
+def pod_response(state: dict, pod: dict, port: int, path: str, method: str = "GET") -> dict:
+    """What the container listening on `port` answers. No network policy: this is the last hop itself."""
+    defn = _image_def(state, pod)
+    if int(defn.get("listen", 0)) != int(port):
+        return _result(False, err=f"Failed to connect to {M.name_of(pod)} port {port} after 3 ms: Couldn't connect to server", errno=7,
+                       trace=[f"{M.name_of(pod)} is not listening on {port}"])
+    built = _built_response(state, pod, defn, path, method)
+    if built is not None:
+        return built
+    code, body = _serve(defn, path)
+    return _result(True, status=code, body=body)
+
+
+def _to_pod(state: dict, src: dict | None, src_ip: str, dst: dict, port: int, path: str, host_label: str, via_svc: dict | None = None,
+            method: str = "GET") -> dict:
     """The last hop: NetworkPolicy on both ends, then the container actually listening."""
     from . import k8s_ctl as C
     if src is not None:
@@ -315,11 +353,11 @@ def _to_pod(state: dict, src: dict | None, src_ip: str, dst: dict, port: int, pa
     if int(defn.get("listen", 0)) != int(port):
         return _result(False, err=f"Failed to connect to {host_label} port {port} after 3 ms: Couldn't connect to server", errno=7,
                        trace=[f"{M.name_of(dst)} is not listening on {port}"])
-    code, body = _serve(defn, path)
-    return _result(True, status=code, body=body)
+    return pod_response(state, dst, port, path, method)
 
 
-def service_route(state: dict, src: dict | None, src_ip: str, svc: dict, port: int, path: str, host_label: str) -> dict:
+def service_route(state: dict, src: dict | None, src_ip: str, svc: dict, port: int, path: str, host_label: str,
+                  method: str = "GET") -> dict:
     from . import k8s_ctl as C
     sp = next((p for p in svc["spec"].get("ports") or [] if int(p.get("port", 0)) == int(port)), None)
     if sp is None:
@@ -342,7 +380,7 @@ def service_route(state: dict, src: dict | None, src_ip: str, svc: dict, port: i
         return _result(False, err=f"Failed to connect to {host_label} port {port} after 3 ms: Couldn't connect to server", errno=7)
     if target[0].get("external"):
         return _to_external(state, src, target[0]["ip"], target[1], path, host_label)
-    return _to_pod(state, src, src_ip, target[0]["pod"], target[1], path, host_label, svc)
+    return _to_pod(state, src, src_ip, target[0]["pod"], target[1], path, host_label, svc, method)
 
 
 def _to_external(state: dict, src: dict | None, ip: str, port: int, path: str, host_label: str) -> dict:
@@ -525,7 +563,8 @@ def serving_cert(state: dict, host: str) -> dict:
     return fake
 
 
-def ingress_request(state: dict, src: dict | None, src_ip: str, host: str, port: int, path: str, headers: dict, scheme: str = "http", insecure: bool = False) -> dict:
+def ingress_request(state: dict, src: dict | None, src_ip: str, host: str, port: int, path: str, headers: dict, scheme: str = "http", insecure: bool = False,
+                    method: str = "GET") -> dict:
     from . import k8s_ctl as C
     req_host = headers.get("host", host)
     if scheme == "https":
@@ -542,13 +581,13 @@ def ingress_request(state: dict, src: dict | None, src_ip: str, host: str, port:
         if ing0 is not None and (ing0["metadata"].get("annotations") or {}).get("nginx.ingress.kubernetes.io/ssl-redirect") != "false" and any(
                 any(_name_covers(h, req_host.split(":")[0]) for h in (t.get("hosts") or [])) for t in ing0["spec"].get("tls") or []):
             return _result(True, status=308, body="<html>308 Permanent Redirect</html>", trace=["ingress has a tls section for this host: ssl-redirect sends HTTP to HTTPS"])
-    res0 = _ingress_request_inner(state, src, src_ip, req_host, path)
+    res0 = _ingress_request_inner(state, src, src_ip, req_host, path, method)
     if tls_info is not None:
         res0["tls"] = tls_info
     return res0
 
 
-def _ingress_request_inner(state: dict, src: dict | None, src_ip: str, req_host: str, path: str) -> dict:
+def _ingress_request_inner(state: dict, src: dict | None, src_ip: str, req_host: str, path: str, method: str = "GET") -> dict:
     from . import k8s_ctl as C
     ing, entry, rule = ingress_route(state, req_host, path)
     if ing is None:
@@ -579,7 +618,7 @@ def _ingress_request_inner(state: dict, src: dict | None, src_ip: str, req_host:
                 if e.get("external"):
                     res = _to_external(state, ctrl, e["ip"], ep_port["port"], up_path, f"{M.name_of(svc)}")
                 else:
-                    res = _to_pod(state, ctrl, ctrl["metadata"].get("_ip", "") if ctrl else "", e["pod"], ep_port["port"], up_path, f"{M.name_of(svc)}")
+                    res = _to_pod(state, ctrl, ctrl["metadata"].get("_ip", "") if ctrl else "", e["pod"], ep_port["port"], up_path, f"{M.name_of(svc)}", method=method)
                 if not res["ok"]:
                     code = 504 if res["errno"] == 28 else 502
                     text = "504 Gateway Time-out" if code == 504 else "502 Bad Gateway"

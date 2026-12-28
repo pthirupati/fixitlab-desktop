@@ -269,6 +269,11 @@ spec:
 """
 
 
+def version_of(state: dict) -> str:
+    """The cluster's Kubernetes version. Graded labs never set another one than the model's."""
+    return state.get("cluster_version") or M.SERVER_VERSION
+
+
 def add_node(state: dict, name: str, cpu: str = "4", mem: str = "8Gi", *, roles: tuple[str, ...] = ("worker",), labels: dict | None = None,
              taints: list | None = None, zone: str = "zone-a", idx: int = 1) -> dict:
     lab = {"kubernetes.io/hostname": name, "kubernetes.io/os": "linux", "kubernetes.io/arch": "amd64", "topology.kubernetes.io/zone": zone,
@@ -286,7 +291,7 @@ def add_node(state: dict, name: str, cpu: str = "4", mem: str = "8Gi", *, roles:
                        "allocatable": {"cpu": M.fmt_cpu(cpu_m - 100) if cpu_m >= 1000 else cpu, "memory": M.fmt_mem(mem_b - 512 * 1024 * 1024),
                                        "pods": "110", "ephemeral-storage": "91087216393"},
                        "addresses": [{"type": "InternalIP", "address": f"10.0.1.{10 + idx}"}, {"type": "Hostname", "address": name}],
-                       "nodeInfo": {"kubeletVersion": M.SERVER_VERSION, "osImage": "Ubuntu 22.04.4 LTS", "kernelVersion": "5.15.0-117-generic",
+                       "nodeInfo": {"kubeletVersion": version_of(state), "osImage": "Ubuntu 22.04.4 LTS", "kernelVersion": "5.15.0-117-generic",
                                     "containerRuntimeVersion": "containerd://1.7.18", "operatingSystem": "linux", "architecture": "amd64"},
                        "conditions": []},
             "_cidr": idx, "_idx": 0,
@@ -306,14 +311,22 @@ def apply_yaml(state: dict, text: str, ns: str = "default") -> list[str]:
     return lines
 
 
-def new_world(seed: str = "k8s-lab") -> dict:
+def new_world(seed: str = "k8s-lab", profile: dict | None = None) -> dict:
+    """A healthy cluster. `profile` ({name, version, workers}) is for the learner's own clusters; graded labs pass none
+    and always get the same world. With no workers the control plane takes workloads (no NoSchedule taint)."""
+    profile = profile or {}
+    version = profile.get("version") or M.SERVER_VERSION
+    workers = int(profile.get("workers", 3))
     state: dict = {"seed": seed, "clock": 90000, "objs": {}, "k_events": [], "files": {}, "audit": [], "registry": base_registry(),
                    "context": {"namespace": "default"}, "external_dns": {}, "_setup": True,
-                   "cluster_version": M.SERVER_VERSION, "cluster_name": "lab-cluster", "session": {"logged_in": False, "user": ""}}
-    add_node(state, "cp-1", "4", "8Gi", roles=("control-plane",), taints=[{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}], idx=0)
-    for i in (1, 2, 3):
-        add_node(state, f"worker-{i}", "4", "8Gi", zone=("zone-a", "zone-b", "zone-a")[i - 1], idx=i)
-    apply_yaml(state, BASE_YAML)
+                   "cluster_version": version, "cluster_name": profile.get("name") or "lab-cluster", "session": {"logged_in": False, "user": ""}}
+    taints = [{"key": "node-role.kubernetes.io/control-plane", "effect": "NoSchedule"}] if workers else []
+    add_node(state, "cp-1", "4", "8Gi", roles=("control-plane",), taints=taints, idx=0)
+    for i in range(1, workers + 1):
+        add_node(state, f"worker-{i}", "4", "8Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=i)
+    if version != M.SERVER_VERSION:
+        add_image(state, f"registry.k8s.io/kube-proxy:{version}")
+    apply_yaml(state, BASE_YAML.replace(f"kube-proxy:{M.SERVER_VERSION}", f"kube-proxy:{version}"))
     _namespace_defaults(state)
     C.reconcile(state)
     return state
@@ -462,9 +475,10 @@ def project(state: dict) -> None:
         ucpu, umem, upods = C.node_usage(st, M.name_of(n))
         ready = A.node_ready(n)
         taints = [{"key": t["key"], "value": t.get("value", ""), "effect": t["effect"]} for t in n["spec"].get("taints") or []]
+        address = next((a.get("address") for a in n["status"].get("addresses") or [] if a.get("type") == "InternalIP"), "")
         nodes.append({
-            "name": M.name_of(n), "status": "Ready" if ready else "NotReady", "roles": D.node_roles(n).split(",") if D.node_roles(n) != "<none>" else ["worker"],
-            "version": M.SERVER_VERSION, "unschedulable": bool(n["spec"].get("unschedulable")), "taints": taints,
+            "internalIP": address, "name": M.name_of(n), "status": "Ready" if ready else "NotReady", "roles": D.node_roles(n).split(",") if D.node_roles(n) != "<none>" else ["worker"],
+            "version": (n["status"].get("nodeInfo") or {}).get("kubeletVersion") or version_of(st), "unschedulable": bool(n["spec"].get("unschedulable")), "taints": taints,
             "capacity": n["status"]["capacity"], "allocatable": n["status"]["allocatable"],
             "requested": {"cpu": f"{ucpu}m", "memory": M.fmt_mem(umem) or "0"}, "podCount": upods,
             "creationTimestamp": n["metadata"].get("creationTimestamp"), "labels": M.labels_of(n),
@@ -583,8 +597,9 @@ def project(state: dict) -> None:
 
 def public_view(state: dict) -> dict:
     """What the console receives: the projection and presentation fields, never the object store or the image catalogue."""
-    hidden = {"objs", "registry", "k_events", "files", "audit", "baseline", "seed", "seq", "external_dns", "context", "_setup", "clock", "lowwater", "facts", "load", "external_hosts", "public_dns", "upstreams_ok", "shell_env"}
+    hidden = {"objs", "registry", "k_events", "files", "audit", "baseline", "seed", "seq", "external_dns", "context", "_setup", "clock", "lowwater", "facts", "load", "external_hosts", "public_dns", "upstreams_ok", "shell_env",
+              "image_content", "port_forwards", "kube_context", "kube_contexts", "workspace", "_switch_context", "_docker", "published"}
     out = {k: copy.deepcopy(v) for k, v in state.items() if k not in hidden}
     out["context"] = {"namespace": (state.get("context") or {}).get("namespace", "default")}
-    out["manifest_files"] = sorted(p.rsplit("/", 1)[-1] for p in (state.get("files") or {}) if p.startswith("/home/lab/"))
+    out["manifest_files"] = sorted(p[len("/home/lab/"):] for p in (state.get("files") or {}) if p.startswith("/home/lab/"))
     return out
