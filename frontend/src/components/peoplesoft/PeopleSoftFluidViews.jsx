@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Search, Save, Plus, Minus } from 'lucide-react'
+import { Save, Plus, Minus } from 'lucide-react'
 import {
   PS_FLUID_TILES, PS_JOB_DATA, PS_BENEFITS_STEPS, PS_HEALTH_PLANS, PS_PAYCHECK, PS_PROCESS_INSTANCES,
 } from '../../simFixtures/peoplesoft'
@@ -76,21 +76,18 @@ export function JobDataComponent({ profile, oprid, onSave, busy }) {
     <div className="bg-white border border-slate-200 rounded shadow-sm">
       <div className="px-4 py-2 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-[#f8f9fa]">
         <div className="flex items-center gap-2 text-sm">
-          <button type="button" className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-200" aria-label="Previous employee"><ChevronLeft size={16} /></button>
-          <button type="button" className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-200" aria-label="Next employee"><ChevronRight size={16} /></button>
           <span className="font-semibold text-slate-700">Job Data</span>
           <span className="text-slate-400">·</span>
           <span className="text-slate-600">{j.emplId} — {j.name}{oprid ? ` (${oprid})` : ''}</span>
         </div>
         <div className="flex gap-1">
-          <button type="button" className="text-xs px-2 py-1 border rounded bg-white hover:bg-slate-50 flex items-center gap-1"><Plus size={12} /> Add</button>
           <button type="button" disabled={busy} onClick={() => onSave?.()}
             className="text-xs px-2 py-1 border rounded text-white flex items-center gap-1 disabled:opacity-50" style={{ background: PS_BLUE }}><Save size={12} /> Save</button>
         </div>
       </div>
       <div className="px-4 py-2 text-xs text-slate-500 border-b flex items-center gap-2">
         <span>Effective Date:</span>
-        <input type="date" defaultValue={j.effectiveDate} className="border rounded px-2 py-0.5 text-slate-700" />
+        <input type="date" readOnly value={j.effectiveDate || ''} aria-label="Effective date" className="border rounded px-2 py-0.5 text-slate-700" />
         <span className="ml-4">Seq:</span><span className="font-mono">0</span>
       </div>
       <div className="flex border-b overflow-x-auto">
@@ -107,7 +104,6 @@ export function JobDataComponent({ profile, oprid, onSave, busy }) {
             <span className="text-[11px] uppercase text-slate-500 tracking-wide">{label}</span>
             <div className="mt-1 flex items-center gap-1">
               <input readOnly value={val} className="flex-1 border border-slate-300 rounded px-2 py-1.5 bg-slate-50 text-slate-800" />
-              {label === 'Department' && <button type="button" className="p-1.5 min-h-[44px] min-w-[44px] inline-flex items-center justify-center border rounded hover:bg-slate-100" title="Prompt" aria-label="Department prompt"><Search size={14} /></button>}
             </div>
           </label>
         ))}
