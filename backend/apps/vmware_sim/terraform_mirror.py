@@ -15,7 +15,6 @@ import json
 import logging
 from typing import Any
 
-from django.core.cache import cache
 
 logger = logging.getLogger(__name__)
 
@@ -417,7 +416,7 @@ def _sync_vmware(session_id: str, slug: str, objs: list[dict]) -> None:
 
     from . import engine as ve
     wanted = {o["attrs"]["name"]: o for o in _of(objs, "vsphere_virtual_machine")}
-    if not wanted and cache.get(ve._session_key(session_id)) is None:
+    if not wanted and ve._load_session(session_id) is None:
         return
     vms = (ve.get_state(session_id, slug).get("inventory") or {}).get("vms") or []
     ours = {v["name"]: v for v in vms if str(v.get("annotation") or "").startswith(VM_NOTE)}
