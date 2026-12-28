@@ -981,6 +981,10 @@ def container_run(state: dict, pod: dict, c: dict, defn: dict) -> dict:
     prog = (cmd or [""])[0]
     rest = cmd[1:] + args
     from . import k8s_gpu
+    if defn.get("workload") and not c.get("command"):
+        # A workload that cannot run has already failed in the kubelet; what is left either serves or has finished.
+        kind, seconds = ("running", 10 ** 9) if defn["workload"] == "serve" else ("completed", 0)
+        return {"kind": kind, "code": 0, "log": list(pod.get("_worklog") or []), "seconds": seconds}
     if prog in k8s_gpu.TOOLS:
         text, rc = k8s_gpu.exec_tool(state, pod, c, [prog, *rest])
         return {"kind": "completed" if rc == 0 else "failed", "code": rc, "log": text.split("\n"), "seconds": 0}

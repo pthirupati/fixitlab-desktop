@@ -970,6 +970,30 @@ def _app_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict
         fail["log"] = log
         fail["message"] = ""
         return fail
+    return _program_outcome(state, pod, c, defn, env)
+
+
+def _program_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict | None:
+    """The two kinds of container that do more than their image contract: a simulated AI workload, and a Python
+    application the learner built, which is started for real in the coding sandbox. A pod that sets its own command runs
+    that instead, so neither applies."""
+    if c.get("command"):
+        return None
+    if defn.get("workload"):
+        from . import k8s_aiwork
+        result = k8s_aiwork.outcome(state, pod, c, defn, env)
+        pod["_worklog"] = result["log"]
+        return result["fail"]
+    if c.get("args"):
+        return None
+    from . import k8s_apprun
+    content = k8s_apprun.content_of(state, pod, defn)
+    if content is None:
+        return None
+    fail, log, endpoints = k8s_apprun.start(state, pod, c, content, int(defn.get("listen", 0)))
+    if fail:
+        return {**fail, "log": log}
+    pod["_worklog"], pod["_endpoints"] = log, endpoints
     return None
 
 
@@ -1126,7 +1150,12 @@ def _eval_pod(state: dict, pod: dict) -> None:
             ready_all = False
             any_started = True
             continue
+        pod.pop("_worklog", None)
+        pod.pop("_endpoints", None)
         fail = _app_outcome(state, pod, c, defn, env)
+        if pod.get("_endpoints"):
+            # probes hit what the program really answered when it was started
+            defn = dict(defn, endpoints={**(defn.get("endpoints") or {}), **pod["_endpoints"]})
         if fail:
             cs.update(restartCount=restarts, state={"waiting": {"reason": "CrashLoopBackOff", "message": f"back-off 5m0s restarting failed container={c['name']} pod={pname}_{ns}"}},
                       lastState={"terminated": {"exitCode": fail["code"], "reason": fail["reason"], "startedAt": ts_now,
@@ -1200,7 +1229,7 @@ def _eval_pod(state: dict, pod: dict) -> None:
                 continue
         cs.update(ready=ready, started=True, restartCount=0, state={"running": {"startedAt": md.get("creationTimestamp")}})
         frozen[c["name"]] = {"sig": sig, "cs": cs}
-        cs["_logs"] = [defn.get("log_start", "starting"), *defn.get("log_lines", [])]
+        cs["_logs"] = pod.get("_worklog") or [defn.get("log_start", "starting"), *defn.get("log_lines", [])]
         _event_once(state, pod, "Normal", "Created", f"Created container {c['name']}", bump=False)
         _event_once(state, pod, "Normal", "Started", f"Started container {c['name']}", bump=False)
         ready_all = ready_all and ready

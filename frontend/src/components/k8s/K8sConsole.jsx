@@ -98,9 +98,11 @@ export default function K8sConsole({
   const own = sessionId === WORKSPACE_ID
   const workspace = state?.workspace
   const inRouter = useInRouterContext()
+  // The learner's own cluster, and labs where an application is built and deployed, have the Lab Browser.
+  const hasBrowser = own || !!state?.lab_browser
   const SIDEBAR = graded
     // Only the object-model cluster has files the backend saves, so only it gets the editor.
-    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(own ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
+    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
       ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
     : isOpenShift
       ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
@@ -562,7 +564,7 @@ export default function K8sConsole({
             {state?.limitations?.length > 0 && graded && nav === 'overview' && (
               <p className="text-xs text-slate-500 mb-3" data-testid="k8s-limitations">{state.limitations[0]}</p>
             )}
-            {own && nav === 'browser'
+            {hasBrowser && nav === 'browser'
               ? <K8sLabBrowser sessionId={sessionId} cluster={rawCluster} forwards={workspace?.forwards || []} />
               : renderContent()}
           </main>

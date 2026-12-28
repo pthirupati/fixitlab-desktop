@@ -1,9 +1,12 @@
 """Starter projects for the learner's own cluster. Paths are relative to /home/lab."""
 
+from .k8s_ai_files import AGENT_PROJECT, RAG_PROJECT
+
 _README = """# Your project folder (/home/lab)
 
 The editor, the terminal, `docker build` and `kubectl apply` all read these files.
-This is a simulated cluster: images are not really built and no program really runs.
+This is a simulated cluster: images are not really built. Static pages are served from your files, and a Python web
+server (http.server, standard library only) is really run in a sandbox, one request at a time. Node.js is not run.
 
 Static website, start to finish (type these in the terminal):
 
@@ -15,6 +18,16 @@ Static website, start to finish (type these in the terminal):
 Then open the Lab Browser and go to the EXTERNAL-IP of service web.
 Change static-site/html/index.html, save, build and push as :v2, then
     kubectl set image deployment/web web=registry.local:5000/web:v2
+
+AI agent (the model is simulated; your Python is real):
+
+    docker build -t registry.local:5000/agent:v1 ai-agent
+    docker push registry.local:5000/agent:v1
+    kubectl apply -f ai-agent/k8s/
+    kubectl get pods,svc
+
+Open service agent in the Lab Browser and ask a question, then read kubectl logs deploy/agent.
+rag-app/ is built the same way (image handbook:v1).
 """
 
 STARTERS = {
@@ -115,6 +128,8 @@ spec:
     targetPort: 8000
 """,
     },
+    "ai-agent": AGENT_PROJECT,
+    "rag-app": RAG_PROJECT,
 }
 
 

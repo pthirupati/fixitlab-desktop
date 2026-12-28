@@ -199,6 +199,16 @@ def injected(state: dict, pod: dict, program: str) -> bool:
     return bool(program == "nvidia-smi" and gpu and gpu["vendor"] == "nvidia" and pod["metadata"].get("_devices"))
 
 
+def _workload_procs(state: dict, record: dict, view: dict, devices: list[int]) -> None:
+    """The simulated workloads holding these devices show up as processes, with the memory their manifest costs."""
+    node_name = next((M.name_of(n) for n in M.listing(state, "Node")
+                      if ((n.get("_host") or {}).get("gpu") or {}).get("record") is record), "")
+    for pod in _live(state, node_name):
+        for held, use in zip(pod["metadata"].get("_devices") or [], pod.get("_gpu_procs") or []):
+            if held in devices:
+                GM.add_proc(view, "root", "python3 (simulated)", "python3", devices.index(held), use["mem"], use["util"])
+
+
 def _run_tool(state: dict, record: dict, vendor: str, devices: list[int], cmd: list[str]) -> tuple[str, int]:
     prog, args = cmd[0], list(cmd[1:])
     view = copy.deepcopy(record)
@@ -206,6 +216,8 @@ def _run_tool(state: dict, record: dict, vendor: str, devices: list[int], cmd: l
     for n, g in enumerate(view["gpus"]):
         g["idx"] = n
     if vendor == "nvidia":
+        view["procs"] = list(view.get("procs") or [])
+        _workload_procs(state, record, view, devices)
         view["clock"] += max(0, int(state.get("clock", 0)) - 90000)
         reading = ("-L", "-q", "-i", "-h", "--help", "topo", "dmon", "pmon", "nvlink")
         first = args[0] if args else ""

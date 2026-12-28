@@ -187,7 +187,7 @@ def _engine_recipes():
             helper.settle(sid)
         return apply
     yield from table("tests.test_gcp_labs_wave2", "FIX2", "gcp", gcp2)
-    for mod in ("tests.test_k8s_labs", "tests.test_k8s_labs_w2"):
+    for mod in ("tests.test_k8s_labs", "tests.test_k8s_labs_w2", "tests.test_k8s_labs_ai"):
         yield from table(mod, "FIX", "k8s", lambda m, s, st: lambda sid: _helper(m, "run_cmds").run_cmds(sid, st))
     pc = _mod("tests.test_practice_containers")
     for slug in pc.DOCKER_FIX:

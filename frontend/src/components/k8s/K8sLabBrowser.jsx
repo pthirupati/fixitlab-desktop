@@ -16,7 +16,13 @@ document.addEventListener('click', function (e) {
 }, true);
 document.addEventListener('submit', function (e) {
   e.preventDefault();
-  parent.postMessage({ type: '${LAB_BROWSER_NAV}', href: e.target.getAttribute('action') || '', method: (e.target.method || 'get').toUpperCase() }, '*');
+  var method = (e.target.method || 'get').toUpperCase();
+  var href = e.target.getAttribute('action') || '';
+  var data = new URLSearchParams(new FormData(e.target)).toString();
+  var body = '';
+  if (method === 'POST') body = data;
+  else if (data) href = href.split('?')[0] + '?' + data;
+  parent.postMessage({ type: '${LAB_BROWSER_NAV}', href: href, method: method, body: body }, '*');
 }, true);
 </script>`
 
@@ -56,14 +62,14 @@ export default function K8sLabBrowser({ sessionId, cluster, forwards = [] }) {
   const frameRef = useRef(null)
   const sequence = useRef(0)
 
-  const load = useCallback(async (url, { method = 'GET', remember = true } = {}) => {
+  const load = useCallback(async (url, { method = 'GET', body = '', remember = true } = {}) => {
     const target = String(url || '').trim()
     if (!target) return
     const mine = ++sequence.current
     setLoading(true)
     let next
     try {
-      const res = await k8sApi.browse(sessionId, target, method)
+      const res = await (body ? k8sApi.browse(sessionId, target, method, body) : k8sApi.browse(sessionId, target, method))
       next = res?.page || { ok: false, error: res?.error || 'The page could not be loaded' }
     } catch (e) {
       next = { ok: false, error: e?.response?.data?.error || 'The page could not be loaded' }
@@ -87,7 +93,9 @@ export default function K8sLabBrowser({ sessionId, cluster, forwards = [] }) {
       } catch {
         return
       }
-      if (next.protocol === 'http:' || next.protocol === 'https:') load(next.href, { method: event.data.method === 'POST' ? 'POST' : 'GET' })
+      if (next.protocol !== 'http:' && next.protocol !== 'https:') return
+      const post = event.data.method === 'POST'
+      load(next.href, { method: post ? 'POST' : 'GET', body: post ? String(event.data.body || '') : '' })
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)

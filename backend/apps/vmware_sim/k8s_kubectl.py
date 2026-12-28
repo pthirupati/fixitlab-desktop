@@ -557,6 +557,8 @@ def cmd_logs(ctx: Ctx, a: Args) -> None:
             if previous and "terminated" not in (cs.get("lastState") or {}):
                 raise K8sError(f'Error from server (BadRequest): previous terminated container "{cn}" in pod "{M.name_of(pod)}" not found')
             lines = list(cs.get("_logs") or [])
+            if cn == ctrs[0]["name"] and not previous:
+                lines += pod.get("_reqlog") or []  # requests the application has handled
             if tail and tail.lstrip("-").isdigit() and int(tail) >= 0:
                 lines = lines[-int(tail):] if int(tail) else []
             if stamps:
@@ -1577,6 +1579,7 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
     if prog in ("curl", "wget"):
         url, headers, silent, show_err, head_only, write_out, fail = "", {}, False, False, False, "", False
         insecure = verbose = False
+        data, method = "", ""
         i = 0
         while i < len(args):
             t = args[i]
@@ -1585,7 +1588,15 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
                 headers[k.strip()] = v.strip()
                 i += 2
                 continue
-            if t in ("-o", "-O", "--max-time", "-m", "--connect-timeout", "-X", "--request", "-w", "--write-out", "-T", "-t", "--resolve"):
+            if t in ("-d", "--data", "--data-raw", "--json") and prog == "curl" and i + 1 < len(args):
+                data, method = args[i + 1], method or "POST"
+                i += 2
+                continue
+            if t in ("-X", "--request") and i + 1 < len(args):
+                method = args[i + 1].upper()
+                i += 2
+                continue
+            if t in ("-o", "-O", "--max-time", "-m", "--connect-timeout", "-w", "--write-out", "-T", "-t", "--resolve"):
                 if t in ("-w", "--write-out") and i + 1 < len(args):
                     write_out = args[i + 1]
                 i += 2
@@ -1625,7 +1636,12 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
             pass
         if not url:
             return (f"curl: try 'curl --help' or 'curl --manual' for more information" if prog == "curl" else "wget: missing URL"), (2 if prog == "curl" else 1)
-        res = N.http_request(st, pod, url, headers, insecure)
+        st["_request"] = {"query": url.partition("?")[2], "body": data, "method": method or "GET", "log": True,
+                          "content_type": headers.get("Content-Type", "")}
+        try:
+            res = N.http_request(st, pod, url, headers, insecure)
+        finally:
+            st.pop("_request", None)
         ctx.note("exec-http", "Pod", M.ns_of(pod), M.name_of(pod))
         tls = res.get("tls")
         vlines = ""

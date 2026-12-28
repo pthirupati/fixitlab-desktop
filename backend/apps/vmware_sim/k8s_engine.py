@@ -820,7 +820,7 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
     view = k8s_world.public_view(state)
     summary = object_summary(view)
     return {"session_id": str(session_id), "scenario_slug": slug, "cluster": view, "summary": summary, "graded": True,
-            "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
+            "lab_browser": "_docker" in state, "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
 
 
 @sim_store.locked
@@ -1827,6 +1827,13 @@ def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict
         state["session"] = {"logged_in": True, "user": payload.get("user") or "admin"}
         save()
         return {"ok": True, "message": "Logged in"}
+    if action == "http_request" and "_docker" in state:
+        # The Lab Browser, in a lab where the learner builds the application.
+        from . import k8s_browser
+        page = k8s_browser.request(state, str(payload.get("url") or ""), str(payload.get("method") or "GET").upper(),
+                                   str(payload.get("body") or ""))
+        save()
+        return {"ok": True, "message": "", "page": page}
     if action in ("kubernetes_http", "k8s_http", "http_api"):
         return {"ok": False, "error": "The apiserver HTTP surface is not part of this graded lab; use kubectl."}
     if action == "kubectl":

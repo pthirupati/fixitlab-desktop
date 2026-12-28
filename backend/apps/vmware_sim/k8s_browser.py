@@ -72,7 +72,15 @@ def _forwarded(state: dict, forward: dict, path: str, method: str) -> dict:
     return N.pod_response(state, pods[0], port, path, method)
 
 
-def _fetch(state: dict, url: str, method: str) -> dict:
+def _fetch(state: dict, url: str, method: str, body: str = "", log: bool = False) -> dict:
+    state["_request"] = {"query": urlparse(url).query, "body": body, "method": method, "log": log}
+    try:
+        return _resolve(state, url, method)
+    finally:
+        state.pop("_request", None)
+
+
+def _resolve(state: dict, url: str, method: str) -> dict:
     u = urlparse(url)
     host, path = (u.hostname or "").lower(), u.path or "/"
     scheme = u.scheme
@@ -119,17 +127,17 @@ def _ingress(state: dict, url: str, host: str, port: int, path: str, method: str
     scheme = urlparse(url).scheme
     res = N.ingress_request(state, None, "", host, port, path, {"host": host}, scheme, False, method)
     if res.get("status") == 308:
-        return _fetch(state, "https://" + url.split("://", 1)[1], method)
+        return _resolve(state, "https://" + url.split("://", 1)[1], method)
     return _answer(res, "Ingress", path)
 
 
-def request(state: dict, url: str, method: str = "GET") -> dict:
+def request(state: dict, url: str, method: str = "GET", body: str = "") -> dict:
     """The page at `url`, with the stylesheets and scripts it links to from the same site inlined."""
     method = method if method in ("GET", "HEAD", "POST") else "GET"
     url = (url or "").strip()[:2000]
     if "://" not in url:
         url = "http://" + url
-    page = _fetch(state, url, method)
+    page = _fetch(state, url, method, body[:65536] if method == "POST" else "", log=True)
     page["url"] = url
     if page["ok"] and page["content_type"] == "text/html":
         page["body"] = _inline_assets(state, url, page["body"])[:MAX_BODY * 2]
