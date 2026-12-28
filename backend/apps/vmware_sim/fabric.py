@@ -231,7 +231,8 @@ def reconcile(vm_state: dict, na: dict) -> None:
                 delta = new_cap - int(ds.get("capacity_gb") or 0)
                 if delta:
                     ds["capacity_gb"] = new_cap
-                    ds["free_gb"] = max(0, int(ds.get("free_gb") or 0) + delta)
+                    ds["free_gb"] = max(0, (ds.get("free_gb") or 0) + delta)
+                _absorb_array_use(ds, vol)
                 b["svm"] = vol.get("svm", b.get("svm"))
         else:
             lun = _lun(na, b["lun"])
@@ -248,6 +249,7 @@ def reconcile(vm_state: dict, na: dict) -> None:
         ds["read_only"] = bool(mounted) and all(status[h]["state"] == "readonly" for h in mounted)
         reasons = sorted({s["reason"] for s in status.values() if s["reason"]})
         ds["inaccessible_reason"] = "; ".join(reasons)
+        full = bool(mounted) and float(ds.get("free_gb") or 0) <= 0
         for vm in vm_state.get("vms", []):
             if vm.get("datastore_id") != ds["id"]:
                 continue
@@ -255,12 +257,30 @@ def reconcile(vm_state: dict, na: dict) -> None:
                 vm["storage_state"], vm["storage_note"] = "inaccessible", ds["inaccessible_reason"]
             elif ds["read_only"]:
                 vm["storage_state"], vm["storage_note"] = "readonly", ds["inaccessible_reason"]
+            elif full and vm.get("power") == "poweredOn":
+                vm["storage_state"], vm["storage_note"] = "full", _full_reason(ds)
             else:
                 vm.pop("storage_state", None)
                 vm.pop("storage_note", None)
     _sync_alarms(vm_state)
     from . import vmware_guest_sync
     vmware_guest_sync.sync(vm_state)
+
+
+def _absorb_array_use(ds: dict, vol: dict) -> None:
+    """Space the array consumed or released since the last read (writes, snapshots, snapshot deletes) changes what
+    vCenter reports free. `push_usage` records the figure both sides last agreed on."""
+    used = vol.get("used_gb") or 0
+    known = ds.get("array_used_gb")
+    if known is not None and used != known:
+        free = round(min(ds["capacity_gb"], max(0, (ds.get("free_gb") or 0) - (used - known))), 2)
+        ds["free_gb"] = int(free) if free == int(free) else free
+    ds["array_used_gb"] = used
+
+
+def _full_reason(ds: dict) -> str:
+    return (f"There is no more space on datastore {ds['name']}: the VM is stunned at its next write until space is freed "
+            f"or {(ds.get('backing') or {}).get('volume') or 'the backing storage'} is grown")
 
 
 def _sync_alarms(vm_state: dict) -> None:
@@ -273,6 +293,12 @@ def _sync_alarms(vm_state: dict) -> None:
                 "name": "Datastore connectivity", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "message": f"{ds['name']}: {ds.get('inaccessible_reason') or 'degraded'}",
             })
+        elif ds.get("backing") and float(ds.get("free_gb") or 0) <= 0:
+            alarms.append({
+                "id": f"fabric-{ds['id']}", "entity": ds["name"], "entity_type": "datastore", "status": "active",
+                "severity": "critical", "name": "Datastore usage on disk",
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "message": _full_reason(ds),
+            })
     vm_state["alarms"] = alarms
 
 
@@ -283,7 +309,8 @@ def push_usage(vm_state: dict, na: dict) -> None:
         if b and b["kind"] == "nfs":
             vol = _vol(na, b["volume"])
             if vol:
-                vol["used_gb"] = max(0, int(ds["capacity_gb"]) - int(ds["free_gb"]))
+                used = round(max(0, ds["capacity_gb"] - ds["free_gb"]), 2)
+                vol["used_gb"] = ds["array_used_gb"] = int(used) if used == int(used) else used
 
 
 def devices(vm_state: dict, na: dict) -> list[dict]:
@@ -356,6 +383,7 @@ def _lab_setup(slug: str, vm_state: dict, na: dict) -> None:
     if fab["setup_done"]:
         return
     fab["setup_done"] = True
+    _ensure_backing(vm_state)
     from .netapp_xt_labs import setup_vmware
     setup_vmware(slug, vm_state, na)
 
@@ -374,6 +402,8 @@ def _writable_check(vm_state: dict, ds_id: str | None) -> dict | None:
         return _err(f"Datastore {ds['name']} is inaccessible: {ds.get('inaccessible_reason')}")
     if ds.get("read_only"):
         return _err(f"Datastore {ds['name']} is read-only: {ds.get('inaccessible_reason')}")
+    if float(ds.get("free_gb") or 0) <= 0:
+        return _err(_full_reason(ds))
     return None
 
 

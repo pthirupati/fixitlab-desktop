@@ -71,13 +71,19 @@ export function StorageBackingPanel({ ds, hosts = [], acting, onAction }) {
   )
 }
 
+const BANNER = {
+  inaccessible: 'The datastore holding this VM is inaccessible',
+  readonly: 'The datastore holding this VM is read-only',
+  full: 'The datastore holding this VM is full',
+}
+
 export function VmStorageBanner({ vm }) {
   if (!vm?.storage_state) return null
-  const bad = vm.storage_state === 'inaccessible'
+  const bad = vm.storage_state === 'inaccessible' || vm.storage_state === 'full'
   return (
     <div role="alert" className="shrink-0 px-4 py-2 flex items-center gap-2 border-b text-[11px]"
       style={{ borderColor: bad ? 'rgba(217,83,79,.35)' : 'rgba(245,166,35,.35)', background: bad ? 'rgba(217,83,79,.1)' : 'rgba(245,166,35,.1)', color: bad ? '#f5a0a0' : '#f5c97a' }}>
-      <span>⚠ {bad ? 'The datastore holding this VM is inaccessible' : 'The datastore holding this VM is read-only'}: {vm.storage_note}</span>
+      <span>⚠ {BANNER[vm.storage_state] || BANNER.readonly}: {vm.storage_note}</span>
     </div>
   )
 }

@@ -228,6 +228,7 @@ def refresh(session_id: str, *, vm_entry: dict | None = None, na_entry: dict | N
     fab = _fab(vm_entry["state"])
     if not fab["setup_done"]:
         fab["setup_done"] = True
+        _ensure_backing(vm_entry["state"])  # first, or the array's figures would overwrite the planted fault
         from .dellemc_xt_labs import setup_vmware
         setup_vmware(slug, vm_entry["state"], de_entry["state"])
     reconcile(vm_entry["state"], de_entry["state"])

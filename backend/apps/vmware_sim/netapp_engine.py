@@ -12,7 +12,7 @@ import json
 import logging
 import time
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .netapp_v2_facades import apply_v2_action, ensure_v2, seed_v2
 from .netapp_compliance import apply_compliance_action, commitment, ensure_compliance, snaplock_delete_blocker
@@ -30,19 +30,12 @@ from .netapp_objects import (
 SESSION_TTL = 7200
 
 
-def _session_key(session_id: str) -> str:
-    return f"netapp_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "netapp")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "netapp", entry)
 
 
 def _now_iso() -> str:
@@ -188,6 +181,7 @@ def _ensure(session_id: str, slug: str = "") -> dict:
 _ensure_session = _ensure
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -239,8 +233,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "netapp")
 
 
 def _find_volume(state: dict, name: str) -> dict | None:
@@ -314,6 +309,7 @@ PERSIST_ON_FAIL = {"mount_remote", "autosupport_invoke"}
 logger = logging.getLogger(__name__)
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Run one console action. A malformed request (wrong types, junk values) is refused with an error the learner
     can read instead of crashing the request: nothing is saved unless a handler completes, so a refused call leaves
@@ -323,10 +319,58 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if payload is not None and not isinstance(payload, dict):
         return {"ok": False, "error": "Invalid request: the payload must be an object"}
     try:
-        return _apply_action(session_id, action, payload)
+        result = _apply_action(session_id, action, payload)
+        if result.get("ok"):
+            _reflect_in_vmware(session_id)
+        return result
     except (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError, ArithmeticError) as exc:
         logger.warning("netapp action %s refused for malformed input: %s: %s", action, type(exc).__name__, exc)
         return {"ok": False, "error": f"Invalid request: one of the values for {action.replace('_', ' ')} has the wrong type or format"}
+
+
+def _reflect_in_vmware(session_id: str) -> None:
+    """Bring vCenter up to date at once, so the resource index and its events do not wait for the next console read."""
+    entry = _load(session_id)
+    if not entry or not fabric.linked(entry.get("scenario_slug")):
+        return
+    try:
+        fabric.refresh(session_id, na_entry=entry)
+    except Exception:  # the array change is already saved; the next read of either console retries
+        logger.warning("netapp: could not reflect a change in vCenter for %s", session_id, exc_info=True)
+
+
+def _resources(entry: dict) -> list[dict]:
+    """Nodes, aggregates, volumes and LUNs for the shared resource index (see sim_store)."""
+    state = entry.get("state") or {}
+    out, nodes, aggrs, vols = [], {}, {}, {}
+    svms = {s.get("name"): s.get("state") for s in state.get("svms", [])}
+    for n in state.get("nodes", []):
+        row = sim_store.resource("netapp", "storage_node", n["name"], "up" if n.get("state", "up") == "up" else "down")
+        nodes[n["name"]] = row["id"]
+        out.append(row)
+    for a in state.get("aggregates", []):
+        served = volume_unavailable_reason(state, {"aggregate": a["name"]}) is None
+        row = sim_store.resource("netapp", "aggregate", a["name"], "up" if served else "down",
+                                 depends_on=[nodes[a["node"]]] if a.get("node") in nodes else [])
+        aggrs[a["name"]] = row["id"]
+        out.append(row)
+    for v in state.get("volumes", []):
+        if v.get("state") != "online" or svms.get(v.get("svm"), "running") != "running" or volume_unavailable_reason(state, v):
+            status = "down"
+        elif float(v.get("used_gb") or 0) >= float(v.get("size_gb") or 0):
+            status = "degraded"
+        else:
+            status = "up"
+        row = sim_store.resource("netapp", "volume", v["name"], status,
+                                 depends_on=[aggrs[v["aggregate"]]] if v.get("aggregate") in aggrs else [],
+                                 attrs={"svm": v.get("svm"), "size_gb": v.get("size_gb"), "used_gb": v.get("used_gb")})
+        vols[v["name"]] = row
+        out.append(row)
+    for lun in state.get("luns", []):
+        vol = vols.get(_lun_volume(lun))
+        out.append(sim_store.resource("netapp", "lun", lun["path"], "down" if vol and vol["status"] == "down" else "up",
+                                      depends_on=[vol["id"]] if vol else []))
+    return out
 
 
 def _apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
@@ -1852,3 +1896,6 @@ def run_command(session_id: str, command: str) -> dict:
         return _ontap_error(f'"{" ".join(args)}" is not a recognized export-policy command. {_ONTAP_HINT}')
 
     return _ontap_error(f'"{obj}" is not a recognized command. {_ONTAP_HINT}')
+
+
+sim_store.register("netapp", prefix="netapp_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)
