@@ -13,13 +13,11 @@ the SAME session (see gcp_bridge.py).
 from __future__ import annotations
 
 import copy
-import json
 import random
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -50,19 +48,12 @@ MACHINE_TYPES: dict[str, dict[str, Any]] = {
 }
 
 
-def _session_key(session_id: str) -> str:
-    return f"gcp_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "gcp")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "gcp", entry)
 
 
 def _now_iso() -> str:
@@ -309,7 +300,7 @@ def _decorate_state(state: dict, slug: str) -> None:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "gcp")
 
 
 def _fw_allows(state: dict, port: str, instance: dict | None = None) -> bool:
@@ -1493,3 +1484,6 @@ def run_command(session_id: str, command: str) -> dict:
         return _gc_projects(state, session_id, args, opts)
 
     return _gc_error(f"Invalid choice: '{group}'. {_GCLOUD_HINT}")
+
+
+sim_store.register("gcp", prefix="gcp_session", ttl=SESSION_TTL, drop=drop_session)

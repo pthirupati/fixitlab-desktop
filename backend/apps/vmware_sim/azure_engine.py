@@ -14,13 +14,11 @@ scripted "connection refused" string.
 from __future__ import annotations
 
 import copy
-import json
 import random
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -55,19 +53,12 @@ VM_SIZES: dict[str, dict[str, Any]] = {
 }
 
 
-def _session_key(session_id: str) -> str:
-    return f"azure_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "azure")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "azure", entry)
 
 
 def _now_iso() -> str:
@@ -325,7 +316,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "azure")
 
 
 def _nsg_allows(nsg: dict, port: str) -> bool:
@@ -1471,3 +1462,6 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_ok(_az_table(["Name", "SourceDisk", "SizeGb", "Created"], rows))
 
     return _az_error(f"'{group}' is not in the 'az' command group. {_AZ_HINT}")
+
+
+sim_store.register("azure", prefix="azure_session", ttl=SESSION_TTL, drop=drop_session)

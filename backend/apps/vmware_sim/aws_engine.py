@@ -22,8 +22,7 @@ import re
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -401,24 +400,17 @@ def _complete_import_task(state: dict, task: dict) -> dict:
 
 
 # ── Session cache helpers (identical contract to terraform_engine.py) ─────────
-def _session_key(session_id: str) -> str:
-    return f"aws_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "aws")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "aws", entry)
 
 
 def clear_session(session_id: str) -> None:
     """Remove AWS lab state when the parent lab session terminates."""
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "aws")
 
 
 def _now_iso() -> str:
@@ -996,7 +988,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "aws")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -3942,3 +3934,6 @@ def validate_aws_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("aws", prefix="aws_session", ttl=SESSION_TTL, drop=drop_session)
