@@ -1,11 +1,12 @@
-"""Registry and builders for the graded security-workbench labs (technologies `security` and `devsecops-supplychain`).
+"""Registry and builders for the graded security-workbench labs (technologies `security`, `devsecops-supplychain` and
+`cybersecurity`).
 
     LABS   graded_labs.LabSet - slug -> title, ticket, setup, tasks, constraints, limitations (shared contract)
     META   slug -> console commands, toolbar buttons, technology and grading blurb (engine/front-end presentation)
 
 Families (imported lazily by the LabSet): `secops_labs_code` (8 vulnerable-code remediation labs graded in the sandbox),
 `secops_labs_infra` (TLS, IAM, secrets-in-history, CSP/headers) and `secops_labs_pipe` / `secops_labs_pipe2` (12 DevSecOps
-supply-chain pipeline labs). Slugs: `sec-*` and `dso-*`.
+supply-chain pipeline labs), and `secrange_labs` (the cyber range). Slugs: `sec-*`, `dso-*` and `cyr-*`.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from . import graded_labs
 
 LABS = graded_labs.LabSet("secops", families=("secops_labs_code", "secops_labs_code2", "secops_labs_infra", "secops_labs_pipe", "secops_labs_pipe2",
                                                           "secops_labs_code3", "secops_labs_code4", "secops_labs_pipe3", "secops_labs_pipe4", "secops_labs_infra2",
-                                                          "practice_dso_labs", "practice_java_labs"))
+                                                          "practice_dso_labs", "practice_java_labs",
+                                                          "secrange_labs"))
 META: dict[str, dict] = {}
 
 Cmd = Callable[[dict, list], "tuple[int, str]"]

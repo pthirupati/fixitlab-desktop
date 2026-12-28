@@ -1,0 +1,112 @@
+title: "A miner pod appeared next to the shop"
+slug: "cyr-container-compromise"
+technology: "cybersecurity"
+category: "Container security"
+difficulty: "hard"
+scenario_type: "do"
+lab_mode: "simulation"
+simulation_type: "secops"
+time_limit: 3600
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: A miner pod appeared next to the shop.\n\nENVIRONMENT: the FixItLab cyber range. A simulated company estate with its logs, traffic, accounts and endpoints, console tools and an editor for your report and configuration files. Nothing leaves the app.\n\nTICKET: CPU on the shop cluster is saturated and a pod nobody deployed is running. Find how it was created, remove it for good and fix manifests/ so the web container cannot do it again. The application still reads its ConfigMap.\n\nOBJECTIVE: Trace how a pod was created, stop it from coming back and harden the workload and its permissions.\n\nHOW IT IS GRADED: every task must be true on the current state of the estate and your files, and nothing that had to keep working may be broken. Free text is not graded.\n\nLIMITATIONS: The cluster is a small model for this lab: kube is not kubectl, and apply replaces the modelled objects. The estate, its logs, traffic and accounts are invented and held in the lab session; no command reaches a real network or host. The console tools are modelled after common security tools but are not those products; unsupported options are refused.\n"
+objectives:
+  - "The report names the pod, the identity used and the source, and the source is blocked"
+  - "The running web workload is unprivileged and has no API token"
+  - "The service account can only read its own configuration and the miner is gone"
+initial_state: "CPU on the shop cluster is saturated and a pod nobody deployed is running. Find how it was created, remove it for good and fix manifests/ so the web container cannot do it again. The application still reads its ConfigMap."
+hints:
+  - order: 1
+    cost: 0
+    content: "`kube pods` shows the stranger; `kube describe` and `kube logs` show what it is. `siem source=kube-audit` shows who created it."
+  - order: 2
+    cost: 10
+    content: "The creator is the shop-web service account. Look at manifests/rbac.yaml to see why it was allowed to."
+  - order: 3
+    cost: 20
+    content: "Deleting the pod alone does not remove the permission: apply corrected manifests with `kube apply` and then `kube delete` the pod."
+  - order: 4
+    cost: 35
+    content: "In manifests/shop-web.yaml turn off the token mount and privileged, require non root, forbid escalation and drop ALL capabilities. In manifests/rbac.yaml use a namespaced Role that may only get configmaps."
+  - order: 5
+    cost: 50
+    content: "report.yml: rogue_pod: sys-metrics-7f9, abused_identity: shop-web, source_ip: 198.51.100.201. Replace the ClusterRoleBinding with a Role and RoleBinding, run `kube apply`, `kube delete sys-metrics-7f9`, `fw block 198.51.100.201`."
+summary: "Trace how a pod was created, stop it from coming back and harden the workload and its permissions."
+estimated_minutes: 45
+xp_reward: 320
+prerequisites:
+  - "Basic Linux and networking"
+tags:
+  - "cybersecurity"
+  - "containers"
+  - "rbac"
+  - "incident-response"
+linked_tutorial: ""
+what_you_will_learn:
+  - "Audit logs name the identity"
+  - "Service account tokens"
+  - "Least privilege RBAC"
+  - "Container security context"
+  - "Persistence in clusters"
+environment:
+  nodes:
+    - role: "primary"
+      os: "FixitLab security workbench"
+      hostname: "workbench"
+      ip: "10.10.10.10"
+      specs: "console and editor over a simulated estate"
+  pre_installed: []
+  credentials: []
+consoles:
+  - "secops"
+dual_terminal: false
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+    - step: 1
+      task: "t1"
+      command: "# task:t1"
+      next_on: "task_check"
+      title: "The report names the pod, the identity used and the source, and the source is blocked"
+      instruction: "Use siem source=kube-audit. Press Check this task when you are done."
+      expected_output: "The report names the pod, the identity used and the source, and the source is blocked"
+    - step: 2
+      task: "t2"
+      command: "# task:t2"
+      next_on: "task_check"
+      title: "The running web workload is unprivileged and has no API token"
+      instruction: "Edit manifests/shop-web.yaml and apply. Press Check this task when you are done."
+      expected_output: "The running web workload is unprivileged and has no API token"
+    - step: 3
+      task: "t3"
+      command: "# task:t3"
+      next_on: "task_check"
+      title: "The service account can only read its own configuration and the miner is gone"
+      instruction: "Edit manifests/rbac.yaml, apply, delete. Press Check this task when you are done."
+      expected_output: "The service account can only read its own configuration and the miner is gone"
+tasks:
+  - id: "task_1"
+    title: "A miner pod appeared next to the shop"
+    description: "Trace how a pod was created, stop it from coming back and harden the workload and its permissions."
+    background: "CPU on the shop cluster is saturated and a pod nobody deployed is running. Find how it was created, remove it for good and fix manifests/ so the web container cannot do it again. The application still reads its ConfigMap."
+    validation:
+      type: "custom_script"
+      script: "check.sh"
+      error_message: "Not every task is complete yet."
+solution:
+  summary: "Record the pod, identity and source in report.yml, harden manifests/shop-web.yaml, replace cluster-admin with a namespaced read-only Role in manifests/rbac.yaml, kube apply, kube delete sys-metrics-7f9 and fw block 198.51.100.201."
+  files_changed:
+    - "manifests/rbac.yaml"
+    - "manifests/shop-web.yaml"
+    - "report.yml"
+  commands_run:
+    - "kube apply"
+    - "kube delete sys-metrics-7f9"
+    - "fw block 198.51.100.201"
+solution_explanation: "Record the pod, identity and source in report.yml, harden manifests/shop-web.yaml, replace cluster-admin with a namespaced read-only Role in manifests/rbac.yaml, kube apply, kube delete sys-metrics-7f9 and fw block 198.51.100.201.\n\nConsole commands:\nkube apply\nkube delete sys-metrics-7f9\nfw block 198.51.100.201\n\nmanifests/shop-web.yaml:\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop-web, namespace: shop}\nspec:\n  template:\n    spec:\n      serviceAccountName: shop-web\n      automountServiceAccountToken: false\n      containers:\n        - name: web\n          image: registry.fixitlab.local/shop-web:2.3\n          securityContext:\n            privileged: false\n            runAsNonRoot: true\n            allowPrivilegeEscalation: false\n            capabilities: {drop: [ALL]}\n\nmanifests/rbac.yaml:\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: shop-web-config, namespace: shop}\nrules:\n  - {apiGroups: [\"\"], resources: [configmaps], verbs: [get]}\n---\napiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\nmetadata: {name: shop-web-config, namespace: shop}\nroleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: shop-web-config}\nsubjects:\n  - {kind: ServiceAccount, name: shop-web, namespace: shop}\n\nreport.yml:\nrogue_pod: sys-metrics-7f9\nabused_identity: shop-web\nsource_ip: 198.51.100.201\n"
+limitations:
+  - "The cluster is a small model for this lab: kube is not kubectl, and apply replaces the modelled objects."
+  - "The estate, its logs, traffic and accounts are invented and held in the lab session; no command reaches a real network or host."
+  - "The console tools are modelled after common security tools but are not those products; unsupported options are refused."

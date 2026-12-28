@@ -150,7 +150,7 @@ export default function SecopsWorkbench(props) {
   }
   const title = {
     'devsecops-supplychain': 'DevSecOps Supply Chain Workbench', devops: 'DevOps Delivery Workbench', gitops: 'GitOps Workbench',
-    ansible: 'Ansible Workbench', soc: 'SOC Workbench',
+    ansible: 'Ansible Workbench', soc: 'SOC Workbench', cybersecurity: 'Cybersecurity Range',
     java: 'Java Project Workbench', html: 'Web Deployment Workbench', terraform: 'Terraform Workbench',
   }[state?.technology] || 'Security Workbench'
 

@@ -64,6 +64,7 @@ TARGETS = {
     "azure": ("Microsoft Azure", 123),
     "gcp": ("Google Cloud Platform", 122),
     "fde": ("Forward Deployed Engineering", 20),
+    "cybersecurity": ("Cybersecurity", 19),
     "openstack": ("OpenStack", 151),
     "peoplesoft": ("Oracle PeopleSoft", None),
 }

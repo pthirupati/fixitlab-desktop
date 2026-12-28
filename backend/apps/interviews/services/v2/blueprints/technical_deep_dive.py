@@ -36,7 +36,7 @@ _KEYWORDS = {
     "kubernetes": ["kubernetes", "k8s", "helm", "eks", "gke", "aks", "openshift", "docker", "container"],
     "cloud": ["aws", "azure", "gcp", "cloud", "ec2", "s3", "lambda", "digitalocean"],
     "networking": ["network", "cisco", "bgp", "dns", "tcp", "load balanc", "f5", "firewall", "routing", "nginx"],
-    "security": ["security", "devsecops", "vault", "iam", "siem", "soc", "pentest", "appsec"],
+    "security": ["security", "cyber", "devsecops", "vault", "iam", "siem", "soc", "pentest", "appsec"],
     "database": ["database", "sql", "postgres", "mysql", "mongodb", "oracle", "redis", "dba", "kafka", "rabbitmq"],
     "fde": ["forward deployed", "forward-deployed", "fde"],
     "backend": ["backend", "back-end", "python", "java", "golang", "node", "django", "api", "spring", "software engineer", "developer"],
