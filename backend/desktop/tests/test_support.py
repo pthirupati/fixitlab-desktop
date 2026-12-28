@@ -1,6 +1,7 @@
 import json
 import shutil
 import tempfile
+import uuid
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,7 +14,7 @@ from apps.certifications.models import CertEarnedCertificate, CertificationTrack
 from apps.interviews.models import (
     InterviewCampaign, InterviewCertificate, InterviewMessage, InterviewReport, InterviewRound,
 )
-from apps.labs.models import CommandHistory, LabSession
+from apps.labs.models import CommandHistory, LabSession, SimDocument
 from apps.progress.models import UserAchievement, UserScenarioProgress
 from apps.question_bank.models import Bookmark, Scenario, Technology
 from desktop import backup, diagnostics
@@ -202,3 +203,20 @@ class HistoryBackupTests(TestCase):
         self.assertEqual(self.api.post("/api/desktop/backup/", data, format="json").status_code, 400)
         self.assertFalse(LabSession.objects.exists())
         self.assertFalse(InterviewCampaign.objects.exists())
+
+
+@override_settings(ROOT_URLCONF="config.urls_desktop", DATA_DIR=Path(_TMP))
+class EnvironmentBackupTests(TestCase):
+    """Simulator environments the learner keeps between labs."""
+
+    def test_a_kept_environment_is_restored_and_never_overwritten(self):
+        user = ensure_local_user()
+        env = uuid.uuid4()
+        SimDocument.objects.create(user=user, env_id=env, engine="k8s_workspace", data='{"a": 1}')
+        data = backup.export_backup(user, "0")
+        SimDocument.objects.all().delete()
+
+        self.assertEqual(backup.restore_backup(user, data)["environments"], 1)
+        SimDocument.objects.update(data='{"a": 2}')
+        self.assertEqual(backup.restore_backup(user, data)["environments"], 0)
+        self.assertEqual(SimDocument.objects.get(env_id=env).data, '{"a": 2}')
