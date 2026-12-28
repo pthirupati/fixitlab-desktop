@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Users, User, Folder, UserPlus, Search } from 'lucide-react'
 import { useOS } from '../store'
-import { useCtxMenu, Dialog, Tabs } from '../ui'
+import { useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
 
 export default function ADUC() {
   const os = useOS()
@@ -282,7 +282,7 @@ function FindDialog({ onClose, onOpen }) {
     <Dialog title="Find Users, Contacts, and Groups" onClose={onClose} width={500}
       footer={<button className="winos-btn" onClick={onClose}>Close</button>}>
       <div style={{ fontSize: 12.5 }}>
-        <div style={{ marginBottom: 8 }}>Name: <input aria-label="Name" className="winos-input" style={{ width: 280 }} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /> <button className="winos-btn primary">Find Now</button></div>
+        <div style={{ marginBottom: 8 }}>Name: <input aria-label="Name" className="winos-input" style={{ width: 280 }} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /> <span style={{ color: '#888' }}>Results filter as you type</span></div>
         <div style={{ border: '1px solid #ddd', height: 220, overflow: 'auto' }}>
           <table className="winos-table"><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
             <tbody>{results.map((u) => (<tr key={u.sam} onDoubleClick={() => onOpen(u)}><td><User size={12} /> {u.display}</td><td>User</td><td>{u.title}</td></tr>))}</tbody>
@@ -363,8 +363,8 @@ function UserProps({ user, onClose }) {
         {tab === 'Account' && (
           <div className="winos-grid2">
             <span>User logon name:</span><span><input aria-label="User logon name" className="winos-input" value={form.sam} readOnly style={{ width: 120 }} /> @lab.local</span>
-            <span>Logon Hours:</span><button className="winos-btn" style={{ width: 'fit-content' }}>Logon Hours…</button>
-            <span>Log On To:</span><button className="winos-btn" style={{ width: 'fit-content' }}>Log On To…</button>
+            <span>Logon Hours:</span><NotSimButton what="Logon Hours" style={{ width: 'fit-content' }}>Logon Hours…</NotSimButton>
+            <span>Log On To:</span><NotSimButton what="Log On To" style={{ width: 'fit-content' }}>Log On To…</NotSimButton>
             <span style={{ alignSelf: 'start' }}>Account options:</span>
             <div>
               <label style={{ display: 'block' }}><input type="checkbox" /> User must change password at next logon</label>
@@ -398,7 +398,7 @@ function UserProps({ user, onClose }) {
             <span>Title:</span><input aria-label="Title" className="winos-input" value={form.title} onChange={(e) => set('title', e.target.value)} />
             <span>Department:</span><input aria-label="Department" className="winos-input" value={form.dept} onChange={(e) => set('dept', e.target.value)} />
             <span>Company:</span><input aria-label="Company" className="winos-input" value={form.company} onChange={(e) => set('company', e.target.value)} />
-            <span>Manager:</span><span><input aria-label="Manager" className="winos-input" value={form.manager} readOnly style={{ width: 180 }} /> <button className="winos-btn">Change…</button></span>
+            <span>Manager:</span><span><input aria-label="Manager" className="winos-input" value={form.manager} readOnly style={{ width: 180 }} /> <NotSimButton what="Changing the manager">Change…</NotSimButton></span>
           </div>
         )}
         {tab === 'Member Of' && (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useOS } from '../store'
-import { useCtxMenu } from '../ui'
+import { useCtxMenu, NotSimButton } from '../ui'
 
 function useSeries(gen, len = 60) {
   const [data, setData] = useState(() => Array.from({ length: len }, gen))
@@ -132,7 +132,7 @@ export default function TaskManager({ win: _win }) {
         <div style={{ padding: 12 }}>
           <table className="winos-table"><thead><tr><th>User</th><th>Status</th><th style={{ textAlign: 'right' }}>CPU</th><th style={{ textAlign: 'right' }}>Memory</th></tr></thead>
             <tbody><tr><td>👤 Administrator</td><td>Active</td><td style={{ textAlign: 'right' }}>{cpu[cpu.length - 1].toFixed(1)}%</td><td style={{ textAlign: 'right' }}>1.2 GB</td></tr></tbody></table>
-          <div style={{ marginTop: 10, display: 'flex', gap: 8 }}><button className="winos-btn">Disconnect</button><button className="winos-btn">Sign out</button></div>
+          <div style={{ marginTop: 10, display: 'flex', gap: 8 }}><NotSimButton what="Disconnecting a session">Disconnect</NotSimButton><NotSimButton what="Signing out another user">Sign out</NotSimButton></div>
         </div>
       )}
 
@@ -158,8 +158,8 @@ export default function TaskManager({ win: _win }) {
 
       {tab === 'App history' && (
         <table className="winos-table"><thead><tr><th>Name</th><th>CPU time</th><th>Network</th><th>Metered network</th><th>Tile updates</th></tr></thead>
-          <tbody>{['Server Manager', 'Microsoft Edge', 'Windows Security', 'Settings'].map((n) => (
-            <tr key={n}><td>{n}</td><td>0:0{Math.floor(Math.random() * 9)}:{String(Math.floor(Math.random() * 59)).padStart(2, '0')}</td><td>{(Math.random() * 50).toFixed(1)} MB</td><td>0 MB</td><td>0 MB</td></tr>
+          <tbody>{[['Server Manager', '0:04:12', '3.1'], ['Microsoft Edge', '0:07:45', '42.6'], ['Windows Security', '0:01:03', '0.8'], ['Settings', '0:00:27', '0.2']].map(([n, cpuTime, netMb]) => (
+            <tr key={n}><td>{n}</td><td>{cpuTime}</td><td>{netMb} MB</td><td>0 MB</td><td>0 MB</td></tr>
           ))}</tbody></table>
       )}
     </div>

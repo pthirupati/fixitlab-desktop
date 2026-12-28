@@ -95,8 +95,8 @@ export default function Edge() {
           aria-label="Address bar"
           style={{ flex: 1, fontSize: 12, padding: '5px 10px', border: '1px solid #ccc', borderRadius: 14, outline: 'none' }}
         />
-        <button type="button" className="winos-btn min-h-[44px] min-w-[44px] inline-flex items-center justify-center" title="Favorites" aria-label="Favorites"><Star size={14} /></button>
-        <button type="button" className="winos-btn min-h-[44px] min-w-[44px] inline-flex items-center justify-center" title="Settings and more" aria-label="Settings and more"><MoreHorizontal size={14} /></button>
+        <NotSimButton what="Favorites" className="winos-btn min-h-[44px] min-w-[44px] inline-flex items-center justify-center" title="Favorites" aria-label="Favorites"><Star size={14} /></NotSimButton>
+        <NotSimButton what="The browser menu" className="winos-btn min-h-[44px] min-w-[44px] inline-flex items-center justify-center" title="Settings and more" aria-label="Settings and more"><MoreHorizontal size={14} /></NotSimButton>
       </div>
       <div style={{ flex: 1, overflow: 'auto', background: '#fff' }}>
         {loading ? (

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Plus, Shield, Globe, Gauge, Palette } from 'lucide-react'
 import { useOS } from '../store'
-import { Dialog, Tabs } from '../ui'
+import { Dialog, Tabs, NotSimButton } from '../ui'
 
 const gpos = [
   'Default Domain Policy', 'Default Domain Controllers Policy', 'Workstation-Baseline-Security',
@@ -541,7 +541,7 @@ export function PerformanceMonitor() {
   }
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><button className="winos-btn">Freeze Display</button><span>{displayCounter}</span></div>
+      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display (the graph is a static sample)">Freeze Display</NotSimButton><span>{displayCounter}</span></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}><TreeLine d={0} label="Performance" open /><TreeLine d={1} label="Monitoring Tools" open /><div className="winos-tree-row sel" style={{ paddingLeft: 34 }}>Performance Monitor</div><TreeLine d={1} label="Data Collector Sets" /><TreeLine d={1} label="Reports" /></div>
         <div className="winos-main" style={{ padding: 16 }}>
@@ -581,7 +581,7 @@ export function Calculator() {
 
 export function WordPad() {
   const [text, setText] = useState('Rich text document\n\nUse the toolbar to format this document.')
-  return <div className="winos-app"><div className="winos-toolbar"><button type="button" className="winos-btn" aria-label="Bold"><b>B</b></button><button type="button" className="winos-btn" aria-label="Italic"><i>I</i></button><button type="button" className="winos-btn" aria-label="Underline"><u>U</u></button><select className="winos-input" aria-label="Font"><option>Calibri</option><option>Segoe UI</option><option>Consolas</option></select><select className="winos-input" aria-label="Font size"><option>11</option><option>14</option><option>18</option></select></div><textarea value={text} onChange={(e) => setText(e.target.value)} style={{ flex: 1, border: 0, outline: 0, padding: 24, fontFamily: 'Calibri, Segoe UI, sans-serif', fontSize: 16 }} /></div>
+  return <div className="winos-app"><div className="winos-toolbar"><NotSimButton what="Bold formatting" aria-label="Bold"><b>B</b></NotSimButton><NotSimButton what="Italic formatting" aria-label="Italic"><i>I</i></NotSimButton><NotSimButton what="Underline formatting" aria-label="Underline"><u>U</u></NotSimButton><select className="winos-input" aria-label="Font"><option>Calibri</option><option>Segoe UI</option><option>Consolas</option></select><select className="winos-input" aria-label="Font size"><option>11</option><option>14</option><option>18</option></select></div><textarea value={text} onChange={(e) => setText(e.target.value)} style={{ flex: 1, border: 0, outline: 0, padding: 24, fontFamily: 'Calibri, Segoe UI, sans-serif', fontSize: 16 }} /></div>
 }
 
 export function Paint() {

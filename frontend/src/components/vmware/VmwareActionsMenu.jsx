@@ -25,7 +25,7 @@ function Items({ items, onClose }) {
         if (item.children) {
           return (
             <div key={item.label} className="relative" onMouseEnter={() => setOpenSub(i)} onMouseLeave={() => setOpenSub(null)}>
-              <button type="button" className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-[#2d4057] rounded" style={{ color: item.color || '#e8edf2' }}>
+              <button type="button" onClick={() => setOpenSub(i)} aria-expanded={openSub === i} className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] hover:bg-[#2d4057] rounded" style={{ color: item.color || '#e8edf2' }}>
                 {Icon && <Icon size={14} />}<span className="flex-1">{item.label}</span><ChevronRight size={13} className="text-[#8FA5B8]" />
               </button>
               {openSub === i && (

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Cpu, Monitor } from 'lucide-react'
 import { useOS } from '../store'
-import { useCtxMenu, Dialog, Tabs } from '../ui'
+import { useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
 
 export default function DeviceManager() {
   const os = useOS()
@@ -111,7 +111,7 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
               <span style={{ color: '#666' }}>Digital Signer:</span><span>Microsoft Windows Hardware Compatibility Publisher</span>
             </div>
             <div style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
-              <button className="winos-btn">Driver Details</button>
+              <NotSimButton what="Driver Details">Driver Details</NotSimButton>
               <button className="winos-btn" onClick={() => setSearchState('searching')}>Update Driver</button>
               <button className="winos-btn" disabled>Roll Back Driver</button>
               <button className="winos-btn" onClick={() => {
@@ -121,7 +121,7 @@ function DeviceProps({ cls, item, tab: initTab, updating, onClose }) {
                   os.labAction(disabled ? 'disable_device' : 'enable_device', { name: live.name, class: cls, cls })
                 }
               }}>{live.disabled ? 'Enable Device' : 'Disable Device'}</button>
-              <button className="winos-btn">Uninstall Device</button>
+              <NotSimButton what="Uninstall Device">Uninstall Device</NotSimButton>
             </div>
           </div>
         )}

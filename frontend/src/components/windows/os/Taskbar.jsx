@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Wifi, Volume2, Bell, ChevronUp, Shield, Search, LayoutGrid } from 'lucide-react'
 import { useOS } from './store'
 import { APPS, AppIcon } from './apps/registry'
-import { useCtxMenu } from './ui'
+import { useCtxMenu, NotSimButton } from './ui'
 
 const PINNED = [
   { app: 'FileExplorer', props: { path: 'This PC' } },
@@ -120,7 +120,7 @@ export default function Taskbar() {
 
       <div className="winos-tray">
         <button className="winos-tray-btn" onClick={() => setFlyout(flyout === 'hidden' ? null : 'hidden')} aria-label="Show hidden icons"><ChevronUp size={14} /></button>
-        <button className="winos-tray-btn" title="Windows Defender" aria-label="Windows Defender"><Shield size={15} /></button>
+        <NotSimButton what="The Windows Security tray menu" className="winos-tray-btn" title="Windows Defender" aria-label="Windows Defender"><Shield size={15} /></NotSimButton>
         <button className="winos-tray-btn" onClick={() => setFlyout(flyout === 'net' ? null : 'net')} title="Network" aria-label="Network"><Wifi size={15} /></button>
         <button className="winos-tray-btn" onClick={() => setFlyout(flyout === 'vol' ? null : 'vol')} title="Volume" aria-label="Volume"><Volume2 size={15} /></button>
         <button className="winos-tray-btn winos-clock" onClick={() => setFlyout(flyout === 'cal' ? null : 'cal')}>

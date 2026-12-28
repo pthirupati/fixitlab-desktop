@@ -339,8 +339,8 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
                           options={['Browser default', 'Saturday', 'Sunday', 'Monday']} />
             </div>
             <div className="flex items-center gap-2 mt-5">
-              <button type="button" className="mon-btn-primary" style={{ background: '#f7913b' }}>Save</button>
-              <button type="button" className="mon-btn">Reset</button>
+              <button type="button" className="mon-btn-primary opacity-60" style={{ background: '#f7913b' }} disabled>Save</button>
+              <span className="mon-panel-sub">Organisation preferences are not simulated in this lab.</span>
             </div>
           </div>
         </div>

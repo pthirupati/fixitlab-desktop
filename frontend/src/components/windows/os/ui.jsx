@@ -94,6 +94,23 @@ export function Dialog({ title, children, onClose, footer, width }) {
   )
 }
 
+// ── NotSimButton ───────────────────────────────────────────────────────────
+/** A control the real product has but this lab does not model: it says so instead of doing nothing. */
+export function NotSimButton({ what, children, className = 'winos-btn', ...rest }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" className={className} {...rest} onClick={() => setOpen(true)}>{children}</button>
+      {open && (
+        <Dialog title="Not simulated" onClose={() => setOpen(false)} width={360}
+          footer={<button type="button" className="winos-btn primary" onClick={() => setOpen(false)}>OK</button>}>
+          <div style={{ fontSize: 12.5 }}>{what} is not simulated in this lab. Nothing was changed.</div>
+        </Dialog>
+      )}
+    </>
+  )
+}
+
 // ── Tabs ───────────────────────────────────────────────────────────────────
 export function Tabs({ tabs, active, onChange }) {
   return (

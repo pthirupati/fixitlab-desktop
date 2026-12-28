@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Globe, Box, Network, Settings as Cog } from 'lucide-react'
 import { useOS } from '../store'
-import { Dialog, useCtxMenu } from '../ui'
+import { Dialog, useCtxMenu, NotSimButton } from '../ui'
 
 // ── DNS Manager ─────────────────────────────────────────────────────────────
 const DNS_RECORDS = [
@@ -395,7 +395,7 @@ function AdapterProps({ adapter, onClose }) {
           ))}
         </div>
         <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-          <button className="winos-btn">Install…</button><button className="winos-btn">Uninstall</button>
+          <NotSimButton what="Installing network components">Install…</NotSimButton><NotSimButton what="Uninstalling network components">Uninstall</NotSimButton>
           <button className="winos-btn" onClick={() => setIpv4(true)}>Properties</button>
         </div>
       </div>

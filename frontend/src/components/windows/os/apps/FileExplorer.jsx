@@ -4,7 +4,7 @@ import {
   Disc, Network, Star, Monitor, Download, Image, FolderOpen, Scissors, Copy, Clipboard, Trash2, Plus,
 } from 'lucide-react'
 import { useOS, normPath } from '../store'
-import { fmtBytes, useCtxMenu, Dialog, Tabs } from '../ui'
+import { fmtBytes, useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
 
 const QUICK = [
   { label: 'Desktop', path: 'C:\\Users\\Administrator\\Desktop', icon: <Monitor size={15} /> },
@@ -164,8 +164,8 @@ export default function FileExplorer({ win }) {
             <button className="winos-btn" onClick={() => setFolderOptions(true)}>Options</button>
           </>}
           {ribbon === 'Share' && <>
-            <button className="winos-btn">Email</button><button className="winos-btn">Zip</button>
-            <button className="winos-btn">Print</button><button className="winos-btn">Specific people…</button>
+            <NotSimButton what="Emailing files">Email</NotSimButton><NotSimButton what="Zipping files">Zip</NotSimButton>
+            <NotSimButton what="Printing">Print</NotSimButton><NotSimButton what="Sharing with specific people">Specific people…</NotSimButton>
           </>}
           {ribbon === 'File' && <>
             <button className="winos-btn" onClick={() => os.openApp('FileExplorer', { path }, { title: 'File Explorer' })}>Open new window</button>
@@ -336,7 +336,7 @@ function PropertiesDialog({ entry, path, onClose }) {
             <span style={{ color: '#666' }}>Computer:</span><span>SERVER01 (this PC)</span>
           </div>
         )}
-        {tab === 'Sharing' && <div style={{ color: '#555' }}>Network File and Folder Sharing<br /><br /><b>{entry.name}</b> — Not Shared<br /><br /><button className="winos-btn">Share…</button> <button className="winos-btn">Advanced Sharing…</button></div>}
+        {tab === 'Sharing' && <div style={{ color: '#555' }}>Network File and Folder Sharing<br /><br /><b>{entry.name}</b> — Not Shared<br /><br /><NotSimButton what="File sharing">Share…</NotSimButton> <NotSimButton what="Advanced sharing">Advanced Sharing…</NotSimButton></div>}
         {tab === 'Previous Versions' && <div style={{ color: '#555' }}>There are no previous versions available.</div>}
       </div>
     </Dialog>
@@ -368,7 +368,7 @@ function FolderOptionsDialog({ onClose }) {
   ]
   return (
     <Dialog title="Folder Options" onClose={onClose} width={500}
-      footer={<><button className="winos-btn primary" onClick={onClose}>OK</button><button className="winos-btn" onClick={onClose}>Cancel</button><button className="winos-btn">Apply</button></>}>
+      footer={<><button className="winos-btn primary" onClick={onClose}>OK</button><button className="winos-btn" onClick={onClose}>Cancel</button><NotSimButton what="Changing folder options">Apply</NotSimButton></>}>
       <Tabs tabs={['General', 'View', 'Search']} active={tab} onChange={setTab} />
       <div style={{ paddingTop: 12, fontSize: 12.5 }}>
         {tab === 'General' && (
@@ -391,7 +391,7 @@ function FolderOptionsDialog({ onClose }) {
         )}
         {tab === 'View' && (
           <div>
-            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}><button className="winos-btn">Apply to Folders</button><button className="winos-btn">Reset Folders</button></div>
+            <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}><NotSimButton what="Applying folder views">Apply to Folders</NotSimButton><NotSimButton what="Resetting folder views">Reset Folders</NotSimButton></div>
             <div style={{ border: '1px solid #ddd', height: 260, overflow: 'auto', padding: 8 }}>
               <div style={{ fontWeight: 600, marginBottom: 6 }}>Advanced settings:</div>
               <div style={{ marginBottom: 8 }}>

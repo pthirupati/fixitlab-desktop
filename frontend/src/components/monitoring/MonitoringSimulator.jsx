@@ -384,7 +384,7 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                   <textarea id="mon-promql" className="mon-input w-full font-mono min-h-[90px]" value={draft.expr}
                     onChange={(e) => setDraft((d) => ({ ...d, expr: e.target.value }))} />
                   <div className="grid sm:grid-cols-4 gap-2 mt-3">
-                    {['rate', 'sum', 'avg', 'by label'].map((op) => <button key={op} type="button" className="mon-tab !text-[11px]">{op}</button>)}
+                    {[['rate', (e) => `rate(${e}[5m])`], ['sum', (e) => `sum(${e})`], ['avg', (e) => `avg(${e})`], ['by label', (e) => `sum by (instance) (${e})`]].map(([op, wrap]) => <button key={op} type="button" className="mon-tab !text-[11px]" onClick={() => setDraft((d) => ({ ...d, expr: wrap(d.expr) }))}>{op}</button>)}
                   </div>
                 </div>
                 <div className="mon-card grid sm:grid-cols-3 gap-3">
@@ -403,7 +403,7 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                 </select>
                 <div className="grid sm:grid-cols-2 gap-2">
                   {GRAFANA_TRANSFORMS.slice(0, 8).map((t) => (
-                    <button key={t} type="button" className="mon-tab !justify-start !text-[11px]">{t}</button>
+                    <button key={t} type="button" className="mon-tab !justify-start !text-[11px]" onClick={() => setDraft((d) => ({ ...d, transform: t }))}>{t}</button>
                   ))}
                 </div>
               </div>
@@ -464,8 +464,8 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                     onChange={(e) => setDraft((d) => ({ ...d, threshold: e.target.value }))} />
                 </div>
               </div>
-              <button type="button" className="mon-tab w-full !justify-start"><Plus size={13} /> Add field override</button>
-              <button type="button" className="mon-tab w-full !justify-start"><Plus size={13} /> Add data link</button>
+              <button type="button" className="mon-tab w-full !justify-start opacity-60" disabled title="Not simulated in this lab"><Plus size={13} /> Add field override (not simulated)</button>
+              <button type="button" className="mon-tab w-full !justify-start opacity-60" disabled title="Not simulated in this lab"><Plus size={13} /> Add data link (not simulated)</button>
             </div>
           </div>
         </div>
@@ -502,6 +502,8 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
   const [timePickerOpen, setTimePickerOpen] = useState(false)
   const [panelEditor, setPanelEditor] = useState(null)
   const [toast, setToast] = useState('')
+  const [folderFilter, setFolderFilter] = useState('')
+  const [starred, setStarred] = useState({})
   const [newPanel, setNewPanel] = useState({ title: 'New panel', expr: 'up', type: 'timeseries' })
   const noDataPanels = new Set(state.broken?.panels_no_data || [])
   const dash = (graf.dashboards || []).find(d => d.uid === activeDash) || graf.dashboards?.[0]
@@ -675,7 +677,8 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                 }}>+ New</button>
               </div>
               {folders.map((f) => (
-                <button key={f.id} type="button" className="w-full text-left px-2 py-1.5 text-xs rounded hover:bg-white/5 text-[#d8def0]">
+                <button key={f.id} type="button" aria-pressed={folderFilter === f.name} onClick={() => setFolderFilter((cur) => (cur === f.name ? '' : f.name))}
+                  className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-white/5 text-[#d8def0] ${folderFilter === f.name ? 'bg-white/10' : ''}`}>
                   📁 {f.name} <span className="text-[#8a93b2]">({f.dashboards})</span>
                 </button>
               ))}
@@ -692,7 +695,7 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                   <th className="text-left py-2 px-2">Name</th><th className="text-left py-2">Folder</th><th className="text-left py-2">Tags</th><th className="text-left py-2">Updated</th>
                 </tr></thead>
                 <tbody>
-                  {browseDashboards.map((d) => (
+                  {browseDashboards.filter((d) => !folderFilter || d.folder === folderFilter).map((d) => (
                     <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" onClick={() => {
                       if ((graf.dashboards || []).some((gd) => gd.uid === d.uid)) {
                         setActiveDash(d.uid)
@@ -787,18 +790,19 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                 <div className="min-w-0">
                   <div className="text-lg font-semibold text-[#d8def0] flex items-center gap-2">
                     {dash.title}
-                    <button type="button" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8a93b2] hover:text-[#f7913b]" title="Star dashboard" aria-label="Star dashboard">★</button>
+                    <button type="button" aria-pressed={!!starred[dash.uid]} onClick={() => setStarred((s) => ({ ...s, [dash.uid]: !s[dash.uid] }))}
+                      className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center hover:text-[#f7913b] ${starred[dash.uid] ? 'text-[#f7913b]' : 'text-[#8a93b2]'}`} title="Star dashboard" aria-label="Star dashboard">{starred[dash.uid] ? '★' : '☆'}</button>
                   </div>
                   <div className="text-[11px] text-[#8a93b2]">Folder: {dash.folder || 'General'} · UID: {dash.uid}</div>
                 </div>
                 <span className="flex-1" />
-                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Share link copied')}>
+                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Sharing links is not simulated in this lab')}>
                   <Share2 size={13} /> Share
                 </button>
-                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Dashboard saved')}>
+                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Panel changes are saved as you make them in this lab')}>
                   <Save size={13} /> Save
                 </button>
-                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Dashboard settings opened')}>
+                <button type="button" className="mon-tab flex items-center gap-1" onClick={() => setToast('Dashboard settings are not simulated in this lab')}>
                   <Settings size={13} /> Settings
                 </button>
                 <button type="button" className="mon-btn-primary !text-xs flex items-center gap-1" onClick={() => setAdding(true)}>

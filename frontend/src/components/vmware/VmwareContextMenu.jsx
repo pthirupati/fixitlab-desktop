@@ -36,6 +36,8 @@ function MenuItems({ items, onClose, depth = 0 }) {
             >
               <button
                 type="button"
+                onClick={() => setOpenSub(i)}
+                aria-expanded={openSub === i}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-[#2D4057]"
                 style={{ color: item.color || '#E8EDF2' }}
               >

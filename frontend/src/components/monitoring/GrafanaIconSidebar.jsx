@@ -49,9 +49,9 @@ export default function GrafanaIconSidebar({ active, onSelect, expanded, onToggl
         )
       })}
       <div className="mt-auto px-2 pt-2 border-t border-[#262a45]">
-        <button type="button" title="Help" className="w-full flex items-center justify-center lg:justify-start gap-2 py-2 text-[#8a93b2] hover:text-white">
+        <a href="https://grafana.com/docs/grafana/latest/" target="_blank" rel="noreferrer" title="Grafana documentation" className="w-full flex items-center justify-center lg:justify-start gap-2 py-2 text-[#8a93b2] hover:text-white">
           <HelpCircle size={18} /><span className="hidden lg:inline text-sm">Help</span>
-        </button>
+        </a>
       </div>
     </aside>
   )

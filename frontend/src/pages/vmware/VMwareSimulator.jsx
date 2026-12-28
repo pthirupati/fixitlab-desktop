@@ -1484,7 +1484,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
           {selectedHost?.ssh_enabled && (
             <div className="shrink-0 px-4 py-2 flex items-center gap-2 border-b border-[#2D3A4A] bg-[rgba(45,124,255,.08)]">
               <span className="text-[#5b9bf5] text-[11px]">ℹ SSH is enabled on this host. Disable SSH unless required for administration.</span>
-              <button type="button" className="ml-auto vm-btn text-[10px] py-0.5 px-2">Actions</button>
+              <button type="button" className="ml-auto vm-btn text-[10px] py-0.5 px-2" onClick={() => setActionsMenuOpen(true)}>Actions</button>
             </div>
           )}
           {selectedVm && <VmStorageBanner vm={selectedVm} />}
