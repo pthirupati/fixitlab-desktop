@@ -9,6 +9,9 @@ export const itsmApi = {
 
   // The company inventory, with the user's running labs laid over it.
   getCompany: () => api.get('/itsm/company/', { silentError: true }),
+  // Incidents raised from a company item that is down or degraded.
+  raiseCompanyIncident: (ci) => api.post('/itsm/company/incidents/', { ci }),
+  resolveCompanyIncident: (ticketId, notes) => api.post(`/itsm/company/incidents/${ticketId}/resolve/`, { notes }),
 
   // The parent ticket for a scenario. POST ensures it exists (opens it on first
   // call) and binds it to the running lab session.

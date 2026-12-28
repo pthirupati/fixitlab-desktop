@@ -30,12 +30,11 @@ from __future__ import annotations
 import copy
 import functools
 import ipaddress
-import json
 import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import wireshark_dfilter as dfl
 from . import wireshark_labs as wlabs
@@ -50,14 +49,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "wireshark")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "wireshark", entry)
 
 
 def _now_iso() -> str:
@@ -708,6 +704,7 @@ def _filtered_view(state: dict, session_id: str | None = None) -> list[dict]:
 # Session lifecycle
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -871,6 +868,7 @@ def _stream_payload_for(state: dict, stream_id: int) -> list[dict]:
     return _stream_payload(stream_id)
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -937,8 +935,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "wireshark")
 
 
 # ---------------------------------------------------------------------------
@@ -1027,6 +1026,7 @@ def _graded_findings_action(state: dict, entry: dict, action: str, payload: dict
     return None
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -1186,6 +1186,7 @@ def _display_filter_valid(expr: str) -> bool:
 # Validation — mirrors validate_vmware_lab(session_id, slug) -> (bool, message)
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_wireshark_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     """Grade the lab from the applied filters / followed stream / marked packets.
     Returns (passed, message). PASS only after the learner performs the correct
@@ -1304,6 +1305,7 @@ def _proto_matches(pkt: dict, proto: str) -> bool:
 _ensure = _ensure_session
 
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -1320,3 +1322,6 @@ def validate_wireshark_task(session_id: str, scenario_slug: str, task_id: str) -
         if r["id"] == task_id:
             return (True, f"Done: {r['text']}") if r["done"] else (False, r["detail"] or f"Not done yet: {r['text']}")
     return False, f"Unknown task '{task_id}'"
+
+
+sim_store.register("wireshark", prefix="wireshark_session", ttl=SESSION_TTL, drop=drop_session)

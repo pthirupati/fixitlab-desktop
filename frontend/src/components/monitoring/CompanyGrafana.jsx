@@ -12,7 +12,9 @@ const DASHBOARDS = [
 
 function Spark({ values, color }) {
   if (!values?.length) return <div className="text-xs text-[#8a93b2] h-8">No data</div>
-  const points = values.map((v, i) => `${(i / (values.length - 1)) * 100},${32 - (Math.min(v, 100) / 100) * 32}`).join(' ')
+  // One sample so far is drawn as a flat line.
+  const series = values.length === 1 ? [values[0], values[0]] : values
+  const points = series.map((v, i) => `${(i / (series.length - 1)) * 100},${32 - (Math.min(v, 100) / 100) * 32}`).join(' ')
   return (
     <svg viewBox="0 0 100 32" preserveAspectRatio="none" className="w-full h-8" aria-hidden="true">
       <polyline points={points} fill="none" stroke={color} strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
@@ -29,6 +31,7 @@ export default function CompanyGrafana() {
   const kinds = DASHBOARDS.find((d) => d.key === dash).kinds
   const items = data.items.filter((ci) => kinds.includes(ci.kind))
   const down = items.filter((ci) => ci.status !== 'up').length
+  const colour = (status) => (status === 'up' ? 'text-[#56e0b0]' : status === 'degraded' ? 'text-[#f7913b]' : 'text-[#ff6b6b]')
 
   return (
     <div data-testid="company-grafana">
@@ -48,15 +51,20 @@ export default function CompanyGrafana() {
           <div key={ci.id} className="mon-card">
             <div className="flex justify-between gap-2 text-sm">
               <span className="truncate">{ci.name}</span>
-              <span className={ci.status === 'up' ? 'text-[#56e0b0]' : 'text-[#ff6b6b]'}>{ci.status.toUpperCase()}</span>
+              <span className={colour(ci.status)}>{ci.status.toUpperCase()}</span>
             </div>
             <div className="mon-panel-sub">{ci.ip || ci.owner}{ci.lab ? ` · from lab: ${ci.lab}` : ''}</div>
-            {'cpu' in ci && (
+            {ci.impacted_by?.length > 0 && <div className="mon-panel-sub">Affected by {ci.impacted_by.join(', ')}</div>}
+            {'cpu' in ci && !ci.cpu.length && !ci.memory.length && (
+              <div className="mon-panel-sub mt-2">No usage data: {ci.status === 'down' ? 'the machine is down' : 'no running lab reports this machine'}.</div>
+            )}
+            {'cpu' in ci && (ci.cpu.length > 0 || ci.memory.length > 0) && (
               <div className="mt-2 space-y-1">
                 <div className="mon-panel-sub">CPU {ci.cpu.length ? `${ci.cpu[ci.cpu.length - 1]}%` : ''}</div>
                 <Spark values={ci.cpu} color="#f7913b" />
                 <div className="mon-panel-sub">Memory {ci.memory.length ? `${ci.memory[ci.memory.length - 1]}%` : ''}</div>
                 <Spark values={ci.memory} color="#56e0b0" />
+                {ci.usage_source && <div className="mon-panel-sub">Simulated: {ci.usage_source}</div>}
               </div>
             )}
           </div>

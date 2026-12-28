@@ -29,7 +29,7 @@ import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .cicd_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -41,9 +41,9 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
+    data = sim_store.load(session_id, "cicd")
     if data is not None:
-        return json.loads(data) if isinstance(data, str) else data
+        return data
     # Cache-cold fallback: recover the graded state from the DB mirror so a
     # worker restart never silently loses a learner's fix (which would flip a
     # passing lab back to failing — a fail-closed regression in the wrong
@@ -52,7 +52,7 @@ def _load(session_id: str) -> dict | None:
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "cicd", entry)
     _mirror_to_snapshot(session_id, entry)
 
 
@@ -276,6 +276,7 @@ def _apply_preset(state: dict, slug: str) -> None:
                          "objective": "The unit-test job fails. Repair the job so the pipeline goes green."}
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -414,6 +415,7 @@ def _dag_is_safe(state: dict) -> tuple[bool, str]:
 # Engine contract
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     if entry["state"].get("graded"):
@@ -469,8 +471,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "cicd")
 
 
 # Alias matching the terminate_lab convention used by some sibling engines.
@@ -496,6 +499,7 @@ def _record_health(session_id: str, before: set[str], after: set[str]) -> None:
         record_event(session_id, f"Monitoring: deployment {name} is no longer Degraded.")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -753,3 +757,6 @@ def validate_cicd_task(session_id: str, scenario_slug: str, task_id: str) -> tup
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("cicd", prefix="cicd_session", ttl=SESSION_TTL, drop=drop_session)

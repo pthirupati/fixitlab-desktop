@@ -53,7 +53,7 @@ import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .aiml_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -69,14 +69,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "aiml")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "aiml", entry)
 
 
 def _now_iso() -> str:
@@ -1607,6 +1604,7 @@ def _apply_preset(state: dict, slug: str) -> None:
 # Session lifecycle
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -1621,6 +1619,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -1689,14 +1688,16 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "aiml")
 
 
 # ---------------------------------------------------------------------------
 # Actions — mutate the graph, run it, or reset
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -2014,6 +2015,7 @@ def _grade(state: dict) -> tuple[bool, str]:
     return True, f"Validation passed — {goal.get('title', 'goal met')}."
 
 
+@sim_store.locked
 def validate_aiml_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     """Public validation entry point (mirrors validate_nmap_lab).
 
@@ -2022,3 +2024,6 @@ def validate_aiml_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, s
     """
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     return _grade(entry["state"])
+
+
+sim_store.register("aiml", prefix="aiml_session", ttl=SESSION_TTL, drop=drop_session)

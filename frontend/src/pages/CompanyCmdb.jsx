@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { itsmApi } from '../api/itsm'
 import { useCompany } from '../components/company/useCompany'
 import { usePageTitle } from '../hooks/usePageTitle'
 
@@ -9,11 +10,25 @@ const KINDS = [
   ['storage', 'Storage'], ['backup', 'Backup'],
 ]
 
+const STATUS_COLOUR = { up: 'text-accent-green', degraded: 'text-accent-amber' }
+
 export default function CompanyCmdb() {
   usePageTitle('Company CMDB')
   const { data, error, load } = useCompany()
   const [kind, setKind] = useState('')
   const [selected, setSelected] = useState('')
+  const [notes, setNotes] = useState({})
+  const [ticketError, setTicketError] = useState('')
+
+  const act = async (call) => {
+    setTicketError('')
+    try {
+      await call()
+      load()
+    } catch (e) {
+      setTicketError(e?.response?.data?.error || 'The ticket could not be updated.')
+    }
+  }
 
   if (error) return <div className="glass-card p-8 text-center text-sm text-accent-red">{error}</div>
   if (!data) return <div className="glass-card p-8 text-center text-sm text-surface-400">Loading inventory…</div>
@@ -68,7 +83,7 @@ export default function CompanyCmdb() {
                 <td className="p-2 text-surface-400">{row.kind.replace('_', ' ')}</td>
                 <td className="p-2 font-mono text-xs text-surface-400">{row.ip}</td>
                 <td className="p-2 text-surface-400">{row.owner}</td>
-                <td className={`p-2 ${row.status === 'up' ? 'text-accent-green' : 'text-accent-red'}`}>{row.status}</td>
+                <td className={`p-2 ${STATUS_COLOUR[row.status] || 'text-accent-red'}`}>{row.status}</td>
                 <td className="p-2 text-surface-400">{row.lab}</td>
               </tr>
             ))}
@@ -80,8 +95,28 @@ export default function CompanyCmdb() {
         <div className="glass-card p-4 space-y-2 text-sm">
           <h2 className="font-semibold text-surface-100">{ci.name}</h2>
           {ci.note && <p className="text-surface-400">{ci.note}</p>}
+          {ci.impacted_by?.length > 0 && <p className="text-surface-300">Affected by {ci.impacted_by.join(', ')}</p>}
+          {ci.serial && <p className="text-surface-400">Serial {ci.serial}</p>}
           <p><span className="text-surface-500 mr-2">Depends on</span>{links(ci.depends_on.map((id) => byId[id]).filter(Boolean))}</p>
           <p><span className="text-surface-500 mr-2">Used by</span>{links(usedBy)}</p>
+          {ci.status !== 'up' && (
+            <button type="button" className="btn-primary text-xs" onClick={() => act(() => itsmApi.raiseCompanyIncident(ci.id))}>
+              Raise incident
+            </button>
+          )}
+        </div>
+      )}
+
+      {data.findings?.length > 0 && (
+        <div className="glass-card p-4 text-sm space-y-1">
+          <h2 className="font-semibold text-surface-100">Open security findings in your running labs</h2>
+          {data.findings.map((f) => (
+            <p key={f.id} className="text-surface-300">
+              <span className="font-mono text-xs text-surface-500 mr-2">{f.host}</span>
+              {f.title}
+              <span className="text-surface-500 ml-2">{f.severity} · {f.lab}</span>
+            </p>
+          ))}
         </div>
       )}
 
@@ -94,9 +129,24 @@ export default function CompanyCmdb() {
               ? <Link to={`/scenarios/${t.scenario_slug}`} className="hover:text-accent-cyan">{t.summary}</Link>
               : t.summary}
             <span className="text-surface-500 ml-2">{t.state.replace('_', ' ')}</span>
+            {t.ci && (
+              <span className="block mt-1">
+                <input
+                  aria-label={`Resolution notes for ${t.number}`}
+                  value={notes[t.id] || ''}
+                  onChange={(e) => setNotes((n) => ({ ...n, [t.id]: e.target.value }))}
+                  placeholder="What did you do and check?"
+                  className="input-field text-xs py-1 mr-2 w-72"
+                />
+                <button type="button" className="btn-secondary text-xs" onClick={() => act(() => itsmApi.resolveCompanyIncident(t.id, notes[t.id] || ''))}>
+                  Resolve {t.number}
+                </button>
+              </span>
+            )}
           </p>
         ))}
         {!data.tickets.length && <p className="text-surface-500">Nothing open.</p>}
+        {ticketError && <p role="alert" className="text-accent-red">{ticketError}</p>}
       </div>
 
       {data.labs.some((lab) => lab.servers.length) && (

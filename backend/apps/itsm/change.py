@@ -16,6 +16,7 @@ import logging
 from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from . import constants as C
 from .models import ItsmTicket, ItsmWorkNote
@@ -50,6 +51,7 @@ _STATE_FOR_STAGE = {
 
 CHANGE_TYPES = ("normal", "emergency")
 FIELDS = ("justification", "implementation_plan", "backout_plan", "verification_plan", "impact")
+SCHEDULE = ("planned_start", "planned_end")  # optional; both or neither
 
 
 def required_actions(scenario) -> list[str]:
@@ -164,11 +166,25 @@ def cab_review(parent: ItsmTicket, info: dict) -> tuple[bool, list[str], str]:
         problems.append("Verification plan is missing: say how you will prove the service is healthy afterwards.")
     if not text["impact"]:
         problems.append("Impact is empty: name the service or users affected by the outage.")
+    problems.extend(_schedule_problems(info))
     emergency = info.get("change_type") == "emergency"
     if emergency and parent.priority not in (C.PRIORITY_CRITICAL, C.PRIORITY_HIGH):
         problems.append("Emergency changes are only for priority 1 or 2 incidents. Raise it as a normal change.")
     risk = "high" if emergency or {"poweroff", "delete"} & set(actions) else "medium"
     return (not problems), problems, risk
+
+
+def _schedule_problems(info: dict) -> list[str]:
+    start, end = (str(info.get(k) or "").strip() for k in SCHEDULE)
+    if not start and not end:
+        return []
+    try:
+        first, last = (parse_datetime(v) for v in (start, end))
+        if first is None or last is None or last <= first:
+            raise ValueError
+    except (ValueError, TypeError):
+        return ["Schedule: give both a planned start and a planned end, with the end after the start."]
+    return []
 
 
 # ── lifecycle ─────────────────────────────────────────────────────────────────
@@ -193,6 +209,7 @@ def _clean(payload: dict) -> dict:
     info["actions"] = [a for a in ACTIONS if isinstance(actions, list) and a in actions]
     kind = payload.get("change_type")
     info["change_type"] = kind if kind in CHANGE_TYPES else "normal"
+    info.update({k: str(payload.get(k) or "").strip()[:40] for k in SCHEDULE})
     return info
 
 

@@ -25,11 +25,10 @@ sandbox (and this engine) stay dependency-free.
 from __future__ import annotations
 
 import copy
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .datascience_v2_facades import apply_v2_action, ensure_v2, v2_public
 
@@ -44,14 +43,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "datascience")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "datascience", entry)
 
 
 def _now_iso() -> str:
@@ -300,6 +296,7 @@ def _recompute(state: dict) -> None:
 # Session lifecycle (mirrors the other engines)
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -340,6 +337,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -397,8 +395,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "datascience")
 
 
 # ---------------------------------------------------------------------------
@@ -410,6 +409,7 @@ def _event(state: dict, message: str) -> None:
     state["events"] = state["events"][:50]
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Build the dashboard.
 
@@ -524,6 +524,7 @@ def _norm_filter(flt: dict | None) -> tuple | None:
     return (flt.get("column"), str(flt.get("value")))
 
 
+@sim_store.locked
 def validate_datascience_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -591,3 +592,6 @@ def validate_datascience_lab(session_id: str, scenario_slug: str = "") -> tuple[
         f"Dashboard matches the goal: {goal_agg} of {goal.get('measure') or 'rows'} "
         f"by {goal.get('dimension')} as a {goal.get('chart_type')} chart "
         f"({len(expected)} buckets) — validation passed")
+
+
+sim_store.register("datascience", prefix="datascience_session", ttl=SESSION_TTL, drop=drop_session)

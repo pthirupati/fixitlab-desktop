@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import k8s_files, k8s_labs, k8s_world
 from .graded_labs import GRADED_REFUSAL
@@ -896,7 +896,8 @@ def _resources(entry: dict) -> list[dict]:
         row = sim_store.resource(
             "kubernetes", "k8s_node", node["name"], "up" if node.get("status") == "Ready" else "down",
             depends_on=[cluster["id"]],
-            attrs={"status": node.get("status"), "unschedulable": bool(node.get("unschedulable"))},
+            attrs={"status": node.get("status"), "unschedulable": bool(node.get("unschedulable")),
+                   **_node_usage(node)},
         )
         nodes[node["name"]] = row["id"]
         out.append(row)
@@ -916,6 +917,16 @@ def _resources(entry: dict) -> list[dict]:
             depends_on=[nodes[pod["node"]]] if pod.get("node") in nodes else [cluster["id"]], attrs={"phase": phase},
         ))
     return out
+
+
+def _node_usage(node: dict) -> dict:
+    """What `kubectl describe node` shows as allocated: pod requests against allocatable."""
+    if node.get("status") != "Ready":
+        return {}
+    requested, allocatable = node.get("requested") or {}, node.get("allocatable") or {}
+    cpu = sim_adapters.percent(requested.get("cpu"), allocatable.get("cpu"))
+    memory = sim_adapters.percent(requested.get("memory"), allocatable.get("memory"))
+    return sim_adapters.usage([cpu], [memory], "pod requests against allocatable")
 
 
 def _mirror_graded_nodes(session_id: str, nodes: list[dict]) -> None:

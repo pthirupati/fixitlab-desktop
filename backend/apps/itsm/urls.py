@@ -6,6 +6,8 @@ from .views import (
     ItsmAskBotView,
     ItsmChangeStepView,
     ItsmChangeView,
+    ItsmCompanyIncidentView,
+    ItsmCompanyResolveView,
     ItsmCompanyView,
     ItsmFulfilView,
     ItsmMetaView,
@@ -20,6 +22,8 @@ from .views import (
 
 urlpatterns = [
     path("company/", ItsmCompanyView.as_view(), name="itsm-company"),
+    path("company/incidents/", ItsmCompanyIncidentView.as_view(), name="itsm-company-incident"),
+    path("company/incidents/<uuid:ticket_id>/resolve/", ItsmCompanyResolveView.as_view(), name="itsm-company-resolve"),
     path("tickets/<uuid:ticket_id>/changes/", ItsmChangeView.as_view(), name="itsm-change"),
     path("changes/<uuid:ticket_id>/", ItsmChangeStepView.as_view(), name="itsm-change-step"),
     path("tickets/<uuid:ticket_id>/problems/", ItsmProblemView.as_view(), name="itsm-problem"),

@@ -17,11 +17,10 @@ status advances afterwards over wall-clock to look realistic.
 from __future__ import annotations
 
 import copy
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import baremetal_maas_goals
 from .baremetal_v2_facades import apply_v2_action, ensure_v2
@@ -71,14 +70,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "baremetal")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "baremetal", entry)
     _notify_session(session_id)
 
 
@@ -1158,6 +1154,7 @@ def _find_machine(state: dict, mid: int) -> dict | None:
     return None
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -1171,6 +1168,7 @@ def _ensure(session_id: str, slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     packer_factory.ensure_factory(entry["state"])
@@ -1193,10 +1191,12 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "baremetal")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -2544,6 +2544,7 @@ def _describe_broken(broken: dict) -> str:
     return "; ".join(parts)
 
 
+@sim_store.locked
 def validate_baremetal_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load(session_id)
     if not entry:
@@ -2567,6 +2568,7 @@ def validate_baremetal_lab(session_id: str, scenario_slug: str = "") -> tuple[bo
     return True, "Bare metal lab objectives met"
 
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load(session_id)
     if not entry:
@@ -2584,3 +2586,7 @@ def validate_baremetal_task(session_id: str, scenario_slug: str, task_id: str) -
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("baremetal", prefix="baremetal_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.baremetal)

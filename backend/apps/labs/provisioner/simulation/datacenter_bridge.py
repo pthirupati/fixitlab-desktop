@@ -93,3 +93,37 @@ def consume_pending_nic(session_id: str) -> dict | None:
     data["pending_nic"] = None
     _save(session_id, data)
     return pending
+
+
+# What the running kernel logs for a failed part. Fans and power supplies are reported by the BMC, not by the
+# kernel, so they have no line here.
+_KERNEL_LINES = {
+    "disk": "blk_update_request: I/O error, dev sda, sector 2048 op 0x0:(READ)",
+    "nic": "eno1: Link is Down",
+    "gpu": "NVRM: Xid (PCI:0000:3b:00): 79, GPU has fallen off the bus.",
+    "dimm": "EDAC MC0: 1 CE memory read error on DIMM_A1",
+    "cpu": "mce: [Hardware Error]: Machine check events logged",
+}
+
+
+def kernel_lines(session_id: str, hostname: str = "") -> list[str]:
+    """Kernel messages for the parts that are failed right now on the data center floor, for `dmesg` in this
+    lab's terminal. Read from the floor's state, so replacing the part removes the message. The server is the one
+    with the terminal's host name, or else the one the lab is working on."""
+    if not session_id:
+        return []
+    from . import sim_store
+
+    try:
+        state = (sim_store.load(str(session_id), "datacenter") or {}).get("state") or {}
+    except KeyError:  # the floor engine was never imported in this process: the lab has no floor state
+        return []
+    servers = state.get("servers") or []
+    wanted = str(hostname or "").lower().split(".")[0]
+    broken = (state.get("broken") or {}).get("server")
+    server = next((s for s in servers if str(s.get("hostname") or "").lower() == wanted), None) or next(
+        (s for s in servers if s.get("id") == broken), None)
+    if not server:
+        return []
+    failed = [k for k, v in (server.get("components") or {}).items() if v == "failed" and k in _KERNEL_LINES]
+    return [f"[ 1042.{i:06d}] {_KERNEL_LINES[part]}" for i, part in enumerate(sorted(failed))]

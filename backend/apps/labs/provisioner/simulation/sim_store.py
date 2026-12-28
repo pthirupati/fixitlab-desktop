@@ -43,6 +43,22 @@ ENGINE_MODULES = (
     "apps.vmware_sim.azure_engine",
     "apps.vmware_sim.gcp_engine",
     "apps.vmware_sim.dcgpu_engine",
+    "apps.vmware_sim.aiml_engine",
+    "apps.vmware_sim.awx_engine",
+    "apps.vmware_sim.baremetal_engine",
+    "apps.vmware_sim.cicd_engine",
+    "apps.vmware_sim.datacenter_engine",
+    "apps.vmware_sim.datascience_engine",
+    "apps.vmware_sim.monitoring_engine",
+    "apps.vmware_sim.netlab_engine",
+    "apps.vmware_sim.nmap_engine",
+    "apps.vmware_sim.openstack_engine",
+    "apps.vmware_sim.peoplesoft_engine",
+    "apps.vmware_sim.secops_engine",
+    "apps.vmware_sim.soc_engine",
+    "apps.vmware_sim.terraform_engine",
+    "apps.vmware_sim.windows_engine",
+    "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
 )
 MAX_EVENTS_PER_SAVE = 20
@@ -280,14 +296,31 @@ def _derive(spec: EngineSpec, data) -> list[dict]:
 def resources(env_id) -> list[dict]:
     """Every resource of every engine that has state in this environment."""
     _load_engines()
+    indexed = [spec for spec in _engines.values() if spec.resources]
+    stored = _stored_engines(env_id)
     out: list[dict] = []
-    for spec in list(_engines.values()):
-        if not spec.resources:
+    for spec in indexed:
+        if spec.name not in stored and cache.get(spec.key(env_id)) is None:
             continue
         data = load(env_id, spec.name)  # a fresh copy, so the adapter may change it
         if data is not None:
             out.extend(_derive(spec, data))
     return out
+
+
+def _stored_engines(env_id) -> set[str]:
+    """Which engines have a durable row for this environment: one query instead of one per engine."""
+    env = _uuid(env_id)
+    if env is None:
+        return set()
+
+    def read():
+        from apps.labs.models import SimDocument
+
+        return set(SimDocument.objects.filter(env_id=env).values_list("engine", flat=True))
+
+    found = _db(read)
+    return set() if found is _NO_STORE else found
 
 
 def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> None:

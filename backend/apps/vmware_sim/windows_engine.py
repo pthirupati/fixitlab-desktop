@@ -35,11 +35,10 @@ engines (SESSION_TTL=7200). Pure stdlib — no external dependencies.
 from __future__ import annotations
 
 import copy
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .windows_v2_facades import apply_v2_action, ensure_v2
 
@@ -59,14 +58,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "windows")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "windows", entry)
 
 
 def _now() -> float:
@@ -865,6 +861,7 @@ def _find_deployment(world: dict, dep_id: str) -> dict | None:
 # Session lifecycle (mirrors the other engines)
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -996,6 +993,7 @@ def _overlay_vmware_bridge(world: dict, session_id: str) -> None:
         pass
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"]["world"])
@@ -1091,8 +1089,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "windows")
 
 
 # ---------------------------------------------------------------------------
@@ -1100,6 +1099,7 @@ def drop_session(session_id: str) -> None:
 # Every handler returns {"ok": bool, ...}. Unknown actions never raise.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     payload.setdefault("session_id", str(session_id))
@@ -1990,6 +1990,7 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
 # A fresh (broken) session fails; the intended fix flips it to pass.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_windows_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -2509,6 +2510,7 @@ def _cmdlet_names() -> list[str]:
     return sorted(set(_PS_READ_CMDLETS) | _PS_WRITE_CMDLETS)
 
 
+@sim_store.locked
 def run_command(session_id: str, command: str) -> dict:
     """Execute one PowerShell cmdlet against the session world.
 
@@ -2569,6 +2571,7 @@ def run_command(session_id: str, command: str) -> dict:
 # Graded labs: per-task results for the provisioner / the lab checklist
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     from . import windows_labs, windows_model
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
@@ -2587,3 +2590,6 @@ def validate_windows_task(session_id: str, scenario_slug: str, task_id: str) -> 
         if r["id"] == task_id:
             return (True, f"Done: {r['text']}") if r["done"] else (False, r["detail"] or f"Not done yet: {r['text']}")
     return False, f"Unknown task '{task_id}'"
+
+
+sim_store.register("windows", prefix="windows_session", ttl=SESSION_TTL, drop=drop_session)

@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import monitoring_graded
 from .monitoring_labs import LABS
@@ -48,14 +48,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "monitoring")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "monitoring", entry)
 
 
 def _now() -> float:
@@ -964,6 +961,7 @@ def _apply_preset(state: dict, slug: str) -> None:
         broken["summary"] = "Investigate the monitoring stack: inspect datasources, targets, panels, and alert rules to find the misconfiguration."
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -1087,6 +1085,31 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
         pass
 
 
+def _merge_hardware(state: dict, session_id: str) -> None:
+    """Scrape targets for the physical servers of this lab's data center, up or down as the floor has them."""
+    rows = []
+    for engine_name, adapter in (("datacenter", sim_adapters.datacenter), ("dcgpu", sim_adapters.dcgpu)):
+        try:
+            data = sim_store.load(session_id, engine_name)
+        except KeyError:  # that engine was never imported in this process: there is no state of it
+            continue
+        if data is not None:
+            rows += [r for r in adapter(data) if r["kind"] == "server"]
+    targets = state.setdefault("prometheus", {}).setdefault("targets", [])
+    existing = {(t.get("labels") or {}).get("instance") for t in targets}
+    for row in rows:
+        instance = f"{row['name']}:9100"
+        if instance in existing:
+            continue
+        up = row["status"] != "down"
+        targets.append({
+            "job": "node", "instance": instance, "health": "up" if up else "down",
+            "labels": {"job": "node", "instance": instance, "host": row["name"]},
+            "lastScrape": _now_iso(), "lastError": "" if up else "context deadline exceeded",
+        })
+
+
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     if entry["state"].get("graded"):
@@ -1113,6 +1136,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     state = copy.deepcopy(entry["state"])
     _merge_lab_hosts(state, session_id)
     _merge_bridge_workloads(state, session_id)
+    _merge_hardware(state, session_id)
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_monitoring_targets
         sync_monitoring_targets(session_id, (state.get("prometheus") or {}).get("targets") or [])
@@ -1157,10 +1181,12 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "monitoring")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Interactive UI actions. The headline action is `query` (PromQL). Other
     actions let the learner toggle inspection state. None of these grade the
@@ -1636,3 +1662,7 @@ def validate_monitoring_lab(session_id: str, scenario_slug: str = "") -> tuple[b
             return False, "Apply your fix in the console before checking"
 
     return True, "Monitoring stack healthy — validation passed"
+
+
+sim_store.register("monitoring", prefix="monitoring_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.monitoring)

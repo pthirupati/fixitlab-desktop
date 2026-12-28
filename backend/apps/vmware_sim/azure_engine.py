@@ -18,7 +18,8 @@ import random
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.itsm.gate import gated
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -257,6 +258,7 @@ def _apply_preset(state: dict, slug: str) -> None:
     state["_preset_applied"] = bool(state.get("broken"))
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -287,6 +289,7 @@ def _advance_lifecycle(state: dict) -> bool:
     return changed
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -315,6 +318,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
     sim_store.delete(session_id, "azure")
 
@@ -353,6 +357,8 @@ def check_port_reachable(session_id: str, port: str = "22") -> bool:
     return _nsg_allows(nsg, port)
 
 
+@sim_store.locked
+@gated("azure")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -1390,6 +1396,7 @@ def _az_group(state: dict, session_id: str, args: list[str], opts: dict) -> dict
     return _az_error(f"'{verb}' is not in the 'az group' command group. {_AZ_HINT}")
 
 
+@sim_store.locked
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `az ...` CLI line against the session state.
 
@@ -1464,4 +1471,5 @@ def run_command(session_id: str, command: str) -> dict:
     return _az_error(f"'{group}' is not in the 'az' command group. {_AZ_HINT}")
 
 
-sim_store.register("azure", prefix="azure_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("azure", prefix="azure_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.azure)

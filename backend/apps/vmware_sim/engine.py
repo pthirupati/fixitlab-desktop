@@ -15,7 +15,8 @@ import logging
 
 import django
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.itsm.gate import gated
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import fabric, fabric_dell, vmware_labs, vmware_ops
 from .vsphere_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -1069,7 +1070,8 @@ def _resources(entry: dict) -> list[dict]:
     out, hosts, stores = [], {}, {}
     for host in state.get("hosts", []):
         status = "down" if host.get("status") != "connected" else "maintenance" if host.get("maintenance") else "up"
-        row = sim_store.resource("vmware", "hypervisor", host.get("name") or host["id"], status)
+        row = sim_store.resource("vmware", "hypervisor", host.get("name") or host["id"], status,
+                                 attrs=_usage(host) if status == "up" else None)
         hosts[host["id"]] = row["id"]
         out.append(row)
     for ds in state.get("datastores", []):
@@ -1089,9 +1091,18 @@ def _resources(entry: dict) -> list[dict]:
         out.append(sim_store.resource(
             "vmware", "vm", vm["name"], ("degraded" if vm.get("storage_state") else "up") if on else "down",
             depends_on=[x for x in (hosts.get(vm.get("host_id")), stores.get(vm.get("datastore_id"))) if x],
-            attrs={"power": vm.get("power"), "ip": vm.get("ip") or "", "storage_state": vm.get("storage_state") or "ok"},
+            attrs={"power": vm.get("power"), "ip": vm.get("ip") or "", "storage_state": vm.get("storage_state") or "ok",
+                   **(_usage(vm) if on else {})},
         ))
     return out
+
+
+def _usage(item: dict) -> dict:
+    """The samples vCenter's own performance charts show for a host or VM."""
+    history = item.get("perf_history") or {}
+    current = lambda key: [item[key]] if isinstance(item.get(key), (int, float)) else []  # noqa: E731
+    return sim_adapters.usage(history.get("cpu") or current("cpu_pct"), history.get("mem") or current("mem_pct"),
+                              "vCenter performance samples")
 
 
 def _find_vm(state: dict, vm_id: str | None = None, vm_name: str | None = None) -> dict | None:
@@ -1122,6 +1133,7 @@ def _find_ds(state: dict, ds_id: str | None = None, ds_name: str | None = None) 
 
 
 @sim_store.locked
+@gated("vmware")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Run one console action. A malformed request (wrong types, junk values) is refused with an error the learner can
     read instead of crashing the request: nothing is saved unless a handler completes, so a refused call leaves the

@@ -1,0 +1,238 @@
+"""Resource lists for the engines on the durable store: what each one holds, in one shared vocabulary.
+
+Every function takes an engine's stored entry and returns ``sim_store.resource`` rows. They only read. Common kinds:
+server, subnet, firewall, disk, volume, lun, bucket, user, backup_client, backup_job. Common attrs: ``ip``,
+``serial``, ``cidr``, ``size_gb``, ``role``, ``rules``.
+"""
+from __future__ import annotations
+
+from .sim_store import resource
+
+
+_UNITS = {"Ki": 1024, "Mi": 1024**2, "Gi": 1024**3, "Ti": 1024**4, "K": 1000, "M": 1000**2, "G": 1000**3, "m": 0.001}
+
+
+def quantity(value) -> float | None:
+    """A Kubernetes quantity ("250m", "8Gi", "4") as a number, or None when it is not one."""
+    text = str(value if value is not None else "").strip()
+    for unit in ("Ki", "Mi", "Gi", "Ti", "K", "M", "G", "m"):
+        if text.endswith(unit):
+            text, factor = text[: -len(unit)], _UNITS[unit]
+            break
+    else:
+        factor = 1
+    try:
+        return float(text) * factor
+    except ValueError:
+        return None
+
+
+def percent(used, total) -> int | None:
+    used, total = quantity(used), quantity(total)
+    if used is None or not total:
+        return None
+    return min(100, max(0, round(100 * used / total)))
+
+
+def usage(samples_cpu, samples_memory, source: str) -> dict:
+    """The attrs that carry real utilisation figures of a resource, with where they come from."""
+    cpu = [v for v in samples_cpu or [] if isinstance(v, (int, float))]
+    memory = [v for v in samples_memory or [] if isinstance(v, (int, float))]
+    if not cpu and not memory:
+        return {}
+    return {"cpu_samples": cpu[-24:], "memory_samples": memory[-24:], "usage_source": source}
+
+
+def _state(entry) -> dict:
+    return (entry or {}).get("state") or {}
+
+
+def _rows(value) -> list[dict]:
+    return [row for row in value or [] if isinstance(row, dict)]
+
+
+class _Index:
+    """Collects rows and remembers each one's id by the engine's own key, for ``depends_on``."""
+
+    def __init__(self, engine: str):
+        self.engine = engine
+        self.out: list[dict] = []
+        self.ids: dict[tuple[str, str], str] = {}
+        self._seen: set[str] = set()
+
+    def add(self, kind, name, status="up", *, key=None, depends_on=(), scope="", **attrs):
+        if not name:
+            return None
+        row = resource(
+            self.engine, kind, str(name), status, scope=scope,
+            depends_on=[d for d in depends_on if d],
+            attrs={k: v for k, v in attrs.items() if v not in (None, "")},
+        )
+        if row["id"] in self._seen:  # two engine objects with one name: keep both, told apart by the engine's key
+            row["id"] = f"{row['id']}#{key or len(self.out)}"
+        self._seen.add(row["id"])
+        self.ids[(kind, str(key or name))] = row["id"]
+        self.out.append(row)
+        return row["id"]
+
+    def ref(self, kind, key):
+        return self.ids.get((kind, str(key)))
+
+
+def _power(value: str, *, on=(), pending=()) -> str:
+    low = str(value or "").lower()
+    if low in on:
+        return "up"
+    return "pending" if low in pending else "down"
+
+
+def aws(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("aws")
+    for sn in _rows(state.get("subnets")):
+        idx.add("subnet", sn.get("id"), cidr=sn.get("cidr"), zone=sn.get("az"))
+    for sg in _rows(state.get("securityGroups")):
+        idx.add("firewall", sg.get("name") or sg.get("id"), key=sg.get("id"), rules=len(sg.get("inbound") or []))
+    for vol in _rows(state.get("volumes")):
+        idx.add("disk", vol.get("id"), size_gb=vol.get("size"), encrypted=vol.get("encrypted"))
+    for inst in _rows(state.get("instances")):
+        if inst.get("state") == "terminated":
+            continue
+        idx.add(
+            "server", inst.get("name") or inst.get("id"), _power(inst.get("state"), on=("running",), pending=("pending",)),
+            key=inst.get("id"), ip=inst.get("privateIp"), public_ip=inst.get("publicIp"), size=inst.get("type"),
+            depends_on=[idx.ref("subnet", inst.get("subnetId")), idx.ref("disk", inst.get("rootVolume"))]
+            + [idx.ref("firewall", g) for g in inst.get("securityGroups") or []],
+        )
+    for bucket in _rows(state.get("s3Buckets")):
+        idx.add("bucket", bucket.get("name"), public=bucket.get("publicAccess"))
+    for user in _rows(state.get("iamUsers")):
+        idx.add("user", user.get("name"), role=", ".join(user.get("policies") or user.get("groups") or []))
+    return idx.out
+
+
+def azure(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("azure")
+    for vnet in _rows(state.get("vnets")):
+        for sn in _rows(vnet.get("subnets")):
+            idx.add("subnet", sn.get("name"), scope=vnet.get("name") or "", key=f"{vnet.get('name')}/{sn.get('name')}",
+                    cidr=sn.get("address_prefix"))
+    for nsg in _rows(state.get("nsgs")):
+        idx.add("firewall", nsg.get("name"), rules=len(nsg.get("rules") or []))
+    for disk in _rows(state.get("disks")):
+        idx.add("disk", disk.get("name"), size_gb=disk.get("size_gb"))
+    for vm in _rows(state.get("vms")):
+        idx.add(
+            "server", vm.get("name"), _power(vm.get("power_state"), on=("running",), pending=("starting",)),
+            ip=vm.get("private_ip"), public_ip=vm.get("public_ip"), size=vm.get("size"),
+            depends_on=[idx.ref("subnet", f"{vm.get('vnet')}/{vm.get('subnet')}"), idx.ref("firewall", vm.get("nsg")),
+                        idx.ref("disk", vm.get("os_disk"))],
+        )
+    for sa in _rows(state.get("storage_accounts")):
+        idx.add("bucket", sa.get("name"))
+    for ra in _rows(state.get("role_assignments")):
+        idx.add("user", ra.get("principal"), role=ra.get("role"), scope=ra.get("scope") or "")
+    return idx.out
+
+
+def gcp(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("gcp")
+    for net in _rows(state.get("networks")):
+        for sn in _rows(net.get("subnets")):
+            idx.add("subnet", sn.get("name"), cidr=sn.get("range") or sn.get("cidr"))
+    for fw in _rows(state.get("firewall_rules")):
+        idx.add("firewall", fw.get("name"), action=fw.get("action"), ports=fw.get("protocols"))
+    for disk in _rows(state.get("disks")):
+        idx.add("disk", disk.get("name"), size_gb=disk.get("size_gb"))
+    for inst in _rows(state.get("instances")):
+        idx.add(
+            "server", inst.get("name"), _power(inst.get("status"), on=("running",), pending=("provisioning", "staging")),
+            ip=inst.get("internal_ip"), public_ip=inst.get("external_ip"), size=inst.get("machine_type"),
+            depends_on=[idx.ref("subnet", inst.get("subnet")), idx.ref("disk", inst.get("boot_disk"))],
+        )
+    for bucket in _rows(state.get("buckets")):
+        idx.add("bucket", bucket.get("name"))
+    for bind in _rows(state.get("iam_bindings")):
+        idx.add("user", bind.get("member"), role=bind.get("role"), scope=bind.get("role") or "")
+    return idx.out
+
+
+def openstack(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("openstack")
+    for net in _rows(state.get("networks")):
+        for sn in _rows(net.get("subnets")):
+            idx.add("subnet", sn.get("name"), cidr=sn.get("cidr"), key=net.get("name"))
+    for sg in _rows(state.get("security_groups")):
+        idx.add("firewall", sg.get("name"), rules=len(sg.get("rules") or []))
+    for inst in _rows(state.get("instances")):
+        idx.add("server", inst.get("name"), _power(inst.get("status"), on=("active",), pending=("build",)),
+                ip=inst.get("private_ip"), depends_on=[idx.ref("subnet", inst.get("network"))])
+    for vol in _rows(state.get("volumes")):
+        idx.add("volume", vol.get("name"), size_gb=vol.get("size_gb"), attached_to=vol.get("attached_to"))
+    return idx.out
+
+
+DATACENTER_CRITICAL = ("power", "motherboard", "cpu")
+
+
+def datacenter(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("datacenter")
+    for srv in _rows(state.get("servers")):
+        failed = sorted(k for k, v in (srv.get("components") or {}).items() if v == "failed")
+        if srv.get("power_state") != "on" or set(failed) & set(DATACENTER_CRITICAL):
+            status = "down"
+        else:
+            status = "degraded" if failed else "up"
+        idx.add(
+            "server", srv.get("hostname") or srv.get("id"), status, key=srv.get("id"), serial=srv.get("service_tag"),
+            vendor=srv.get("vendor"), model=srv.get("model"), rack=srv.get("rack"), u_slot=srv.get("u_slot"),
+            role=srv.get("role"), failed=", ".join(failed),
+        )
+    return idx.out
+
+
+def dcgpu(entry) -> list[dict]:
+    """The GPU hall registers its own list; this is the same view for callers that only hold the entry."""
+    from apps.vmware_sim.dcgpu_engine import _resources
+
+    return _resources(entry)
+
+
+def soc(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("soc")
+    for asset in _rows(state.get("assets")):
+        idx.add("server", asset.get("name"), "maintenance" if asset.get("quarantined") else "up",
+                ip=asset.get("ip"), risk=asset.get("risk"))
+    for alert in _rows(state.get("alerts")):
+        if alert.get("status") == "closed":
+            continue
+        idx.add("finding", alert.get("id"), "degraded", title=alert.get("title"), severity=alert.get("severity"),
+                host=alert.get("asset"), depends_on=[idx.ref("server", alert.get("asset"))])
+    return idx.out
+
+
+def baremetal(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("baremetal")
+    for machine in _rows((state.get("maas") or {}).get("machines")):
+        power = str(machine.get("power") or "").lower()
+        idx.add("server", machine.get("hostname"), "up" if power == "on" else "down", key=machine.get("id"),
+                ip=machine.get("ip"), lifecycle=machine.get("status"))
+    return idx.out
+
+
+def monitoring(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("monitoring")
+    for target in _rows((state.get("prometheus") or {}).get("targets")):
+        labels = target.get("labels") or {}
+        idx.add("target", target.get("instance") or labels.get("instance"),
+                "down" if target.get("health") == "down" else "up", job=target.get("job") or labels.get("job"),
+                host=labels.get("host"))
+    return idx.out
+
+
+def netlab(entry) -> list[dict]:
+    state, idx = _state(entry), _Index("netlab")
+    devices = state.get("devices") or (state.get("world") or {}).get("devices") or {}
+    for name, dev in devices.items():
+        if isinstance(dev, dict):
+            idx.add("network_device", name, role=dev.get("kind"))
+    return idx.out

@@ -7,6 +7,8 @@ have is counted as skipped.
 """
 from __future__ import annotations
 
+import json
+import re
 import uuid
 
 from django.db import transaction
@@ -18,6 +20,7 @@ from apps.account_data.services import (
     MAX_LIVE_NOTES, MAX_NOTE_BODY_BYTES, MAX_NOTE_TITLE, MAX_PREF_KEYS, MAX_PREF_VALUE_BYTES,
 )
 from apps.accounts.models import Profile
+from apps.labs.models import LabSession, SimDocument
 from apps.progress.models import LearningPathProgress, UserAchievement, UserScenarioProgress
 from apps.question_bank.models import Bookmark, Scenario, Technology
 from apps.tutorials.lessons import get_lesson
@@ -78,8 +81,43 @@ def export_backup(user, app_version: str) -> dict:
             for n in UserNote.objects.filter(user=user, deleted_at__isnull=True)
         ],
         "preferences": {p.key: p.value for p in UserPreference.objects.filter(user=user)},
+        "environments": _export_environments(user),
         **export_history(user),
     }
+
+
+def _export_environments(user) -> list:
+    """Simulator state the learner keeps between labs (their own cluster, for one). The state of a lab is not
+    included: a restored lab has nothing running behind it."""
+    lab_ids = LabSession.objects.filter(user=user).values_list("id", flat=True)
+    return [
+        {"env_id": str(d.env_id), "engine": d.engine, "schema_version": d.schema_version, "data": d.data}
+        for d in SimDocument.objects.filter(user=user).exclude(env_id__in=list(lab_ids)).order_by("env_id", "engine")
+    ]
+
+
+def _restore_environments(user, data) -> tuple[int, int]:
+    """Add environments this install does not have; one that exists is left as it is. (restored, skipped)"""
+    restored = skipped = 0
+    for row in _rows(data, "environments"):
+        try:
+            env_id = uuid.UUID(str(row.get("env_id")))
+            blob = row.get("data")
+            if not isinstance(blob, str) or not isinstance(json.loads(blob), (dict, list)):
+                raise ValueError
+        except (ValueError, RecursionError):
+            skipped += 1
+            continue
+        engine = str(row.get("engine") or "")
+        if (not re.fullmatch(r"[a-z0-9_]{1,40}", engine) or LabSession.objects.filter(pk=env_id).exists()
+                or SimDocument.objects.filter(env_id=env_id).exclude(user=user).exists()):
+            skipped += 1
+            continue
+        restored += SimDocument.objects.get_or_create(
+            env_id=env_id, engine=engine,
+            defaults={"user": user, "data": blob, "schema_version": max(1, _int(row.get("schema_version")))},
+        )[1]
+    return restored, skipped
 
 
 def _int(value) -> int:
@@ -240,4 +278,7 @@ def restore_backup(user, data) -> dict:
     profile.save(update_fields=["xp", "longest_streak", "daily_streak", "last_activity_date"])
 
     history = restore_history(user, data, scenarios)
+    if data.get("environments"):
+        counts["environments"], missed = _restore_environments(user, data)
+        skipped += missed
     return {**counts, **history, "skipped": skipped + history["skipped"]}
