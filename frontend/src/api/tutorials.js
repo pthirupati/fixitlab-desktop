@@ -17,6 +17,15 @@ export const tutorialApi = {
     return data
   },
 
+  async gradeQuiz(slug, sectionOrder, choices) {
+    const { data } = await api.post(
+      `/tutorials/${slug}/quiz/`,
+      { section_order: sectionOrder, choices },
+      { silentError: true },
+    )
+    return data // { passed, correct_count, total, results: [{ correct, answer?, explanation? }] }
+  },
+
   async curriculum() {
     const { data } = await api.get('/tutorials/curriculum/', { silentError: true })
     return data // { curriculum: [{ topic, tutorial_count, total_sections, tutorials }] }

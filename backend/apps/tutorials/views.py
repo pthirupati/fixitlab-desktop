@@ -19,6 +19,7 @@ from rest_framework.views import APIView
 from common.throttles import StrictAnonRateThrottle
 
 from .models import Tutorial, TutorialProgress
+from .quiz_grading import grade, section_quiz
 from .serializers import (
     TutorialDetailSerializer,
     TutorialListSerializer,
@@ -348,33 +349,24 @@ class TutorialProgressUpdateView(APIView):
             return Response({"error": "Tutorial not found"}, status=404)
 
         section_order = int(request.data.get("section_order") or 0)
-        quiz_passed = bool(request.data.get("quiz_passed"))
-        mark_complete = bool(request.data.get("mark_complete"))
         completed_sections = request.data.get("completed_sections")
 
         prog, _ = TutorialProgress.objects.get_or_create(user=request.user, tutorial=tutorial)
         quiz_orders = _quiz_section_orders(tutorial)
+        # Quiz sections are completed only by TutorialQuizGradeView; anything the
+        # browser says about them is ignored, and a stale tab cannot undo a pass.
+        passed_quizzes = set(prog.completed_sections or []) & quiz_orders
         if isinstance(completed_sections, list):
             requested = {int(x) for x in completed_sections if str(x).isdigit()}
-            already_passed_quizzes = set(prog.completed_sections or []) & quiz_orders
-            newly_passed_quiz = {section_order} if quiz_passed and section_order in quiz_orders else set()
-            allowed_quizzes = already_passed_quizzes | newly_passed_quiz
-            prog.completed_sections = sorted(
-                o for o in requested if o not in quiz_orders or o in allowed_quizzes
-            )
-        elif section_order and section_order not in prog.completed_sections:
-            if section_order not in quiz_orders or quiz_passed:
-                prog.completed_sections = sorted(set(prog.completed_sections or []) | {section_order})
+            prog.completed_sections = sorted((requested - quiz_orders) | passed_quizzes)
+        elif section_order and section_order not in quiz_orders:
+            prog.completed_sections = sorted(set(prog.completed_sections or []) | {section_order})
 
         if section_order:
             prog.last_section_order = max(prog.last_section_order or 0, section_order)
 
         total = tutorial.sections.count()
         requirements = _completion_requirements(tutorial, request.user, prog.completed_sections)
-        if mark_complete and not requirements["quiz_passed"]:
-            # Do not let the legacy "Mark complete" button bypass the quiz.
-            prog.completed_sections = sorted(set(prog.completed_sections or []) - quiz_orders)
-            requirements = _completion_requirements(tutorial, request.user, prog.completed_sections)
 
         if total and _requirements_met(requirements):
             prog.completed = True
@@ -387,3 +379,33 @@ class TutorialProgressUpdateView(APIView):
             "progress": TutorialProgressSerializer(prog).data,
             "completion_requirements": _completion_requirements(tutorial, request.user, prog.completed_sections),
         })
+
+
+class TutorialQuizGradeView(APIView):
+    """POST /api/tutorials/<slug>/quiz/ {section_order, choices} - grade a quiz."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [StrictAnonRateThrottle]
+
+    def post(self, request, slug):
+        try:
+            tutorial = Tutorial.objects.filter(is_published=True).prefetch_related("sections").get(slug=slug)
+        except Tutorial.DoesNotExist:
+            return Response({"error": "Tutorial not found"}, status=404)
+
+        order = str(request.data.get("section_order", ""))
+        choices = request.data.get("choices")
+        section = next((s for s in tutorial.sections.all() if str(s.order) == order), None)
+        quiz = section_quiz(section) if section else None
+        if not quiz or not isinstance(choices, list):
+            return Response({"error": "No quiz for that section"}, status=400)
+
+        result = grade(quiz, choices)
+        if result["passed"] and request.user.is_authenticated:
+            prog, _ = TutorialProgress.objects.get_or_create(user=request.user, tutorial=tutorial)
+            prog.completed_sections = sorted(set(prog.completed_sections or []) | {section.order})
+            prog.last_section_order = max(prog.last_section_order or 0, section.order)
+            requirements = _completion_requirements(tutorial, request.user, prog.completed_sections)
+            prog.completed = bool(_requirements_met(requirements))
+            prog.save()
+        return Response(result)

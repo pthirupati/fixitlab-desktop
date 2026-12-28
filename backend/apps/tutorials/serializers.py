@@ -4,6 +4,7 @@ from .models import Tutorial, TutorialProgress, TutorialSection
 
 
 from .completeness import enrich_body
+from .quiz_grading import public_quiz, section_quiz
 
 
 class TutorialSectionSerializer(serializers.ModelSerializer):
@@ -22,15 +23,7 @@ class TutorialSectionSerializer(serializers.ModelSerializer):
         ]
 
     def get_quiz(self, obj):
-        if obj.quiz_json:
-            return obj.quiz_json
-        heading = (obj.heading or "").lower()
-        if not any(k in heading for k in ("assess", "assessment", "quiz", "checkpoint", "practice question")):
-            return None
-        # A scored end-of-module quiz built from this lesson's own content; stable per lesson.
-        from .quiz_bank import quiz_for_tutorial
-
-        return quiz_for_tutorial(obj.tutorial)
+        return public_quiz(section_quiz(obj))
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

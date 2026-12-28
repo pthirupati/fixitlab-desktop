@@ -511,7 +511,6 @@ export default function TutorialDetail() {
         tutorialApi.updateProgress(slug, {
           section_order: sectionOrder,
           completed_sections: next,
-          quiz_passed: Boolean(opts.quizPassed),
         }).then((payload) => applyProgressPayload(payload, next)).catch(() => {})
       } else {
         markLocalSection(slug, sectionOrder, total)
@@ -841,6 +840,7 @@ export default function TutorialDetail() {
                       {s.quiz && (
                         <TutorialQuiz
                           quiz={s.quiz}
+                          onGrade={(choices) => tutorialApi.gradeQuiz(slug, s.order, choices)}
                           onPassed={() => persistSectionProgress(s.order, { quizPassed: true })}
                         />
                       )}
