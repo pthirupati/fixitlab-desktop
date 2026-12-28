@@ -12,6 +12,7 @@ import threading
 from collections import OrderedDict
 from functools import lru_cache
 
+from .lesson_consoles import CONSOLES
 from .lessons.base import RUN, TASK, Lesson, Step
 
 MAX_COMMAND_LEN = 1000
@@ -38,10 +39,13 @@ class LessonEnv:
         self.shell = self.engine.shell
         self.history: list[dict] = []     # {"cmd", "code"} of every command run on this machine
         self.transcript: list[dict] = []  # {"cmd", "output", "prompt"} for redrawing the terminal
+        self.consoles: dict = {}
         begin(self.state, f"lesson-{lesson.slug}", lesson.hostname)
         lesson.setup(self)
         lw_boot.snapshot_persistent(self.state)
         linux_world.install(self.shell)
+        for name, lab in lesson.consoles:
+            self.consoles[name] = CONSOLES[name](self, lab)
         self.state.cwd = lesson.cwd
         self.state.last_exit_code = 0
 
@@ -51,7 +55,27 @@ class LessonEnv:
 
     @property
     def prompt(self) -> str:
+        if "control-node" in self.consoles:
+            return "runner@awx-control:~/project$ "
         return _ANSI.sub("", str(self.shell.prompt))
+
+    def _dispatch(self, command: str, words: list[str]) -> tuple[str, int]:
+        console = next((c for c in self.consoles.values() if c.owns(words)), None)
+        if console is not None:
+            output, code = console.run(command.removeprefix("sudo "))
+            self.state.last_exit_code = code
+            return output, code
+        for other in self.consoles.values():
+            other.before_shell()
+        output = str(self.shell.run(command))
+        code = self.state.last_exit_code or 0
+        for other in self.consoles.values():
+            other.after_shell()
+        return output, code
+
+    def alive(self) -> bool:
+        """False once an engine session behind this machine has expired; the machine is then rebuilt."""
+        return all(console.alive() for console in self.consoles.values())
 
     def run(self, command: str) -> tuple[str, int]:
         command = (command or "").strip()
@@ -67,8 +91,7 @@ class LessonEnv:
             output, code = _NO_POWER, 1
         else:
             try:
-                output = str(self.shell.run(command))
-                code = self.state.last_exit_code or 0
+                output, code = self._dispatch(command, words)
             except Exception:  # noqa: BLE001 - the terminal answers with a message, never a server error
                 logger.warning("lesson command failed", exc_info=True)
                 output, code = "bash: the lesson terminal could not run that command", 1
@@ -109,7 +132,7 @@ def slot_for(key: tuple) -> _Slot:
 
 def sync(slot: _Slot, lesson: Lesson, commands: list[str]) -> LessonEnv:
     """The slot's machine brought to exactly `commands`; call while holding slot.lock."""
-    if slot.env is None or slot.env.lesson is not lesson or commands[: len(slot.applied)] != slot.applied:
+    if slot.env is None or slot.env.lesson is not lesson or not slot.env.alive() or commands[: len(slot.applied)] != slot.applied:
         slot.env, slot.applied = LessonEnv(lesson), []
     for command in commands[len(slot.applied):]:
         slot.env.run(command)

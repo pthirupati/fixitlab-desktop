@@ -29,3 +29,18 @@ def service_is(env, name: str, active: str | None = None, enabled: str | None = 
     if svc is None:
         return False
     return (active is None or svc.active == active) and (enabled is None or svc.enabled == enabled)
+
+
+def engine_task(console: str, *task_ids: str):
+    """A task check that is the engine lab's own state check(s) for this lesson's console."""
+    def check(env):
+        for task_id in task_ids:
+            done, detail = env.consoles[console].done(task_id)
+            if not done:
+                return False, detail
+        return True, ""
+    return check
+
+
+def no_setup(env) -> None:
+    """For lessons whose whole world is built by their console."""
