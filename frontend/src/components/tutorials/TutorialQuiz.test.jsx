@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import TutorialQuiz from './TutorialQuiz'
 
 const quiz = { question: 'Which command lists pods?', options: ['kubectl get pods', 'kubectl pods'] }
@@ -10,6 +10,8 @@ const answer = (option) => {
 }
 
 describe('TutorialQuiz', () => {
+  afterEach(cleanup)
+
   it('sends the choices to the server and reports a pass', async () => {
     const onGrade = vi.fn().mockResolvedValue({
       passed: true, correct_count: 1, total: 1,
