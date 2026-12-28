@@ -1,0 +1,130 @@
+title: "GB300 NVL72: Every GPU Lost Two NVLink Links"
+slug: dcgpu-gb300-switch-tray
+technology: datacenter
+category: Fix
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Highest
+dual_terminal: false
+description: "CONTEXT: The AI platform on-call team raised a ticket: GB300 NVL72: Every GPU Lost Two NVLink Links.\n\nENVIRONMENT: A modelled GB300 NVL72 rack: 18 compute trays (2 Grace and 4 Blackwell Ultra each), 9 NVLink switch trays, 8 power shelves and a coolant distribution unit, with a job on ct01 to ct04. Operated through typed actions and a read-only server shell.\n\nSYMPTOM AND OBJECTIVE: frontier-pretrain (j-1001) on trays ct01 to ct04 of the GB300 NVL72 rack runs slower than normal and every GPU in the rack reports 16 of 18 NVLink links. Find the common component, stop the job cleanly, replace it and prove the trays are healthy.\n\nHOW IT IS GRADED: every task in the checklist must be true on the live lab state and nothing healthy may be disturbed. Nothing is checked by a marker file.\n\nLIMITATIONS: No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system. Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual. The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+initial_state: "frontier-pretrain (j-1001) on trays ct01 to ct04 of the GB300 NVL72 rack runs slower than normal and every GPU in the rack reports 16 of 18 NVLink links. Find the common component, stop the job cleanly, replace it and prove the trays are healthy."
+objectives:
+- "Confirm the missing NVLink links"
+- "Find the common failed component"
+- "Stop the job cleanly and replace the switch tray"
+- "Validate the trays and resume at full speed"
+hints:
+- order: 1
+  cost: 0
+  content: "Every GPU in the rack lost the same number of links, so the fault is in something they all share."
+- order: 2
+  cost: 10
+  content: "Run nvidia-smi nvlink --status on a compute tray: two of 18 links are inactive. Each switch tray carries two NVSwitch ASICs."
+- order: 3
+  cost: 25
+  content: "Read the alerts or site_bmc_log of the switch trays to find the failed one, sw01 to sw09."
+- order: 4
+  cost: 40
+  content: "Drain ct01 to ct04 with site_drain, then site_replace with part switch_tray on the failed tray and tag it."
+- order: 5
+  cost: 60
+  content: "Run site_validate and site_undrain on each of the four trays, then site_requeue j-1001."
+summary: "frontier-pretrain (j-1001) on trays ct01 to ct04 of the GB300 NVL72 rack runs slower than normal and every GPU in the rack reports 16 of 18 NVLink links. Find the common component, stop the job cleanly, replace it and prove the trays are healthy."
+estimated_minutes: 30
+xp_reward: 240
+prerequisites:
+- "Basic hardware troubleshooting concepts"
+tags:
+- "fix"
+- "hands-on"
+- "datacenter"
+- "gpu"
+- "simulation"
+- "gb300"
+- "nvl72"
+- "nvlink"
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- "How an NVL72 NVLink domain is wired"
+- "Recognising a switch-tray failure"
+- "Returning a group of trays to service"
+environment:
+  nodes:
+  - role: primary
+    os: "FixitLab Physical Data Center (DCIM) environment"
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: "local offline lab environment"
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: "GB300 NVL72: Every GPU Lost Two NVLink Links"
+  description: "frontier-pretrain (j-1001) on trays ct01 to ct04 of the GB300 NVL72 rack runs slower than normal and every GPU in the rack reports 16 of 18 NVLink links. Find the common component, stop the job cleanly, replace it and prove the trays are healthy."
+  background: "A modelled GB300 NVL72 rack: 18 compute trays (2 Grace and 4 Blackwell Ultra each), 9 NVLink switch trays, 8 power shelves and a coolant distribution unit, with a job on ct01 to ct04."
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: "Not every task is complete on the live lab state, or something healthy was disturbed."
+solution:
+  summary: "site_shell asset=ct01 command=\"nvidia-smi nvlink --status\"; site_drain asset=ct01 reason=\"switch tray\"; site_drain asset=ct02 reason=\"switch tray\"; site_drain asset=ct03 reason=\"switch tray\"; site_drain asset=ct04 reason=\"switch tray\"; site_replace asset=sw05 part=switch_tray; site_tag_rma asset=sw05; site_validate asset=ct01; site_undrain asset=ct01; site_validate asset=ct02; site_undrain asset=ct02; site_validate asset=ct03; site_undrain asset=ct03; site_validate asset=ct04; site_undrain asset=ct04; site_requeue job=j-1001."
+  files_changed: []
+  commands_run:
+  - "site_shell asset=ct01 command=\"nvidia-smi nvlink --status\""
+  - "site_drain asset=ct01 reason=\"switch tray\""
+  - "site_drain asset=ct02 reason=\"switch tray\""
+  - "site_drain asset=ct03 reason=\"switch tray\""
+  - "site_drain asset=ct04 reason=\"switch tray\""
+  - "site_replace asset=sw05 part=switch_tray"
+  - "site_tag_rma asset=sw05"
+  - "site_validate asset=ct01"
+  - "site_undrain asset=ct01"
+  - "site_validate asset=ct02"
+  - "site_undrain asset=ct02"
+  - "site_validate asset=ct03"
+  - "site_undrain asset=ct03"
+  - "site_validate asset=ct04"
+  - "site_undrain asset=ct04"
+  - "site_requeue job=j-1001"
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: "# task:diagnose"
+    next_on: task_check
+    title: "Confirm the missing links from a compute tray and find the failed switch tray"
+    instruction: "Run nvidia-smi nvlink --status on a compute tray, then read the alerts or the BMC log of the switch trays. Then check this task; the check reads the live lab state."
+    expected_output: "Confirm the missing links from a compute tray and find the failed switch tray"
+  - step: 2
+    task: replace
+    command: "# task:replace"
+    next_on: task_check
+    title: "Drain the four trays of the job and replace the failed switch tray, tagging the old one"
+    instruction: "Drain ct01 to ct04 (this stops the job), then replace part switch_tray on the failed tray and tag it for RMA. Then check this task; the check reads the live lab state."
+    expected_output: "Drain the four trays of the job and replace the failed switch tray, tagging the old one"
+  - step: 3
+    task: return
+    command: "# task:return"
+    next_on: task_check
+    title: "Validate the four trays, return them and get j-1001 running at full speed"
+    instruction: "Run validation on each of ct01 to ct04, return each to service, then requeue j-1001. Then check this task; the check reads the live lab state."
+    expected_output: "Validate the four trays, return them and get j-1001 running at full speed"
+limitations:
+- "No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system."
+- "Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual."
+- "The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+solution_explanation: "Reference solution, in order:\n\n1. site_shell asset=ct01 command=\"nvidia-smi nvlink --status\"\n2. site_drain asset=ct01 reason=\"switch tray\"\n3. site_drain asset=ct02 reason=\"switch tray\"\n4. site_drain asset=ct03 reason=\"switch tray\"\n5. site_drain asset=ct04 reason=\"switch tray\"\n6. site_replace asset=sw05 part=switch_tray\n7. site_tag_rma asset=sw05\n8. site_validate asset=ct01\n9. site_undrain asset=ct01\n10. site_validate asset=ct02\n11. site_undrain asset=ct02\n12. site_validate asset=ct03\n13. site_undrain asset=ct03\n14. site_validate asset=ct04\n15. site_undrain asset=ct04\n16. site_requeue job=j-1001"

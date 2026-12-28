@@ -179,7 +179,7 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
     if has("ROW_REMAPPER") and M.row_remapping(g):
         rm = g.get("remap", {})
         o += ["    Remapped Rows", kv("Correctable Error", rm.get("cor", 0)), kv("Uncorrectable Error", rm.get("unc", 0)),
-              kv("Pending", "Yes" if rm.get("pending") else "No"), kv("Remapping Failure Occurred", "No")]
+              kv("Pending", "Yes" if rm.get("pending") else "No"), kv("Remapping Failure Occurred", "Yes" if rm.get("failed") else "No")]
     elif has("ROW_REMAPPER"):
         o += ["    Remapped Rows                         : N/A"]
     if has("TEMPERATURE"):
@@ -310,7 +310,7 @@ def query_apps(S: dict, gpus: list[dict], fields: str, fmt: str) -> R:
 REMAP_FIELDS = {
     "gpu_bus_id": lambda g, rm: g["bus"], "gpu_uuid": lambda g, rm: g["uuid"],
     "remapped_rows.correctable": lambda g, rm: rm.get("cor", 0), "remapped_rows.uncorrectable": lambda g, rm: rm.get("unc", 0),
-    "remapped_rows.pending": lambda g, rm: "Yes" if rm.get("pending") else "No", "remapped_rows.failure": lambda g, rm: "No",
+    "remapped_rows.pending": lambda g, rm: "Yes" if rm.get("pending") else "No", "remapped_rows.failure": lambda g, rm: "Yes" if rm.get("failed") else "No",
 }
 
 

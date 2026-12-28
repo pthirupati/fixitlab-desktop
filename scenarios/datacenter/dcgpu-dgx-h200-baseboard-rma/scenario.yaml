@@ -1,0 +1,135 @@
+title: "DGX H200: GPU5 Row Remap Failed, Replace the GPU Baseboard"
+slug: dcgpu-dgx-h200-baseboard-rma
+technology: datacenter
+category: Fix
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: Highest
+dual_terminal: false
+description: "CONTEXT: The AI platform on-call team raised a ticket: DGX H200: GPU5 Row Remap Failed, Replace the GPU Baseboard.\n\nENVIRONMENT: Two modelled DGX H200 systems in rack A1, each running a job, with spare GPU baseboards that carry older firmware. Operated through typed actions and a read-only server shell.\n\nSYMPTOM AND OBJECTIVE: protein-fold-train (j-601) died on dgx-h200-01 with a row-remapping failure on GPU5. A reset cannot repair it. Confirm the fault from the node, take the node out of service safely, replace the GPU baseboard, bring its firmware to the baseline (GPU 1.4.2), validate, return the node and get the job running. dgx-h200-02 is healthy and must not be touched.\n\nHOW IT IS GRADED: every task in the checklist must be true on the live lab state and nothing healthy may be disturbed. Nothing is checked by a marker file.\n\nLIMITATIONS: No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system. Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual. The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+initial_state: "protein-fold-train (j-601) died on dgx-h200-01 with a row-remapping failure on GPU5. A reset cannot repair it. Confirm the fault from the node, take the node out of service safely, replace the GPU baseboard, bring its firmware to the baseline (GPU 1.4.2), validate, return the node and get the job running. dgx-h200-02 is healthy and must not be touched."
+objectives:
+- "Confirm the failed row remap from Linux"
+- "Take the node out of service safely"
+- "Replace the GPU baseboard and tag the old one"
+- "Bring firmware to the baseline, validate and resume the job"
+hints:
+- order: 1
+  cost: 0
+  content: "Start on the node itself: nvidia-smi can report whether a row remapping has failed for any GPU."
+- order: 2
+  cost: 10
+  content: "Query it with nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.failure --format=csv on dgx-h200-01."
+- order: 3
+  cost: 25
+  content: "Hardware order matters: site_drain, power off, lockout apply, site_replace with part gpu_baseboard, lockout remove, power on."
+- order: 4
+  cost: 40
+  content: "The replacement board ships with older firmware. Stage component gpu version 1.4.2 with site_flash and power cycle to activate it."
+- order: 5
+  cost: 60
+  content: "Run validation (site_validate) after the last change, return the node with site_undrain, then requeue j-601 and tag the removed parts."
+summary: "protein-fold-train (j-601) died on dgx-h200-01 with a row-remapping failure on GPU5. A reset cannot repair it. Confirm the fault from the node, take the node out of service safely, replace the GPU baseboard, bring its firmware to the baseline (GPU 1.4.2), validate, return the node and get the job running. dgx-h200-02 is healthy and must not be touched."
+estimated_minutes: 30
+xp_reward: 240
+prerequisites:
+- "Basic hardware troubleshooting concepts"
+tags:
+- "fix"
+- "hands-on"
+- "datacenter"
+- "gpu"
+- "simulation"
+- "dgx"
+- "h200"
+- "rma"
+- "ecc"
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- "Recognising a row-remapping failure"
+- "Safe replacement of a GPU baseboard"
+- "Firmware baseline control after a swap"
+environment:
+  nodes:
+  - role: primary
+    os: "FixitLab Physical Data Center (DCIM) environment"
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: "local offline lab environment"
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: "DGX H200: GPU5 Row Remap Failed, Replace the GPU Baseboard"
+  description: "protein-fold-train (j-601) died on dgx-h200-01 with a row-remapping failure on GPU5. A reset cannot repair it. Confirm the fault from the node, take the node out of service safely, replace the GPU baseboard, bring its firmware to the baseline (GPU 1.4.2), validate, return the node and get the job running. dgx-h200-02 is healthy and must not be touched."
+  background: "Two modelled DGX H200 systems in rack A1, each running a job, with spare GPU baseboards that carry older firmware."
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: "Not every task is complete on the live lab state, or something healthy was disturbed."
+solution:
+  summary: "site_shell asset=dgx-h200-01 command=\"nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.failure --format=csv\"; site_drain asset=dgx-h200-01 reason=\"xid64 gpu5\"; site_power asset=dgx-h200-01 op=off; site_loto asset=dgx-h200-01 op=apply; site_replace asset=dgx-h200-01 part=gpu_baseboard; site_loto asset=dgx-h200-01 op=remove; site_power asset=dgx-h200-01 op=on; site_tag_rma asset=dgx-h200-01; site_flash asset=dgx-h200-01 component=gpu version=1.4.2; site_power asset=dgx-h200-01 op=cycle; site_validate asset=dgx-h200-01; site_undrain asset=dgx-h200-01; site_requeue job=j-601."
+  files_changed: []
+  commands_run:
+  - "site_shell asset=dgx-h200-01 command=\"nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.failure --format=csv\""
+  - "site_drain asset=dgx-h200-01 reason=\"xid64 gpu5\""
+  - "site_power asset=dgx-h200-01 op=off"
+  - "site_loto asset=dgx-h200-01 op=apply"
+  - "site_replace asset=dgx-h200-01 part=gpu_baseboard"
+  - "site_loto asset=dgx-h200-01 op=remove"
+  - "site_power asset=dgx-h200-01 op=on"
+  - "site_tag_rma asset=dgx-h200-01"
+  - "site_flash asset=dgx-h200-01 component=gpu version=1.4.2"
+  - "site_power asset=dgx-h200-01 op=cycle"
+  - "site_validate asset=dgx-h200-01"
+  - "site_undrain asset=dgx-h200-01"
+  - "site_requeue job=j-601"
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: confirm
+    command: "# task:confirm"
+    next_on: task_check
+    title: "Confirm the failed row remap from the node's Linux view"
+    instruction: "In the server shell run nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.failure --format=csv (or nvidia-smi -q) on dgx-h200-01. Then check this task; the check reads the live lab state."
+    expected_output: "Confirm the failed row remap from the node's Linux view"
+  - step: 2
+    task: swap
+    command: "# task:swap"
+    next_on: task_check
+    title: "Drain, power off, apply lockout and replace the GPU baseboard, then tag the old board"
+    instruction: "Order: drain, power off, lockout apply, replace part gpu_baseboard, lockout remove, power on. Then tag the removed parts for RMA. Then check this task; the check reads the live lab state."
+    expected_output: "Drain, power off, apply lockout and replace the GPU baseboard, then tag the old board"
+  - step: 3
+    task: firmware
+    command: "# task:firmware"
+    next_on: task_check
+    title: "Bring the replacement board's GPU firmware to the baseline and activate it"
+    instruction: "The spare ships with older firmware. Stage component gpu version 1.4.2, then power cycle the drained node to activate it. Then check this task; the check reads the live lab state."
+    expected_output: "Bring the replacement board's GPU firmware to the baseline and activate it"
+  - step: 4
+    task: return
+    command: "# task:return"
+    next_on: task_check
+    title: "Pass validation, return the node to service and get j-601 running"
+    instruction: "Run validation after the last hardware change, return the node to service, then requeue j-601. Then check this task; the check reads the live lab state."
+    expected_output: "Pass validation, return the node to service and get j-601 running"
+limitations:
+- "No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system."
+- "Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual."
+- "The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+solution_explanation: "Reference solution, in order:\n\n1. site_shell asset=dgx-h200-01 command=\"nvidia-smi --query-remapped-rows=gpu_bus_id,remapped_rows.failure --format=csv\"\n2. site_drain asset=dgx-h200-01 reason=\"xid64 gpu5\"\n3. site_power asset=dgx-h200-01 op=off\n4. site_loto asset=dgx-h200-01 op=apply\n5. site_replace asset=dgx-h200-01 part=gpu_baseboard\n6. site_loto asset=dgx-h200-01 op=remove\n7. site_power asset=dgx-h200-01 op=on\n8. site_tag_rma asset=dgx-h200-01\n9. site_flash asset=dgx-h200-01 component=gpu version=1.4.2\n10. site_power asset=dgx-h200-01 op=cycle\n11. site_validate asset=dgx-h200-01\n12. site_undrain asset=dgx-h200-01\n13. site_requeue job=j-601"

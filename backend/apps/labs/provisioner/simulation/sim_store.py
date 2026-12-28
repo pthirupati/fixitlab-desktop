@@ -39,6 +39,7 @@ ENGINE_MODULES = (
     "apps.vmware_sim.netapp_engine",
     "apps.vmware_sim.commvault_engine",
     "apps.vmware_sim.dellemc_engine",
+    "apps.vmware_sim.dcgpu_engine",
     "apps.labs.provisioner.simulation.server_identity",
 )
 MAX_EVENTS_PER_SAVE = 20

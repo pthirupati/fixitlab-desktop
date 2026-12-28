@@ -1,0 +1,119 @@
+title: "Multi-Node NVLink Job Cannot Start: IMEX Domain Incomplete"
+slug: dcgpu-gb300-imex-domain
+technology: datacenter
+category: Fix
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1200
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: "CONTEXT: The AI platform on-call team raised a ticket: Multi-Node NVLink Job Cannot Start: IMEX Domain Incomplete.\n\nENVIRONMENT: A modelled GB300 NVL72 rack running a multi-tray NVLink job that shares memory across compute trays through nvidia-imex. Operated through typed actions and a read-only server shell.\n\nSYMPTOM AND OBJECTIVE: nvl-inference-shard (j-1301) spans ct01 to ct04 of the GB300 NVL72 rack and fails because memory cannot be shared across trays. NVLink itself shows all links up. Fix the IMEX domain configuration the safe way and resume the job.\n\nHOW IT IS GRADED: every task in the checklist must be true on the live lab state and nothing healthy may be disturbed. Nothing is checked by a marker file.\n\nLIMITATIONS: No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system. Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual. The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+initial_state: "nvl-inference-shard (j-1301) spans ct01 to ct04 of the GB300 NVL72 rack and fails because memory cannot be shared across trays. NVLink itself shows all links up. Fix the IMEX domain configuration the safe way and resume the job."
+objectives:
+- "Query the IMEX domain"
+- "Find the wrong node address"
+- "Change the list with the service stopped"
+- "Resume the job"
+hints:
+- order: 1
+  cost: 0
+  content: "NVLink links are healthy, so look at the software that lets trays share memory: nvidia-imex."
+- order: 2
+  cost: 10
+  content: "Run nvidia-imex-ctl -N on ct03 and compare it with cat /etc/nvidia-imex/nodes_config.cfg."
+- order: 3
+  cost: 25
+  content: "One address in the list of ct03 belongs to no tray in the rack."
+- order: 4
+  cost: 40
+  content: "The node list must not change while the service runs: site_imex op=stop, then op=write_config, then op=start."
+- order: 5
+  cost: 60
+  content: "Once every tray reports the domain up, requeue j-1301 with site_requeue."
+summary: "nvl-inference-shard (j-1301) spans ct01 to ct04 of the GB300 NVL72 rack and fails because memory cannot be shared across trays. NVLink itself shows all links up. Fix the IMEX domain configuration the safe way and resume the job."
+estimated_minutes: 20
+xp_reward: 160
+prerequisites:
+- "Basic hardware troubleshooting concepts"
+tags:
+- "fix"
+- "hands-on"
+- "datacenter"
+- "gpu"
+- "simulation"
+- "gb300"
+- "nvl72"
+- "imex"
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- "What the IMEX domain does on GB200 and GB300 class racks"
+- "Reading IMEX domain status"
+- "Changing its node list safely"
+environment:
+  nodes:
+  - role: primary
+    os: "FixitLab Physical Data Center (DCIM) environment"
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: "local offline lab environment"
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: "Multi-Node NVLink Job Cannot Start: IMEX Domain Incomplete"
+  description: "nvl-inference-shard (j-1301) spans ct01 to ct04 of the GB300 NVL72 rack and fails because memory cannot be shared across trays. NVLink itself shows all links up. Fix the IMEX domain configuration the safe way and resume the job."
+  background: "A modelled GB300 NVL72 rack running a multi-tray NVLink job that shares memory across compute trays through nvidia-imex."
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: "Not every task is complete on the live lab state, or something healthy was disturbed."
+solution:
+  summary: "site_shell asset=ct03 command=\"nvidia-imex-ctl -N\"; site_imex asset=ct03 op=stop; site_imex asset=ct03 op=write_config; site_imex asset=ct03 op=start; site_requeue job=j-1301."
+  files_changed: []
+  commands_run:
+  - "site_shell asset=ct03 command=\"nvidia-imex-ctl -N\""
+  - "site_imex asset=ct03 op=stop"
+  - "site_imex asset=ct03 op=write_config"
+  - "site_imex asset=ct03 op=start"
+  - "site_requeue job=j-1301"
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: "# task:diagnose"
+    next_on: task_check
+    title: "Query the IMEX domain from the affected tray"
+    instruction: "Run nvidia-imex-ctl -N on ct03 and compare it with cat /etc/nvidia-imex/nodes_config.cfg. Then check this task; the check reads the live lab state."
+    expected_output: "Query the IMEX domain from the affected tray"
+  - step: 2
+    task: repair
+    command: "# task:repair"
+    next_on: task_check
+    title: "Correct the node list with the service stopped, then start it"
+    instruction: "IMEX action on ct03: stop, then write_config, then start. The node list must not change while the service runs. Then check this task; the check reads the live lab state."
+    expected_output: "Correct the node list with the service stopped, then start it"
+  - step: 3
+    task: resume
+    command: "# task:resume"
+    next_on: task_check
+    title: "Requeue j-1301 and see it running"
+    instruction: "Requeue the failed job after the domain is complete. Then check this task; the check reads the live lab state."
+    expected_output: "Requeue j-1301 and see it running"
+limitations:
+- "No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system."
+- "Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual."
+- "The console is a 2D panel with typed actions; the server shell accepts read-only commands only."
+solution_explanation: "Reference solution, in order:\n\n1. site_shell asset=ct03 command=\"nvidia-imex-ctl -N\"\n2. site_imex asset=ct03 op=stop\n3. site_imex asset=ct03 op=write_config\n4. site_imex asset=ct03 op=start\n5. site_requeue job=j-1301"
