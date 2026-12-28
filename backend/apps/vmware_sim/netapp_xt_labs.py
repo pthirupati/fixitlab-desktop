@@ -412,6 +412,17 @@ def setup_vmware(slug: str, vm: dict, na: dict) -> None:
         ds["ds-02"]["free_gb"] = 40
         db = next((v for v in vm.get("vms", []) if v["name"] == "db-prod-01"), None)
         fab.setdefault("baseline", {})["db_disk_gb"] = int((db or {}).get("disk_gb") or 0)
+    elif slug == "na-vmware-snapshots-fill-datastore" and "ds-02" in ds:
+        ds["ds-02"]["free_gb"] = 0
+        for v in vm.get("vms", []):
+            if v["name"] == "db-prod-01":
+                v["power"], v["tools"] = "poweredOn", "ok"
+            elif v["name"] == "monitor-prod-01":
+                v["power"], v["tools"] = "poweredOff", "notRunning"
+    elif slug == "na-vmware-project-app-datastore":
+        api = next((v for v in vm.get("vms", []) if v["name"] == "api-prod-01"), None)
+        if api:
+            api["power"], api["tools"] = "poweredOn", "ok"
     elif slug == "na-vmware-vmfs-extend-lun" and "ds-01" in ds:
         ds["ds-01"]["free_gb"] = 36
     elif slug == "na-vmware-initiator-missing":
@@ -448,7 +459,147 @@ def _plant_guest_io(vm: dict) -> None:
     g["files"]["/data/nightly-report.csv"] = ""
 
 
+# ── G. Array snapshots fill the NFS datastore under running VMs ─────────────
+
+FILL_SNAPSHOTS = [("daily.newest", 10), ("pre-upgrade.3", 90), ("pre-upgrade.2", 100), ("pre-upgrade.1", 80)]
+KEEP_SNAPSHOT = FILL_SNAPSHOTS[0][0]
+FREE_PCT_AFTER = 15
+
+
+def _setup_snapshots_fill(state: dict) -> None:
+    fabric.seed_netapp(state)
+    _vol(state, fabric.NFS_VOLUME)["used_gb"] = fabric.NFS_SIZE_GB
+    state["snapshots"] = [{"name": name, "volume": fabric.NFS_VOLUME, "size_gb": size, "created": f"2026-10-{19 - i:02d}T01:00:00Z"}
+                          for i, (name, size) in enumerate(FILL_SNAPSHOTS)] + state.get("snapshots", [])
+    state["goal"] = {"title": "datastore-nfs-01 ran out of space",
+                     "objective": "datastore-nfs-01 has free space again, its VMs run normally and it cannot silently fill again."}
+    state["broken"] = {}
+
+
+def _snap_space(s: dict) -> tuple[bool, str]:
+    blocked = _needs_vmware(s)
+    if blocked:
+        return blocked
+    ds = _store(s, NFS_DS)
+    return _yes(bool(ds) and _free_pct(ds) >= FREE_PCT_AFTER,
+                f"{NFS_DS} has {round(_free_pct(ds))}% free; it needs at least {FREE_PCT_AFTER}%")
+
+
+def _snap_vms(s: dict) -> tuple[bool, str]:
+    blocked = _needs_vmware(s)
+    if blocked:
+        return blocked
+    for name in ("db-prod-01", "monitor-prod-01"):
+        vm = _vm(s, name)
+        if vm.get("power") != "poweredOn":
+            return False, f"{name} is not powered on"
+        if vm.get("storage_state"):
+            return False, f"{name} is still affected by its storage: {vm.get('storage_note')}"
+    return True, ""
+
+
+def _snap_guard(s: dict) -> tuple[bool, str]:
+    vol = _vol(s, fabric.NFS_VOLUME)
+    on = (vol.get("autodelete") or {}).get("enabled") or (vol.get("autosize") or {}).get("mode") in ("grow", "grow_shrink")
+    return _yes(bool(on), f"{fabric.NFS_VOLUME} has no automatic protection: neither autosize nor snapshot autodelete is on")
+
+
+def _validate_snapshots_fill(s: dict) -> tuple[bool, str]:
+    for fn in (_snap_space, _snap_vms, _snap_guard):
+        ok, why = fn(s)
+        if not ok:
+            return False, why
+    if not any(x["name"] == KEEP_SNAPSHOT and x["volume"] == fabric.NFS_VOLUME for x in s.get("snapshots", [])):
+        return False, f"the newest snapshot {KEEP_SNAPSHOT} was deleted; it is today's only restore point"
+    return True, "datastore-nfs-01 has headroom, both VMs run and the volume protects itself"
+
+
+# ── H. Project: a new NFS datastore for the application tier ────────────────
+
+APP_VOLUME = "vol_app_nfs"
+APP_SIZE_GB, APP_MAX_GB, APP_DISK_GB = 500, 750, 100
+
+
+def _setup_app_datastore(state: dict) -> None:
+    fabric.seed_netapp(state)
+    state["goal"] = {"title": "Build the application tier datastore",
+                     "objective": "api-prod-01 stores its data on a new, protected NFS datastore."}
+    state["broken"] = {}
+
+
+def _app_volume(s: dict) -> tuple[bool, str]:
+    vol = _vol(s, APP_VOLUME)
+    if not vol:
+        return False, f"{APP_VOLUME} does not exist"
+    if vol.get("svm") != "svm-prod" or vol.get("state") != "online":
+        return False, f"{APP_VOLUME} must be online on svm-prod"
+    return _yes(int(vol.get("size_gb") or 0) >= APP_SIZE_GB, f"{APP_VOLUME} is {vol.get('size_gb')} GB; it needs {APP_SIZE_GB} GB")
+
+
+def _app_export(s: dict) -> tuple[bool, str]:
+    if not _vol(s, APP_VOLUME):
+        return False, "create the volume first"
+    for ip in _esxi_ips():
+        ok, why = evaluate_export(s, APP_VOLUME, ip, "rw")
+        if not ok:
+            return False, f"{ip} is refused: {why}"
+        rule = fabric._matching_rule(s, APP_VOLUME, ip)
+        if not rule or rule.get("superuser") not in ("sys", "any"):
+            return False, f"{ip} does not get root access, which ESXi needs on NFS"
+    pol = volume_policy(s, APP_VOLUME) or {"rules": []}
+    return _yes(not any(world_open(r["clientmatch"]) for r in pol["rules"]), "a rule is open to the whole network")
+
+
+def _app_store(s: dict) -> dict:
+    inv = _vmw(s).get("inventory") or {}
+    return next((d for d in inv.get("datastores", []) if (d.get("backing") or {}).get("volume") == APP_VOLUME), {})
+
+
+def _app_datastore(s: dict) -> tuple[bool, str]:
+    blocked = _needs_vmware(s)
+    if blocked:
+        return blocked
+    ds = _app_store(s)
+    if not ds:
+        return False, f"no datastore in vCenter is backed by {APP_VOLUME}"
+    return _yes(bool(ds.get("accessible")) and not ds.get("read_only") and len(ds.get("mounted_hosts", [])) == len(fabric.ESXI_HOSTS),
+                f"{ds['name']} is not writable from both hosts: {ds.get('inaccessible_reason')}")
+
+
+def _app_guest_disk(s: dict) -> tuple[bool, str]:
+    ds = _app_store(s)
+    if not ds:
+        return False, "create the datastore first"
+    mine = {d["id"] for d in _vm_disks(s, "api-prod-01")
+            if d.get("datastore_id") == ds["id"] and int(d.get("capacity_gb") or 0) >= APP_DISK_GB}
+    if not mine:
+        return False, f"api-prod-01 has no {APP_DISK_GB} GB disk on {ds['name']}"
+    guest = _vm(s, "api-prod-01").get("guest") or {}
+    used = [d for d in guest.get("disks", []) if d.get("vmdk") in mine and d.get("fs") and d.get("mounted_on") == "/data"]
+    return _yes(bool(used), "the new disk is not formatted and mounted at /data inside api-prod-01")
+
+
+def _app_protect(s: dict) -> tuple[bool, str]:
+    vol = _vol(s, APP_VOLUME)
+    if not vol:
+        return False, "create the volume first"
+    auto = vol.get("autosize") or {}
+    if auto.get("mode") not in ("grow", "grow_shrink") or float(auto.get("max_gb") or 0) < APP_MAX_GB:
+        return False, f"{APP_VOLUME} does not grow by itself up to {APP_MAX_GB} GB"
+    return _yes(any(x.get("volume") == APP_VOLUME for x in s.get("snapshots", [])), f"{APP_VOLUME} has no snapshot yet")
+
+
+def _validate_app_datastore(s: dict) -> tuple[bool, str]:
+    for fn in (_app_volume, _app_export, _app_datastore, _app_guest_disk, _app_protect):
+        ok, why = fn(s)
+        if not ok:
+            return False, why
+    return True, "api-prod-01 runs its data from a protected NFS datastore"
+
+
 XT_LABS = {
+    "na-vmware-snapshots-fill-datastore": (_setup_snapshots_fill, _validate_snapshots_fill),
+    "na-vmware-project-app-datastore": (_setup_app_datastore, _validate_app_datastore),
     "na-vmware-nfs-datastore-denied": (_setup_nfs_denied, _validate_nfs_denied),
     "na-vmware-nfs-datastore-full": (_setup_nfs_full, _validate_nfs_full),
     "na-vmware-vmfs-extend-lun": (_setup_vmfs_extend, _validate_vmfs_extend),
@@ -492,7 +643,30 @@ XT_TASKS = {
     ],
 }
 
+XT_TASKS["na-vmware-snapshots-fill-datastore"] = [
+    ("space", "Free space on the NetApp until datastore-nfs-01 has at least 15% free, keeping the newest snapshot", _snap_space),
+    ("vms", "Get db-prod-01 and monitor-prod-01 running normally", _snap_vms),
+    ("guard", "Turn on volume autosize or snapshot autodelete for vol_vmware_nfs", _snap_guard),
+]
+XT_TASKS["na-vmware-project-app-datastore"] = [
+    ("volume", "Create the 500 GB volume vol_app_nfs on svm-prod", _app_volume),
+    ("export", "Export it read-write with root access to the two ESXi hosts only", _app_export),
+    ("datastore", "Mount it in vCenter as an NFS datastore on both hosts", _app_datastore),
+    ("guest", "Give api-prod-01 a 100 GB disk on it, formatted and mounted at /data", _app_guest_disk),
+    ("protect", "Let the volume grow to 750 GB by itself and take a snapshot", _app_protect),
+]
+
 XT_OUTCOMES = {
+    "na-vmware-snapshots-fill-datastore": {
+        "space": "datastore-nfs-01 has at least 15% free space",
+        "vms": "db-prod-01 and monitor-prod-01 are running without storage errors",
+        "guard": "vol_vmware_nfs protects itself against filling up"},
+    "na-vmware-project-app-datastore": {
+        "volume": "vol_app_nfs is online on svm-prod with at least 500 GB",
+        "export": "Only the ESXi hosts have read-write root access to vol_app_nfs",
+        "datastore": "An NFS datastore on vol_app_nfs is mounted on both hosts",
+        "guest": "api-prod-01 has its new 100 GB disk mounted at /data",
+        "protect": "vol_app_nfs can grow to 750 GB and has a snapshot"},
     "na-vmware-nfs-datastore-denied": {
         "grant": "Both ESXi hosts are allowed read-write by a scoped export rule",
         "root": "ESXi can use the export as root, so the datastore is writable",
@@ -522,6 +696,8 @@ XT_OUTCOMES = {
 }
 
 XT_TITLES = {
+    "na-vmware-snapshots-fill-datastore": "db-prod-01 Stops Writing: datastore-nfs-01 Has No Space Left",
+    "na-vmware-project-app-datastore": "Project: Build a Protected NFS Datastore for the Application Tier",
     "na-vmware-nfs-datastore-denied": "datastore-nfs-01 Is Inaccessible on Both ESXi Hosts",
     "na-vmware-nfs-datastore-full": "datastore-nfs-01 Is Full and the New Database Disk Fails",
     "na-vmware-vmfs-extend-lun": "datastore-ssd-01 Is Almost Full and Needs 300 GB More",
@@ -531,6 +707,8 @@ XT_TITLES = {
 }
 
 XT_SYMPTOMS = {
+    "na-vmware-snapshots-fill-datastore": "db-prod-01 has stopped responding and vCenter reports no space left on datastore-nfs-01. The powered-off monitor-prod-01 refuses to power on. No VM disk was added recently.",
+    "na-vmware-project-app-datastore": "api-prod-01 keeps its data on the shared VMFS datastore. The application team wants its own NFS datastore from the NetApp, able to grow and to be rolled back.",
     "na-vmware-nfs-datastore-denied": "vCenter shows datastore-nfs-01 as inaccessible on esxi-01 and esxi-02, and db-prod-01 and monitor-prod-01 are flagged inaccessible. Nothing was changed in vCenter; the storage team cleaned up export policies yesterday.",
     "na-vmware-nfs-datastore-full": "datastore-nfs-01 reports 95% used. Adding the 200 GB disk the database team requested to db-prod-01 fails.",
     "na-vmware-vmfs-extend-lun": "datastore-ssd-01 is 94% full and vCenter raises a capacity alarm. The VMs on it must keep running while it grows by at least 300 GB.",
@@ -540,6 +718,8 @@ XT_SYMPTOMS = {
 }
 
 XT_OBJECTIVES = {
+    "na-vmware-snapshots-fill-datastore": "datastore-nfs-01 has at least 15% free, both of its VMs run, and the volume cannot silently fill again.",
+    "na-vmware-project-app-datastore": "api-prod-01 uses a 100 GB disk at /data on a new NFS datastore that can grow and has a snapshot.",
     "na-vmware-nfs-datastore-denied": "datastore-nfs-01 is accessible and writable on both ESXi hosts.",
     "na-vmware-nfs-datastore-full": "db-prod-01 has the new 200 GB disk and datastore-nfs-01 keeps at least 20% free.",
     "na-vmware-vmfs-extend-lun": "datastore-ssd-01 has grown by at least 300 GB with every host still connected.",

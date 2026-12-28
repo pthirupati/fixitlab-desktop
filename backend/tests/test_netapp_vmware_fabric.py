@@ -294,3 +294,48 @@ class ScenarioHintCommandTests(SimpleTestCase):
             self.run_cli(p, "vserver export-policy rule create -vserver svm-prod -policyname pol_vmware -clientmatch 192.168.10.11,192.168.10.12 -rorule sys -rwrule sys -superuser sys -ruleindex 2")
         finally:
             p.close()
+
+class NewLabHintCommandTests(SimpleTestCase):
+    """The clustershell commands in the snapshot and project labs' hints work as written."""
+
+    def run_cli(self, pair, cmd):
+        res = na.run_command(pair.sid, cmd)
+        self.assertEqual(res["rc"], 0, f"{cmd!r} -> {res}")
+
+    def test_snapshot_lab_commands(self):
+        p = _Pair("na-vmware-snapshots-fill-datastore")
+        try:
+            for name in ("pre-upgrade.1", "pre-upgrade.2"):
+                self.run_cli(p, f"volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot {name}")
+            self.assertEqual(p.ds("datastore-nfs-01")["free_gb"], 180)
+            self.assertTrue(p.vm("power_on", vm_name="monitor-prod-01")["ok"])
+            self.run_cli(p, "volume snapshot autodelete modify -vserver svm-prod -volume vol_vmware_nfs -enabled true")
+            self.assertTrue(na.validate_netapp_lab(p.sid, p.slug)[0], na.validate_netapp_lab(p.sid, p.slug)[1])
+        finally:
+            p.close()
+
+    def test_deleting_the_newest_snapshot_is_refused_by_the_grader(self):
+        p = _Pair("na-vmware-snapshots-fill-datastore")
+        try:
+            for name in ("daily.newest", "pre-upgrade.1", "pre-upgrade.2"):
+                p.act("delete_snapshot", volume="vol_vmware_nfs", name=name)
+            p.vm("power_on", vm_name="monitor-prod-01")
+            p.act("modify_autodelete", volume="vol_vmware_nfs", enabled=True)
+            ok, why = na.validate_netapp_lab(p.sid, p.slug)
+            self.assertFalse(ok)
+            self.assertIn("daily.newest", why)
+        finally:
+            p.close()
+
+    def test_project_lab_commands(self):
+        p = _Pair("na-vmware-project-app-datastore")
+        try:
+            self.run_cli(p, "volume create -vserver svm-prod -volume vol_app_nfs -aggregate aggr1 -size 500GB")
+            self.run_cli(p, "volume modify -vserver svm-prod -volume vol_app_nfs -policy pol_vmware")
+            self.run_cli(p, "volume autosize -vserver svm-prod -volume vol_app_nfs -mode grow -maximum-size 750GB")
+            self.run_cli(p, "volume snapshot create -vserver svm-prod -volume vol_app_nfs -snapshot baseline")
+            vol = next(v for v in p.raw_na()["volumes"] if v["name"] == "vol_app_nfs")
+            self.assertEqual((vol["policy"], vol["autosize"]["mode"]), ("pol_vmware", "grow"))
+            self.assertTrue(any(x["volume"] == "vol_app_nfs" for x in p.raw_na()["snapshots"]))
+        finally:
+            p.close()

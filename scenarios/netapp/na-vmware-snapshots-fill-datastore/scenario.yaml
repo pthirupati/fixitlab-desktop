@@ -1,0 +1,203 @@
+title: 'db-prod-01 Stops Writing: datastore-nfs-01 Has No Space Left'
+slug: na-vmware-snapshots-fill-datastore
+technology: netapp
+category: VMware Integration
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: true
+summary: 'An NFS datastore filled although no VM disk grew: find what uses the volume on the array, free it safely
+  and stop it recurring.'
+estimated_minutes: 30
+xp_reward: 300
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- cross-technology
+- datastore
+- netapp
+- nfs
+- snapshots
+- troubleshooting
+- vmware
+- vmware-integration
+what_you_will_learn:
+- Volume snapshots consume the same space an NFS datastore reports to vCenter
+- Recovering stunned VMs by freeing space on the array
+- Snapshot autodelete and volume autosize as protection
+description: 'CONTEXT: Ticket VIR-3511: the database on db-prod-01 stopped answering during the night.
+
+
+  IMPACT: The order system is down and the monitoring VM cannot be started to investigate.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, an HA pair), Storage VMs svm-prod
+  and svm-dr, aggregates aggr1 and aggr2. The VMware console is part of the same lab: vCenter with ESXi hosts esxi-01
+  and esxi-02 (VMkernel addresses 192.168.10.11 and .12), datastore-nfs-01 (NFS, volume vol_vmware_nfs on svm-prod,
+  reached at 10.0.10.50) and datastore-ssd-01 (VMFS on an iSCSI LUN). A change on the array shows in vCenter and
+  the other way round. Nothing here touches real storage.
+
+
+  SYMPTOM: db-prod-01 has stopped responding and vCenter reports no space left on datastore-nfs-01. The powered-off
+  monitor-prod-01 refuses to power on. No VM disk was added recently.
+
+
+  OBJECTIVE: datastore-nfs-01 has at least 15% free, both of its VMs run, and the volume cannot silently fill again.
+
+
+  TASK: Work through the checklist in order. Press Check this task when you are done; the check reads the live cluster
+  state. RULES: Do not delete or move any VM or disk. Keep the newest snapshot of the volume, daily.newest; it is
+  today''s only restore point.
+
+  LIMITATIONS: A training model of ONTAP and vCenter, not NetApp or VMware software. A full datastore marks its
+  running VMs as stunned; the real VM question dialog, the snapshot reserve and space reclamation delays are not
+  modelled.'
+initial_state: db-prod-01 has stopped responding and vCenter reports no space left on datastore-nfs-01. The powered-off
+  monitor-prod-01 refuses to power on. No VM disk was added recently.
+objectives:
+- datastore-nfs-01 has at least 15% free space
+- db-prod-01 and monitor-prod-01 are running without storage errors
+- vol_vmware_nfs protects itself against filling up
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: compare the VM disk sizes on datastore-nfs-01 with the space used. They do not add up,
+    so look at vol_vmware_nfs on the NetApp: its snapshots hold the rest.'
+- order: 2
+  cost: 20
+  content: 'Step by step: list the snapshots of vol_vmware_nfs and delete the old pre-upgrade ones, never daily.newest.
+    Then power on monitor-prod-01 in vCenter and turn on snapshot autodelete or autosize for the volume.'
+- order: 3
+  cost: 40
+  content: 'Full solution: volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot pre-upgrade.1,
+    then the same for pre-upgrade.2. Power on monitor-prod-01. volume snapshot autodelete modify -vserver svm-prod
+    -volume vol_vmware_nfs -enabled true.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: datastore-nfs-01 has at least 15% free space
+  description: Free space on the NetApp until datastore-nfs-01 has at least 15% free, keeping the newest snapshot
+  background: 'An NFS datastore filled although no VM disk grew: find what uses the volume on the array, free it
+    safely and stop it recurring.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Free space on vol_vmware_nfs without losing daily.newest, start both VMs, then enable autosize
+      or autodelete.
+- id: task_2
+  title: db-prod-01 and monitor-prod-01 are running without storage errors
+  description: Get db-prod-01 and monitor-prod-01 running normally
+  background: 'An NFS datastore filled although no VM disk grew: find what uses the volume on the array, free it
+    safely and stop it recurring.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Free space on vol_vmware_nfs without losing daily.newest, start both VMs, then enable autosize
+      or autodelete.
+- id: task_3
+  title: vol_vmware_nfs protects itself against filling up
+  description: Turn on volume autosize or snapshot autodelete for vol_vmware_nfs
+  background: 'An NFS datastore filled although no VM disk grew: find what uses the volume on the array, free it
+    safely and stop it recurring.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Free space on vol_vmware_nfs without losing daily.newest, start both VMs, then enable autosize
+      or autodelete.
+solution:
+  summary: Delete the old pre-upgrade snapshots of vol_vmware_nfs (keep daily.newest), power on monitor-prod-01,
+    and enable snapshot autodelete on the volume.
+  files_changed: []
+  commands_run:
+  - volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot pre-upgrade.1
+  - volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot pre-upgrade.2
+  - 'VMware: power on monitor-prod-01'
+  - volume snapshot autodelete modify -vserver svm-prod -volume vol_vmware_nfs -enabled true
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- vmware
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: storage
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+- id: esxi-01
+  role: hypervisor
+  hostname: esxi-01.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+- id: esxi-02
+  role: hypervisor
+  hostname: esxi-02.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+limitations:
+- A training model of ONTAP and vCenter, not NetApp or VMware software. A full datastore marks its running VMs as
+  stunned; the real VM question dialog, the snapshot reserve and space reclamation delays are not modelled.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Free space on the NetApp until datastore-nfs-01 has at least 15% free, keepin…
+    instruction: Free space on the NetApp until datastore-nfs-01 has at least 15% free, keeping the newest snapshot.
+      Press Check this task when you are done; the check reads the live cluster state.
+    command: '# task:space'
+    task: space
+    expected_output: datastore-nfs-01 has at least 15% free space
+    next_on: task_check
+  - step: 2
+    title: Get db-prod-01 and monitor-prod-01 running normally
+    instruction: Get db-prod-01 and monitor-prod-01 running normally. Press Check this task when you are done; the
+      check reads the live cluster state.
+    command: '# task:vms'
+    task: vms
+    expected_output: db-prod-01 and monitor-prod-01 are running without storage errors
+    next_on: task_check
+  - step: 3
+    title: Turn on volume autosize or snapshot autodelete for vol_vmware_nfs
+    instruction: Turn on volume autosize or snapshot autodelete for vol_vmware_nfs. Press Check this task when you
+      are done; the check reads the live cluster state.
+    command: '# task:guard'
+    task: guard
+    expected_output: vol_vmware_nfs protects itself against filling up
+    next_on: task_check
+hosted_as: vmware
+solution_explanation: 'Reference solution: Delete the old pre-upgrade snapshots of vol_vmware_nfs (keep daily.newest),
+  power on monitor-prod-01, and enable snapshot autodelete on the volume.
+
+
+  Commands:
+
+
+  1. volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot pre-upgrade.1
+
+  2. volume snapshot delete -vserver svm-prod -volume vol_vmware_nfs -snapshot pre-upgrade.2
+
+  3. VMware: power on monitor-prod-01
+
+  4. volume snapshot autodelete modify -vserver svm-prod -volume vol_vmware_nfs -enabled true'

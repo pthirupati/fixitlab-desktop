@@ -1,0 +1,246 @@
+title: 'Project: Build a Protected NFS Datastore for the Application Tier'
+slug: na-vmware-project-app-datastore
+technology: netapp
+category: VMware Integration
+difficulty: hard
+scenario_type: build
+lab_mode: simulation
+simulation_type: netapp
+infrastructure_type: docker
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+cross_technology: false
+vmware_link: true
+summary: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize and
+  a snapshot.'
+estimated_minutes: 45
+xp_reward: 400
+prerequisites:
+- Basic storage concepts (volumes, aggregates, protocols)
+tags:
+- cross-technology
+- datastore
+- netapp
+- nfs
+- project
+- vmware
+- vmware-integration
+what_you_will_learn:
+- Provisioning a NetApp volume as a vSphere NFS datastore
+- Scoping an export policy to the ESXi VMkernel addresses
+- Taking a new VM disk all the way to a mounted filesystem
+- Protecting a datastore volume with autosize and snapshots
+description: 'CONTEXT: Change CHG-2207: the application team wants its own datastore for api-prod-01 before the
+  next release.
+
+
+  IMPACT: Application data shares datastore-ssd-01 with other VMs and cannot be rolled back on its own.
+
+
+  ENVIRONMENT: The training ONTAP 9.14 cluster fixitlab-cluster (two AFF-A400 nodes, an HA pair), Storage VMs svm-prod
+  and svm-dr, aggregates aggr1 and aggr2. The VMware console is part of the same lab: vCenter with ESXi hosts esxi-01
+  and esxi-02 (VMkernel addresses 192.168.10.11 and .12), datastore-nfs-01 (NFS, volume vol_vmware_nfs on svm-prod,
+  reached at 10.0.10.50) and datastore-ssd-01 (VMFS on an iSCSI LUN). A change on the array shows in vCenter and
+  the other way round. Nothing here touches real storage.
+
+
+  SYMPTOM: api-prod-01 keeps its data on the shared VMFS datastore. The application team wants its own NFS datastore
+  from the NetApp, able to grow and to be rolled back.
+
+
+  OBJECTIVE: api-prod-01 uses a 100 GB disk at /data on a new NFS datastore that can grow and has a snapshot.
+
+
+  TASK: Work through the checklist in order. Press Check this task when you are done; the check reads the live cluster
+  state. RULES: Name the volume vol_app_nfs on svm-prod. Only the two ESXi hosts may be allowed to write to it.
+
+  LIMITATIONS: A training model of ONTAP, vCenter and a Linux guest, not NetApp, VMware or Linux software. NFS 4.1,
+  VAAI and application-consistent snapshots are not modelled.'
+initial_state: api-prod-01 keeps its data on the shared VMFS datastore. The application team wants its own NFS datastore
+  from the NetApp, able to grow and to be rolled back.
+objectives:
+- vol_app_nfs is online on svm-prod with at least 500 GB
+- Only the ESXi hosts have read-write root access to vol_app_nfs
+- An NFS datastore on vol_app_nfs is mounted on both hosts
+- api-prod-01 has its new 100 GB disk mounted at /data
+- vol_app_nfs can grow to 750 GB and has a snapshot
+hints:
+- order: 1
+  cost: 10
+  content: 'Where to look: a new volume uses the default export policy, which does not include the ESXi addresses
+    192.168.10.11 and .12. The policy pol_vmware used by vol_vmware_nfs already does.'
+- order: 2
+  cost: 20
+  content: 'Step by step: create vol_app_nfs on aggr1, assign pol_vmware, mount 10.0.10.50:/vol_app_nfs in vCenter
+    as NFS, add a 100 GB disk to api-prod-01, then rescan-scsi-bus.sh, mkfs.ext4 and mount at /data inside the guest.'
+- order: 3
+  cost: 40
+  content: 'Full solution: volume create -vserver svm-prod -volume vol_app_nfs -aggregate aggr1 -size 500GB; assign
+    pol_vmware; create the NFS datastore; add the disk; in the guest mkfs.ext4 /dev/sdb and mount /dev/sdb /data;
+    volume autosize -vserver svm-prod -volume vol_app_nfs -mode grow -maximum-size 750GB; take a snapshot of vol_app_nfs.'
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab ONTAP simulation
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: simulated ONTAP System Manager and clustershell
+  pre_installed:
+  - ontap-system-manager
+tasks:
+- id: task_1
+  title: vol_app_nfs is online on svm-prod with at least 500 GB
+  description: Create the 500 GB volume vol_app_nfs on svm-prod
+  background: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize
+    and a snapshot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Follow the chain: volume, export policy, datastore, VM disk, guest filesystem, then autosize
+      and a snapshot.'
+- id: task_2
+  title: Only the ESXi hosts have read-write root access to vol_app_nfs
+  description: Export it read-write with root access to the two ESXi hosts only
+  background: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize
+    and a snapshot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Follow the chain: volume, export policy, datastore, VM disk, guest filesystem, then autosize
+      and a snapshot.'
+- id: task_3
+  title: An NFS datastore on vol_app_nfs is mounted on both hosts
+  description: Mount it in vCenter as an NFS datastore on both hosts
+  background: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize
+    and a snapshot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Follow the chain: volume, export policy, datastore, VM disk, guest filesystem, then autosize
+      and a snapshot.'
+- id: task_4
+  title: api-prod-01 has its new 100 GB disk mounted at /data
+  description: Give api-prod-01 a 100 GB disk on it, formatted and mounted at /data
+  background: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize
+    and a snapshot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Follow the chain: volume, export policy, datastore, VM disk, guest filesystem, then autosize
+      and a snapshot.'
+- id: task_5
+  title: vol_app_nfs can grow to 750 GB and has a snapshot
+  description: Let the volume grow to 750 GB by itself and take a snapshot
+  background: 'Build storage end to end: volume, export policy, NFS datastore, VM disk, guest filesystem, autosize
+    and a snapshot.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: 'Follow the chain: volume, export policy, datastore, VM disk, guest filesystem, then autosize
+      and a snapshot.'
+solution:
+  summary: Create vol_app_nfs, assign pol_vmware, mount it as an NFS datastore, give api-prod-01 a disk mounted
+    at /data, enable autosize to 750 GB and take a snapshot.
+  files_changed: []
+  commands_run:
+  - volume create -vserver svm-prod -volume vol_app_nfs -aggregate aggr1 -size 500GB
+  - 'NetApp: assign export policy pol_vmware to vol_app_nfs'
+  - 'VMware: new NFS datastore, server 10.0.10.50, folder /vol_app_nfs; add a 100 GB disk to api-prod-01 on it'
+  - 'Guest: rescan-scsi-bus.sh; mkfs.ext4 /dev/sdb; mkdir -p /data; mount /dev/sdb /data'
+  - volume autosize -vserver svm-prod -volume vol_app_nfs -mode grow -maximum-size 750GB
+  - volume snapshot create -vserver svm-prod -volume vol_app_nfs -snapshot baseline
+  reference_docs: netapp-fundamentals
+consoles:
+- netapp
+- vmware
+- terminal
+lab_servers:
+- id: ontap-cluster
+  role: storage
+  hostname: fixitlab-cluster
+  persona: storage
+  appears_in:
+  - netapp
+- id: esxi-01
+  role: hypervisor
+  hostname: esxi-01.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+- id: esxi-02
+  role: hypervisor
+  hostname: esxi-02.fixitlab.local
+  persona: vmware
+  appears_in:
+  - vmware
+  - netapp
+limitations:
+- A training model of ONTAP, vCenter and a Linux guest, not NetApp, VMware or Linux software. NFS 4.1, VAAI and
+  application-consistent snapshots are not modelled.
+guided_mode:
+  enabled: true
+  authored: true
+  steps:
+  - step: 1
+    title: Create the 500 GB volume vol_app_nfs on svm-prod
+    instruction: Create the 500 GB volume vol_app_nfs on svm-prod. Press Check this task when you are done; the
+      check reads the live cluster state.
+    command: '# task:volume'
+    task: volume
+    expected_output: vol_app_nfs is online on svm-prod with at least 500 GB
+    next_on: task_check
+  - step: 2
+    title: Export it read-write with root access to the two ESXi hosts only
+    instruction: Export it read-write with root access to the two ESXi hosts only. Press Check this task when you
+      are done; the check reads the live cluster state.
+    command: '# task:export'
+    task: export
+    expected_output: Only the ESXi hosts have read-write root access to vol_app_nfs
+    next_on: task_check
+  - step: 3
+    title: Mount it in vCenter as an NFS datastore on both hosts
+    instruction: Mount it in vCenter as an NFS datastore on both hosts. Press Check this task when you are done;
+      the check reads the live cluster state.
+    command: '# task:datastore'
+    task: datastore
+    expected_output: An NFS datastore on vol_app_nfs is mounted on both hosts
+    next_on: task_check
+  - step: 4
+    title: Give api-prod-01 a 100 GB disk on it, formatted and mounted at /data
+    instruction: Give api-prod-01 a 100 GB disk on it, formatted and mounted at /data. Press Check this task when
+      you are done; the check reads the live cluster state.
+    command: '# task:guest'
+    task: guest
+    expected_output: api-prod-01 has its new 100 GB disk mounted at /data
+    next_on: task_check
+  - step: 5
+    title: Let the volume grow to 750 GB by itself and take a snapshot
+    instruction: Let the volume grow to 750 GB by itself and take a snapshot. Press Check this task when you are
+      done; the check reads the live cluster state.
+    command: '# task:protect'
+    task: protect
+    expected_output: vol_app_nfs can grow to 750 GB and has a snapshot
+    next_on: task_check
+hosted_as: vmware
+solution_explanation: 'Reference solution: Create vol_app_nfs, assign pol_vmware, mount it as an NFS datastore,
+  give api-prod-01 a disk mounted at /data, enable autosize to 750 GB and take a snapshot.
+
+
+  Commands:
+
+
+  1. volume create -vserver svm-prod -volume vol_app_nfs -aggregate aggr1 -size 500GB
+
+  2. NetApp: assign export policy pol_vmware to vol_app_nfs
+
+  3. VMware: new NFS datastore, server 10.0.10.50, folder /vol_app_nfs; add a 100 GB disk to api-prod-01 on it
+
+  4. Guest: rescan-scsi-bus.sh; mkfs.ext4 /dev/sdb; mkdir -p /data; mount /dev/sdb /data
+
+  5. volume autosize -vserver svm-prod -volume vol_app_nfs -mode grow -maximum-size 750GB
+
+  6. volume snapshot create -vserver svm-prod -volume vol_app_nfs -snapshot baseline'

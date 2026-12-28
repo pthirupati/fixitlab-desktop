@@ -242,6 +242,8 @@ def _restore_plan(vstate: dict, spec: dict, payload: dict) -> tuple[dict, str]:
 def _datastore_fit(vstate: dict, ds: dict, disk_gb: int, existing: dict | None) -> str:
     if ds.get("accessible", True) is False:
         return f"Datastore {ds['name']} is not accessible — pick another datastore or fix it in vCenter"
+    if ds.get("read_only"):
+        return f"Datastore {ds['name']} is read-only — the restore cannot write the VM there"
     reclaim = float(existing.get("disk_gb") or 0) if existing and existing.get("datastore_id") == ds["id"] else 0.0
     free = float(ds.get("free_gb") or 0) + reclaim
     if free < float(disk_gb):
@@ -296,7 +298,8 @@ def complete_vm_restore(state: dict, job: dict) -> None:
     vm = next((v for v in ventry["state"]["vms"] if v["id"] == res["vm_id"]), None)
     if vm is not None:
         vm.update(ip=spec.get("ip") or vm.get("ip"), guest_os_version=spec.get("guest_os_version") or vm.get("guest_os_version"),
-                  hostname=spec.get("hostname") or vm.get("hostname"),
+                  hostname=(spec.get("hostname") if plan["name"] == spec["name"] else f"{plan['name']}.fixitlab.local")
+                  or vm.get("hostname"),
                   restored_by={"job": job["id"], "point": point["id"], "datastore": plan["datastore"]})
         vmw._save_session(str(sid), ventry)
     job["verified"] = True
