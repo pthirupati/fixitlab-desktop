@@ -137,7 +137,8 @@ def _nodes(state: dict) -> None:
         runtime = host_unit(node, "containerd")
         taints = [t for t in (node["spec"].get("taints") or [])
                   if not str(t.get("key", "")).startswith("node.kubernetes.io/")]
-        if not kubelet.get("active", True):
+        host = node.get("_host") or {}
+        if not kubelet.get("active", True) or host.get("hung") or host.get("powered_off"):  # the machine itself is silent
             ready = ("Unknown", "NodeStatusUnknown", "Kubelet stopped posting node status.")
             taints += [{"key": "node.kubernetes.io/unreachable", "effect": "NoSchedule"},
                        {"key": "node.kubernetes.io/unreachable", "effect": "NoExecute"}]

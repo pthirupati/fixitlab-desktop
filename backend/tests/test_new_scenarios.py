@@ -609,6 +609,12 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         _vmw_ensure_k8s(sid, slug)
         return eng
 
+    def _grade(self, sid, slug):
+        """These labs are graded on the object-model cluster the terminal, the console and the editor share."""
+        from apps.vmware_sim.k8s_engine import validate_k8s_lab
+
+        return validate_k8s_lab(sid, slug)
+
     def test_check_scripts_non_trivial(self):
         for slug, rel in _K8S_CROSS_DIRS.items():
             self.assertFalse(
@@ -628,18 +634,16 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         slug = "k8s-hpa-needs-new-node-vmware"
         sid = "k8s-xtech-hpa"
         eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
 
         # Fail-closed: pods Pending, HPA short of desired, only one worker.
-        ok, msg = validate_simulation_state(st, script, eng)
+        ok, msg = self._grade(sid, slug)
         self.assertFalse(ok, f"HPA scenario passed before adding a node: {msg}")
         self.assertIn("Pending", eng.shell.run("kubectl get pods"))
         self.assertNotIn("worker-2", eng.shell.run("kubectl get nodes"))
 
         # kubectl-only scaling cannot help — still no capacity.
         eng.shell.run("kubectl scale deployment web --replicas=4")
-        ok, _ = validate_simulation_state(st, script, eng)
+        ok, _ = self._grade(sid, slug)
         self.assertFalse(ok, "HPA scenario passed via kubectl scale without a node")
 
         # Power on the worker-node VM in VMware → node worker-2 joins Ready.
@@ -650,25 +654,23 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         self.assertNotIn("NotReady", nodes)
         self.assertNotIn("Pending", eng.shell.run("kubectl get pods"))
 
-        ok, msg = validate_simulation_state(st, script, eng)
+        ok, msg = self._grade(sid, slug)
         self.assertTrue(ok, f"HPA scenario failed after adding the VMware node: {msg}")
 
     def test_node_notready_only_recovers_via_vmware_reset(self):
         slug = "k8s-node-notready-vmware-reset"
         sid = "k8s-xtech-reset"
         eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
 
         self.assertIn("NotReady", eng.shell.run("kubectl get nodes"))
-        ok, _ = validate_simulation_state(st, script, eng)
+        ok, _ = self._grade(sid, slug)
         self.assertFalse(ok, "NotReady-node scenario passed before reset")
 
         # Cheese attempt: uncordon + delete cannot revive a hung node's kubelet.
         eng.shell.run("kubectl uncordon worker-1")
         eng.shell.run("kubectl delete pod payments-dddd2")
         self.assertIn("NotReady", eng.shell.run("kubectl get nodes"))
-        ok, _ = validate_simulation_state(st, script, eng)
+        ok, _ = self._grade(sid, slug)
         self.assertFalse(ok, "NotReady node wrongly recovered via kubectl uncordon")
 
         # VMware reset of the hung node VM → node returns Ready and pods schedule.
@@ -676,27 +678,25 @@ class CrossTechK8sOnVMwareBridgeTests(SimpleTestCase):
         self.assertTrue(res.get("ok"), res.get("error"))
         nodes = eng.shell.run("kubectl get nodes")
         self.assertNotIn("NotReady", nodes)
-        ok, msg = validate_simulation_state(st, script, eng)
+        ok, msg = self._grade(sid, slug)
         self.assertTrue(ok, f"NotReady-node scenario failed after VMware reset: {msg}")
 
     def test_drain_requires_both_new_node_and_drain(self):
         slug = "k8s-drain-node-poweroff-vmware"
         sid = "k8s-xtech-drain"
         eng = self._engine(slug, sid)
-        st = eng.shell.state
-        script = _load_check(_K8S_CROSS_DIRS[slug])
 
-        ok, _ = validate_simulation_state(st, script, eng)
+        ok, _ = self._grade(sid, slug)
         self.assertFalse(ok, "drain scenario passed before any action")
 
         # Adding the node alone is not enough — worker-1 is still in service.
         _vmw_action_k8s(sid, "power_on", {"vm_name": "k8s-worker-2"})
-        ok, _ = validate_simulation_state(st, script, eng)
+        ok, _ = self._grade(sid, slug)
         self.assertFalse(ok, "drain scenario passed by adding a node without draining")
 
         # Drain worker-1 → its pods evict onto worker-2; now it passes.
         eng.shell.run("kubectl drain worker-1 --ignore-daemonsets --delete-emptydir-data")
-        ok, msg = validate_simulation_state(st, script, eng)
+        ok, msg = self._grade(sid, slug)
         self.assertTrue(ok, f"drain scenario failed after add-node + drain: {msg}")
 
 # ──────────────────────────────────────────────────────────────────────

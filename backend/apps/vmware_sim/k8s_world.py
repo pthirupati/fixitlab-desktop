@@ -598,7 +598,7 @@ def project(state: dict) -> None:
 def public_view(state: dict) -> dict:
     """What the console receives: the projection and presentation fields, never the object store or the image catalogue."""
     hidden = {"objs", "registry", "k_events", "files", "audit", "baseline", "seed", "seq", "external_dns", "context", "_setup", "clock", "lowwater", "facts", "load", "external_hosts", "public_dns", "upstreams_ok", "shell_env",
-              "image_content", "port_forwards", "kube_context", "kube_contexts", "workspace", "_switch_context", "_docker", "published"}
+              "image_content", "vm_nodes", "_shell_sync", "port_forwards", "kube_context", "kube_contexts", "workspace", "_switch_context", "_docker", "published"}
     out = {k: copy.deepcopy(v) for k, v in state.items() if k not in hidden}
     out["context"] = {"namespace": (state.get("context") or {}).get("namespace", "default")}
     out["manifest_files"] = sorted(p[len("/home/lab/"):] for p in (state.get("files") or {}) if p.startswith("/home/lab/"))

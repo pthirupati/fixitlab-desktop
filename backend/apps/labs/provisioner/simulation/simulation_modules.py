@@ -2074,6 +2074,14 @@ def _register_k8s(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
         return out
 
     shell.register_handler(handler)
+    if _is_graded_k8s_lab(engine.scenario_slug):
+        def share_files() -> None:
+            from apps.vmware_sim import k8s_engine
+            sid = getattr(engine, "lab_session_id", "") or getattr(shell.state, "session_id", "") or ""
+            if sid:
+                k8s_engine.sync_project_files(str(sid), shell.state)
+
+        shell.register_line_hook(share_files)
 
 
 # --- kubectl argument parsing helpers -------------------------------------

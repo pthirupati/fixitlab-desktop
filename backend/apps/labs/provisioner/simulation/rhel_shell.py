@@ -43,11 +43,23 @@ class RHELShell:
             self.state._scenario_preset_applied = True
             self.state.scenario_slug = slug
         self._extra_handlers: list[Callable[[list[str], str], str | None]] = []
+        # Called before and after each typed line, for state this shell shares with another surface (a lab editor).
+        self._line_hooks: list[Callable[[], None]] = []
         from . import lw_misc
         lw_misc.install_always(self)
 
     def register_handler(self, handler: Callable[[list[str], str], str | None]) -> None:
         self._extra_handlers.append(handler)
+
+    def register_line_hook(self, hook: Callable[[], None]) -> None:
+        self._line_hooks.append(hook)
+
+    def _run_line_hooks(self) -> None:
+        for hook in getattr(self, "_line_hooks", ()):
+            try:
+                hook()
+            except Exception:  # sharing state must never break the terminal
+                logger.warning("terminal line hook failed", exc_info=True)
 
     @staticmethod
     def _publish_resize_applied(session_id: str, resize: dict) -> None:
@@ -196,6 +208,7 @@ class RHELShell:
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
+                self._run_line_hooks()
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
@@ -209,6 +222,8 @@ class RHELShell:
             words = line.split()
             return f"{words[0][:60] if words else 'bash'}: invalid argument"
         finally:
+            if self._depth == 1:
+                self._run_line_hooks()
             self._depth -= 1
 
     def _run_line(self, line: str) -> str:

@@ -38,6 +38,7 @@ import {
   resolvePrimarySimFromConsoles,
   consolesInclude,
   hasDedicatedConsoleSlug,
+  isKubernetesVmwareScenario,
   companionChipsFromConsoles,
 } from '../utils/scenarioConsoles'
 import {
@@ -1835,7 +1836,8 @@ export default function LabRunner() {
       || (scenario?.slug || '').startsWith('academy-openstack-')
     ))
   )
-  const isK8sLab = !isCrossTech && !ownConsoleSlug && (
+  const isK8sVmwareLab = isKubernetesVmwareScenario(scenario)
+  const isK8sLab = isK8sVmwareLab || (!isCrossTech && !ownConsoleSlug && (
     consolesKind === 'k8s'
     || (!consolesKind && (
       scenario?.simulation_type === 'kubernetes'
@@ -1855,7 +1857,7 @@ export default function LabRunner() {
       || (scenario?.slug || '').startsWith('istio-')
       || (scenario?.slug || '').startsWith('linkerd-')
     ))
-  )
+  ))
   // CI/CD / GitOps / GitHub Actions — after k8s so kubernetes-* slugs under devops
   // folder do not open the wrong console.
   const isDevOpsPipelineLab = !isCrossTech && !isK8sLab && (
@@ -1895,7 +1897,7 @@ export default function LabRunner() {
     || (!consolesKind && scenario?.simulation_type === 'secops')
   )
   awxIsPrimaryRef.current = isAwxLab
-  const isSimPrimaryLab = !isCrossTech && (
+  const isSimPrimaryLab = (!isCrossTech || isK8sVmwareLab) && (
     isSecopsLab || isAwsLab || isDevOpsPipelineLab || isTerraformSimLab || isAwxLab || isMonitoringLab || isWindowsGuiLab
     || isPeopleSoftLab || isBaremetalGuiLab || isDataDashboardLab || isAgentLab
     || isNmapLab || isWiresharkLab || isOtelLab || isMeshLab

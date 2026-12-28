@@ -6,6 +6,7 @@ import {
   normalizeConsoles,
   companionChipsFromConsoles,
   hasDedicatedConsoleSlug,
+  isKubernetesVmwareScenario,
 } from './scenarioConsoles'
 
 describe('scenarioConsoles', () => {
@@ -55,5 +56,20 @@ describe('hasDedicatedConsoleSlug', () => {
     expect(hasDedicatedConsoleSlug({ slug: 'prom-scrape-port-down' })).toBe(false)
     expect(hasDedicatedConsoleSlug({})).toBe(false)
     expect(hasDedicatedConsoleSlug(null)).toBe(false)
+  })
+})
+
+describe('Kubernetes labs with a VMware step', () => {
+  const lab = { cross_technology: true, simulation_type: 'kubernetes', technology: { slug: 'kubernetes' } }
+
+  it('keeps the Kubernetes console (and its editor) as the primary surface', () => {
+    expect(isKubernetesVmwareScenario(lab)).toBe(true)
+  })
+
+  it('leaves other labs to the normal console selection', () => {
+    expect(isKubernetesVmwareScenario({ ...lab, cross_technology: false })).toBe(false)
+    expect(isKubernetesVmwareScenario({ ...lab, technology: { slug: 'linux' } })).toBe(false)
+    expect(isKubernetesVmwareScenario({ ...lab, simulation_type: 'generic' })).toBe(false)
+    expect(isKubernetesVmwareScenario(null)).toBe(false)
   })
 })

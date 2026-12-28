@@ -707,6 +707,98 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+def _sync_vm_nodes(session_id: str, state: dict) -> bool:
+    """Fold what the learner did in the VMware console into the cluster of a lab whose nodes are VMs.
+    `state["vm_nodes"]` names those nodes. A hung machine recovers on reset; a powered-off one stops reporting; a new one joins."""
+    wanted = state.get("vm_nodes")
+    if not wanted:
+        return False
+    from apps.labs.provisioner.simulation.vmware_bridge import k8s_node_states
+    from . import k8s_api, k8s_ctl, k8s_model as M
+    flags = k8s_node_states(str(session_id))
+    changed = False
+    for name, spec in wanted.items():
+        online, reset, offline = (bool(flags[k].get(name)) for k in ("online", "reset", "offline"))
+        node = M.get(state, "Node", "", name)
+        if node is None:
+            if online:
+                node = k8s_world.add_node(state, name, idx=spec["idx"])
+                node["metadata"]["_t"] = int(state.get("clock", 0))
+                node["metadata"]["creationTimestamp"] = k8s_api.iso(node["metadata"]["_t"])
+                changed = True
+            continue
+        host = node.setdefault("_host", {"units": {"kubelet": {"active": True}, "containerd": {"active": True}}})
+        if online or reset:
+            hung, off = host.pop("hung", None), host.pop("powered_off", None)
+            changed = changed or bool(hung or off)
+        elif offline and not host.get("powered_off"):
+            host["powered_off"] = True
+            changed = True
+    if changed:
+        k8s_api.tick(state)
+        k8s_ctl.reconcile(state)
+        k8s_world.project(state)
+    return changed
+
+
+def _refresh_hardware(session_id: str, entry: dict) -> None:
+    if entry["state"].get("graded") and _sync_vm_nodes(session_id, entry["state"]):
+        _save_session(str(session_id), entry)
+
+
+@sim_store.locked
+def sync_project_files(session_id: str, shell_state) -> None:
+    """Keep /home/lab of the lab's OS terminal and the project files of its cluster (what the editor and the docked kubectl
+    terminal use) the same. `_shell_sync` holds the last agreed text, so a change or delete on either side reaches the other;
+    when both changed, the editor's copy wins."""
+    entry = _load_session(str(session_id))
+    if not entry or not entry["state"].get("graded"):
+        return
+    state = entry["state"]
+    files = state.setdefault("files", {})
+    base = state.get("_shell_sync") or {}
+    prefix = k8s_files.ROOT + "/"
+    host = {}
+    for path in list(shell_state.vfs):
+        if path.startswith(prefix):
+            text = shell_state.read_file(path)
+            if text is not None:
+                host[path] = text
+    for parent in _parents(prefix + "x"):  # `cd /home/lab` works before the first file exists
+        if parent not in shell_state.vfs:
+            shell_state._mkdir(parent)
+    merged: dict[str, str] = {}
+    changed = False
+    for path in sorted(set(base) | set(host) | {p for p in files if p.startswith(prefix)}):
+        mine, theirs = files.get(path), host.get(path)
+        new = mine if mine != base.get(path) else theirs
+        if new is None:
+            if theirs is not None:
+                shell_state.vfs.pop(path, None)
+            changed = files.pop(path, None) is not None or changed
+            continue
+        if mine != new:
+            try:
+                k8s_files.write(files, path, new)
+            except k8s_files.FileError:
+                continue  # too big or an unsupported name: it stays on the terminal's side only
+            changed = True
+        if theirs != new:
+            for parent in _parents(path):
+                if parent not in shell_state.vfs:
+                    shell_state._mkdir(parent)
+            shell_state.write_file(path, new)
+        merged[path] = new
+    if changed or merged != base:
+        state["_shell_sync"] = merged
+        _save_session(str(session_id), entry)
+
+
+def _parents(path: str) -> list[str]:
+    parts = path.strip("/").split("/")[:-1]
+    return ["/" + "/".join(parts[:i + 1]) for i in range(len(parts))]
+
+
 def object_summary(view: dict) -> dict:
     """The overview counters for a `k8s_world.public_view`."""
     pods = view["pods"]
@@ -735,6 +827,7 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     if entry["state"].get("graded"):
+        _refresh_hardware(session_id, entry)
         view = _graded_state_view(session_id, entry, scenario_slug)
         _mirror_graded_nodes(session_id, view["cluster"]["nodes"])
         return view
@@ -964,6 +1057,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": False, "error": "Kubernetes session not found"}
     state = entry["state"]
     if state.get("graded"):
+        _refresh_hardware(session_id, entry)
         return _graded_action(str(session_id), entry, action, payload)
     # Advance graceful termination / drain before handling the action so the
     # decision is made against the up-to-date cluster state.
@@ -1579,6 +1673,7 @@ def validate_k8s_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, st
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
     if state.get("graded"):
+        _refresh_hardware(session_id, entry)
         graded = k8s_labs.LABS.validate(state, state.get("lab_slug") or scenario_slug)
         if graded is not None:
             return graded
@@ -1709,6 +1804,7 @@ def run_command(session_id: str, line: str, scenario_slug: str = "", files: dict
     state = entry["state"]
     if not state.get("graded"):
         return {"ok": False, "output": "This lab does not run on the object-model cluster.", "exit_code": 1}
+    _refresh_hardware(session_id, entry)
     for name, text in (files or {}).items():
         state.setdefault("files", {})[name] = str(text)
     from . import k8s_kubectl
@@ -1790,6 +1886,7 @@ def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | N
     state = entry["state"]
     if not state.get("graded"):
         return None
+    _refresh_hardware(session_id, entry)
     return k8s_labs.LABS.task_results(state, state.get("lab_slug") or scenario_slug)
 
 

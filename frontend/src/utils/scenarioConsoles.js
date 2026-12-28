@@ -127,6 +127,16 @@ export function companionChipsFromConsoles(consoles, { techSlug = '' } = {}) {
 }
 
 /**
+ * A Kubernetes lab with one step in VMware. It is marked cross-technology (for the VMware link), but its cluster is the
+ * primary surface: without the Kubernetes console the learner would have no editor or cluster views.
+ */
+export function isKubernetesVmwareScenario(scenario) {
+  return Boolean(scenario?.cross_technology)
+    && scenario?.simulation_type === 'kubernetes'
+    && scenario?.technology?.slug === 'kubernetes'
+}
+
+/**
  * The lab-session payload carries the LIST serializer of the scenario, which has no `consoles`. The dedicated OpenTelemetry and
  * service-mesh console labs are therefore recognised by their slug prefix as well, so that the Monitoring (technology
  * opentelemetry) and Kubernetes (technology service-mesh) heuristics never win over their own console.

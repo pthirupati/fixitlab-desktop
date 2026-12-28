@@ -294,6 +294,7 @@ def record_k8s_node_online(session_id: str, node_name: str) -> None:
     data = _load(session_id)
     online = data.setdefault("k8s_nodes_online", {})
     online[node_name] = True
+    data.get("k8s_nodes_offline", {}).pop(node_name, None)
     _save(session_id, data)
 
 
@@ -307,6 +308,7 @@ def record_k8s_node_offline(session_id: str, node_name: str) -> None:
     data = _load(session_id)
     data.get("k8s_nodes_online", {}).pop(node_name, None)
     data.get("k8s_nodes_reset", {}).pop(node_name, None)
+    data.setdefault("k8s_nodes_offline", {})[node_name] = True
     _save(session_id, data)
 
 
@@ -319,6 +321,7 @@ def record_k8s_node_reset(session_id: str, node_name: str) -> None:
     reset[node_name] = True
     # A reset also implies the VM is powered on again.
     data.setdefault("k8s_nodes_online", {})[node_name] = True
+    data.get("k8s_nodes_offline", {}).pop(node_name, None)
     _save(session_id, data)
 
 
@@ -336,6 +339,7 @@ def k8s_node_states(session_id: str) -> dict:
     return {
         "online": dict(data.get("k8s_nodes_online", {})),
         "reset": dict(data.get("k8s_nodes_reset", {})),
+        "offline": dict(data.get("k8s_nodes_offline", {})),
     }
 
 

@@ -1887,6 +1887,9 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
     units = host.setdefault("units", {})
     prog = cmd[0]
     ctx.note("ssh", "Node", "", target)
+    if host.get("hung") or host.get("powered_off"):  # nothing answers: only the hypervisor can bring the machine back
+        ctx.out.fail(f"ssh: connect to host {target} port 22: Connection timed out", 255)
+        return
     if KX.node_shell(ctx, node, target, cmd):
         return
     if prog == "systemctl":

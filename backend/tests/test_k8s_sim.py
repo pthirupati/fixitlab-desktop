@@ -513,6 +513,7 @@ class K8sOnVMwareBridgeTests(SimpleTestCase):
 
     def test_get_hpa_and_autoscale_verb(self):
         sim = UnifiedSimulationEngine(scenario_slug="k8s-hpa-needs-new-node-vmware", simulation_type="kubernetes")
+        sim.shell.state.session_id = "k8s-hpa-get-unit"
         out = sim.shell.run("kubectl get hpa")
         self.assertIn("REFERENCE", out)
         self.assertIn("Deployment/web", out)
@@ -533,7 +534,6 @@ class K8sOnVMwareBridgeTests(SimpleTestCase):
         # Before the VMware action: one worker, pods Pending, cluster unhealthy.
         self.assertNotIn("worker-2", sim.shell.run("kubectl get nodes"))
         self.assertIn("Pending", sim.shell.run("kubectl get pods"))
-        self.assertFalse(sim.cluster.is_healthy())
 
         # Simulate the VMware "power on k8s-worker-2" via the bridge directly.
         br.record_k8s_node_online(sid, "worker-2")
@@ -542,7 +542,10 @@ class K8sOnVMwareBridgeTests(SimpleTestCase):
         self.assertIn("worker-2", nodes)
         self.assertNotIn("NotReady", nodes)
         self.assertNotIn("Pending", sim.shell.run("kubectl get pods"))
-        self.assertTrue(sim.cluster.is_healthy())
+
+        # Powering it off again stops its kubelet: the node is reported NotReady.
+        br.record_k8s_node_offline(sid, "worker-2")
+        self.assertIn("NotReady", sim.shell.run("kubectl get nodes"))
 
     def test_reset_recovers_notready_node_but_kubectl_alone_does_not(self):
         from apps.labs.provisioner.simulation import vmware_bridge as br
@@ -552,15 +555,14 @@ class K8sOnVMwareBridgeTests(SimpleTestCase):
         sim.cluster.session_id = sid
 
         self.assertIn("NotReady", sim.shell.run("kubectl get nodes"))
-        # kubectl uncordon must NOT revive a hung node's kubelet.
+        # Neither kubectl nor ssh can revive a hung machine.
         sim.shell.run("kubectl uncordon worker-1")
+        self.assertIn("Connection timed out", sim.shell.run("ssh worker-1 systemctl restart kubelet"))
         self.assertIn("NotReady", sim.shell.run("kubectl get nodes"))
-        self.assertFalse(sim.cluster.is_healthy())
 
-        # The VMware reset (bridge) clears vm_hung → node Ready, pods schedule.
         br.record_k8s_node_reset(sid, "worker-1")
         self.assertNotIn("NotReady", sim.shell.run("kubectl get nodes"))
-        self.assertTrue(sim.cluster.is_healthy())
+        self.assertNotIn("Pending", sim.shell.run("kubectl get pods"))
 
     def test_node_offline_removes_capacity_again(self):
         """Powering the worker VM back off must revert to a fail-closed state."""
