@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { itsmApi } from '../api/itsm'
 import { useCompany } from '../components/company/useCompany'
 import { usePageTitle } from '../hooks/usePageTitle'
 
@@ -16,6 +17,18 @@ export default function CompanyCmdb() {
   const { data, error, load } = useCompany()
   const [kind, setKind] = useState('')
   const [selected, setSelected] = useState('')
+  const [notes, setNotes] = useState({})
+  const [ticketError, setTicketError] = useState('')
+
+  const act = async (call) => {
+    setTicketError('')
+    try {
+      await call()
+      load()
+    } catch (e) {
+      setTicketError(e?.response?.data?.error || 'The ticket could not be updated.')
+    }
+  }
 
   if (error) return <div className="glass-card p-8 text-center text-sm text-accent-red">{error}</div>
   if (!data) return <div className="glass-card p-8 text-center text-sm text-surface-400">Loading inventory…</div>
@@ -86,6 +99,11 @@ export default function CompanyCmdb() {
           {ci.serial && <p className="text-surface-400">Serial {ci.serial}</p>}
           <p><span className="text-surface-500 mr-2">Depends on</span>{links(ci.depends_on.map((id) => byId[id]).filter(Boolean))}</p>
           <p><span className="text-surface-500 mr-2">Used by</span>{links(usedBy)}</p>
+          {ci.status !== 'up' && (
+            <button type="button" className="btn-primary text-xs" onClick={() => act(() => itsmApi.raiseCompanyIncident(ci.id))}>
+              Raise incident
+            </button>
+          )}
         </div>
       )}
 
@@ -98,9 +116,24 @@ export default function CompanyCmdb() {
               ? <Link to={`/scenarios/${t.scenario_slug}`} className="hover:text-accent-cyan">{t.summary}</Link>
               : t.summary}
             <span className="text-surface-500 ml-2">{t.state.replace('_', ' ')}</span>
+            {t.ci && (
+              <span className="block mt-1">
+                <input
+                  aria-label={`Resolution notes for ${t.number}`}
+                  value={notes[t.id] || ''}
+                  onChange={(e) => setNotes((n) => ({ ...n, [t.id]: e.target.value }))}
+                  placeholder="What did you do and check?"
+                  className="input-field text-xs py-1 mr-2 w-72"
+                />
+                <button type="button" className="btn-secondary text-xs" onClick={() => act(() => itsmApi.resolveCompanyIncident(t.id, notes[t.id] || ''))}>
+                  Resolve {t.number}
+                </button>
+              </span>
+            )}
           </p>
         ))}
         {!data.tickets.length && <p className="text-surface-500">Nothing open.</p>}
+        {ticketError && <p role="alert" className="text-accent-red">{ticketError}</p>}
       </div>
 
       {data.labs.some((lab) => lab.servers.length) && (

@@ -21,6 +21,8 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
   const [form, setForm] = useState(() => ({
     change_type: initial?.change_type || 'normal',
     actions: initial?.actions || required,
+    planned_start: initial?.planned_start || '',
+    planned_end: initial?.planned_end || '',
     ...Object.fromEntries(FIELDS.map(([k]) => [k, initial?.[k] || ''])),
   }))
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }))
@@ -47,6 +49,14 @@ function ChangeForm({ initial, required, busy, onSubmit }) {
             <option value="emergency">Emergency</option>
           </select>
         </label>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {[['planned_start', 'Planned start (optional)'], ['planned_end', 'Planned end (optional)']].map(([key, label]) => (
+          <label key={key} className="block text-[11px] text-surface-400">
+            {label}
+            <input type="datetime-local" value={form[key]} onChange={(e) => set(key, e.target.value)} className="input-field w-full text-xs py-1 mt-0.5" />
+          </label>
+        ))}
       </div>
       {FIELDS.map(([key, label]) => (
         <label key={key} className="block text-[11px] text-surface-400">
@@ -94,6 +104,7 @@ export default function ChangeSection({ ticket, onUpdated }) {
         <p className="text-xs text-surface-200">
           <span className="font-mono text-accent-cyan">{current.number}</span> {STAGE_LABELS[stage] || stage}
           {current.change?.risk ? ` · risk ${current.change.risk}` : ''}
+          {current.change?.planned_start ? ` · planned ${current.change.planned_start.replace('T', ' ')} to ${current.change.planned_end.replace('T', ' ')}` : ''}
         </p>
       )}
       {stage === 'rejected' && (

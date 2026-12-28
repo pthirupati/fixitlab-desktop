@@ -132,6 +132,8 @@ def _open_tickets(user) -> list[dict]:
     )
     return [
         {
+            "id": str(t.pk),
+            "ci": "" if t.scenario else (t.action_params or {}).get("ci", ""),
             "number": t.number,
             "type": t.ticket_type,
             "state": t.state,

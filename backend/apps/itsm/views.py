@@ -24,6 +24,7 @@ from . import company
 from . import constants as C
 from .models import ItsmTicket
 from .serializers import meta_payload, serialize_note, serialize_ticket
+from . import company_incidents
 from .services import (
     ask_assignment_group,
     ensure_scenario_ticket,
@@ -364,3 +365,32 @@ class ItsmCompanyView(APIView):
 
     def get(self, request):
         return Response(company.snapshot(request.user))
+
+
+class ItsmCompanyIncidentView(APIView):
+    """POST /api/itsm/company/incidents/ {"ci"} — raise an incident for an item that is down or degraded."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        try:
+            ticket = company_incidents.raise_incident(request.user, str(request.data.get("ci") or ""))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response(serialize_ticket(ticket, include_notes=True), status=201)
+
+
+class ItsmCompanyResolveView(APIView):
+    """POST /api/itsm/company/incidents/<id>/resolve/ {"notes"} — only once the item is healthy again."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        ticket = _get_user_ticket(request.user, ticket_id)
+        if not ticket:
+            return Response({"error": "Ticket not found"}, status=404)
+        try:
+            company_incidents.resolve_incident(ticket, user=request.user, notes=str(request.data.get("notes") or ""))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response(serialize_ticket(ticket, include_notes=True))
