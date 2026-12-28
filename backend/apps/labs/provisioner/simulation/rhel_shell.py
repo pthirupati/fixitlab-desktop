@@ -3186,7 +3186,9 @@ class RHELShell:
             f"[    0.000000] Linux version {self.state.kernel}",
             "[    1.234567] systemd[1]: Reached target Multi-User System.",
         ]
-        return "\n".join(base + extra)
+        from .datacenter_bridge import kernel_lines
+
+        return "\n".join(base + extra + kernel_lines(self.state.session_id, self.state.hostname))
 
     def _cmd_ip(self, p: list[str]) -> str:
         # Parse `ip [OPTIONS] OBJECT [COMMAND]` the way real iproute2 does: strip

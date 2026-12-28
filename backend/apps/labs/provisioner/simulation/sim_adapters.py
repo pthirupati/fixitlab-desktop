@@ -190,6 +190,13 @@ def datacenter(entry) -> list[dict]:
     return idx.out
 
 
+def dcgpu(entry) -> list[dict]:
+    """The GPU hall registers its own list; this is the same view for callers that only hold the entry."""
+    from apps.vmware_sim.dcgpu_engine import _resources
+
+    return _resources(entry)
+
+
 def soc(entry) -> list[dict]:
     state, idx = _state(entry), _Index("soc")
     for asset in _rows(state.get("assets")):

@@ -6,9 +6,9 @@ from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
 from apps.itsm import company
-from apps.labs.provisioner.simulation import sim_adapters, sim_graph, sim_store
+from apps.labs.provisioner.simulation import datacenter_bridge, sim_adapters, sim_graph, sim_store
 from apps.labs.provisioner.simulation import server_identity as si
-from apps.vmware_sim import aws_engine, datacenter_engine
+from apps.vmware_sim import aws_engine, datacenter_engine, monitoring_engine
 
 from .test_sim_store import LOCMEM, SimStoreTestCase
 
@@ -69,3 +69,25 @@ class EngineStoreTests(SimStoreTestCase):
     def test_company_usage_comes_from_the_lab_and_is_empty_without_one(self):
         items = {i["name"]: i for i in company.snapshot(self.user)["items"]}
         self.assertEqual((items["web-prod-01"]["cpu"], items["web-prod-01"]["memory"]), ([], []))
+
+
+@override_settings(CACHES=LOCMEM)
+class DatacenterReachTests(SimStoreTestCase):
+    def test_a_failed_floor_part_shows_in_dmesg_and_a_dead_server_in_monitoring(self):
+        sid = str(self._session().id)
+        datacenter_engine.get_state(sid)
+        entry = datacenter_engine._load(sid)
+        server = next(s for s in entry["state"]["servers"] if s["hostname"] == "gpu-node-01")
+        server["components"]["gpu"] = "failed"
+        server["power_state"] = "off"
+        datacenter_engine._save(sid, entry)
+
+        self.assertTrue(any("Xid" in line for line in datacenter_bridge.kernel_lines(sid, "gpu-node-01")))
+        state = {"prometheus": {"targets": []}}
+        monitoring_engine._merge_hardware(state, sid)
+        health = {t["labels"]["host"]: t["health"] for t in state["prometheus"]["targets"]}
+        self.assertEqual(health["gpu-node-01"], "down")
+
+        server["components"]["gpu"] = "healthy"
+        datacenter_engine._save(sid, entry)
+        self.assertFalse(any("Xid" in line for line in datacenter_bridge.kernel_lines(sid, "gpu-node-01")))

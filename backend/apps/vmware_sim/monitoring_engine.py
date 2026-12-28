@@ -1085,6 +1085,30 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
         pass
 
 
+def _merge_hardware(state: dict, session_id: str) -> None:
+    """Scrape targets for the physical servers of this lab's data center, up or down as the floor has them."""
+    rows = []
+    for engine_name, adapter in (("datacenter", sim_adapters.datacenter), ("dcgpu", sim_adapters.dcgpu)):
+        try:
+            data = sim_store.load(session_id, engine_name)
+        except KeyError:  # that engine was never imported in this process: there is no state of it
+            continue
+        if data is not None:
+            rows += [r for r in adapter(data) if r["kind"] == "server"]
+    targets = state.setdefault("prometheus", {}).setdefault("targets", [])
+    existing = {(t.get("labels") or {}).get("instance") for t in targets}
+    for row in rows:
+        instance = f"{row['name']}:9100"
+        if instance in existing:
+            continue
+        up = row["status"] != "down"
+        targets.append({
+            "job": "node", "instance": instance, "health": "up" if up else "down",
+            "labels": {"job": "node", "instance": instance, "host": row["name"]},
+            "lastScrape": _now_iso(), "lastError": "" if up else "context deadline exceeded",
+        })
+
+
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
@@ -1112,6 +1136,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     state = copy.deepcopy(entry["state"])
     _merge_lab_hosts(state, session_id)
     _merge_bridge_workloads(state, session_id)
+    _merge_hardware(state, session_id)
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_monitoring_targets
         sync_monitoring_targets(session_id, (state.get("prometheus") or {}).get("targets") or [])
