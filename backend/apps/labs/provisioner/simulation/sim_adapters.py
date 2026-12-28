@@ -202,6 +202,11 @@ def soc(entry) -> list[dict]:
     for asset in _rows(state.get("assets")):
         idx.add("server", asset.get("name"), "maintenance" if asset.get("quarantined") else "up",
                 ip=asset.get("ip"), risk=asset.get("risk"))
+    for alert in _rows(state.get("alerts")):
+        if alert.get("status") == "closed":
+            continue
+        idx.add("finding", alert.get("id"), "degraded", title=alert.get("title"), severity=alert.get("severity"),
+                host=alert.get("asset"), depends_on=[idx.ref("server", alert.get("asset"))])
     return idx.out
 
 

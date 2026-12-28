@@ -2,9 +2,10 @@
 
 from django.test import override_settings
 
-from apps.itsm import company_incidents
+from apps.itsm import company, company_incidents
 from apps.itsm.change import _schedule_problems
 from apps.vmware_sim import engine as vmw
+from apps.vmware_sim import soc_engine
 
 from .test_sim_store import LOCMEM, SimStoreTestCase
 
@@ -35,3 +36,12 @@ class CompanyIncidentTests(SimStoreTestCase):
         self.assertEqual(_schedule_problems({"planned_start": "2027-01-02T10:00", "planned_end": "2027-01-02T11:00"}), [])
         self.assertTrue(_schedule_problems({"planned_start": "2027-01-02T10:00"}))
         self.assertTrue(_schedule_problems({"planned_start": "2027-01-02T11:00", "planned_end": "2027-01-02T10:00"}))
+
+
+@override_settings(CACHES=LOCMEM)
+class FindingTests(SimStoreTestCase):
+    def test_an_open_security_alert_is_a_finding_on_its_host(self):
+        sid = str(self._session().id)
+        soc_engine.get_state(sid)
+        findings = company.snapshot(self.user)["findings"]
+        self.assertIn("web01", {f["host"] for f in findings})

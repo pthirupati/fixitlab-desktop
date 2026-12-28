@@ -81,6 +81,17 @@ def _live(session_id: str) -> dict:
     return out
 
 
+def _findings(session_id: str, lab: str) -> list[dict]:
+    """Open security findings of a lab, each tied to the host it is on."""
+    from apps.labs.provisioner.simulation import sim_store
+
+    return [
+        {"id": f"{session_id}:{r['id']}", "host": r["attrs"].get("host", ""), "title": r["attrs"].get("title", r["name"]),
+         "severity": r["attrs"].get("severity", ""), "lab": lab}
+        for r in sim_store.resources(session_id) if r["kind"] == "finding"
+    ]
+
+
 def _lab_overlay(user) -> tuple[list, dict]:
     """The user's running labs, and {ci name: live facts + lab title} for every company CI one of them holds."""
     from apps.labs.provisioner.simulation.server_identity import list_servers
@@ -97,6 +108,7 @@ def _lab_overlay(user) -> tuple[list, dict]:
         for name, facts in _live(sid).items():
             seen.setdefault(name, {**facts, "lab": title})
         labs.append({
+            "findings": _findings(sid, title),
             "session_id": sid,
             "title": title,
             "slug": session.scenario.slug,
@@ -166,4 +178,5 @@ def snapshot(user) -> dict:
             item["cpu"] = _series(user, item["name"], "cpu", live.get("cpu_samples") or []) if running else []
             item["memory"] = _series(user, item["name"], "memory", live.get("memory_samples") or []) if running else []
             item["usage_source"] = live.get("usage_source", "") if running else ""
-    return {"company": COMPANY, "items": items, "labs": labs, "tickets": _open_tickets(user)}
+    findings = [f for lab in labs for f in lab.pop("findings")]
+    return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "tickets": _open_tickets(user)}

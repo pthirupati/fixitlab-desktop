@@ -107,6 +107,19 @@ export default function CompanyCmdb() {
         </div>
       )}
 
+      {data.findings?.length > 0 && (
+        <div className="glass-card p-4 text-sm space-y-1">
+          <h2 className="font-semibold text-surface-100">Open security findings in your running labs</h2>
+          {data.findings.map((f) => (
+            <p key={f.id} className="text-surface-300">
+              <span className="font-mono text-xs text-surface-500 mr-2">{f.host}</span>
+              {f.title}
+              <span className="text-surface-500 ml-2">{f.severity} · {f.lab}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
       <div className="glass-card p-4 text-sm space-y-1">
         <h2 className="font-semibold text-surface-100">Open tickets and changes</h2>
         {data.tickets.map((t) => (
