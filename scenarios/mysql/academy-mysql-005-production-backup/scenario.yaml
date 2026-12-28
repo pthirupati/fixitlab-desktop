@@ -1,326 +1,141 @@
+title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? / An
+  unfiltered DELETE removed the east shipments: restore them without rolling back the day'
 slug: academy-mysql-005-production-backup
-title: 'A power cut lost committed bookings: InnoDB durability settings / The ticket restore stops early: WAL segments
-  are missing from the archive'
-summary: '2 tickets at once: A: Make commits durable and size the redo log for an hour of writes B: Find the missing
-  segments and the last segment recovery can reach'
-difficulty: medium
-time_limit: 1800
-estimated_minutes: 30
+technology: mysql
 category: Fix
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
+time_limit: 2700
 max_score: 100
+is_free: false
 infrastructure_type: docker
+jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (A power cut lost committed bookings: InnoDB durability settings): After a crash the last second of committed bookings was gone and the replica was ahead of the primary. The redo log also wraps every few minutes at 4 MB/s of writes.
+  TICKET A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?. A team runs this database administration workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is 'restore the last full, apply incrementals, replay binlogs to the target', but nobody has written the plan as data.
 
-  TICKET B (The ticket restore stops early: WAL segments are missing from the archive): tickets_segments lists archived segment numbers. Recovery halts at the first hole, long before the target time.
+  TICKET B (An unfiltered DELETE removed the east shipments: restore them without rolling back the day): All east rows of shipments_book are gone. shipments_book_bak is last night's copy. Since the backup, other rows were changed and added and must survive.
 
-  OBJECTIVE: A: Edit booking_durability.cnf: every commit must be flushed to disk in both the redo log and the binary log, and innodb_redo_log_capacity must hold at least one hour of writes at 4 MB/s. B: Create view v_missing_tickets_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_tickets_segments(seg) with the last segment of the unbroken run starting at the first one.
+  ENVIRONMENT: FixitLab SQL editor. A real SQLite engine (Python's sqlite3): the tables below stand in for the metadata a database administrator would query (backup catalogue, index usage statistics, capacity samples). Check Solution applies the read-only fixture and your solution.sql, then runs hidden queries against the result.
+
+  OBJECTIVE: A: Build the point-in-time restore plan from the backup catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that cover the rest, and report what makes the plan unsafe.
+  Task: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+    - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+    - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+    - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+  Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+  Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Put back the rows that are in shipments_book_bak and missing from shipments_book. Do not overwrite rows that still exist and do not remove new ones.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: The server is a model: the tests read your configuration file. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
+  LIMITATIONS: Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
-- Make commits durable and size the redo log for an hour of writes
+- Complete solution.sql so the visible tests pass
+- 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
+- 'Learn to: choose the newest verified full backup and an unbroken incremental chain'
+- Restore only the deleted rows from the backup
 - 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-- Find the missing segments and the last segment recovery can reach
-initial_state: 'A: After a crash the last second of committed bookings was gone and the replica was ahead of the
-  primary. The redo log also wraps every few minutes at 4 MB/s of writes. B: tickets_segments lists archived segment
-  numbers. Recovery halts at the first hole, long before the target time.'
+initial_state: 'A: A bad DELETE ran at 14:57 and the target is 14:55 on 2026-10-26. The catalogue has weekly full
+  and daily incremental backups, one incremental that failed verification, and binary logs. The runbook is ''restore
+  the last full, apply incrementals, replay binlogs to the target'', but nobody has written the plan as data. solution.sql
+  contains the starting point; the tests fail until you finish it. B: All east rows of shipments_book are gone.
+  shipments_book_bak is last night''s copy. Since the backup, other rows were changed and added and must survive.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Which
-    two settings in booking_durability.cnf decide whether a COMMIT survives a power cut? Ticket B: Generate the
-    full range from MIN to MAX and subtract what you have.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Break
+    it into pieces. The full: SELECT id, taken_at FROM backups WHERE kind = ''full'' AND verified = 1 AND taken_at
+    < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1. Make it a view (chosen_full) so
+    the later pieces can use it. Ticket B: SELECT * FROM shipments_book_bak WHERE id NOT IN (SELECT id FROM shipments_book).'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Make commits durable and size the redo log for an hour
-    of writes (Make commits durable and size the redo log for an hour of writes; Pass Check Solution: hidden tests
-    cover rows and cases you have not seen). Ticket B: Find the missing segments and the last segment recovery can
-    reach (Find the missing segments and the last segment recovery can reach; Pass Check Solution: hidden tests
-    cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Build the point-in-time restore plan from the backup
+    catalogue: the newest verified full backup before the target, the incrementals that form an unbroken verified
+    chain, then the binary logs that cover the rest, and report what makes the plan unsafe. (Complete solution.sql
+    so the visible tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn
+    to: choose the newest verified full backup and an unbroken incremental chain). Ticket B: Restore only the deleted
+    rows from the backup (Restore only the deleted rows from the backup; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: innodb_flush_log_at_trx_commit covers the redo log, sync_binlog the binary log;
-    1 means on every commit. Ticket B: Generate the full range from MIN to MAX and subtract what you have.'
+  content: 'Approach. Ticket A: The binary logs start where the last restored backup ends: last_restored = the later
+    of the full''s time and the last chained incremental''s time. A log is needed when last_event_at > last_restored
+    AND first_event_at < target. Ticket B: SELECT * FROM shipments_book_bak WHERE id NOT IN (SELECT id FROM shipments_book).'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: A recursive CTE builds the number series; the reachable segment
-    is just before the first gap. Ticket A: innodb_flush_log_at_trx_commit covers the redo log, sync_binlog the
-    binary log; 1 means on every commit.'
+  content: 'Approach, the other side. Ticket B: Restore the difference only. Replacing the whole table loses the
+    changes made since the backup. Ticket A: The binary logs start where the last restored backup ends: last_restored
+    = the later of the full''s time and the last chained incremental''s time. A log is needed when last_event_at
+    > last_restored AND first_event_at < target.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: Set both to 1 and innodb_redo_log_capacity to at least 15G. Ticket B: v_reach_tickets_segments: COALESCE((SELECT MIN(seg) - 1 FROM v_missing_tickets_segments), (SELECT MAX(seg) FROM tickets_segments)).
-
-    Reference solution (booking_durability.cnf):
-    [mysqld]
-    innodb_flush_log_at_trx_commit = 1
-    sync_binlog = 1
-    innodb_redo_log_capacity = 15G
-
+    Near-solution. Ticket A: plan_problems has two sources: unverified incrementals between the full and the target, and a gap row when NOT EXISTS (a binlog overlapping last_restored..target) and last_restored < target. Build the text with || so it names the file or the times. Write the statements in solution.sql and use Run to check each one. Ticket B: INSERT INTO shipments_book SELECT * FROM shipments_book_bak WHERE id NOT IN (SELECT id FROM shipments_book);
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: A power cut lost committed bookings: InnoDB durability settings =====
-    -- A power cut lost committed bookings: InnoDB durability settings
-    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+    CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+
+    CREATE VIEW chain AS
+    SELECT b.taken_at, b.file FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+       AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
+
+    CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+
+    CREATE VIEW restore_plan AS
+    WITH parts AS (
+      SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+      UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+      UNION ALL
+      SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+    )
+    SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+    CREATE VIEW plan_problems AS
+    SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+     WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+    UNION ALL
+    SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+     WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+       AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
 
 
-    -- ===== Ticket B: The ticket restore stops early: WAL segments are missing from the archive =====
-    CREATE VIEW v_missing_tickets_segments AS WITH RECURSIVE s(seg) AS (SELECT MIN(seg) FROM tickets_segments UNION ALL SELECT seg + 1 FROM s WHERE seg < (SELECT MAX(seg) FROM tickets_segments))
-    SELECT seg FROM s WHERE seg NOT IN (SELECT seg FROM tickets_segments);
-    CREATE VIEW v_reach_tickets_segments AS SELECT COALESCE((SELECT MIN(seg) - 1 FROM v_missing_tickets_segments), (SELECT MAX(seg) FROM tickets_segments)) AS seg;
-what_you_will_learn:
-- configure crash-safe commits
-- detect gaps in a WAL archive
-prerequisites:
-- Basic SQL
-solution:
-  summary: 'A: Make commits durable and size the redo log for an hour of writes B: Find the missing segments and
-    the last segment recovery can reach'
-  files_changed:
-  - booking_durability.cnf
-  - solution.sql
-  commands_run: []
-  reference_docs: ''
-solution_explanation: |-
-  Ticket A (A power cut lost committed bookings: InnoDB durability settings): Only flush-on-commit for both logs guarantees an acknowledged transaction survives.
-
-  Ticket B (The ticket restore stops early: WAL segments are missing from the archive): Replay is strictly sequential, so one missing segment ends recovery.
-limitations:
-- 'The server is a model: the tests read your configuration file.'
-- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
-  file) in a real SQLite engine.'
-tasks:
-- id: task_1
-  title: 'A power cut lost committed bookings: InnoDB durability settings'
-  description: Make commits durable and size the redo log for an hour of writes
-  background: Graded by running your work and testing the resulting behaviour.
-  validation:
-    type: script
-    script: hidden_tests
-    error_message: Make commits durable and size the redo log for an hour of writes
-- id: task_2
-  title: 'The ticket restore stops early: WAL segments are missing from the archive'
-  description: Find the missing segments and the last segment recovery can reach
-  background: Graded by running your work and testing the resulting behaviour.
-  validation:
-    type: script
-    script: hidden_tests
-    error_message: Find the missing segments and the last segment recovery can reach
-coding_mode: true
-technology: mysql
-is_free: false
+    -- ===== Ticket B: An unfiltered DELETE removed the east shipments: restore them without rolling back the day =====
+    INSERT INTO shipments_book SELECT * FROM shipments_book_bak WHERE id NOT IN (SELECT id FROM shipments_book);
+summary: '2 tickets at once: A: Build the point-in-time restore plan from the backup catalogue: the newest verified
+  full backup before the target, the incrementals that form an unbroken verified chain, then the binary logs that
+  cover the rest, and report what makes the plan unsafe. B: Restore only the deleted rows from the backup'
+estimated_minutes: 45
 xp_reward: 100
-linked_tutorial: mysql-dba-zero-hero
+prerequisites:
+- Basic database administration SQL literacy
+- Basic SQL
 tags:
 - mysql
 - fix
 - hands-on
 - backup
-jira_priority: Medium
-graded_family: practice_composite
-coding_spec:
-  language: sql
-  entrypoint: solution.sql
-  kind: fix
-  dialect: mysql
-  files:
-  - path: ticket_a_schema_innodb_durability_2.sql
-    content: |
-      CREATE TABLE bookings_write_rate (mb_per_s INTEGER);
-      INSERT INTO bookings_write_rate VALUES (4);
-    readonly: true
-  - path: ticket_b_schema_wal_gap_3.sql
-    content: |
-      CREATE TABLE tickets_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);
-      INSERT INTO tickets_segments (seg, mb) VALUES
-        (199, 16),
-        (200, 16),
-        (201, 16),
-        (202, 16),
-        (203, 16),
-        (204, 16),
-        (205, 16),
-        (207, 16),
-        (208, 16),
-        (209, 16),
-        (210, 16),
-        (211, 16),
-        (212, 16),
-        (215, 16),
-        (216, 16),
-        (217, 16),
-        (218, 16),
-        (219, 16),
-        (220, 16);
-    readonly: true
-  - path: booking_durability.cnf
-    content: |
-      [mysqld]
-      innodb_flush_log_at_trx_commit = 2
-      sync_binlog = 0
-      innodb_redo_log_capacity = 100M
-    readonly: false
-  - path: solution.sql
-    content: |
-      -- ===== Ticket A: A power cut lost committed bookings: InnoDB durability settings =====
-      -- A power cut lost committed bookings: InnoDB durability settings
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
-
-
-      -- ===== Ticket B: The ticket restore stops early: WAL segments are missing from the archive =====
-      -- The ticket restore stops early: WAL segments are missing from the archive
-      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
-    readonly: false
-  visible_tests:
-  - name: 'A: redo is flushed at every commit'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE bookings_write_rate (mb_per_s INTEGER);\nINSERT INTO bookings_write_rate VALUES (4);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['booking_durability.cnf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert cfg('innodb_flush_log_at_trx_commit') == '1'
-  - name: 'B: the holes are listed'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE tickets_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO tickets_segments (seg, mb) VALUES\n  (199, 16),\n  (200, 16),\n  (201, 16),\n  (202, 16),\n  (203, 16),\n  (204, 16),\n  (205, 16),\n  (207, 16),\n  (208, 16),\n  (209, 16),\n  (210, 16),\n  (211, 16),\n  (212, 16),\n  (215, 16),\n  (216, 16),\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      assert sorted(rows('SELECT seg FROM v_missing_tickets_segments')) == [(206,), (213,), (214,)]
-  hidden_tests:
-  - name: 'A: the binary log is synced at every commit'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE bookings_write_rate (mb_per_s INTEGER);\nINSERT INTO bookings_write_rate VALUES (4);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['booking_durability.cnf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert cfg('sync_binlog') == '1'
-  - name: 'A: the redo log holds an hour of writes'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE bookings_write_rate (mb_per_s INTEGER);\nINSERT INTO bookings_write_rate VALUES (4);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['booking_durability.cnf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert size(cfg('innodb_redo_log_capacity')) >= 14400 * 1024 ** 2
-  - name: 'B: recovery reaches the segment before the first hole'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE tickets_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO tickets_segments (seg, mb) VALUES\n  (199, 16),\n  (200, 16),\n  (201, 16),\n  (202, 16),\n  (203, 16),\n  (204, 16),\n  (205, 16),\n  (207, 16),\n  (208, 16),\n  (209, 16),\n  (210, 16),\n  (211, 16),\n  (212, 16),\n  (215, 16),\n  (216, 16),\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      assert scalar('SELECT seg FROM v_reach_tickets_segments') == 205
-  - name: 'B: with no holes recovery reaches the end'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE tickets_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO tickets_segments (seg, mb) VALUES\n  (199, 16),\n  (200, 16),\n  (201, 16),\n  (202, 16),\n  (203, 16),\n  (204, 16),\n  (205, 16),\n  (207, 16),\n  (208, 16),\n  (209, 16),\n  (210, 16),\n  (211, 16),\n  (212, 16),\n  (215, 16),\n  (216, 16),\n  (217, 16),\n  (218, 16),\n  (219, 16),\n  (220, 16);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      db.executemany('INSERT INTO tickets_segments VALUES (?, 16)', [(x,) for x in [206, 213, 214]])
-      assert rows('SELECT * FROM v_missing_tickets_segments') == []
-      assert scalar('SELECT seg FROM v_reach_tickets_segments') == 220
-  timeout: 24
-  instructions: |-
-    Ticket A: Edit booking_durability.cnf: every commit must be flushed to disk in both the redo log and the binary log, and innodb_redo_log_capacity must hold at least one hour of writes at 4 MB/s.
-    Ticket B: Create view v_missing_tickets_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_tickets_segments(seg) with the last segment of the unbroken run starting at the first one.
+- database
+- point-in-time-recovery
+- restore-plan
+- window-functions
+linked_tutorial: mysql-dba-zero-hero
+what_you_will_learn:
+- Choose the newest verified full backup and an unbroken incremental chain
+- Select the binary logs that overlap the interval to the target time
+- 'Report why a plan is unsafe: a broken chain or a gap in the logs'
+- restore lost rows surgically
+limitations:
+- Real SQLite in memory. The metadata tables are modelled facts written for the lab, not the output of a live server.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
@@ -333,3 +148,290 @@ environment:
   credentials:
   - user: root
     password: lab123
+tasks:
+- id: task_1
+  title: 'Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?'
+  description: Finish solution.sql and pass all tests in the SQL editor.
+  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
+    plans.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+- id: task_2
+  title: 'An unfiltered DELETE removed the east shipments: restore them without rolling back the day'
+  description: Restore only the deleted rows from the backup
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Restore only the deleted rows from the backup
+solution:
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Restore only the deleted rows
+    from the backup'
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: database-engineering-zero-hero
+coding_mode: true
+solution_explanation: |-
+  Ticket A (Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact?): One correct solution (others pass too: the grader tests behaviour):
+
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
+
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Reference solution (solution.sql):
+  CREATE VIEW chosen_full AS SELECT id, taken_at, file FROM backups WHERE kind = 'full' AND verified = 1 AND taken_at < (SELECT target_time FROM restore_request) ORDER BY taken_at DESC LIMIT 1;
+
+  CREATE VIEW chain AS
+  SELECT b.taken_at, b.file FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 1 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+     AND b.taken_at < COALESCE((SELECT MIN(x.taken_at) FROM backups x WHERE x.kind = 'incremental' AND x.verified = 0 AND x.taken_at > f.taken_at), '9999-12-31');
+
+  CREATE VIEW last_restored AS SELECT MAX(t) AS t FROM (SELECT taken_at AS t FROM chosen_full UNION ALL SELECT taken_at FROM chain);
+
+  CREATE VIEW restore_plan AS
+  WITH parts AS (
+    SELECT 1 AS phase, taken_at AS t, 'full' AS kind, file FROM chosen_full
+    UNION ALL SELECT 2, taken_at, 'incremental', file FROM chain
+    UNION ALL
+    SELECT 3, first_event_at, 'binlog', file FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request)
+  )
+  SELECT ROW_NUMBER() OVER (ORDER BY phase, t) AS step, kind, file FROM parts;
+
+  CREATE VIEW plan_problems AS
+  SELECT 'unverified backup ' || b.file AS problem FROM backups b, chosen_full f
+   WHERE b.kind = 'incremental' AND b.verified = 0 AND b.taken_at > f.taken_at AND b.taken_at < (SELECT target_time FROM restore_request)
+  UNION ALL
+  SELECT 'no binary log covers ' || (SELECT t FROM last_restored) || ' to ' || (SELECT target_time FROM restore_request)
+   WHERE (SELECT t FROM last_restored) < (SELECT target_time FROM restore_request)
+     AND NOT EXISTS (SELECT 1 FROM binlogs WHERE last_event_at > (SELECT t FROM last_restored) AND first_event_at < (SELECT target_time FROM restore_request));
+
+  Ticket B (An unfiltered DELETE removed the east shipments: restore them without rolling back the day): Only the missing keys are copied, so later updates and inserts stay.
+graded_family: practice_composite
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  files:
+  - path: ticket_a_schema.sql
+    content: |
+      CREATE TABLE backups (id INTEGER PRIMARY KEY, taken_at TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('full', 'incremental')), file TEXT NOT NULL, verified INTEGER NOT NULL);
+      INSERT INTO backups (id, taken_at, kind, file, verified) VALUES
+        (1, '2026-10-18 02:00:00', 'full',        'full-1018.tar',   1),
+        (2, '2026-10-19 02:00:00', 'incremental', 'inc-1019.tar',    1),
+        (3, '2026-10-20 02:00:00', 'incremental', 'inc-1020.tar',    0),
+        (4, '2026-10-21 02:00:00', 'incremental', 'inc-1021.tar',    1),
+        (5, '2026-10-25 02:00:00', 'full',        'full-1025.tar',   1),
+        (6, '2026-10-26 02:00:00', 'incremental', 'inc-1026.tar',    1);
+      CREATE TABLE binlogs (file TEXT PRIMARY KEY, first_event_at TEXT NOT NULL, last_event_at TEXT NOT NULL);
+      INSERT INTO binlogs VALUES
+        ('binlog.000101', '2026-10-25 02:00:05', '2026-10-25 14:00:00'), ('binlog.000102', '2026-10-25 14:00:01', '2026-10-26 02:00:00'),
+        ('binlog.000103', '2026-10-26 02:00:01', '2026-10-26 13:10:00'), ('binlog.000104', '2026-10-26 13:10:01', '2026-10-26 15:30:00');
+      CREATE TABLE restore_request (target_time TEXT NOT NULL);
+      INSERT INTO restore_request VALUES ('2026-10-26 14:55:00');
+    readonly: true
+  - path: ticket_b_schema_restore_rows_0.sql
+    content: |
+      CREATE TABLE shipments_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_book (id, area, amount) VALUES
+        (2, 'south', 1637),
+        (4, 'south', 419),
+        (5, 'west', 500),
+        (6, 'south', 389),
+        (7, 'south', 450),
+        (9, 'north', 695),
+        (20, 'east_new', 5);
+      CREATE TABLE shipments_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO shipments_book_bak (id, area, amount) VALUES
+        (1, 'east', 379),
+        (2, 'south', 637),
+        (3, 'east', 73),
+        (4, 'south', 419),
+        (5, 'west', 500),
+        (6, 'south', 389),
+        (7, 'south', 450),
+        (8, 'east', 268),
+        (9, 'north', 695),
+        (10, 'east', 346);
+    readonly: true
+  - path: solution.sql
+    content: |
+      -- ===== Ticket A: Restore to 14:55 yesterday: which backups and binary logs, in which order, and is the chain intact? =====
+      -- CREATE VIEW restore_plan AS ...   (read restore_request.target_time, do not hard-code the time)
+      -- CREATE VIEW plan_problems AS ...
+
+
+      -- ===== Ticket B: An unfiltered DELETE removed the east shipments: restore them without rolling back the day =====
+      -- An unfiltered DELETE removed the east shipments: restore them without rolling back the day
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
+    readonly: false
+  visible_tests:
+  - name: 'A: the plan lists the right files in order'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT step, kind, file FROM restore_plan ORDER BY step') == [(1,'full','full-1025.tar'),(2,'incremental','inc-1026.tar'),(3,'binlog','binlog.000103'),(4,'binlog','binlog.000104')]
+  - name: 'A: no problems for this target'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert rows('SELECT problem FROM plan_problems') == []
+  - name: 'B: the deleted rows are back'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book (id, area, amount) VALUES\n  (2, 'south', 1637),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (9, 'north', 695),\n  (20, 'east_new', 5);\nCREATE TABLE shipments_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book_bak (id, area, amount) VALUES\n  (1, 'east', 379),\n  (2, 'south', 637),\n  (3, 'east', 73),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (8, 'east', 268),\n  (9, 'north', 695),\n  (10, 'east', 346);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar("SELECT COUNT(*) FROM shipments_book WHERE area = 'east'") == 4
+  hidden_tests:
+  - name: 'A: a broken chain stops at the unverified incremental and is reported'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-21 12:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1018.tar', 'inc-1019.tar']
+      pr = sorted(x[0] for x in rows('SELECT problem FROM plan_problems'))
+      assert pr == ['no binary log covers 2026-10-19 02:00:00 to 2026-10-21 12:00:00', 'unverified backup inc-1020.tar'], pr
+  - name: 'A: an unverified full is never chosen'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE backups SET verified = 0 WHERE id = 5")
+      assert rows('SELECT file FROM restore_plan WHERE step = 1') == [('full-1018.tar',)]
+  - name: 'A: steps are consecutive from 1'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      s = [x[0] for x in rows('SELECT step FROM restore_plan ORDER BY step')]
+      assert s == list(range(1, len(s) + 1)), s
+  - name: 'A: the plan follows restore_request, not a literal time'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      db.execute("UPDATE restore_request SET target_time = '2026-10-26 01:00:00'")
+      assert [x[0] for x in rows('SELECT file FROM restore_plan ORDER BY step')] == ['full-1025.tar', 'binlog.000101', 'binlog.000102']
+  - name: 'A: tables untouched'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      assert scalar('SELECT COUNT(*) FROM backups') == 6 and scalar('SELECT COUNT(*) FROM binlogs') == 4
+  - name: 'B: today''s changes survived'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book (id, area, amount) VALUES\n  (2, 'south', 1637),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (9, 'north', 695),\n  (20, 'east_new', 5);\nCREATE TABLE shipments_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book_bak (id, area, amount) VALUES\n  (1, 'east', 379),\n  (2, 'south', 637),\n  (3, 'east', 73),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (8, 'east', 268),\n  (9, 'north', 695),\n  (10, 'east', 346);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert rows('SELECT id, area, amount FROM shipments_book ORDER BY id') == [(1, 'east', 379), (2, 'south', 1637), (3, 'east', 73), (4, 'south', 419), (5, 'west', 500), (6, 'south', 389), (7, 'south', 450), (8, 'east', 268), (9, 'north', 695), (10, 'east', 346), (20, 'east_new', 5)]
+  - name: 'B: the backup is intact'
+    code: |
+      def raises(sql, params=()):
+          try:
+              db.execute(sql, params)
+          except sqlite3.IntegrityError:
+              return True
+          return False
+      def plan(sql, params=()):
+          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
+      _FIXTURE = "CREATE TABLE shipments_book (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book (id, area, amount) VALUES\n  (2, 'south', 1637),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (9, 'north', 695),\n  (20, 'east_new', 5);\nCREATE TABLE shipments_book_bak (id INTEGER PRIMARY KEY, area TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO shipments_book_bak (id, area, amount) VALUES\n  (1, 'east', 379),\n  (2, 'south', 637),\n  (3, 'east', 73),\n  (4, 'south', 419),\n  (5, 'west', 500),\n  (6, 'south', 389),\n  (7, 'south', 450),\n  (8, 'east', 268),\n  (9, 'north', 695),\n  (10, 'east', 346);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT COUNT(*) FROM shipments_book_bak') == 10
+  timeout: 30
+  instructions: |-
+    Ticket A: Create a view restore_plan(step, kind, file) with the exact ordered list to execute:
+      - step 1: the newest VERIFIED full backup taken before the target time (restore_request.target_time);
+      - then the incremental backups that form an unbroken verified chain: those taken after that full and before the target, oldest first, stopping BEFORE the first incremental that failed verification (an incremental cannot be applied after a missing one);
+      - then every binary log that overlaps the interval from the last restored backup's time to the target (it ends after that time and starts before the target), oldest first, kind 'binlog'.
+    Steps are numbered 1, 2, 3 ... Also create plan_problems(problem), one row per reason the plan is unsafe: 'unverified backup <file>' for each unverified incremental taken between the chosen full and the target, and 'no binary log covers <last restored time> to <target>' when the last restored backup is older than the target and no binary log overlaps that interval.
+
+    Expected here: full-1025.tar, inc-1026.tar, binlog.000103, binlog.000104 and no problems.
+
+    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    Ticket B: Put back the rows that are in shipments_book_bak and missing from shipments_book. Do not overwrite rows that still exist and do not remove new ones.

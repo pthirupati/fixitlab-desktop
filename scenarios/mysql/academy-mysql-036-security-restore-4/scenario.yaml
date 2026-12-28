@@ -1,8 +1,7 @@
 slug: academy-mysql-036-security-restore-4
-title: 'Ticket tables still use MyISAM and break after crashes / The reading restore stops early: WAL segments are
-  missing from the archive'
-summary: '2 tickets at once: A: Convert the tables that need transactions to InnoDB, and only those B: Find the
-  missing segments and the last segment recovery can reach'
+title: The payment replica drifted from its source / Shipment tables still use MyISAM and break after crashes
+summary: '2 tickets at once: A: Make payments_copy identical to payments_source by repairing only the rows that
+  differ, then keep it read-only B: Convert the tables that need transactions to InnoDB, and only those'
 difficulty: hard
 time_limit: 1800
 estimated_minutes: 30
@@ -15,95 +14,100 @@ infrastructure_type: docker
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (Ticket tables still use MyISAM and break after crashes): tickets_engines lists tables with engine, transactional requirement (needs_tx) and size. MyISAM has no transactions or row locks.
+  TICKET A (The payment replica drifted from its source): Checksums of payments_source and payments_copy differ: someone wrote on the replica and one replicated row never arrived.
 
-  TICKET B (The reading restore stops early: WAL segments are missing from the archive): readings_segments lists archived segment numbers. Recovery halts at the first hole, long before the target time.
+  TICKET B (Shipment tables still use MyISAM and break after crashes): shipments_engines lists tables with engine, transactional requirement (needs_tx) and size. MyISAM has no transactions or row locks.
 
-  OBJECTIVE: A: UPDATE tickets_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in tickets_engines_log. B: Create view v_missing_readings_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_readings_segments(seg) with the last segment of the unbroken run starting at the first one.
+  OBJECTIVE: A: Change payments_copy until it holds exactly the rows of payments_source: remove errant rows, add missing ones, correct changed ones. Do not modify payments_source. Afterwards block further writes on payments_copy with triggers for INSERT, UPDATE and DELETE. B: UPDATE shipments_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in shipments_engines_log.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
   LIMITATIONS: The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
-- Convert the tables that need transactions to InnoDB, and only those
+- Make payments_copy identical to payments_source by repairing only the rows that differ, then keep it read-only
 - 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-- Find the missing segments and the last segment recovery can reach
-initial_state: 'A: tickets_engines lists tables with engine, transactional requirement (needs_tx) and size. MyISAM
-  has no transactions or row locks. B: readings_segments lists archived segment numbers. Recovery halts at the first
-  hole, long before the target time.'
+- Convert the tables that need transactions to InnoDB, and only those
+initial_state: 'A: Checksums of payments_source and payments_copy differ: someone wrote on the replica and one replicated
+  row never arrived. B: shipments_engines lists tables with engine, transactional requirement (needs_tx) and size.
+  MyISAM has no transactions or row locks.'
 hints:
 - order: 1
   cost: 0
   content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: SELECT
-    engine, needs_tx, name FROM tickets_engines. Ticket B: Generate the full range from MIN to MAX and subtract
-    what you have.'
+    * FROM payments_copy EXCEPT SELECT * FROM payments_source; then the other way round. Ticket B: SELECT engine,
+    needs_tx, name FROM shipments_engines.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Convert the tables that need transactions to InnoDB,
-    and only those (Convert the tables that need transactions to InnoDB, and only those; Pass Check Solution: hidden
-    tests cover rows and cases you have not seen). Ticket B: Find the missing segments and the last segment recovery
-    can reach (Find the missing segments and the last segment recovery can reach; Pass Check Solution: hidden tests
-    cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Make payments_copy identical to payments_source by
+    repairing only the rows that differ, then keep it read-only (Make payments_copy identical to payments_source
+    by repairing only the rows that differ, then keep it read-only; Pass Check Solution: hidden tests cover rows
+    and cases you have not seen). Ticket B: Convert the tables that need transactions to InnoDB, and only those
+    (Convert the tables that need transactions to InnoDB, and only those; Pass Check Solution: hidden tests cover
+    rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: Record the candidates before changing their engine, then update using that list.
-    Ticket B: Generate the full range from MIN to MAX and subtract what you have.'
+  content: 'Approach. Ticket A: Delete ids the source does not have, then copy the source rows that are missing
+    or different. Add the read-only triggers last. Ticket B: SELECT engine, needs_tx, name FROM shipments_engines.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: A recursive CTE builds the number series; the reachable segment
-    is just before the first gap. Ticket A: Record the candidates before changing their engine, then update using
-    that list.'
+  content: 'Approach, the other side. Ticket B: Record the candidates before changing their engine, then update
+    using that list. Ticket A: Delete ids the source does not have, then copy the source rows that are missing or
+    different. Add the read-only triggers last.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: INSERT INTO tickets_engines_log SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1; UPDATE tickets_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM tickets_engines_log); Ticket B: v_reach_readings_segments: COALESCE((SELECT MIN(seg) - 1 FROM v_missing_readings_segments), (SELECT MAX(seg) FROM readings_segments)).
+    Near-solution. Ticket A: DELETE FROM payments_copy WHERE id NOT IN (SELECT id FROM payments_source); INSERT OR REPLACE INTO payments_copy SELECT * FROM payments_source; then three BEFORE triggers with RAISE(ABORT, 'replica is read-only'). Ticket B: INSERT INTO shipments_engines_log SELECT name FROM shipments_engines WHERE engine = 'MyISAM' AND needs_tx = 1; UPDATE shipments_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM shipments_engines_log);
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: Ticket tables still use MyISAM and break after crashes =====
-    INSERT INTO tickets_engines_log SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1;
-    UPDATE tickets_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM tickets_engines_log);
+    -- ===== Ticket A: The payment replica drifted from its source =====
+    DELETE FROM payments_copy WHERE id NOT IN (SELECT id FROM payments_source);
+    INSERT OR REPLACE INTO payments_copy SELECT * FROM payments_source s WHERE NOT EXISTS (SELECT 1 FROM payments_copy d WHERE d.id = s.id AND d.ref = s.ref AND d.amount = s.amount);
+    CREATE TRIGGER payments_copy_ro_insert BEFORE INSERT ON payments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER payments_copy_ro_update BEFORE UPDATE ON payments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
+    CREATE TRIGGER payments_copy_ro_delete BEFORE DELETE ON payments_copy BEGIN SELECT RAISE(ABORT, 'replica is read-only'); END;
 
 
-    -- ===== Ticket B: The reading restore stops early: WAL segments are missing from the archive =====
-    CREATE VIEW v_missing_readings_segments AS WITH RECURSIVE s(seg) AS (SELECT MIN(seg) FROM readings_segments UNION ALL SELECT seg + 1 FROM s WHERE seg < (SELECT MAX(seg) FROM readings_segments))
-    SELECT seg FROM s WHERE seg NOT IN (SELECT seg FROM readings_segments);
-    CREATE VIEW v_reach_readings_segments AS SELECT COALESCE((SELECT MIN(seg) - 1 FROM v_missing_readings_segments), (SELECT MAX(seg) FROM readings_segments)) AS seg;
+    -- ===== Ticket B: Shipment tables still use MyISAM and break after crashes =====
+    INSERT INTO shipments_engines_log SELECT name FROM shipments_engines WHERE engine = 'MyISAM' AND needs_tx = 1;
+    UPDATE shipments_engines SET engine = 'InnoDB' WHERE name IN (SELECT name FROM shipments_engines_log);
 what_you_will_learn:
+- reconcile a drifted replica and stop it from drifting again
 - decide which tables need InnoDB
-- detect gaps in a WAL archive
 prerequisites:
 - Basic SQL
 solution:
-  summary: 'A: Convert the tables that need transactions to InnoDB, and only those B: Find the missing segments
-    and the last segment recovery can reach'
+  summary: 'A: Make payments_copy identical to payments_source by repairing only the rows that differ, then keep
+    it read-only B: Convert the tables that need transactions to InnoDB, and only those'
   files_changed:
   - solution.sql
   commands_run: []
   reference_docs: ''
 solution_explanation: |-
-  Ticket A (Ticket tables still use MyISAM and break after crashes): Transactions and crash recovery come from the storage engine.
+  Ticket A (The payment replica drifted from its source): The source is the truth; fixing only the difference and then refusing writes restores and protects the copy.
 
-  Ticket B (The reading restore stops early: WAL segments are missing from the archive): Replay is strictly sequential, so one missing segment ends recovery.
+  Ticket B (Shipment tables still use MyISAM and break after crashes): Transactions and crash recovery come from the storage engine.
 limitations:
 - 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
   file) in a real SQLite engine.'
 tasks:
 - id: task_1
-  title: Ticket tables still use MyISAM and break after crashes
+  title: The payment replica drifted from its source
+  description: Make payments_copy identical to payments_source by repairing only the rows that differ, then keep
+    it read-only
+  background: Graded by running your work and testing the resulting behaviour.
+  validation:
+    type: script
+    script: hidden_tests
+    error_message: Make payments_copy identical to payments_source by repairing only the rows that differ, then
+      keep it read-only
+- id: task_2
+  title: Shipment tables still use MyISAM and break after crashes
   description: Convert the tables that need transactions to InnoDB, and only those
   background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
     error_message: Convert the tables that need transactions to InnoDB, and only those
-- id: task_2
-  title: 'The reading restore stops early: WAL segments are missing from the archive'
-  description: Find the missing segments and the last segment recovery can reach
-  background: Graded by running your work and testing the resulting behaviour.
-  validation:
-    type: script
-    script: hidden_tests
-    error_message: Find the missing segments and the last segment recovery can reach
 coding_mode: true
 technology: mysql
 is_free: false
@@ -121,55 +125,54 @@ coding_spec:
   entrypoint: solution.sql
   kind: fix
   files:
-  - path: ticket_a_schema_innodb_engine_3.sql
+  - path: ticket_a_schema_repl_errant_6.sql
     content: |
-      CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);
-      INSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES
-        ('ticket_main', 'MyISAM', 1, 505),
-        ('ticket_lines', 'InnoDB', 1, 876),
-        ('ticket_log', 'MyISAM', 0, 864),
-        ('ticket_ref', 'MyISAM', 1, 38),
-        ('ticket_tmp', 'MEMORY', 1, 359);
-      CREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);
+      CREATE TABLE payments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO payments_source (id, ref, amount) VALUES
+        (1, 'payment-1', 194),
+        (2, 'payment-2', 551),
+        (3, 'payment-3', 530),
+        (4, 'payment-4', 550),
+        (5, 'payment-5', 613),
+        (6, 'payment-6', 753),
+        (7, 'payment-7', 65),
+        (8, 'payment-8', 726);
+      CREATE TABLE payments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);
+      INSERT INTO payments_copy (id, ref, amount) VALUES
+        (1, 'payment-1', 194),
+        (2, 'payment-2', 551),
+        (3, 'payment-3', 530),
+        (4, 'payment-4', 550),
+        (5, 'payment-5', 613),
+        (7, 'payment-7', 65),
+        (8, 'payment-8', 733),
+        (50, 'payment-manual', 1),
+        (51, 'payment-test', 2);
     readonly: true
-  - path: ticket_b_schema_wal_gap_4.sql
+  - path: ticket_b_schema_innodb_engine_0.sql
     content: |
-      CREATE TABLE readings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);
-      INSERT INTO readings_segments (seg, mb) VALUES
-        (139, 16),
-        (140, 16),
-        (141, 16),
-        (143, 16),
-        (144, 16),
-        (145, 16),
-        (146, 16),
-        (147, 16),
-        (148, 16),
-        (149, 16),
-        (150, 16),
-        (151, 16),
-        (153, 16),
-        (155, 16),
-        (156, 16),
-        (157, 16),
-        (158, 16),
-        (159, 16),
-        (160, 16),
-        (161, 16);
+      CREATE TABLE shipments_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);
+      INSERT INTO shipments_engines (name, engine, needs_tx, mb) VALUES
+        ('shipment_main', 'MyISAM', 1, 205),
+        ('shipment_lines', 'InnoDB', 1, 348),
+        ('shipment_log', 'MyISAM', 0, 368),
+        ('shipment_ref', 'MyISAM', 1, 807),
+        ('shipment_tmp', 'MEMORY', 1, 134);
+      CREATE TABLE shipments_engines_log (name TEXT PRIMARY KEY);
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: Ticket tables still use MyISAM and break after crashes =====
-      -- Ticket tables still use MyISAM and break after crashes
+      -- ===== Ticket A: The payment replica drifted from its source =====
+      -- The payment replica drifted from its source
       -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
 
 
-      -- ===== Ticket B: The reading restore stops early: WAL segments are missing from the archive =====
-      -- The reading restore stops early: WAL segments are missing from the archive
+      -- ===== Ticket B: Shipment tables still use MyISAM and break after crashes =====
+      -- Shipment tables still use MyISAM and break after crashes
       -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: no transactional table is left on MyISAM'
+  - name: 'A: source and replica match'
     code: |
       def raises(sql, params=()):
           try:
@@ -179,13 +182,13 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      _FIXTURE = "CREATE TABLE payments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_source (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (6, 'payment-6', 753),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 726);\nCREATE TABLE payments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_copy (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 733),\n  (50, 'payment-manual', 1),\n  (51, 'payment-test', 2);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert rows("SELECT name FROM tickets_engines WHERE engine = 'MyISAM' AND needs_tx = 1") == []
-  - name: 'B: the holes are listed'
+      assert rows('SELECT * FROM payments_copy ORDER BY id') == rows('SELECT * FROM payments_source ORDER BY id')
+  - name: 'B: no transactional table is left on MyISAM'
     code: |
       def raises(sql, params=()):
           try:
@@ -195,14 +198,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE readings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO readings_segments (seg, mb) VALUES\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (149, 16),\n  (150, 16),\n  (151, 16),\n  (153, 16),\n  (155, 16),\n  (156, 16),\n  (157, 16),\n  (158, 16),\n  (159, 16),\n  (160, 16),\n  (161, 16);\n'
+      _FIXTURE = "CREATE TABLE shipments_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO shipments_engines (name, engine, needs_tx, mb) VALUES\n  ('shipment_main', 'MyISAM', 1, 205),\n  ('shipment_lines', 'InnoDB', 1, 348),\n  ('shipment_log', 'MyISAM', 0, 368),\n  ('shipment_ref', 'MyISAM', 1, 807),\n  ('shipment_tmp', 'MEMORY', 1, 134);\nCREATE TABLE shipments_engines_log (name TEXT PRIMARY KEY);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert sorted(rows('SELECT seg FROM v_missing_readings_segments')) == [(142,), (152,), (154,)]
+      assert rows("SELECT name FROM shipments_engines WHERE engine = 'MyISAM' AND needs_tx = 1") == []
   hidden_tests:
-  - name: 'A: only the required tables changed'
+  - name: 'A: the source was not touched'
     code: |
       def raises(sql, params=()):
           try:
@@ -212,14 +215,13 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      _FIXTURE = "CREATE TABLE payments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_source (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (6, 'payment-6', 753),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 726);\nCREATE TABLE payments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_copy (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 733),\n  (50, 'payment-manual', 1),\n  (51, 'payment-test', 2);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      got = dict(rows('SELECT name, engine FROM tickets_engines'))
-      assert got['ticket_log'] == 'MyISAM' and got['ticket_tmp'] == 'MEMORY', got
-  - name: 'A: the conversions are recorded'
+      assert rows('SELECT * FROM payments_source ORDER BY id') == orig().execute('SELECT * FROM payments_source ORDER BY id').fetchall()
+  - name: 'A: the replica refuses writes'
     code: |
       def raises(sql, params=()):
           try:
@@ -229,13 +231,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = "CREATE TABLE tickets_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO tickets_engines (name, engine, needs_tx, mb) VALUES\n  ('ticket_main', 'MyISAM', 1, 505),\n  ('ticket_lines', 'InnoDB', 1, 876),\n  ('ticket_log', 'MyISAM', 0, 864),\n  ('ticket_ref', 'MyISAM', 1, 38),\n  ('ticket_tmp', 'MEMORY', 1, 359);\nCREATE TABLE tickets_engines_log (name TEXT PRIMARY KEY);\n"
+      _FIXTURE = "CREATE TABLE payments_source (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_source (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (6, 'payment-6', 753),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 726);\nCREATE TABLE payments_copy (id INTEGER PRIMARY KEY, ref TEXT NOT NULL, amount INTEGER NOT NULL);\nINSERT INTO payments_copy (id, ref, amount) VALUES\n  (1, 'payment-1', 194),\n  (2, 'payment-2', 551),\n  (3, 'payment-3', 530),\n  (4, 'payment-4', 550),\n  (5, 'payment-5', 613),\n  (7, 'payment-7', 65),\n  (8, 'payment-8', 733),\n  (50, 'payment-manual', 1),\n  (51, 'payment-test', 2);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert sorted(rows('SELECT name FROM tickets_engines_log')) == [('ticket_main',), ('ticket_ref',)]
-  - name: 'B: recovery reaches the segment before the first hole'
+      for s in ("INSERT INTO payments_copy VALUES (99, 'x', 1)", "UPDATE payments_copy SET amount = 0 WHERE id = 1", "DELETE FROM payments_copy WHERE id = 1"):
+          assert raises(s), s
+  - name: 'B: only the required tables changed'
     code: |
       def raises(sql, params=()):
           try:
@@ -245,13 +248,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE readings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO readings_segments (seg, mb) VALUES\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (149, 16),\n  (150, 16),\n  (151, 16),\n  (153, 16),\n  (155, 16),\n  (156, 16),\n  (157, 16),\n  (158, 16),\n  (159, 16),\n  (160, 16),\n  (161, 16);\n'
+      _FIXTURE = "CREATE TABLE shipments_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO shipments_engines (name, engine, needs_tx, mb) VALUES\n  ('shipment_main', 'MyISAM', 1, 205),\n  ('shipment_lines', 'InnoDB', 1, 348),\n  ('shipment_log', 'MyISAM', 0, 368),\n  ('shipment_ref', 'MyISAM', 1, 807),\n  ('shipment_tmp', 'MEMORY', 1, 134);\nCREATE TABLE shipments_engines_log (name TEXT PRIMARY KEY);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      assert scalar('SELECT seg FROM v_reach_readings_segments') == 141
-  - name: 'B: with no holes recovery reaches the end'
+      got = dict(rows('SELECT name, engine FROM shipments_engines'))
+      assert got['shipment_log'] == 'MyISAM' and got['shipment_tmp'] == 'MEMORY', got
+  - name: 'B: the conversions are recorded'
     code: |
       def raises(sql, params=()):
           try:
@@ -261,18 +265,16 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE readings_segments (seg INTEGER PRIMARY KEY, mb INTEGER NOT NULL);\nINSERT INTO readings_segments (seg, mb) VALUES\n  (139, 16),\n  (140, 16),\n  (141, 16),\n  (143, 16),\n  (144, 16),\n  (145, 16),\n  (146, 16),\n  (147, 16),\n  (148, 16),\n  (149, 16),\n  (150, 16),\n  (151, 16),\n  (153, 16),\n  (155, 16),\n  (156, 16),\n  (157, 16),\n  (158, 16),\n  (159, 16),\n  (160, 16),\n  (161, 16);\n'
+      _FIXTURE = "CREATE TABLE shipments_engines (name TEXT PRIMARY KEY, engine TEXT NOT NULL, needs_tx INTEGER NOT NULL, mb INTEGER NOT NULL);\nINSERT INTO shipments_engines (name, engine, needs_tx, mb) VALUES\n  ('shipment_main', 'MyISAM', 1, 205),\n  ('shipment_lines', 'InnoDB', 1, 348),\n  ('shipment_log', 'MyISAM', 0, 368),\n  ('shipment_ref', 'MyISAM', 1, 807),\n  ('shipment_tmp', 'MEMORY', 1, 134);\nCREATE TABLE shipments_engines_log (name TEXT PRIMARY KEY);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      db.executemany('INSERT INTO readings_segments VALUES (?, 16)', [(x,) for x in [142, 152, 154]])
-      assert rows('SELECT * FROM v_missing_readings_segments') == []
-      assert scalar('SELECT seg FROM v_reach_readings_segments') == 161
+      assert sorted(rows('SELECT name FROM shipments_engines_log')) == [('shipment_main',), ('shipment_ref',)]
   timeout: 24
   instructions: |-
-    Ticket A: UPDATE tickets_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in tickets_engines_log.
-    Ticket B: Create view v_missing_readings_segments(seg) with every segment number missing between the first and last archived one, and view v_reach_readings_segments(seg) with the last segment of the unbroken run starting at the first one.
+    Ticket A: Change payments_copy until it holds exactly the rows of payments_source: remove errant rows, add missing ones, correct changed ones. Do not modify payments_source. Afterwards block further writes on payments_copy with triggers for INSERT, UPDATE and DELETE.
+    Ticket B: UPDATE shipments_engines so every table with needs_tx = 1 and a disk engine (MyISAM) uses InnoDB. Leave MEMORY tables and tables that do not need transactions as they are. Record each converted name in shipments_engines_log.
 environment:
   nodes:
   - role: primary

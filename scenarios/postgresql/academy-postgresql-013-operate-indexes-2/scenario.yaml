@@ -1,4 +1,5 @@
-title: A 400-byte row is read from disk to return two columns / The job worker polls 40,000 rows to find 400
+title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
+  behind / After the restore, new loans collide with old numbers
 slug: academy-postgresql-013-operate-indexes-2
 technology: postgresql
 category: Build
@@ -6,7 +7,7 @@ difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2400
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -14,122 +15,113 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (A 400-byte row is read from disk to return two columns): A 400-byte row is read from disk to return two columns. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small columns.
+  TICKET A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked invalid: it is maintained on every write but never used by queries.
 
-  TICKET B (The job worker polls 40,000 rows to find 400): The job worker polls 40,000 rows to find 400. A team runs this PostgreSQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The queue worker polls every 100 ms. 99% of jobs are 'done', so the index on status barely narrows anything and every poll sorts the 400 queued rows.
+  TICKET B (After the restore, new loans collide with old numbers): loans_docs_ids.next_id says 884, but rows up to 930 were restored. New rows fail with a duplicate key.
 
-  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted. FixitLab SQL editor. SQLite is used as a documented stand-in for PostgreSQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a PostgreSQL server and no PostgreSQL-only syntax is accepted.
+  ENVIRONMENT: FixitLab SQL editor. A PostgreSQL 16 dialect layer running on SQLite (a stand-in, not a PostgreSQL server): psql meta-commands, SHOW/SET/ALTER SYSTEM, pg_reload_conf(), pg_terminate_backend(), VACUUM, roles and GRANT, and the postgresql.conf / pg_hba.conf files act on a modelled server: pg_stat_activity, pg_locks, pg_settings, pg_stat_user_tables, replication slots and the WAL archiver are small tables whose values are facts written for this lab, and the consequences (a terminated blocker releases its waiters, a reload re-reads the files, a restart applies postmaster settings) are modelled rules. There is no real MVCC, WAL, planner or network.
 
-  OBJECTIVE: A: Build a covering index so the dashboard query is answered from the index alone, without touching the wide table rows.
-  Task: The tile runs exactly:
+  OBJECTIVE: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid index a failed concurrent build left behind.
+  Task: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
 
-    SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
-
-  Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
-
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Replace a low-selectivity index with a small partial index that serves the worker's poll query without a sort.
-  Task: The worker polls with exactly this query:
-
-    SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20;
-
-  idx_jobs_status exists but status has three values and 99% of rows are 'done'. Create an index in solution.sql so that the poll is answered in index order with no temporary sort, and the index only contains the rows the worker cares about (a PARTIAL index: PRAGMA index_list shows partial = 1). Results and data must be unchanged. Queries for other statuses must keep working.
-
-  The planner may keep preferring the old index on status; it is allowed to drop it (it helps no query here) and you may refresh statistics with ANALYZE.
+  After your script:
+    - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+    - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+    - the script left no open transaction, and the 5,000 orders are untouched.
 
   schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
+  This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively. B: Set loans_docs_ids.next_id to one more than the highest id in loans_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.
+
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the primary key. PostgreSQL's planner and partial-index matching rules are stricter in details (the predicate must be provably implied); the technique is the same.
+  LIMITATIONS: This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication are modelled, not real. Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived from SQLite's planner without costs. Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's syntax error. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: read ''USING COVERING INDEX'' in a plan and know what it saves'
-- 'Learn to: spot an index that cannot narrow a skewed column'
-initial_state: 'A: The ''my recent visits'' tile is slow and the buffer pool is churning. EXPLAIN shows the query
-  finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two
-  small columns. solution.sql contains the starting point; the tests fail until you finish it. B: The queue worker
-  polls every 100 ms. 99% of jobs are ''done'', so the index on status barely narrows anything and every poll sorts
-  the 400 queued rows. solution.sql contains the starting point; the tests fail until you finish it.'
+- 'Learn to: know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block'
+- Reset the counter and make it follow the data from now on
+- 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
+initial_state: 'A: The deploy script wraps its statements in BEGIN ... COMMIT and fails with ERROR: CREATE INDEX
+  CONCURRENTLY cannot run inside a transaction block. An earlier attempt died and left idx_orders_customer_tmp marked
+  invalid: it is maintained on every write but never used by queries. solution.sql contains the starting point;
+  the tests fail until you finish it. B: loans_docs_ids.next_id says 884, but rows up to 930 were restored. New
+  rows fail with a duplicate key.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
-    the tile query: idx_pv_user narrows by user_id, then each match is fetched from page_views with its long user_agent
-    and referrer. Which columns does the query really need? Ticket B: Run EXPLAIN QUERY PLAN on the poll. idx_jobs_status
-    finds status = ''queued'', but what happens for ORDER BY run_at, id, and how much of that index is ''done''
-    rows?'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Run
+    the starter script: ERROR: CREATE INDEX CONCURRENTLY cannot run inside a transaction block. The concurrent build
+    uses several transactions of its own, so it refuses to start inside yours. Ticket B: Compare loans_docs_ids.next_id
+    with MAX(id) of loans_docs.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Build a covering index so the dashboard query is answered
-    from the index alone, without touching the wide table rows. (Complete solution.sql so the visible tests pass;
-    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read ''USING COVERING
-    INDEX'' in a plan and know what it saves). Ticket B: Replace a low-selectivity index with a small partial index
-    that serves the worker''s poll query without a sort. (Complete solution.sql so the visible tests pass; Pass
-    Check Solution: hidden tests run your SQL against data you have not seen; Learn to: spot an index that cannot
-    narrow a skewed column).'
+  content: 'What has to be true when you are done. Ticket A: Run CREATE INDEX CONCURRENTLY outside a transaction
+    block, and drop the invalid index a failed concurrent build left behind. (Complete solution.sql so the visible
+    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: know why
+    CREATE INDEX CONCURRENTLY cannot run inside a transaction block). Ticket B: Reset the counter and make it follow
+    the data from now on (Reset the counter and make it follow the data from now on; Pass Check Solution: hidden
+    tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: The query filters on user_id (equality) and viewed_at (range and ORDER BY) and returns
-    viewed_at and duration_ms. Column order decides whether the range and the sort can use the index. Ticket B:
-    Run EXPLAIN QUERY PLAN on the poll. idx_jobs_status finds status = ''queued'', but what happens for ORDER BY
-    run_at, id, and how much of that index is ''done'' rows?'
+  content: 'Approach. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp with indisvalid
+    = false: a failed concurrent build leaves an invalid index that still slows every INSERT and UPDATE. Ticket
+    B: Compare loans_docs_ids.next_id with MAX(id) of loans_docs.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: The planner may use a partial index when the query''s WHERE implies
-    its condition, here status = ''queued''. Status then does not need to be an indexed column. Ticket A: The query
-    filters on user_id (equality) and viewed_at (range and ORDER BY) and returns viewed_at and duration_ms. Column
-    order decides whether the range and the sort can use the index.'
+  content: 'Approach, the other side. Ticket B: Fix the value once, then keep it right with an AFTER INSERT trigger
+    that takes the larger of the two numbers. Ticket A: SELECT indexname, indisvalid FROM pg_index; shows idx_orders_customer_tmp
+    with indisvalid = false: a failed concurrent build leaves an invalid index that still slows every INSERT and
+    UPDATE.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms); DROP INDEX idx_pv_user; Ticket B: In solution.sql: DROP INDEX idx_jobs_status; CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';
+    Near-solution. Ticket A: Order: DROP INDEX CONCURRENTLY idx_orders_customer_tmp; CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id); then check SELECT * FROM pg_index WHERE NOT indisvalid; is empty. Write the statements in solution.sql and use Run to check each one. Ticket B: UPDATE loans_docs_ids SET next_id = (SELECT MAX(id)+1 FROM loans_docs); CREATE TRIGGER loans_docs_bump AFTER INSERT ON loans_docs BEGIN UPDATE loans_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
-    CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-    DROP INDEX idx_pv_user;
+    -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+    DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+    CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 
 
-    -- ===== Ticket B: The job worker polls 40,000 rows to find 400 =====
-    DROP INDEX idx_jobs_status;
-    CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';
-summary: '2 tickets at once: A: Build a covering index so the dashboard query is answered from the index alone,
-  without touching the wide table rows. B: Replace a low-selectivity index with a small partial index that serves
-  the worker''s poll query without a sort.'
-estimated_minutes: 40
+    -- ===== Ticket B: After the restore, new loans collide with old numbers =====
+    UPDATE loans_docs_ids SET next_id = (SELECT MAX(id) + 1 FROM loans_docs);
+    CREATE TRIGGER loans_docs_bump AFTER INSERT ON loans_docs BEGIN UPDATE loans_docs_ids SET next_id = MAX(next_id, NEW.id + 1); END;
+summary: '2 tickets at once: A: Run CREATE INDEX CONCURRENTLY outside a transaction block, and drop the invalid
+  index a failed concurrent build left behind. B: Reset the counter and make it follow the data from now on'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
-- Basic MySQL SQL literacy
 - Basic PostgreSQL SQL literacy
+- Basic SQL
 tags:
 - postgresql
 - fix
 - hands-on
 - indexes
-- mysql
 - index
-- covering-index
-- performance
-- partial-index
-- queues
+- concurrently
+- invalid-index
+- migration
 linked_tutorial: postgresql-dba-zero-hero
 what_you_will_learn:
-- Read 'USING COVERING INDEX' in a plan and know what it saves
-- 'Order index columns: equality, range, then returned columns'
-- Replace a redundant index instead of piling another one on
-- Spot an index that cannot narrow a skewed column
-- Create a partial index whose predicate matches the hot query
-- Verify with the plan and with the results
+- Know why CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+- Find and remove an INVALID index left by a failed concurrent build
+- Choose the concurrent forms to avoid blocking writes on a busy table
+- reset sequences after a restore
 limitations:
-- MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the
-  primary key.
-- PostgreSQL's planner and partial-index matching rules are stricter in details (the predicate must be provably
-  implied); the technique is the same.
+- 'This is a PostgreSQL dialect layer on SQLite, not a PostgreSQL server: the planner, MVCC, WAL and replication
+  are modelled, not real.'
+- Intervals are shown as seconds (now() - xact_start gives a number of seconds) and EXPLAIN shows a plan derived
+  from SQLite's planner without costs.
+- Syntax that belongs to MySQL or SQLite alone (backticks, AUTO_INCREMENT, IFNULL, PRAGMA) is rejected with PostgreSQL's
+  syntax error.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
-    os: FixitLab SQL editor on SQLite
+    os: 'FixitLab SQL console: PostgreSQL 16 dialect layer on SQLite'
     hostname: lab-primary
     ip: 127.0.0.1
     specs: local offline lab environment
@@ -140,7 +132,8 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: A 400-byte row is read from disk to return two columns
+  title: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index
+    behind
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -149,78 +142,76 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: The job worker polls 40,000 rows to find 400
-  description: Finish solution.sql and pass all tests in the SQL editor.
-  background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
-    plans.
+  title: After the restore, new loans collide with old numbers
+  description: Reset the counter and make it follow the data from now on
+  background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
-    error_message: Hidden tests still failing - re-read the instructions and check each requirement.
+    error_message: Reset the counter and make it follow the data from now on
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Edit solution.sql so that every
-    visible and hidden check passes.'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Reset the counter and make it
+    follow the data from now on'
   files_changed:
   - solution.sql
   commands_run: []
-  reference_docs: mysql-dba-zero-hero
+  reference_docs: postgresql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (A 400-byte row is read from disk to return two columns): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-  DROP INDEX idx_pv_user;
-
-  Reference solution (solution.sql):
-  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
-  DROP INDEX idx_pv_user;
-
-  Ticket B (The job worker polls 40,000 rows to find 400): One correct solution (others pass too: the grader tests behaviour):
-
-  DROP INDEX idx_jobs_status;
-  CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
 
   Reference solution (solution.sql):
-  DROP INDEX idx_jobs_status;
-  CREATE INDEX idx_jobs_ready ON jobs(run_at, id) WHERE status = 'queued';
+  DROP INDEX CONCURRENTLY idx_orders_customer_tmp;
+  CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+
+  Ticket B (After the restore, new loans collide with old numbers): A restore brings rows but not necessarily the sequence that produced them.
 graded_family: practice_composite
 coding_spec:
   language: sql
   entrypoint: solution.sql
   kind: fix
+  dialect: postgresql
   files:
   - path: ticket_a_schema.sql
     content: |
-      CREATE TABLE page_views (
-        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, url TEXT NOT NULL, viewed_at TEXT NOT NULL,
-        duration_ms INTEGER NOT NULL, user_agent TEXT NOT NULL, referrer TEXT NOT NULL);
-      INSERT INTO page_views WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
-      SELECT n, 1 + (n * 7919 + n / 5) % 400, '/p/' || (n % 90), datetime('2026-04-01', '+' || n || ' minutes'),
-             50 + (n * 13) % 4000, printf('Mozilla/5.0 %060d', n), printf('https://ref.example/%040d', n) FROM seq;
-      CREATE INDEX idx_pv_user ON page_views(user_id);
+      CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL, status TEXT NOT NULL, total_cents INTEGER NOT NULL);
+      INSERT INTO orders WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 5000) SELECT n, 1 + (n * 7919) % 500, CASE WHEN n % 3 = 0 THEN 'open' ELSE 'paid' END, 500 + (n * 31) % 9000 FROM seq;
+      CREATE INDEX idx_orders_customer_tmp ON orders (customer_id);
+      INSERT INTO __lab.invalid_idx VALUES ('idx_orders_customer_tmp');
+      LAB LOG 'ERROR:  deadlock detected while building index "idx_orders_customer_tmp" concurrently; the index was left INVALID';
     readonly: true
-  - path: ticket_b_schema.sql
+  - path: ticket_b_schema_restore_sequence_8.sql
     content: |
-      CREATE TABLE jobs (id INTEGER PRIMARY KEY, queue TEXT NOT NULL, status TEXT NOT NULL, run_at TEXT NOT NULL, payload TEXT NOT NULL);
-      INSERT INTO jobs WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 40000)
-      SELECT n, 'default',
-             CASE WHEN n % 100 = 0 THEN 'queued' WHEN n % 100 = 1 THEN 'running' ELSE 'done' END,
-             datetime('2026-06-01', '-' || (n % 5000) || ' minutes'),
-             printf('%060d', n) FROM seq;
-      CREATE INDEX idx_jobs_status ON jobs(status);
+      CREATE TABLE loans_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);
+      INSERT INTO loans_docs (id, label) VALUES
+        (734, 'loan-734'),
+        (826, 'loan-826'),
+        (884, 'loan-884'),
+        (897, 'loan-897'),
+        (908, 'loan-908'),
+        (914, 'loan-914'),
+        (921, 'loan-921'),
+        (930, 'loan-930');
+      CREATE TABLE loans_docs_ids (next_id INTEGER NOT NULL);
+      INSERT INTO loans_docs_ids VALUES (884);
     readonly: true
   - path: solution.sql
     content: |
-      -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
-      -- page_views exists (see schema.sql).
-      -- EXPLAIN QUERY PLAN SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
+      -- ===== Ticket A: The migration that adds an index on the busy table fails, and last night's attempt left an INVALID index behind =====
+      BEGIN;
+      CREATE INDEX CONCURRENTLY idx_orders_customer ON orders (customer_id);
+      COMMIT;
 
 
-      -- ===== Ticket B: The job worker polls 40,000 rows to find 400 =====
-      -- jobs exists (see schema.sql). Run EXPLAIN QUERY PLAN on the poll query, then fix it.
+      -- ===== Ticket B: After the restore, new loans collide with old numbers =====
+      -- After the restore, new loans collide with old numbers
+      -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: the query is a covering index lookup'
+  - name: 'A: the index exists'
     code: |
       def raises(sql, params=()):
           try:
@@ -230,9 +221,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'COVERING INDEX' in p, p
-  - name: 'A: no sort is needed'
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer'")[0][0] == 1
+  - name: 'A: no invalid index is left'
     code: |
       def raises(sql, params=()):
           try:
@@ -242,9 +232,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'TEMP B-TREE' not in p, p
-  - name: 'B: the poll does not sort'
+      assert rows('SELECT COUNT(*) FROM pg_index WHERE NOT indisvalid')[0][0] == 0
+  - name: 'B: the counter is past the data'
     code: |
       def raises(sql, params=()):
           try:
@@ -254,20 +243,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert 'TEMP B-TREE' not in plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20"), plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-  - name: 'B: a partial index exists on jobs'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert any(r[4] == 1 for r in rows('PRAGMA index_list(jobs)')), rows('PRAGMA index_list(jobs)')
+      _FIXTURE = "CREATE TABLE loans_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO loans_docs (id, label) VALUES\n  (734, 'loan-734'),\n  (826, 'loan-826'),\n  (884, 'loan-884'),\n  (897, 'loan-897'),\n  (908, 'loan-908'),\n  (914, 'loan-914'),\n  (921, 'loan-921'),\n  (930, 'loan-930');\nCREATE TABLE loans_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO loans_docs_ids VALUES (884);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      assert scalar('SELECT next_id FROM loans_docs_ids') == 931
   hidden_tests:
-  - name: 'A: it searches on user and time'
+  - name: 'A: the index covers customer_id'
     code: |
       def raises(sql, params=()):
           try:
@@ -277,9 +260,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert 'user_id=?' in p and 'viewed_at>?' in p, p
-  - name: 'A: same rows as a table scan'
+      assert [r[1] for r in rows("SELECT 0, name FROM pragma_index_info('idx_orders_customer')")] == ['customer_id']
+  - name: 'A: the leftover was dropped'
     code: |
       def raises(sql, params=()):
           try:
@@ -289,10 +271,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      want = rows("SELECT viewed_at, duration_ms FROM page_views NOT INDEXED WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
-      assert got == want and len(got) > 3, (len(got), len(want))
-  - name: 'A: another user is also covered'
+      assert rows("SELECT COUNT(*) FROM pg_indexes WHERE indexname = 'idx_orders_customer_tmp'")[0][0] == 0
+  - name: 'A: it was built concurrently'
     code: |
       def raises(sql, params=()):
           try:
@@ -302,9 +282,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 300 AND viewed_at >= '2026-04-12' ORDER BY viewed_at")
-      assert 'COVERING INDEX' in p and 'TEMP B-TREE' not in p, p
-  - name: 'A: at most two indexes'
+      assert any('CREATE INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-4:]
+  - name: 'A: no transaction was left open'
     code: |
       def raises(sql, params=()):
           try:
@@ -314,8 +293,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert len(indexes('page_views')) <= 2, indexes('page_views')
-  - name: 'A: data untouched'
+      assert engine.xact is False and not db.in_transaction
+  - name: 'A: the data is untouched'
     code: |
       def raises(sql, params=()):
           try:
@@ -325,8 +304,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM page_views') == 30000
-  - name: 'A: a query needing another column is not covered (and still works)'
+      assert rows('SELECT COUNT(*) FROM orders')[0][0] == 5000
+  - name: 'A: the leftover was dropped without a table lock'
     code: |
       def raises(sql, params=()):
           try:
@@ -336,9 +315,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')
-      assert len(r) == 3
-  - name: 'B: the poll is answered from the partial index'
+      assert any('DROP INDEX CONCURRENTLY' in h.upper() for h in engine.history), engine.history[-6:]
+  - name: 'B: an imported higher id moves the counter'
     code: |
       def raises(sql, params=()):
           try:
@@ -348,9 +326,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      p = plan("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      assert 'USING' in p and 'INDEX' in p and 'idx_jobs_status' not in p, p
-  - name: 'B: the poll returns the same rows as a table scan'
+      _FIXTURE = "CREATE TABLE loans_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO loans_docs (id, label) VALUES\n  (734, 'loan-734'),\n  (826, 'loan-826'),\n  (884, 'loan-884'),\n  (897, 'loan-897'),\n  (908, 'loan-908'),\n  (914, 'loan-914'),\n  (921, 'loan-921'),\n  (930, 'loan-930');\nCREATE TABLE loans_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO loans_docs_ids VALUES (884);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO loans_docs VALUES (980, 'x')")
+      assert scalar('SELECT next_id FROM loans_docs_ids') == 981
+  - name: 'B: a lower id does not move it back'
     code: |
       def raises(sql, params=()):
           try:
@@ -360,60 +343,24 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      got = rows("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      want = rows("SELECT id FROM jobs NOT INDEXED WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")
-      assert len(got) == 20 and got == want
-  - name: 'B: a job that becomes queued is picked up'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO jobs(queue, status, run_at, payload) VALUES ('default','queued','2000-01-01 00:00:00','x')")
-      assert rows("SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20")[0][0] == scalar('SELECT MAX(id) FROM jobs')
-  - name: 'B: other statuses still work'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar("SELECT COUNT(*) FROM jobs WHERE status = 'running'") == 400
-      assert scalar("SELECT COUNT(*) FROM jobs WHERE status = 'done'") == 39200
-  - name: 'B: the table is intact'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert scalar('SELECT COUNT(*) FROM jobs') == 40000
+      _FIXTURE = "CREATE TABLE loans_docs (id INTEGER PRIMARY KEY, label TEXT NOT NULL);\nINSERT INTO loans_docs (id, label) VALUES\n  (734, 'loan-734'),\n  (826, 'loan-826'),\n  (884, 'loan-884'),\n  (897, 'loan-897'),\n  (908, 'loan-908'),\n  (914, 'loan-914'),\n  (921, 'loan-921'),\n  (930, 'loan-930');\nCREATE TABLE loans_docs_ids (next_id INTEGER NOT NULL);\nINSERT INTO loans_docs_ids VALUES (884);\n"
+      def orig():
+          c = sqlite3.connect(':memory:')
+          c.executescript(_FIXTURE)
+          return c
+      db.execute("INSERT INTO loans_docs VALUES (1, 'low')")
+      assert scalar('SELECT next_id FROM loans_docs_ids') == 931
   timeout: 30
-  instructions: |
-    Ticket A: The tile runs exactly:
+  instructions: |-
+    Ticket A: The starter solution.sql is the failing migration. SELECT indexname, indisvalid FROM pg_index; lists the invalid leftover.
 
-      SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
-
-    Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
-
-    schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
-
-    Ticket B: The worker polls with exactly this query:
-
-      SELECT id FROM jobs WHERE status = 'queued' AND run_at <= '2026-06-01 00:00:00' ORDER BY run_at, id LIMIT 20;
-
-    idx_jobs_status exists but status has three values and 99% of rows are 'done'. Create an index in solution.sql so that the poll is answered in index order with no temporary sort, and the index only contains the rows the worker cares about (a PARTIAL index: PRAGMA index_list shows partial = 1). Results and data must be unchanged. Queries for other statuses must keep working.
-
-    The planner may keep preferring the old index on status; it is allowed to drop it (it helps no query here) and you may refresh statistics with ANALYZE.
+    After your script:
+      - the index idx_orders_customer exists on orders(customer_id) and was built with CREATE INDEX CONCURRENTLY (no table lock: the stand-in records your statements);
+      - no invalid index remains (drop the leftover, with DROP INDEX CONCURRENTLY);
+      - the script left no open transaction, and the 5,000 orders are untouched.
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
+
+    This lab runs on the PostgreSQL dialect layer (a stand-in on SQLite, see LIMITATIONS): admin statements such as SHOW, SET GLOBAL, KILL, GRANT and the server's shell escape work against a modelled server. Use the SQL Console tab to explore interactively.
+
+    Ticket B: Set loans_docs_ids.next_id to one more than the highest id in loans_docs, and add a trigger so that inserting a row with an explicit id at or above next_id moves next_id past it. next_id must never go down.

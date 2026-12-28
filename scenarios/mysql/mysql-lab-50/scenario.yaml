@@ -1,5 +1,5 @@
-title: Which slow statements need an index, and which are just waiting for a lock? / The order table bloats between
-  autovacuum runs
+title: A 400-byte row is read from disk to return two columns / Which order statement is really costing the server
+  time?
 slug: mysql-lab-50
 technology: mysql
 category: Fix
@@ -7,7 +7,7 @@ difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: database
-time_limit: 2400
+time_limit: 2100
 max_score: 100
 is_free: false
 infrastructure_type: docker
@@ -15,100 +15,79 @@ jira_priority: Medium
 description: |-
   CONTEXT: The on-call queue holds 2 tickets for you. All tickets live in one workspace: the entry file holds a clearly marked block for each, and the read-only files of each ticket are applied before it.
 
-  TICKET A (Which slow statements need an index, and which are just waiting for a lock?): Which slow statements need an index, and which are just waiting for a lock?. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The slow log has thousands of lines. The team added an index for the statement at the top of a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning.
+  TICKET A (A 400-byte row is read from disk to return two columns): A 400-byte row is read from disk to return two columns. A team runs this MySQL workload and has raised a ticket; the on-call engineer (you) fixes it in the SQL editor. The 'my recent visits' tile is slow and the buffer pool is churning. EXPLAIN shows the query finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two small columns.
 
-  TICKET B (The order table bloats between autovacuum runs): The table has 20,000,000 live rows. autovacuum is off, and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each run crawl.
+  TICKET B (Which order statement is really costing the server time?): orders_digest holds per-statement totals. The team keeps tuning the slowest single call, which runs twice a day, while the server stays busy.
 
-  ENVIRONMENT: FixitLab SQL editor. A modelled snapshot: the tables imitate the shape of MySQL's mysql.* grant tables, SHOW REPLICA STATUS, SHOW PROCESSLIST or the slow query log (values are fixed facts written for this lab), and your SQL runs for real on SQLite against them. It is not a MySQL server.
+  ENVIRONMENT: FixitLab SQL editor. SQLite is used as a documented stand-in for MySQL: standard SQL, constraints, triggers, views and query plans run on a real engine, but this is not a MySQL server and MySQL-only syntax (ENGINE=InnoDB, ON DUPLICATE KEY, backticks) is not accepted.
 
-  OBJECTIVE: A: Digest a slow query log into the statements that scan far more rows than they return, separating them from lock-bound ones.
-  Task: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+  OBJECTIVE: A: Build a covering index so the dashboard query is answered from the index alone, without touching the wide table rows.
+  Task: The tile runs exactly:
 
-  Create in solution.sql:
-    index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
-        digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
-    lock_bound(digest, lock_share)
-        digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+    SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
 
-  Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+  Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
 
-  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Edit order_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
+  schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it. B: Create view v_top_orders_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.
 
   RULES: Fixing one ticket must not undo another; the check verifies them all together.
 
-  LIMITATIONS: slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest to normalise statements. The server is a model: the tests read your configuration file.
+  LIMITATIONS: MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the primary key. The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration file) in a real SQLite engine.
 objectives:
 - Complete solution.sql so the visible tests pass
 - 'Pass Check Solution: hidden tests run your SQL against data you have not seen'
-- 'Learn to: rank slow statements by selectivity (rows examined per row sent)'
-- Turn autovacuum on and make it trigger early enough to control bloat
+- 'Learn to: read ''USING COVERING INDEX'' in a plan and know what it saves'
+- Build a view that ranks order statements by total time with their share of all time
 - 'Pass Check Solution: hidden tests cover rows and cases you have not seen'
-initial_state: 'A: The slow log has thousands of lines. The team added an index for the statement at the top of
-  a raw sort by time, and nothing improved: it was waiting on a row lock, not scanning. solution.sql contains the
-  starting point; the tests fail until you finish it. B: The table has 20,000,000 live rows. autovacuum is off,
-  and even when it was on, the 0.2 scale factor waited for millions of dead rows and the low cost limit made each
-  run crawl.'
+initial_state: 'A: The ''my recent visits'' tile is slow and the buffer pool is churning. EXPLAIN shows the query
+  finds rows through idx_pv_user and then fetches every full row (with user_agent and referrer) just to return two
+  small columns. solution.sql contains the starting point; the tests fail until you finish it. B: orders_digest
+  holds per-statement totals. The team keeps tuning the slowest single call, which runs twice a day, while the server
+  stays busy.'
 hints:
 - order: 1
   cost: 0
-  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: Total
-    time alone mixes two diseases. In slow_log compare the stock UPDATE (lock_ms close to query_ms) with the orders
-    SELECT (480,000 rows examined to send about 10). Ticket B: Autovacuum starts when dead rows > threshold + scale_factor
-    x live rows.'
+  content: '2 separate tickets are open; read every symptom before changing anything. Where to look. Ticket A: EXPLAIN
+    the tile query: idx_pv_user narrows by user_id, then each match is fetched from page_views with its long user_agent
+    and referrer. Which columns does the query really need? Ticket B: Sort orders_digest by total_ms, then by total_ms
+    / calls. They name different statements.'
 - order: 2
   cost: 10
-  content: 'What has to be true when you are done. Ticket A: Digest a slow query log into the statements that scan
-    far more rows than they return, separating them from lock-bound ones. (Complete solution.sql so the visible
-    tests pass; Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: rank slow
-    statements by selectivity (rows examined per row sent)). Ticket B: Turn autovacuum on and make it trigger early
-    enough to control bloat (Turn autovacuum on and make it trigger early enough to control bloat; Pass Check Solution:
-    hidden tests cover rows and cases you have not seen).'
+  content: 'What has to be true when you are done. Ticket A: Build a covering index so the dashboard query is answered
+    from the index alone, without touching the wide table rows. (Complete solution.sql so the visible tests pass;
+    Pass Check Solution: hidden tests run your SQL against data you have not seen; Learn to: read ''USING COVERING
+    INDEX'' in a plan and know what it saves). Ticket B: Build a view that ranks order statements by total time
+    with their share of all time (Build a view that ranks order statements by total time with their share of all
+    time; Pass Check Solution: hidden tests cover rows and cases you have not seen).'
 - order: 3
   cost: 25
-  content: 'Approach. Ticket A: DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero,
-    silently dropping the digest. Use MAX(SUM(rows_sent), 1). Ticket B: Autovacuum starts when dead rows > threshold
-    + scale_factor x live rows.'
+  content: 'Approach. Ticket A: The query filters on user_id (equality) and viewed_at (range and ORDER BY) and returns
+    viewed_at and duration_ms. Column order decides whether the range and the sort can use the index. Ticket B:
+    Sort orders_digest by total_ms, then by total_ms / calls. They name different statements.'
 - order: 4
   cost: 40
-  content: 'Approach, the other side. Ticket B: Solve for the scale factor: 2,000,000 / 20,000,000 is the most it
-    may be. Ticket A: DELETE rows report rows_sent = 0, and SQLite returns NULL for division by zero, silently dropping
-    the digest. Use MAX(SUM(rows_sent), 1).'
+  content: 'Approach, the other side. Ticket B: Rank on the total; the share is total_ms divided by a scalar subquery
+    with SUM(total_ms). Multiply by 100.0 to avoid integer division. Ticket A: The query filters on user_id (equality)
+    and viewed_at (range and ORDER BY) and returns viewed_at and duration_ms. Column order decides whether the range
+    and the sort can use the index.'
 - order: 5
   cost: 60
   content: |
-    Near-solution. Ticket A: In solution.sql: index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent) GROUP BY digest HAVING COUNT(*) >= 3 AND ratio >= 100 AND share < 0.5; lock_bound(digest, lock_share) HAVING COUNT(*) >= 3 AND share >= 0.5. Ticket B: In order_autovacuum.conf: autovacuum = on, autovacuum_vacuum_scale_factor = 0.01, autovacuum_vacuum_threshold = 1000, autovacuum_vacuum_cost_limit = 2000.
-
-    Reference solution (order_autovacuum.conf):
-    autovacuum = on
-    autovacuum_vacuum_scale_factor = 0.01
-    autovacuum_vacuum_threshold = 1000
-    autovacuum_vacuum_cost_limit = 2000
-
+    Near-solution. Ticket A: In solution.sql: CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms); DROP INDEX idx_pv_user; Ticket B: CREATE VIEW v_top_orders_digest AS SELECT name, total_ms, ROUND(1.0*total_ms/calls,1) AS avg_ms, ROUND(100.0*total_ms/(SELECT SUM(total_ms) FROM orders_digest),1) AS pct FROM orders_digest ORDER BY total_ms DESC LIMIT 3;
 
     Reference solution (solution.sql):
-    -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
-    CREATE VIEW index_candidates AS
-    SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
-           SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
-    FROM slow_log
-    GROUP BY digest
-    HAVING COUNT(*) >= 3
-       AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
-       AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
-
-    CREATE VIEW lock_bound AS
-    SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
-    FROM slow_log
-    GROUP BY digest
-    HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+    -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
+    CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+    DROP INDEX idx_pv_user;
 
 
-    -- ===== Ticket B: The order table bloats between autovacuum runs =====
-    -- The order table bloats between autovacuum runs
-    -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
-summary: '2 tickets at once: A: Digest a slow query log into the statements that scan far more rows than they return,
-  separating them from lock-bound ones. B: Turn autovacuum on and make it trigger early enough to control bloat'
-estimated_minutes: 40
+    -- ===== Ticket B: Which order statement is really costing the server time? =====
+    CREATE VIEW v_top_orders_digest AS SELECT name, total_ms, ROUND(1.0 * total_ms / calls, 1) AS avg_ms,
+      ROUND(100.0 * total_ms / (SELECT SUM(total_ms) FROM orders_digest), 1) AS pct FROM orders_digest ORDER BY total_ms DESC LIMIT 3;
+summary: '2 tickets at once: A: Build a covering index so the dashboard query is answered from the index alone,
+  without touching the wide table rows. B: Build a view that ranks order statements by total time with their share
+  of all time'
+estimated_minutes: 35
 xp_reward: 100
 prerequisites:
 - Basic MySQL SQL literacy
@@ -117,20 +96,20 @@ tags:
 - mysql
 - fix
 - hands-on
-- slow-log
-- digest
-- indexing
-- locks
+- index
+- covering-index
+- performance
 linked_tutorial: mysql-dba-zero-hero
 what_you_will_learn:
-- Rank slow statements by selectivity (rows examined per row sent)
-- Separate scan-bound from lock-bound statements
-- Guard aggregates against division by zero
-- tune the autovacuum trigger for large tables
+- Read 'USING COVERING INDEX' in a plan and know what it saves
+- 'Order index columns: equality, range, then returned columns'
+- Replace a redundant index instead of piling another one on
+- rank slow statements by total time, not by one call
 limitations:
-- slow_log is a written sample; real logs need pt-query-digest or performance_schema.events_statements_summary_by_digest
-  to normalise statements.
-- 'The server is a model: the tests read your configuration file.'
+- MySQL InnoDB shows 'Using index' in EXPLAIN for the same idea; secondary indexes there implicitly include the
+  primary key.
+- 'The server in this ticket is modelled: its state is held in ordinary tables (and, where shown, a configuration
+  file) in a real SQLite engine.'
 environment:
   nodes:
   - role: primary
@@ -145,7 +124,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Which slow statements need an index, and which are just waiting for a lock?
+  title: A 400-byte row is read from disk to return two columns
   description: Finish solution.sql and pass all tests in the SQL editor.
   background: Graded by running your SQL on a real SQLite engine and testing the resulting data, schema and query
     plans.
@@ -154,57 +133,32 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing - re-read the instructions and check each requirement.
 - id: task_2
-  title: The order table bloats between autovacuum runs
-  description: Turn autovacuum on and make it trigger early enough to control bloat
+  title: Which order statement is really costing the server time?
+  description: Build a view that ranks order statements by total time with their share of all time
   background: Graded by running your work and testing the resulting behaviour.
   validation:
     type: script
     script: hidden_tests
-    error_message: Turn autovacuum on and make it trigger early enough to control bloat
+    error_message: Build a view that ranks order statements by total time with their share of all time
 solution:
-  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Turn autovacuum on and make it
-    trigger early enough to control bloat'
+  summary: 'A: Edit solution.sql so that every visible and hidden check passes. B: Build a view that ranks order
+    statements by total time with their share of all time'
   files_changed:
   - solution.sql
-  - order_autovacuum.conf
   commands_run: []
   reference_docs: mysql-dba-zero-hero
 coding_mode: true
 solution_explanation: |-
-  Ticket A (Which slow statements need an index, and which are just waiting for a lock?): One correct solution (others pass too: the grader tests behaviour):
+  Ticket A (A 400-byte row is read from disk to return two columns): One correct solution (others pass too: the grader tests behaviour):
 
-  CREATE VIEW index_candidates AS
-  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
-         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
-  FROM slow_log
-  GROUP BY digest
-  HAVING COUNT(*) >= 3
-     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
-     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
-
-  CREATE VIEW lock_bound AS
-  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
-  FROM slow_log
-  GROUP BY digest
-  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
+  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+  DROP INDEX idx_pv_user;
 
   Reference solution (solution.sql):
-  CREATE VIEW index_candidates AS
-  SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, SUM(query_ms) * 1.0 / COUNT(*) AS avg_ms,
-         SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) AS examined_per_sent
-  FROM slow_log
-  GROUP BY digest
-  HAVING COUNT(*) >= 3
-     AND SUM(rows_examined) * 1.0 / MAX(SUM(rows_sent), 1) >= 100
-     AND SUM(lock_ms) * 1.0 / SUM(query_ms) < 0.5;
+  CREATE INDEX idx_pv_user_time ON page_views(user_id, viewed_at, duration_ms);
+  DROP INDEX idx_pv_user;
 
-  CREATE VIEW lock_bound AS
-  SELECT digest, SUM(lock_ms) * 1.0 / SUM(query_ms) AS lock_share
-  FROM slow_log
-  GROUP BY digest
-  HAVING COUNT(*) >= 3 AND SUM(lock_ms) * 1.0 / SUM(query_ms) >= 0.5;
-
-  Ticket B (The order table bloats between autovacuum runs): A percentage trigger grows with the table, so big tables need a much smaller factor.
+  Ticket B (Which order statement is really costing the server time?): Total time is what the server spends; a slow statement that runs twice matters less than a quick one that runs 90,000 times.
 graded_family: practice_composite
 coding_spec:
   language: sql
@@ -213,55 +167,40 @@ coding_spec:
   files:
   - path: ticket_a_schema.sql
     content: |
-      -- MODELLED slow query log rows (one row per logged execution), already normalised into digests.
-      CREATE TABLE slow_log (id INTEGER PRIMARY KEY, digest TEXT NOT NULL, user TEXT NOT NULL, query_ms INTEGER NOT NULL, lock_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL, rows_examined INTEGER NOT NULL);
-      INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES
-       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1800, 0, 12, 480000),
-       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2100, 0, 8, 480000),
-       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 1900, 0, 15, 480000),
-       ('SELECT * FROM orders WHERE customer_id = ?', 'app', 2000, 0, 9, 480000),
-       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 3000, 2900, 0, 1),
-       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2500, 2400, 0, 1),
-       ('UPDATE stock SET qty = qty - ? WHERE sku = ?', 'app', 2800, 2700, 0, 1),
-       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5000, 0, 1, 2000000),
-       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 5200, 0, 1, 2000000),
-       ('SELECT COUNT(*) FROM events WHERE kind = ?', 'report', 4900, 0, 1, 2000000),
-       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 900, 0, 0, 60000),
-       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 950, 0, 0, 60000),
-       ('DELETE FROM sessions WHERE expires_at < ?', 'cron', 880, 0, 0, 60000),
-       ('SELECT id FROM users WHERE email = ?', 'app', 700, 0, 1, 30),
-       ('SELECT id FROM users WHERE email = ?', 'app', 650, 0, 1, 30),
-       ('SELECT * FROM report_big', 'report', 90000, 0, 500000, 500000),
-       ('SELECT * FROM report_big', 'report', 88000, 0, 500000, 500000),
-       ('SELECT * FROM report_big', 'report', 91000, 0, 500000, 500000);
+      CREATE TABLE page_views (
+        id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, url TEXT NOT NULL, viewed_at TEXT NOT NULL,
+        duration_ms INTEGER NOT NULL, user_agent TEXT NOT NULL, referrer TEXT NOT NULL);
+      INSERT INTO page_views WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 30000)
+      SELECT n, 1 + (n * 7919 + n / 5) % 400, '/p/' || (n % 90), datetime('2026-04-01', '+' || n || ' minutes'),
+             50 + (n * 13) % 4000, printf('Mozilla/5.0 %060d', n), printf('https://ref.example/%040d', n) FROM seq;
+      CREATE INDEX idx_pv_user ON page_views(user_id);
     readonly: true
-  - path: ticket_b_schema_vac_autovacuum_5.sql
+  - path: ticket_b_schema_plan_slow_digest_5.sql
     content: |
-      CREATE TABLE orders_stats (live_rows INTEGER);
-      INSERT INTO orders_stats VALUES (20000000);
+      CREATE TABLE orders_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);
+      INSERT INTO orders_digest (id, name, calls, total_ms, rows_sent) VALUES
+        (1, 'order_export', 220, 1980, 220),
+        (2, 'order_cleanup', 2, 18000, 2),
+        (3, 'order_search', 330, 7260, 660),
+        (4, 'order_report', 260, 6760, 520),
+        (5, 'order_lookup', 80, 960, 160),
+        (6, 'order_login', 110, 2750, 330),
+        (7, 'order_sync', 90000, 3600000, 90000),
+        (8, 'order_ping', 100, 2700, 100);
     readonly: true
-  - path: order_autovacuum.conf
-    content: |
-      autovacuum = off
-      autovacuum_vacuum_scale_factor = 0.2
-      autovacuum_vacuum_threshold = 50
-      autovacuum_vacuum_cost_limit = 200
-    readonly: false
   - path: solution.sql
     content: |
-      -- ===== Ticket A: Which slow statements need an index, and which are just waiting for a lock? =====
-      -- Broken: every digest, ordered by nothing, and a division that blows up on zero rows sent.
-      CREATE VIEW index_candidates AS SELECT digest, COUNT(*) AS calls, SUM(query_ms) AS total_ms, AVG(query_ms) AS avg_ms,
-        SUM(rows_examined) * 1.0 / SUM(rows_sent) AS examined_per_sent FROM slow_log GROUP BY digest;
-      CREATE VIEW lock_bound AS SELECT digest, 0.0 AS lock_share FROM slow_log GROUP BY digest HAVING 0;
+      -- ===== Ticket A: A 400-byte row is read from disk to return two columns =====
+      -- page_views exists (see schema.sql).
+      -- EXPLAIN QUERY PLAN SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
 
 
-      -- ===== Ticket B: The order table bloats between autovacuum runs =====
-      -- The order table bloats between autovacuum runs
+      -- ===== Ticket B: Which order statement is really costing the server time? =====
+      -- Which order statement is really costing the server time?
       -- Write the SQL that fixes this ticket below. Use Run to inspect the data first.
     readonly: false
   visible_tests:
-  - name: 'A: statements that scan much more than they return'
+  - name: 'A: the query is a covering index lookup'
     code: |
       def raises(sql, params=()):
           try:
@@ -271,9 +210,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = sorted(x[0] for x in rows('SELECT digest FROM index_candidates'))
-      assert r == ['DELETE FROM sessions WHERE expires_at < ?', 'SELECT * FROM orders WHERE customer_id = ?', 'SELECT COUNT(*) FROM events WHERE kind = ?'], r
-  - name: 'A: the lock-bound statement is separated'
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p, p
+  - name: 'A: no sort is needed'
     code: |
       def raises(sql, params=()):
           try:
@@ -283,8 +222,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      assert [x[0] for x in rows('SELECT digest FROM lock_bound')] == ['UPDATE stock SET qty = qty - ? WHERE sku = ?']
-  - name: 'B: autovacuum is enabled'
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'TEMP B-TREE' not in p, p
+  - name: 'B: the top statement is the one with the most total time'
     code: |
       def raises(sql, params=()):
           try:
@@ -294,27 +234,14 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      _FIXTURE = "CREATE TABLE orders_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO orders_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'order_export', 220, 1980, 220),\n  (2, 'order_cleanup', 2, 18000, 2),\n  (3, 'order_search', 330, 7260, 660),\n  (4, 'order_report', 260, 6760, 520),\n  (5, 'order_lookup', 80, 960, 160),\n  (6, 'order_login', 110, 2750, 330),\n  (7, 'order_sync', 90000, 3600000, 90000),\n  (8, 'order_ping', 100, 2700, 100);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['order_autovacuum.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert cfg('autovacuum') == 'on'
+      assert rows('SELECT name FROM v_top_orders_digest LIMIT 1') == [('order_sync',)]
   hidden_tests:
-  - name: 'A: zero rows sent is judged, not skipped'
+  - name: 'A: it searches on user and time'
     code: |
       def raises(sql, params=()):
           try:
@@ -324,9 +251,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = dict(rows('SELECT digest, examined_per_sent FROM index_candidates'))
-      assert r['DELETE FROM sessions WHERE expires_at < ?'] == 180000.0, r
-  - name: 'A: statements that return what they read are not candidates'
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert 'user_id=?' in p and 'viewed_at>?' in p, p
+  - name: 'A: same rows as a table scan'
     code: |
       def raises(sql, params=()):
           try:
@@ -336,9 +263,10 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = [x[0] for x in rows('SELECT digest FROM index_candidates')]
-      assert 'SELECT * FROM report_big' not in r and 'SELECT id FROM users WHERE email = ?' not in r, r
-  - name: 'A: calls, total and average are right'
+      got = rows("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      want = rows("SELECT viewed_at, duration_ms FROM page_views NOT INDEXED WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at")
+      assert got == want and len(got) > 3, (len(got), len(want))
+  - name: 'A: another user is also covered'
     code: |
       def raises(sql, params=()):
           try:
@@ -348,9 +276,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      r = rows("SELECT calls, total_ms, avg_ms FROM index_candidates WHERE digest = 'SELECT * FROM orders WHERE customer_id = ?'")
-      assert r == [(4, 7800, 1950.0)], r
-  - name: 'A: a digest with fewer than 3 calls is ignored'
+      p = plan("SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 300 AND viewed_at >= '2026-04-12' ORDER BY viewed_at")
+      assert 'COVERING INDEX' in p and 'TEMP B-TREE' not in p, p
+  - name: 'A: at most two indexes'
     code: |
       def raises(sql, params=()):
           try:
@@ -360,9 +288,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
-      assert 'SELECT rare' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
-  - name: 'A: a third call makes it a candidate'
+      assert len(indexes('page_views')) <= 2, indexes('page_views')
+  - name: 'A: data untouched'
     code: |
       def raises(sql, params=()):
           try:
@@ -372,9 +299,8 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999), ('SELECT rare', 'app', 9999, 0, 1, 9999999)")
-      assert 'SELECT rare' in [x[0] for x in rows('SELECT digest FROM index_candidates')]
-  - name: 'A: the lists are disjoint and lock share is a fraction'
+      assert scalar('SELECT COUNT(*) FROM page_views') == 30000
+  - name: 'A: a query needing another column is not covered (and still works)'
     code: |
       def raises(sql, params=()):
           try:
@@ -384,10 +310,9 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      a = set(x[0] for x in rows('SELECT digest FROM index_candidates'))
-      b = dict(rows('SELECT digest, lock_share FROM lock_bound'))
-      assert not (a & set(b)) and all(0.5 <= v <= 1.0 for v in b.values()), (a, b)
-  - name: 'A: exactly half lock time counts as lock-bound'
+      r = rows('SELECT url FROM page_views WHERE user_id = 25 LIMIT 3')
+      assert len(r) == 3
+  - name: 'B: the three rows and their numbers'
     code: |
       def raises(sql, params=()):
           try:
@@ -397,39 +322,16 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      db.execute("INSERT INTO slow_log(digest, user, query_ms, lock_ms, rows_sent, rows_examined) VALUES ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000), ('half', 'a', 100, 50, 1, 100000)")
-      assert 'half' in [x[0] for x in rows('SELECT digest FROM lock_bound')] and 'half' not in [x[0] for x in rows('SELECT digest FROM index_candidates')]
-  - name: 'B: it triggers before the limit'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      _FIXTURE = "CREATE TABLE orders_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO orders_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'order_export', 220, 1980, 220),\n  (2, 'order_cleanup', 2, 18000, 2),\n  (3, 'order_search', 330, 7260, 660),\n  (4, 'order_report', 260, 6760, 520),\n  (5, 'order_lookup', 80, 960, 160),\n  (6, 'order_login', 110, 2750, 330),\n  (7, 'order_sync', 90000, 3600000, 90000),\n  (8, 'order_ping', 100, 2700, 100);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['order_autovacuum.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
-      assert thr <= 2000000, thr
-  - name: 'B: it does not fire on every few rows'
+      tot = scalar('SELECT SUM(total_ms) FROM orders_digest')
+      want = [(n, tm, round(tm / c, 1), round(100 * tm / tot, 1)) for n, c, tm in orig().execute('SELECT name, calls, total_ms FROM orders_digest ORDER BY total_ms DESC LIMIT 3')]
+      got = rows('SELECT name, total_ms, avg_ms, pct FROM v_top_orders_digest')
+      assert got == want, got
+  - name: 'B: the view follows new traffic'
     code: |
       def raises(sql, params=()):
           try:
@@ -439,68 +341,21 @@ coding_spec:
           return False
       def plan(sql, params=()):
           return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
+      _FIXTURE = "CREATE TABLE orders_digest (id INTEGER PRIMARY KEY, name TEXT NOT NULL, calls INTEGER NOT NULL, total_ms INTEGER NOT NULL, rows_sent INTEGER NOT NULL);\nINSERT INTO orders_digest (id, name, calls, total_ms, rows_sent) VALUES\n  (1, 'order_export', 220, 1980, 220),\n  (2, 'order_cleanup', 2, 18000, 2),\n  (3, 'order_search', 330, 7260, 660),\n  (4, 'order_report', 260, 6760, 520),\n  (5, 'order_lookup', 80, 960, 160),\n  (6, 'order_login', 110, 2750, 330),\n  (7, 'order_sync', 90000, 3600000, 90000),\n  (8, 'order_ping', 100, 2700, 100);\n"
       def orig():
           c = sqlite3.connect(':memory:')
           c.executescript(_FIXTURE)
           return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['order_autovacuum.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      thr = float(cfg('autovacuum_vacuum_threshold')) + float(cfg('autovacuum_vacuum_scale_factor')) * 20000000
-      assert thr >= 1000, thr
-  - name: 'B: each run has enough budget'
-    code: |
-      def raises(sql, params=()):
-          try:
-              db.execute(sql, params)
-          except sqlite3.IntegrityError:
-              return True
-          return False
-      def plan(sql, params=()):
-          return ' | '.join(str(r[-1]) for r in db.execute('EXPLAIN QUERY PLAN ' + sql, params))
-      _FIXTURE = 'CREATE TABLE orders_stats (live_rows INTEGER);\nINSERT INTO orders_stats VALUES (20000000);\n'
-      def orig():
-          c = sqlite3.connect(':memory:')
-          c.executescript(_FIXTURE)
-          return c
-      import re
-      def cfg(name):
-          out = {}
-          for line in FILES['order_autovacuum.conf'].splitlines():
-              line = line.split('#')[0].strip()
-              if '=' in line:
-                  k, val = line.split('=', 1)
-                  out[k.strip().replace('-', '_')] = val.strip().strip("'").strip('"')
-          return out[name.replace('-', '_')] if name else out
-      def size(s):
-          m = re.fullmatch(r'(\d+)\s*([KkMmGgTt]?)[Bb]?', s.strip())
-          assert m, 'not a size: ' + s
-          return int(m.group(1)) * 1024 ** ('KMGT'.find(m.group(2).upper()) + 1) if m.group(2) else int(m.group(1))
-      assert int(cfg('autovacuum_vacuum_cost_limit')) >= 1000
+      db.execute("INSERT INTO orders_digest VALUES (99, 'burst', 10, 99000000, 10)")
+      assert rows('SELECT name FROM v_top_orders_digest LIMIT 1') == [('burst',)]
   timeout: 30
-  dialect: postgresql
   instructions: |-
-    Ticket A: slow_log is a MODELLED slow query log: one row per logged execution with the statement digest, total query_ms, the part spent waiting for locks (lock_ms), rows_sent and rows_examined.
+    Ticket A: The tile runs exactly:
 
-    Create in solution.sql:
-      index_candidates(digest, calls, total_ms, avg_ms, examined_per_sent)
-          digests logged at least 3 times that examine at least 100 rows per row sent AND whose lock time is below 50% of their query time. examined_per_sent = SUM(rows_examined) / SUM(rows_sent), but a digest that sent nothing must still be judged (treat SUM(rows_sent) as at least 1).
-      lock_bound(digest, lock_share)
-          digests logged at least 3 times whose lock time is at least 50% of their query time; lock_share is that fraction.
+      SELECT viewed_at, duration_ms FROM page_views WHERE user_id = 25 AND viewed_at >= '2026-04-10' ORDER BY viewed_at;
 
-    Unused indexes do not help a statement that waits on a lock; that is why the two lists must be disjoint. The checks add log rows.
+    Create an index in solution.sql so the query is answered entirely from the index: EXPLAIN QUERY PLAN must say COVERING INDEX, must search on user_id and the time range, and must not sort. The rows returned must not change. Keep the number of indexes on the table at 2 or fewer (replace idx_pv_user if you like: the new one can serve the same lookups).
 
     schema.sql is read-only and applied before your script. Edit solution.sql, use Run to see what each statement returns, then Check Solution to grade it.
 
-    Ticket B: Edit order_autovacuum.conf so autovacuum is on, a vacuum starts before 2,000,000 dead rows accumulate on a 20,000,000-row table (threshold + scale_factor x live), it does not fire constantly (at least 1000 dead rows), and cost_limit is at least 1000.
+    Ticket B: Create view v_top_orders_digest(name, total_ms, avg_ms, pct) with the three statements that use the most total time, largest first. avg_ms = total_ms / calls rounded to 1 decimal; pct = share of the total time of ALL statements, rounded to 1 decimal.
