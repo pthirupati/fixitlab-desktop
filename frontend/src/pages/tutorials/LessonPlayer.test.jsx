@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LessonPlayer from './LessonPlayer'
 import { tutorialApi } from '../../api/tutorials'
 
@@ -34,6 +34,8 @@ function renderPlayer() {
 }
 
 describe('LessonPlayer', () => {
+  afterEach(cleanup)
+
   beforeEach(() => {
     vi.clearAllMocks()
     tutorialApi.lesson.mockResolvedValue(LESSON)
