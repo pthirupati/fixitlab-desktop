@@ -5,7 +5,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 // CodeMirror does not take fireEvent.change, so a textarea stands in for it.
 vi.mock('./CodeEditor', () => ({ default: ({ value, onChange }) => <textarea data-testid="editor-text" value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
-import LabWorkspaceEditor, { languageForPath } from './LabWorkspaceEditor'
+import LabWorkspaceEditor, { explorerRows, languageForPath } from './LabWorkspaceEditor'
 
 afterEach(cleanup)
 
@@ -45,6 +45,34 @@ describe('LabWorkspaceEditor', () => {
     render(<LabWorkspaceEditor testPrefix="t" paths={['Dockerfile']} load={load} save={vi.fn()} />)
     await screen.findByTestId('editor-text')
     expect(screen.queryByTestId('t-file-apply')).toBeNull()
+  })
+
+  it('shows nested paths under their folders', async () => {
+    expect(explorerRows(['b.txt', 'app/k8s/a.yaml', 'app/z.py']).map((r) => [r.name, r.depth, r.dir])).toEqual([
+      ['app', 0, true], ['k8s', 1, true], ['a.yaml', 2, false], ['z.py', 1, false], ['b.txt', 0, false],
+    ])
+    render(<LabWorkspaceEditor testPrefix="t" paths={['app/z.py']} load={load} save={vi.fn()} />)
+    expect((await screen.findByTestId('t-file-app/z.py')).textContent).toBe('z.py')
+  })
+
+  it('renames a file', async () => {
+    const rename = vi.fn(async () => ({ ok: true }))
+    render(<LabWorkspaceEditor testPrefix="t" paths={['api.yaml']} load={load} save={vi.fn()} rename={rename} />)
+    await screen.findByTestId('editor-text')
+    fireEvent.click(await screen.findByRole('button', { name: /Rename/ }))
+    fireEvent.change(screen.getByLabelText('Rename to'), { target: { value: 'k8s/api.yaml' } })
+    fireEvent.keyDown(screen.getByLabelText('Rename to'), { key: 'Enter' })
+    await waitFor(() => expect(rename).toHaveBeenCalledWith('api.yaml', 'k8s/api.yaml'))
+  })
+
+  it('deletes only on the second click', async () => {
+    const remove = vi.fn(async () => ({ ok: true }))
+    render(<LabWorkspaceEditor testPrefix="t" paths={['api.yaml']} load={load} save={vi.fn()} remove={remove} />)
+    await screen.findByTestId('editor-text')
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    expect(remove).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Click again to delete' }))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith('api.yaml'))
   })
 
   it('picks a language from the path or the shebang', () => {

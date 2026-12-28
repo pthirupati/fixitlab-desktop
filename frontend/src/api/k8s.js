@@ -1,6 +1,9 @@
 import api from './client'
 
-const base = (sessionId) => `/vmware/k8s/sessions/${sessionId}`
+/** Stands in for a lab session id to reach the learner's own cluster. */
+export const WORKSPACE_ID = 'workspace'
+
+const base = (sessionId) => (sessionId === WORKSPACE_ID ? '/vmware/k8s/workspace' : `/vmware/k8s/sessions/${sessionId}`)
 
 export const k8sApi = {
   getState(sessionId, scenarioSlug = '') {
@@ -122,6 +125,16 @@ export const k8sApi = {
   },
   readManifest(sessionId, name) {
     return k8sApi.action(sessionId, 'read_manifest', { name })
+  },
+  deleteFile(sessionId, name) {
+    return k8sApi.action(sessionId, 'delete_file', { name })
+  },
+  renameFile(sessionId, name, newName) {
+    return k8sApi.action(sessionId, 'rename_file', { name, new_name: newName })
+  },
+  /** Lab Browser: one HTTP request into the simulated cluster. Resolves to { page }. */
+  browse(sessionId, url, method = 'GET') {
+    return k8sApi.action(sessionId, 'http_request', { url, method })
   },
   rolloutUndo(sessionId, name, namespace, revision) {
     return k8sApi.action(sessionId, 'rollout_undo', { name, namespace, ...(revision ? { revision } : {}) })

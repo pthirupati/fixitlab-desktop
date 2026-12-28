@@ -6,7 +6,7 @@
  * `draftKey`, so switching to another console page does not lose it.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { FileCode, RotateCcw, Save, Upload, X } from 'lucide-react'
+import { FileCode, Folder, Pencil, RotateCcw, Save, Trash2, Upload, X } from 'lucide-react'
 import VsCodeWorkbench, { VscFileItem, VscPanelTab } from './VsCodeWorkbench'
 import CodeEditor from './CodeEditor'
 
@@ -25,9 +25,39 @@ export function languageForPath(path, text = '') {
 
 const isDirty = (buf) => !!buf && !buf.loading && buf.text !== buf.saved
 
+/** Flat paths as explorer rows: each folder once, its files under it. */
+export function explorerRows(paths) {
+  const rows = []
+  const seen = new Set()
+  const sorted = [...paths].sort((a, b) => {
+    const x = a.split('/')
+    const y = b.split('/')
+    for (let i = 0; i < Math.min(x.length, y.length); i += 1) {
+      if (x[i] === y[i]) continue
+      const xDir = i < x.length - 1
+      const yDir = i < y.length - 1
+      if (xDir !== yDir) return xDir ? -1 : 1
+      return x[i].localeCompare(y[i])
+    }
+    return x.length - y.length
+  })
+  for (const path of sorted) {
+    const parts = path.startsWith('/') ? [path] : path.split('/')
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      const dir = parts.slice(0, i + 1).join('/')
+      if (seen.has(dir)) continue
+      seen.add(dir)
+      rows.push({ dir: true, path: dir, name: parts[i], depth: i })
+    }
+    rows.push({ dir: false, path, name: parts[parts.length - 1], depth: parts.length - 1 })
+  }
+  return rows
+}
+
 export default function LabWorkspaceEditor({
   paths = [], load, save, apply, draftKey = '', testPrefix = 'lab', rootLabel = 'Files',
   busy = false, canCreate = true, terminal = null, renderToolbarExtra, height = '70vh', version,
+  canApply, remove, rename,
 }) {
   const restored = draftKey ? drafts.get(draftKey) : null
   const [buffers, setBuffers] = useState(() => restored?.buffers || {})
@@ -37,6 +67,8 @@ export default function LabWorkspaceEditor({
   const [output, setOutput] = useState('')
   const [panel, setPanel] = useState(terminal ? 'terminal' : 'output')
   const [working, setWorking] = useState(false)
+  const [renaming, setRenaming] = useState(null) // the new name being typed for the open file
+  const [confirmDelete, setConfirmDelete] = useState('')
   const loadRef = useRef(load)
   loadRef.current = load
   const buffersRef = useRef(buffers)
@@ -150,6 +182,61 @@ export default function LabWorkspaceEditor({
     if (active === path) setActive(rest[rest.length - 1] || '')
   }
 
+  /** Forget an open file (deleted or renamed), unsaved text included. */
+  const discard = (path) => {
+    setBuffers((b) => {
+      const next = { ...b }
+      delete next[path]
+      return next
+    })
+    const rest = tabs.filter((t) => t !== path)
+    setTabs(rest)
+    if (active === path) setActive(rest[rest.length - 1] || '')
+  }
+
+  const fileOperation = async (operation, failure) => {
+    setWorking(true)
+    try {
+      const res = await operation()
+      if (res === false || res?.ok === false) {
+        setOutput(res?.error || failure)
+        setPanel('output')
+        return false
+      }
+      setOutput(res?.message || 'Done')
+      return true
+    } catch (e) {
+      setOutput(e?.response?.data?.error || failure)
+      setPanel('output')
+      return false
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const removeActive = async () => {
+    const path = active
+    if (confirmDelete !== path) {
+      setConfirmDelete(path)
+      return
+    }
+    setConfirmDelete('')
+    // A buffer that was never saved exists only here.
+    if (buf?.saved === null || await fileOperation(() => remove(path), `Could not delete ${path}`)) discard(path)
+  }
+
+  const renameActive = async () => {
+    const path = active
+    const next = (renaming || '').trim()
+    setRenaming(null)
+    if (!next || next === path) return
+    if (dirty && !(await doSave(path, buf.text))) return
+    if (await fileOperation(() => rename(path, next), `Could not rename ${path}`)) {
+      discard(path)
+      openFile(next)
+    }
+  }
+
   const create = () => {
     const name = newName.trim()
     if (!name) return
@@ -175,7 +262,24 @@ export default function LabWorkspaceEditor({
             <button type="button" className={btn} disabled={locked || !dirty} onClick={() => saveActive()} data-testid={`${testPrefix}-file-save`}>
               <Save size={12} /> Save
             </button>
-            {apply && (
+            {rename && active && buf?.saved != null && (renaming === null ? (
+              <button type="button" className={btn} disabled={locked} onClick={() => setRenaming(active)}>
+                <Pencil size={12} /> Rename
+              </button>
+            ) : (
+              <span className="flex items-center gap-1">
+                <input aria-label="Rename to" autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') renameActive(); if (e.key === 'Escape') setRenaming(null) }}
+                  className="w-40 rounded border border-slate-600 bg-transparent px-1.5 py-1 text-[11px] text-slate-100" />
+                <button type="button" className={btn} onClick={renameActive}>OK</button>
+              </span>
+            ))}
+            {remove && active && (
+              <button type="button" className={btn} disabled={locked} onClick={removeActive} onBlur={() => setConfirmDelete('')}>
+                <Trash2 size={12} /> {confirmDelete === active ? 'Click again to delete' : 'Delete'}
+              </button>
+            )}
+            {apply && (!canApply || !active || canApply(active)) && (
               <button type="button" className={btn} disabled={locked || !buf?.text?.trim()} onClick={applyActive} data-testid={`${testPrefix}-file-apply`}>
                 <Upload size={12} /> Save and apply
               </button>
@@ -185,13 +289,20 @@ export default function LabWorkspaceEditor({
         sidebarHeader={rootLabel}
         sidebar={(
           <div className="py-1">
-            {all.map((p) => (
-              <VscFileItem key={p} active={p === active} onClick={() => openFile(p)} className="w-full">
-                <FileCode size={13} className="shrink-0 opacity-70" />
-                <span className="truncate" title={p} data-testid={`${testPrefix}-file-${p}`}>{p}</span>
-                {isDirty(buffers[p]) && <span className="ml-auto text-amber-400" title="Unsaved changes">●</span>}
-              </VscFileItem>
-            ))}
+            {explorerRows(all).map((row) => (row.dir ? (
+              <div key={`dir:${row.path}`} className="flex items-center gap-1 py-0.5 text-[11px] text-slate-400" style={{ paddingLeft: 8 + row.depth * 12 }}>
+                <Folder size={12} className="shrink-0 opacity-70" />
+                <span className="truncate">{row.name}</span>
+              </div>
+            ) : (
+              <div key={row.path} style={{ paddingLeft: row.depth * 12 }}>
+                <VscFileItem active={row.path === active} onClick={() => openFile(row.path)} className="w-full">
+                  <FileCode size={13} className="shrink-0 opacity-70" />
+                  <span className="truncate" title={row.path} data-testid={`${testPrefix}-file-${row.path}`}>{row.name}</span>
+                  {isDirty(buffers[row.path]) && <span className="ml-auto text-amber-400" title="Unsaved changes">●</span>}
+                </VscFileItem>
+              </div>
+            )))}
             {!all.length && <p className="px-3 py-2 text-[11px] text-slate-400">No files yet.</p>}
             {canCreate && (
               <div className="flex gap-1 px-2 pt-2">

@@ -35,6 +35,7 @@ const Tutorials = lazyWithRetry(() => import('../pages/tutorials/Tutorials'))
 const TutorialDetail = lazyWithRetry(() => import('../pages/tutorials/TutorialDetail'))
 const Certifications = lazyWithRetry(() => import('../pages/certifications/Certifications'))
 const CertificationDetail = lazyWithRetry(() => import('../pages/certifications/CertificationDetail'))
+const KubernetesWorkspace = lazyWithRetry(() => import('../pages/KubernetesWorkspace'))
 const Playgrounds = lazyWithRetry(() => import('../pages/playgrounds/Playgrounds'))
 const PlaygroundDetail = lazyWithRetry(() => import('../pages/playgrounds/PlaygroundDetail'))
 const Journeys = lazyWithRetry(() => import('../pages/journeys/Journeys'))
@@ -114,6 +115,7 @@ export default function AppRouter() {
           <Route path="/tutorials/:slug" element={<TutorialDetail />} />
           <Route path="/certifications" element={<Certifications />} />
           <Route path="/certifications/:slug" element={<CertificationDetail />} />
+          <Route path="/kubernetes" element={<KubernetesWorkspace />} />
           <Route path="/playgrounds" element={<Playgrounds />} />
           <Route path="/playgrounds/:slug" element={<PlaygroundDetail />} />
           <Route path="/journeys" element={<Journeys />} />
