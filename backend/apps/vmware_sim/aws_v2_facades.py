@@ -20,6 +20,15 @@ def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+def route53_record_name(name: str, zone_name: str | None) -> str:
+    """Records are stored relative to their zone, the way the console shows the name field."""
+    name = str(name or "").strip().rstrip(".")
+    zone_name = str(zone_name or "").rstrip(".")
+    if zone_name and name.endswith(f".{zone_name}"):
+        return name[: -len(zone_name) - 1]
+    return name
+
+
 def _row(rid: str, name: str, extra: dict | None = None) -> dict:
     base = {
         "id": rid, "region": "us-east-1", "name": name,
@@ -1194,7 +1203,7 @@ def apply_v2_action(state: dict, action: str, payload: dict) -> dict | None:
             })
             zones.append(zone)
         records = zone.setdefault("recordSets", [])
-        name = (payload.get("record_name") or payload.get("name") or "app").strip()
+        name = route53_record_name(payload.get("record_name") or payload.get("name") or "app", zone.get("name"))
         rtype = payload.get("type") or "A"
         existing = next((r for r in records if r.get("name") == name and r.get("type") == rtype), None)
         if existing:
@@ -1210,6 +1219,21 @@ def apply_v2_action(state: dict, action: str, payload: dict) -> dict | None:
             records.append(row)
             zone["records"] = len(records)
         return {"ok": True, "message": f"Upserted {rtype} {name}", "record": row, "zone": zone}
+
+    if action == "delete_route53_record":
+        zones = gr.setdefault("route53", {}).setdefault("hosted-zones", [])
+        zone = next((z for z in zones if z.get("id") == payload.get("zone_id") or z.get("name") == payload.get("zone")), None)
+        if not zone:
+            return {"ok": False, "error": "NoSuchHostedZone: No hosted zone found"}
+        name = route53_record_name(payload.get("record_name") or payload.get("name") or "", zone.get("name"))
+        rtype = payload.get("type") or "A"
+        records = zone.get("recordSets") or []
+        kept = [r for r in records if not (r.get("name") == name and r.get("type") == rtype)]
+        if len(kept) == len(records):
+            return {"ok": False, "error": f"InvalidChangeBatch: record {name} {rtype} not found"}
+        zone["recordSets"] = kept
+        zone["records"] = len(kept)
+        return {"ok": True, "message": f"Deleted {rtype} {name}", "zone": zone}
 
     if action == "create_cw_alarm":
         name = (payload.get("name") or f"alarm-{_hex(4)}").strip()

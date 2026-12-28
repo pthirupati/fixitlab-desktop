@@ -22,8 +22,7 @@ import re
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -401,24 +400,17 @@ def _complete_import_task(state: dict, task: dict) -> dict:
 
 
 # ── Session cache helpers (identical contract to terraform_engine.py) ─────────
-def _session_key(session_id: str) -> str:
-    return f"aws_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "aws")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "aws", entry)
 
 
 def clear_session(session_id: str) -> None:
     """Remove AWS lab state when the parent lab session terminates."""
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "aws")
 
 
 def _now_iso() -> str:
@@ -996,7 +988,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "aws")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -1037,6 +1029,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if lab_res.get("ok"):
             _save(session_id, entry)
         return lab_res
+
+    if action == "modify_instance_type":
+        inst = _find_instance(state, payload.get("instance_id") or "")
+        new_type = payload.get("type") or ""
+        if not inst or inst.get("state") == "terminated":
+            return {"ok": False, "error": "InvalidInstanceID.NotFound: The instance does not exist"}
+        if new_type not in INSTANCE_TYPES:
+            return {"ok": False, "error": f"InvalidParameterValue: '{new_type}' is not a valid instance type"}
+        if inst.get("type") != new_type:
+            _event(state, f"Instance {inst.get('name')} type changed from {inst.get('type')} to {new_type}", "success")
+            inst["type"] = new_type
+            _save(session_id, entry)
+        return {"ok": True, "message": "Instance type changed"}
 
     # ── EC2 launch ────────────────────────────────────────────────────────────
     if action == "launch_instance":
@@ -1661,6 +1666,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _event(state, f"Route {dest} → {target} added to {rtb_id}", "success")
         _save(session_id, entry)
         return {"ok": True, "message": "CreateRoute succeeded"}
+
+    if action == "delete_route":
+        rtb = next((r for r in state.get("routeTables", []) if r.get("id") == (payload.get("rtb_id") or "")), None)
+        if not rtb:
+            return {"ok": False, "error": f"The routeTable ID '{payload.get('rtb_id')}' does not exist"}
+        dest = payload.get("dest") or ""
+        kept = [x for x in rtb.get("routes") or [] if x.get("dest") != dest or x.get("target") == "local"]
+        if len(kept) == len(rtb.get("routes") or []):
+            return {"ok": False, "error": f"InvalidRoute.NotFound: no route for {dest} in {rtb.get('id')}"}
+        rtb["routes"] = kept
+        _event(state, f"Route {dest} deleted from {rtb.get('id')}", "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": "DeleteRoute succeeded"}
 
     if action == "delete_route_table":
         rtb_id = payload.get("rtb_id") or payload.get("id")
@@ -3916,3 +3934,6 @@ def validate_aws_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("aws", prefix="aws_session", ttl=SESSION_TTL, drop=drop_session)

@@ -11,6 +11,7 @@ export function renderGcpV2Page({
   createFnOpen, setCreateFnOpen, fnName, setFnName,
   createSqlOpen, setCreateSqlOpen, sqlName, setSqlName,
   createSecOpen, setCreateSecOpen, secName, setSecName,
+  nameLink,
 }) {
   if (nav === 'run') {
     const services = st.cloud_run_services || []
@@ -24,7 +25,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Service', sortable: true },
+            { key: 'name', label: 'Service', sortable: true, render: nameLink?.('cloud_run_services') },
             { key: 'region', label: 'Region' },
             { key: 'url', label: 'URL', render: (r) => <span className="gcp-link">{r.url}</span> },
             { key: 'cpu', label: 'CPU' },
@@ -69,7 +70,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Topic', sortable: true },
+            { key: 'name', label: 'Topic', sortable: true, render: nameLink?.('pubsub_topics') },
             { key: 'message_retention', label: 'Retention' },
             { key: 'subscriptions', label: 'Subscriptions', render: (r) => (r.subscriptions || []).length },
             {
@@ -123,7 +124,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Name', sortable: true },
+            { key: 'name', label: 'Name', sortable: true, render: nameLink?.('gke_clusters') },
             { key: 'location', label: 'Location' },
             { key: 'mode', label: 'Mode' },
             { key: 'version', label: 'Version' },
@@ -181,7 +182,7 @@ export function renderGcpV2Page({
           </button>
         </div>
         <SimDataTable columns={[
-          { key: 'name', label: 'Name', sortable: true },
+          { key: 'name', label: 'Name', sortable: true, render: nameLink?.('cloud_functions') },
           { key: 'gen', label: 'Generation' },
           { key: 'runtime', label: 'Runtime' },
           { key: 'trigger', label: 'Trigger' },
@@ -216,7 +217,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Instance', sortable: true },
+            { key: 'name', label: 'Instance', sortable: true, render: nameLink?.('cloud_sql_instances') },
             { key: 'database_version', label: 'Version' },
             { key: 'tier', label: 'Tier' },
             { key: 'state', label: 'Status', render: (r) => <SimStatusBadge status={r.state === 'RUNNABLE' ? 'success' : 'warning'} label={r.state} /> },
@@ -267,7 +268,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Secret', sortable: true },
+            { key: 'name', label: 'Secret', sortable: true, render: nameLink?.('secrets') },
             { key: 'versions', label: 'Versions', render: (r) => (r.versions || []).length },
             {
               key: 'actions', label: '',
@@ -316,7 +317,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Policy', sortable: true },
+            { key: 'name', label: 'Policy', sortable: true, render: nameLink?.('armor_policies') },
             { key: 'rules', label: 'Rules', render: (r) => (r.rules || []).length },
           ]} searchKeys={['name', 'rules']} rows={policies}
           expandRow={(r) => (
@@ -353,7 +354,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Instance', sortable: true },
+            { key: 'name', label: 'Instance', sortable: true, render: nameLink?.('spanner_instances') },
             { key: 'config', label: 'Config' },
             { key: 'processing_units', label: 'Processing units' },
             { key: 'state', label: 'State', render: (r) => <SimStatusBadge status="success" label={r.state} /> },
@@ -399,7 +400,7 @@ export function renderGcpV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'dataset_id', label: 'Dataset', sortable: true },
+            { key: 'dataset_id', label: 'Dataset', sortable: true, render: nameLink?.('bigquery_datasets') },
             { key: 'location', label: 'Location' },
             { key: 'tables', label: 'Tables', render: (r) => (r.tables || []).length },
           ]} searchKeys={['dataset_id', 'location', 'tables']} rows={datasets}
@@ -451,7 +452,7 @@ export function renderGcpV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name', sortable: true },
+              { key: 'name', label: 'Name', sortable: true, render: nameLink?.('http_load_balancers') },
               { key: 'protocol', label: 'Protocol' },
               { key: 'ip', label: 'Frontend IP' },
               { key: 'port', label: 'Port' },
@@ -484,7 +485,7 @@ export function renderGcpV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name', sortable: true },
+              { key: 'name', label: 'Name', sortable: true, render: nameLink?.('instance_groups') },
               { key: 'zone', label: 'Zone' },
               { key: 'network', label: 'Network' },
               { key: 'size', label: 'Size', sortable: true },

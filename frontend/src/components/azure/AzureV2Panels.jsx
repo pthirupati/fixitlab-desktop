@@ -25,6 +25,7 @@ export function renderAzureV2Page({
   createCaOpen, setCreateCaOpen, caName, setCaName,
   createAksOpen, setCreateAksOpen, aksName, setAksName,
   inviteOpen, setInviteOpen, inviteUpn, setInviteUpn,
+  nameLink,
 }) {
   const vmss = st.vmss || []
   const webApps = st.web_apps || []
@@ -50,7 +51,7 @@ export function renderAzureV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Name', sortable: true },
+            { key: 'name', label: 'Name', sortable: true, render: nameLink?.('vmss') },
             { key: 'sku', label: 'Size', sortable: true },
             { key: 'capacity', label: 'Instances', sortable: true },
             { key: 'orchestration', label: 'Orchestration' },
@@ -130,11 +131,11 @@ export function renderAzureV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name', sortable: true },
+              { key: 'name', label: 'Name', sortable: true, render: nameLink?.('web_apps') },
               { key: 'state', label: 'Status', render: (r) => <SimStatusBadge status={r.state === 'Running' ? 'success' : 'pending'} label={r.state} /> },
               { key: 'runtime', label: 'Runtime' },
               { key: 'plan', label: 'Plan' },
-              { key: 'url', label: 'URL', render: (r) => <a className="az-link" href={r.url} onClick={(e) => e.preventDefault()}>{r.url}</a> },
+              { key: 'url', label: 'URL', render: (r) => <span className="font-mono text-xs" title="Simulated app: this address is not reachable from your browser">{r.url}</span> },
               {
                 key: 'actions', label: 'Slots',
                 render: (r) => (
@@ -191,7 +192,7 @@ export function renderAzureV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Name', sortable: true },
+            { key: 'name', label: 'Name', sortable: true, render: nameLink?.('function_apps') },
             { key: 'state', label: 'Status', render: (r) => <SimStatusBadge status="success" label={r.state} /> },
             { key: 'runtime', label: 'Runtime', render: (r) => `${r.runtime} ${r.version || ''}`.trim() },
             { key: 'plan', label: 'Plan' },
@@ -261,7 +262,7 @@ export function renderAzureV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name', sortable: true },
+              { key: 'name', label: 'Name', sortable: true, render: nameLink?.('container_apps') },
               { key: 'environment', label: 'Environment' },
               { key: 'replicas', label: 'Replicas' },
               { key: 'cpu', label: 'CPU' },
@@ -308,7 +309,7 @@ export function renderAzureV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Name', sortable: true },
+            { key: 'name', label: 'Name', sortable: true, render: nameLink?.('aks_clusters') },
             { key: 'kubernetes_version', label: 'Version' },
             { key: 'sku', label: 'SKU' },
             { key: 'network_plugin', label: 'Network' },
@@ -389,7 +390,7 @@ export function renderAzureV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name' },
+              { key: 'name', label: 'Name', render: nameLink?.('firewalls') },
               { key: 'sku', label: 'SKU' },
               { key: 'public_ip', label: 'Public IP' },
               { key: 'threat_intel', label: 'Threat intel' },
@@ -434,7 +435,7 @@ export function renderAzureV2Page({
           </div>
           <SimDataTable
             columns={[
-              { key: 'name', label: 'Name' },
+              { key: 'name', label: 'Name', render: nameLink?.('vpn_gateways') },
               { key: 'sku', label: 'SKU' },
               { key: 'generation', label: 'Generation' },
               { key: 'bgp_asn', label: 'BGP ASN' },
@@ -468,7 +469,7 @@ export function renderAzureV2Page({
         </div>
         <SimDataTable
           columns={[
-            { key: 'name', label: 'Account', sortable: true },
+            { key: 'name', label: 'Account', sortable: true, render: nameLink?.('cosmos_accounts') },
             { key: 'api', label: 'API' },
             { key: 'consistency', label: 'Consistency' },
             { key: 'location', label: 'Region' },

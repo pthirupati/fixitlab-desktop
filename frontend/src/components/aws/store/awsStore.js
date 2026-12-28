@@ -626,6 +626,13 @@ function labSyncEnqueue(action, payload) {
   _labSync.timer = setTimeout(() => { _labSync.timer = null; labSyncFlush() }, SYNC_DEBOUNCE_MS)
 }
 
+/** Route 53 records are stored relative to their zone ("app", not "app.example.com."). */
+function relativeRecordName(name, zoneName) {
+  const n = String(name || '').trim().replace(/\.+$/, '')
+  const zone = String(zoneName || '').replace(/\.+$/, '')
+  return zone && n.endsWith(`.${zone}`) ? n.slice(0, -(zone.length + 1)) : n
+}
+
 // ---------- Generic-resource lifecycle helpers ----------
 function genericCfg(service, resource) {
   return SERVICE_CONFIGS[service]?.resources?.[resource]
@@ -1180,6 +1187,24 @@ export const useAwsStore = create(
         return ok()
       },
 
+      changeInstanceType: (id, type) => {
+        const inst = get().instances.find((x) => x.id === id && x.state !== 'terminated')
+        if (!inst) return fail(resourceNotFound('ModifyInstanceAttribute', `The instance ID '${id}' does not exist`))
+        if (!getInstanceType(type)) return fail(invalidParameterValue('ModifyInstanceAttribute', `'${type}' is not a valid instance type`))
+        if (inst.type === type) return ok()
+        set((s) => ({ instances: s.instances.map((x) => (x.id === id ? { ...x, type } : x)) }))
+        get()._syncAction('modify_instance_type', { instance_id: inst.tags?.Name || inst.name || id, type })
+        return ok()
+      },
+      // For callers that wait for termination, as Terraform does.
+      completeTermination: (ids) => {
+        set((s) => ({
+          instances: s.instances.map((x) => (ids.includes(x.id)
+            ? { ...x, state: 'terminated', publicIp: '', stateTransitionAt: null, pendingTransition: null }
+            : x)),
+        }))
+      },
+
       // ---------- Key pairs ----------
       createKeyPair: ({ name, type }) => {
         const { region } = get()
@@ -1419,6 +1444,18 @@ export const useAwsStore = create(
           )),
         }))
         get()._syncAction('create_route', { rtb_id: rtbId, dest: route.dest, target: route.target })
+        return ok()
+      },
+      deleteRoute: (rtbId, dest) => {
+        const rtb = get().routeTables.find((r) => r.id === rtbId)
+        if (!rtb) return fail(invalidParameterValue('DeleteRoute', `The routeTable ID '${rtbId}' does not exist`))
+        set((s) => ({ routeTables: s.routeTables.map((r) => (r.id === rtbId ? { ...r, routes: (r.routes || []).filter((x) => x.dest !== dest) } : r)) }))
+        get()._syncAction('delete_route', { rtb_id: rtbId, dest })
+        return ok()
+      },
+      disassociateRouteTable: (rtbId, subnetId) => {
+        set((s) => ({ routeTables: s.routeTables.map((r) => (r.id === rtbId ? { ...r, associations: (r.associations || []).filter((a) => a !== subnetId) } : r)) }))
+        get()._syncAction('disassociate_route_table', { rtb_id: rtbId, subnet_id: subnetId })
         return ok()
       },
       associateRouteTable: (rtbId, subnetId) => {
@@ -2200,7 +2237,7 @@ export const useAwsStore = create(
         const zones = get().genericResources?.route53?.['hosted-zones'] || []
         const zone = zones.find((z) => z.id === zoneId) || zones[0]
         if (!zone) return fail(resourceNotFound('ChangeResourceRecordSets', 'Hosted zone not found.'))
-        const name = record?.name || 'app.example.internal'
+        const name = relativeRecordName(record?.name || 'app', zone.name)
         const type = record?.type || 'A'
         set((s) => mapGeneric(s, 'route53', 'hosted-zones', zone.id, (z) => {
           const records = [...(z.recordSets || [])]
@@ -2213,6 +2250,17 @@ export const useAwsStore = create(
         get()._syncAction('upsert_route53_record', {
           zone_id: zone.id, zone: zone.name, record_name: name, type, value: record?.value, ttl: record?.ttl,
         })
+        return ok()
+      },
+
+      deleteRoute53Record: (zoneId, name, type) => {
+        const zone = (get().genericResources?.route53?.['hosted-zones'] || []).find((z) => z.id === zoneId)
+        if (!zone) return fail(resourceNotFound('ChangeResourceRecordSets', 'Hosted zone not found.'))
+        const wanted = relativeRecordName(name, zone.name)
+        const kept = (zone.recordSets || []).filter((r) => !(r.name === wanted && r.type === type))
+        if (kept.length === (zone.recordSets || []).length) return fail(resourceNotFound('ChangeResourceRecordSets', `Record ${wanted} ${type} not found.`))
+        set((s) => mapGeneric(s, 'route53', 'hosted-zones', zone.id, (z) => ({ ...z, recordSets: kept, records: kept.length })))
+        get()._syncAction('delete_route53_record', { zone_id: zone.id, zone: zone.name, record_name: wanted, type })
         return ok()
       },
 

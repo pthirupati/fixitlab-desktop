@@ -14,13 +14,11 @@ scripted "connection refused" string.
 from __future__ import annotations
 
 import copy
-import json
 import random
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -55,19 +53,12 @@ VM_SIZES: dict[str, dict[str, Any]] = {
 }
 
 
-def _session_key(session_id: str) -> str:
-    return f"azure_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "azure")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "azure", entry)
 
 
 def _now_iso() -> str:
@@ -325,7 +316,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "azure")
 
 
 def _nsg_allows(nsg: dict, port: str) -> bool:
@@ -386,6 +377,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to the Azure portal first"}
+
+    # The portal's Cloud Shell: the same CLI in every session (az_cli stays the graded-lab action).
+    if action == "cloud_shell":
+        return run_command(session_id, payload.get("command") or "")
 
     if state.get("graded"):
         if action == "az_cli":
@@ -1020,15 +1015,22 @@ def _az_table(headers: list[str], rows: list[list[str]]) -> str:
 _AZ_HELP = """Available command groups:
   az vm list|show|create|delete|start|stop|restart|resize
   az vm disk attach|detach
-  az disk list|create|snapshot
-  az network nsg list|create
+  az disk list|create|snapshot|delete
+  az network nsg list|create|delete
   az network nsg rule create|delete|list
-  az network vnet list  |  az network vnet subnet create|list
-  az group list|create
-  az storage account list|create  |  az storage container create|list
+  az network vnet list|create|delete  |  az network vnet subnet create|list|delete
+  az network public-ip list|create|delete
+  az group list|create|delete
+  az storage account list|create|delete  |  az storage container create|list
   az keyvault secret set|list  |  az keyvault certificate import|list
   az role assignment create|delete|list
 """
+
+
+def _az_delete(session_id: str, kind: str, name: str, parent: str = "") -> dict:
+    if not name:
+        return _az_error("the following arguments are required: --name/-n")
+    return apply_action(session_id, "delete_resource", {"kind": kind, "name": name, "parent": parent})
 
 
 def _az_vm(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
@@ -1112,6 +1114,8 @@ def _az_disk(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
         if not name:
             return _az_error("the following arguments are required: --name/-n")
         return apply_action(session_id, "snapshot_disk", {"disk_name": name})
+    if verb == "delete":
+        return _az_delete(session_id, "disk", name)
     return _az_error(f"'{verb}' is not in the 'az disk' command group. {_AZ_HINT}")
 
 
@@ -1175,6 +1179,8 @@ def _az_network(state: dict, session_id: str, args: list[str], opts: dict) -> di
             if not name:
                 return _az_error("the following arguments are required: --name/-n")
             return apply_action(session_id, "create_nsg", {"name": name, "location": opts.get("location")})
+        if verb == "delete":
+            return _az_delete(session_id, "nsg", opts.get("name") or (rest[1] if len(rest) > 1 else ""))
         return _az_error(f"'{verb}' is not in the 'az network nsg' command group. {_AZ_HINT}")
 
     if sub == "vnet":
@@ -1197,6 +1203,11 @@ def _az_network(state: dict, session_id: str, args: list[str], opts: dict) -> di
                 if opts.get("address_prefixes") or opts.get("address_prefix"):
                     payload["address_prefix"] = opts.get("address_prefixes") or opts["address_prefix"]
                 return apply_action(session_id, "create_subnet", payload)
+            if verb == "delete":
+                vnet_name = opts.get("vnet_name") or opts.get("vnet") or ""
+                if not vnet_name:
+                    return _az_error("the following arguments are required: --vnet-name")
+                return _az_delete(session_id, "subnet", opts.get("name") or (sub_args[1] if len(sub_args) > 1 else ""), vnet_name)
             return _az_error(f"'{verb}' is not in the 'az network vnet subnet' command group. {_AZ_HINT}")
 
         verb = rest[0] if rest else ""
@@ -1207,7 +1218,40 @@ def _az_network(state: dict, session_id: str, args: list[str], opts: dict) -> di
                      str(len(v.get("subnets") or []))]
                     for v in state.get("vnets") or []]
             return _az_ok(_az_table(["Name", "ResourceGroup", "AddressSpace", "Subnets"], rows))
+        name = opts.get("name") or (rest[1] if len(rest) > 1 else "")
+        if verb == "create":
+            if not name:
+                return _az_error("the following arguments are required: --name/-n")
+            payload = {"name": name}
+            for flag, key in (("address_prefixes", "address_space"), ("address_prefix", "address_space"),
+                              ("subnet_name", "subnet_name"), ("subnet_prefixes", "subnet_prefix"),
+                              ("subnet_prefix", "subnet_prefix"), ("location", "location"),
+                              ("resource_group", "resource_group")):
+                if opts.get(flag):
+                    payload[key] = opts[flag]
+            return apply_action(session_id, "create_vnet", payload)
+        if verb == "delete":
+            return _az_delete(session_id, "vnet", name)
         return _az_error(f"'{verb}' is not in the 'az network vnet' command group. {_AZ_HINT}")
+
+    if sub == "public-ip":
+        verb = rest[0] if rest else ""
+        name = opts.get("name") or (rest[1] if len(rest) > 1 else "")
+        if verb == "list":
+            rows = [[p.get("name", ""), p.get("resource_group", ""), p.get("ip", ""), p.get("sku", ""),
+                     p.get("attached_to") or ""] for p in state.get("public_ips") or []]
+            return _az_ok(_az_table(["Name", "ResourceGroup", "IpAddress", "Sku", "AssociatedTo"], rows))
+        if verb == "create":
+            if not name:
+                return _az_error("the following arguments are required: --name/-n")
+            payload = {"name": name}
+            for flag, key in (("sku", "sku"), ("allocation_method", "allocation"), ("resource_group", "resource_group")):
+                if opts.get(flag):
+                    payload[key] = opts[flag]
+            return apply_action(session_id, "create_public_ip", payload)
+        if verb == "delete":
+            return _az_delete(session_id, "public_ip", name)
+        return _az_error(f"'{verb}' is not in the 'az network public-ip' command group. {_AZ_HINT}")
 
     return _az_error(f"'{sub}' is not in the 'az network' command group. {_AZ_HINT}")
 
@@ -1234,6 +1278,8 @@ def _az_storage(state: dict, session_id: str, args: list[str], opts: dict) -> di
                 if opts.get(flag):
                     payload[flag] = opts[flag]
             return apply_action(session_id, "create_storage_account", payload)
+        if verb == "delete":
+            return _az_delete(session_id, "storage_account", opts.get("name") or "")
         return _az_error(f"'{verb}' is not in the 'az storage account' command group. {_AZ_HINT}")
 
     if sub == "container":
@@ -1339,6 +1385,8 @@ def _az_group(state: dict, session_id: str, args: list[str], opts: dict) -> dict
             return _az_error("the following arguments are required: --name/-n")
         return apply_action(session_id, "create_resource_group",
                             {"name": name, "location": opts.get("location") or "eastus"})
+    if verb == "delete":
+        return _az_delete(session_id, "resource_group", opts.get("name") or (args[1] if len(args) > 1 else ""))
     return _az_error(f"'{verb}' is not in the 'az group' command group. {_AZ_HINT}")
 
 
@@ -1414,3 +1462,6 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_ok(_az_table(["Name", "SourceDisk", "SizeGb", "Created"], rows))
 
     return _az_error(f"'{group}' is not in the 'az' command group. {_AZ_HINT}")
+
+
+sim_store.register("azure", prefix="azure_session", ttl=SESSION_TTL, drop=drop_session)

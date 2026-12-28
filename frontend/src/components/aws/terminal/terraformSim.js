@@ -58,6 +58,7 @@ export function createTerraform({ store, readFile, getCwd, region }) {
   const applyResource = (r) => {
     const a = addr(r)
     if (applied.has(a)) return [] // already created this session
+    const refused = (res) => [`\x1b[31mError:\x1b[0m ${a}: ${res?.error?.str || res?.error || 'the request was refused'}`]
     const region2 = (planFromConfig().provider?.region) || region || store.region
     if (r.type === 'aws_instance') {
       const count = Number(r.attrs.count) || 1
@@ -68,19 +69,21 @@ export function createTerraform({ store, readFile, getCwd, region }) {
         type: r.attrs.instance_type || 't3.micro',
         count,
         keyName: r.attrs.key_name || '',
-        subnetId: r.attrs.subnet_id || '',
-        securityGroups: Array.isArray(r.attrs.vpc_security_group_ids) ? r.attrs.vpc_security_group_ids : [],
+        subnetId: resolveRef(r.attrs.subnet_id, applied) || '',
+        securityGroups: Array.isArray(r.attrs.vpc_security_group_ids) ? r.attrs.vpc_security_group_ids.map((g) => resolveRef(g, applied)) : [],
         volumeSize: r.attrs.root_block_device?.volume_size || 8,
         volumeType: r.attrs.root_block_device?.volume_type || 'gp3',
         monitoring: !!r.attrs.monitoring,
         tags: r.attrs.tags || {},
       }) || []
+      if (!created.length) return refused({ error: 'no instance was launched (check the AMI and instance type)' })
       applied.set(a, { kind: 'instance', ids: created.map((c) => c.id) })
       return created.map((c) => `${fmtAddr(r)}: Creation complete after 4s [id=${c.id}]`)
     }
     if (r.type === 'aws_s3_bucket') {
       const bname = r.attrs.bucket || r.name
-      store.createBucket({ name: bname, region: region2, blockPublic: true })
+      const made = store.createBucket({ name: bname, region: region2, blockPublic: true })
+      if (made?.ok === false) return refused(made)
       applied.set(a, { kind: 'bucket', ids: [bname] })
       return [`${fmtAddr(r)}: Creation complete after 1s [id=${bname}]`]
     }
@@ -97,7 +100,8 @@ export function createTerraform({ store, readFile, getCwd, region }) {
           description: ia.description || '',
         }
       })
-      const sg = store.createSecurityGroup({ name: r.attrs.name || r.name, description: r.attrs.description || 'Managed by Terraform', vpcId: r.attrs.vpc_id || '', inbound })
+      const sg = store.createSecurityGroup({ name: r.attrs.name || r.name, description: r.attrs.description || 'Managed by Terraform', vpcId: resolveRef(r.attrs.vpc_id, applied) || '', inbound })
+      if (!sg?.id) return refused(sg)
       applied.set(a, { kind: 'sg', ids: [sg.id] })
       return [`${fmtAddr(r)}: Creation complete after 1s [id=${sg.id}]`]
     }
@@ -112,10 +116,7 @@ export function createTerraform({ store, readFile, getCwd, region }) {
         cidr: r.attrs.cidr_block || '10.0.0.0/16',
         tenancy: r.attrs.instance_tenancy || 'default',
       })
-      if (!vpc?.id) {
-        applied.set(a, { kind: 'noop', ids: [] })
-        return [`${fmtAddr(r)}: Creation complete after 0s [id=${r.name}]`]
-      }
+      if (!vpc?.id) return refused(vpc)
       applied.set(a, { kind: 'vpc', ids: [vpc.id] })
       return [`${fmtAddr(r)}: Creation complete after 1s [id=${vpc.id}]`]
     }
@@ -127,10 +128,7 @@ export function createTerraform({ store, readFile, getCwd, region }) {
         az: r.attrs.availability_zone || undefined,
         mapPublicIp: !!r.attrs.map_public_ip_on_launch,
       })
-      if (!subnet?.id) {
-        applied.set(a, { kind: 'noop', ids: [] })
-        return [`${fmtAddr(r)}: Creation complete after 0s [id=${r.name}]`]
-      }
+      if (!subnet?.id) return refused(subnet)
       applied.set(a, { kind: 'subnet', ids: [subnet.id] })
       return [`${fmtAddr(r)}: Creation complete after 1s [id=${subnet.id}]`]
     }
@@ -175,9 +173,129 @@ export function createTerraform({ store, readFile, getCwd, region }) {
       applied.set(a, { kind: 'nat', ids: [nat?.id || r.name] })
       return [`${fmtAddr(r)}: Creation complete after 2s [id=${nat?.id || r.name}]`]
     }
-    // Unmodeled resource — record so plan/state stay consistent.
-    applied.set(a, { kind: 'noop', ids: [] })
-    return [`${fmtAddr(r)}: Creation complete after 0s [id=${r.name}]`]
+    return [`\x1b[31mError:\x1b[0m ${a}: ${r.type} is not simulated in CloudShell; nothing was created.`]
+  }
+
+  // References decide the order: what a resource points at is created before it, and destroyed after it.
+  const inDependencyOrder = (resources) => {
+    const byAddress = new Map(resources.map((r) => [addr(r), r]))
+    const out = []
+    const seen = new Set()
+    const visit = (r) => {
+      if (seen.has(addr(r))) return
+      seen.add(addr(r))
+      const text = JSON.stringify([r.attrs, r.blocks || []])
+      for (const [address, dep] of byAddress) {
+        if (address !== addr(r) && new RegExp(`${address.replace('.', '\\.')}(?![\\w-])`).test(text)) visit(dep)
+      }
+      out.push(r)
+    }
+    resources.forEach(visit)
+    return out
+  }
+
+  const signature = (r) => JSON.stringify([r.attrs, r.blocks || []])
+  // Arguments that change in place; anything else replaces the resource.
+  const IN_PLACE = { aws_instance: ['instance_type', 'tags'], aws_security_group: ['ingress', 'description'] }
+  const fixedPart = (r) => {
+    const mutable = IN_PLACE[r.type] || []
+    const attrs = Object.fromEntries(Object.entries(r.attrs).filter(([k]) => !mutable.includes(k)))
+    return JSON.stringify([attrs, (r.blocks || []).filter((b) => !mutable.includes(b.key))])
+  }
+
+  const changesFor = (resources) => {
+    const wanted = new Map(resources.map((r) => [addr(r), r]))
+    const out = { add: [], update: [], replace: [], remove: [] }
+    for (const [address, rec] of applied) if (!wanted.has(address)) out.remove.push([address, rec])
+    for (const r of inDependencyOrder(resources)) {
+      const rec = applied.get(addr(r))
+      if (!rec) out.add.push(r)
+      else if (rec.signature && rec.signature !== signature(r)) {
+        if (IN_PLACE[r.type] && rec.fixed === fixedPart(r)) out.update.push(r)
+        else out.replace.push(r)
+      }
+    }
+    return out
+  }
+
+  const create = (r) => {
+    const lines = applyResource(r)
+    const rec = applied.get(addr(r))
+    if (rec) Object.assign(rec, { signature: signature(r), fixed: fixedPart(r) })
+    return lines
+  }
+
+  const update = (r) => {
+    const rec = applied.get(addr(r))
+    if (r.type === 'aws_instance') {
+      for (const id of rec.ids) {
+        const res = store.changeInstanceType(id, r.attrs.instance_type || 't3.micro')
+        if (res?.ok === false) return [`\x1b[31mError:\x1b[0m ${addr(r)}: ${res.error?.str || res.error}`]
+        if (r.attrs.tags) store.setInstanceTags(id, r.attrs.tags)
+      }
+    } else {
+      const inbound = (r.blocks || []).filter((b) => b.key === 'ingress').map((b) => {
+        const ia = parseBody(b.body).attrs
+        return {
+          type: 'Custom', protocol: ia.protocol || 'tcp', from: Number(ia.from_port) || 0, to: Number(ia.to_port) || 0,
+          source: (Array.isArray(ia.cidr_blocks) ? ia.cidr_blocks[0] : ia.cidr_blocks) || '0.0.0.0/0', description: ia.description || '',
+        }
+      })
+      store.setSgRules(rec.ids[0], 'inbound', inbound)
+    }
+    Object.assign(rec, { signature: signature(r), fixed: fixedPart(r) })
+    return [`${fmtAddr(r)}: Modifications complete after 2s [id=${rec.ids[0]}]`]
+  }
+
+  // Returns the console's refusal, or null once the resource is gone.
+  const remove = (rec) => {
+    const id = rec.ids[0]
+    let res = null
+    if (rec.kind === 'instance') {
+      res = store.instanceAction(rec.ids, 'terminate')
+      // Terraform waits for termination before it removes what the instance used.
+      if (res?.ok !== false) store.completeTermination(rec.ids)
+    } else if (rec.kind === 'bucket') res = store.deleteBucket(id)
+    else if (rec.kind === 'sg') res = store.deleteSecurityGroup(id)
+    else if (rec.kind === 'keypair') res = store.deleteKeyPair(id)
+    else if (rec.kind === 'vpc') res = store.deleteVpc(id)
+    else if (rec.kind === 'subnet') res = store.deleteSubnet(id)
+    else if (rec.kind === 'igw') {
+      store.detachInternetGateway(id)
+      res = store.deleteInternetGateway(id)
+    } else if (rec.kind === 'rtb') res = store.deleteRouteTable(id)
+    else if (rec.kind === 'route') {
+      const [rtbId, dest] = [id.slice(0, id.indexOf(':')), id.slice(id.indexOf(':') + 1)]
+      res = store.deleteRoute(rtbId, dest)
+    } else if (rec.kind === 'rtb_assoc') {
+      const [rtbId, subnetId] = id.split(':')
+      res = store.disassociateRouteTable(rtbId, subnetId)
+    } else if (rec.kind === 'eip') res = store.releaseEip(id)
+    else if (rec.kind === 'nat') res = store.deleteNatGateway(id)
+    return res?.ok === false ? String(res.error?.str || res.error) : null
+  }
+
+  // Newest first, and go round again while something could still be removed: a dependent frees what it used.
+  const removeAll = (entries) => {
+    const lines = []
+    let pending = [...entries].reverse()
+    let n = 0
+    let errors = new Map()
+    for (let progressed = true; progressed && pending.length;) {
+      progressed = false
+      errors = new Map()
+      pending = pending.filter(([address, rec]) => {
+        const error = remove(rec)
+        if (error) { errors.set(address, error); return true }
+        applied.delete(address)
+        lines.push(`${address}: Destruction complete after 1s`)
+        n += 1
+        progressed = true
+        return false
+      })
+    }
+    errors.forEach((error, address) => lines.push(`\x1b[31mError:\x1b[0m ${address}: ${error}`))
+    return { lines, n, failed: errors.size }
   }
 
   // The passed `store` is a zustand snapshot; its action methods stay bound and
@@ -221,24 +339,6 @@ export function createTerraform({ store, readFile, getCwd, region }) {
     for (const [k, v] of attrs) lines.push(`    ${k} = "${v}"`)
     lines.push('}')
     return lines
-  }
-
-  const destroyAll = () => {
-    const lines = []
-    for (const [a, rec] of applied.entries()) {
-      if (rec.kind === 'instance' && rec.ids.length) {
-        store.instanceAction(rec.ids, 'terminate')
-        lines.push(`${a}: Destruction complete after 2s`)
-      } else if (rec.kind === 'bucket') {
-        rec.ids.forEach((b) => store.deleteBucket && store.deleteBucket(b))
-        lines.push(`${a}: Destruction complete after 1s`)
-      } else {
-        lines.push(`${a}: Destruction complete after 0s`)
-      }
-    }
-    const n = applied.size
-    applied.clear()
-    return { lines, n }
   }
 
   return {
@@ -299,9 +399,9 @@ export function createTerraform({ store, readFile, getCwd, region }) {
       if (sub === 'plan') {
         const { resources, empty } = planFromConfig()
         if (empty) return ['\x1b[31mError: No configuration files found.\x1b[0m']
-        const toAdd = resources.filter((r) => !applied.has(addr(r)))
+        const { add, update: changed, replace, remove: gone } = changesFor(resources)
         const lines = ['Terraform used the selected providers to generate the following execution plan.', 'Resource actions are indicated with the following symbols:', '  \x1b[32m+\x1b[0m create', '']
-        toAdd.forEach((r) => {
+        add.forEach((r) => {
           lines.push(`  \x1b[32m+\x1b[0m resource "${r.type}" "${r.name}" {`)
           Object.entries(r.attrs).slice(0, 6).forEach(([k, v]) => {
             if (typeof v === 'object') return
@@ -309,51 +409,53 @@ export function createTerraform({ store, readFile, getCwd, region }) {
           })
           lines.push('    }')
         })
+        changed.forEach((r) => lines.push(`  ~ ${addr(r)} will be updated in-place`))
+        replace.forEach((r) => lines.push(`-/+ ${addr(r)} must be replaced`))
+        gone.forEach(([address]) => lines.push(`  - ${address} will be destroyed`))
         lines.push('')
-        lines.push(`\x1b[1mPlan:\x1b[0m ${toAdd.length} to add, 0 to change, 0 to destroy.`)
+        lines.push(`\x1b[1mPlan:\x1b[0m ${add.length + replace.length} to add, ${changed.length} to change, ${gone.length + replace.length} to destroy.`)
         return lines
       }
       if (sub === 'apply') {
         const { resources, empty } = planFromConfig()
         if (empty) return ['\x1b[31mError: No configuration files found.\x1b[0m']
-        const toAdd = resources.filter((r) => !applied.has(addr(r)))
-        if (!toAdd.length) return ['\x1b[1mNo changes.\x1b[0m Your infrastructure matches the configuration.', '', '\x1b[32mApply complete! Resources: 0 added, 0 changed, 0 destroyed.\x1b[0m']
-        // Streamed mode: when the terminal host passes an onWrite callback,
-        // emit each resource's "Creating..." then its "Creation complete after
-        // Ns [id=...]" line the moment the store mutation happens, mirroring a
-        // real `terraform apply`'s progressive output. Falls back to the
-        // synchronous array below when no callback is supplied.
-        //
-        // TODO(streaming): the current terminal bridges (ec2SimBridge.js /
-        // cloudShellSim.js — owned by other agents) invoke `run(args)` and hand
-        // the returned array straight to writeLines(), so they never pass
-        // onWrite and streaming stays inert. If those bridges are updated to
-        // call `run(args, onWrite)`, this path activates with zero further
-        // changes here. Kept additive/backward-compatible on purpose.
-        if (typeof onWrite === 'function') {
-          toAdd.forEach((r) => {
-            onWrite(`${fmtAddr(r)}: Creating...\r\n`)
-            applyResource(r).forEach((l) => onWrite(`${l}\r\n`))
-          })
-          onWrite('\r\n')
-          onWrite(`\x1b[32mApply complete!\x1b[0m Resources: ${toAdd.length} added, 0 changed, 0 destroyed.\r\n`)
-          onWrite('Run `aws ec2 describe-instances` or open the EC2 / S3 console to see them.\r\n')
-          return []
+        const { add, update: changed, replace, remove: gone } = changesFor(resources)
+        if (!add.length && !changed.length && !replace.length && !gone.length) {
+          return ['\x1b[1mNo changes.\x1b[0m Your infrastructure matches the configuration.', '', '\x1b[32mApply complete! Resources: 0 added, 0 changed, 0 destroyed.\x1b[0m']
         }
         const lines = []
-        toAdd.forEach((r) => {
-          lines.push(`${fmtAddr(r)}: Creating...`)
-          lines.push(...applyResource(r))
-        })
-        lines.push('')
-        lines.push(`\x1b[32mApply complete!\x1b[0m Resources: ${toAdd.length} added, 0 changed, 0 destroyed.`)
-        lines.push('Run `aws ec2 describe-instances` or open the EC2 / S3 console to see them.')
+        // With an onWrite callback the lines stream as the work happens; otherwise they are returned.
+        const emit = typeof onWrite === 'function' ? (l) => onWrite(`${l}\r\n`) : (l) => lines.push(l)
+        const old = removeAll([...gone, ...replace.map((r) => [addr(r), applied.get(addr(r))])])
+        old.lines.forEach(emit)
+        let added = 0
+        let modified = 0
+        let failed = old.failed
+        for (const r of inDependencyOrder([...add, ...replace])) {
+          if (applied.has(addr(r))) continue // a replacement whose old resource could not be removed
+          emit(`${fmtAddr(r)}: Creating...`)
+          create(r).forEach(emit)
+          if (applied.has(addr(r))) added += 1
+          else failed += 1
+        }
+        for (const r of changed) {
+          update(r).forEach(emit)
+          if (applied.get(addr(r)).signature === signature(r)) modified += 1
+          else failed += 1
+        }
+        emit('')
+        emit(failed
+          ? `Apply finished with ${failed} error(s). Resources: ${added} added, ${modified} changed, ${old.n} destroyed.`
+          : `\x1b[32mApply complete!\x1b[0m Resources: ${added} added, ${modified} changed, ${old.n} destroyed.`)
+        emit('Run `aws ec2 describe-instances` or open the EC2 / S3 console to see them.')
         return lines
       }
       if (sub === 'destroy') {
-        const { lines, n } = destroyAll()
-        if (!n) return ['\x1b[1mNo changes.\x1b[0m No objects need to be destroyed.', '', '\x1b[32mDestroy complete! Resources: 0 destroyed.\x1b[0m']
-        return [...lines, '', `\x1b[32mDestroy complete!\x1b[0m Resources: ${n} destroyed.`]
+        if (!applied.size) return ['\x1b[1mNo changes.\x1b[0m No objects need to be destroyed.', '', '\x1b[32mDestroy complete! Resources: 0 destroyed.\x1b[0m']
+        const { lines, n, failed } = removeAll([...applied])
+        return [...lines, '', failed
+          ? `Destroy finished with ${failed} error(s). Resources: ${n} destroyed.`
+          : `\x1b[32mDestroy complete!\x1b[0m Resources: ${n} destroyed.`]
       }
       if (sub === 'state') {
         if (rest[0] === 'list') return Array.from(applied.keys())

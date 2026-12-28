@@ -1004,18 +1004,138 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("ecs", "list-clusters"): lambda c: {"clusterArns": [f"arn:aws:ecs:{c.region}:{c.account}:cluster/{k['name']}" for k in c.generic("ecs", "clusters")]},
 }
 
+# --------------------------------------------------------------------------- route53 / sns / sqs / secrets
+def _named(c, service, kind, wanted, code, label):
+    """One generic resource by name, id, ARN or URL. A miss is an error: nothing is created implicitly."""
+    text = str(wanted or "")
+    tail = text.rsplit("/", 1)[-1].rsplit(":", 1)[-1]
+    row = next((r for r in c.generic(service, kind) if text in (r.get("name"), r.get("id")) or tail in (r.get("name"), r.get("id"))), None)
+    if row is None:
+        raise _api_error(code, c.operation, f"The {label} '{text}' does not exist")
+    return row
+
+
+def _zone(c):
+    wanted = str(c.one("hosted-zone-id", True)).rsplit("/", 1)[-1]
+    return _named(c, "route53", "hosted-zones", wanted, "NoSuchHostedZone", "hosted zone")
+
+
+def route53_create_zone(c):
+    name = c.one("name", True).rstrip(".")
+    c.act("create_hosted_zone", {"name": name}, "HostedZoneAlreadyExists")
+    row = _named(c, "route53", "hosted-zones", name, "NoSuchHostedZone", "hosted zone")
+    return {"HostedZone": {"Id": f"/hostedzone/{row['id']}", "Name": f"{name}."}}
+
+
+def route53_records(c):
+    zone = _zone(c)
+    return {"ResourceRecordSets": [
+        {"Name": f"{r['name']}.{zone['name']}.", "Type": r.get("type"), "TTL": r.get("ttl"),
+         "ResourceRecords": [{"Value": r.get("value")}]} for r in zone.get("recordSets") or []]}
+
+
+def route53_change(c):
+    zone = _zone(c)
+    try:
+        changes = json.loads(c.one("change-batch", True))["Changes"]
+        parsed = []
+        for change in changes:
+            record = change["ResourceRecordSet"]
+            verb = change["Action"].upper()
+            if verb not in ("CREATE", "UPSERT", "DELETE"):
+                raise ValueError(verb)
+            values = record.get("ResourceRecords") or [{}]
+            parsed.append((verb, {"zone_id": zone["id"], "record_name": record["Name"], "type": record["Type"],
+                                  "value": values[0].get("Value"), "ttl": record.get("TTL")}))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise CliError("\nError parsing parameter '--change-batch': expected {\"Changes\":[{\"Action\",\"ResourceRecordSet\"}]}", 252) from None
+    for verb, payload in parsed:
+        c.act("delete_route53_record" if verb == "DELETE" else "upsert_route53_record", payload, "InvalidChangeBatch")
+    return {"ChangeInfo": {"Id": f"/change/{zone['id']}", "Status": "INSYNC"}}
+
+
+def sns_create_topic(c):
+    name = c.one("name", True)
+    if not any(t.get("name") == name for t in c.generic("sns", "topics")):
+        c.act("create_sns_topic", {"name": name})
+    return {"TopicArn": f"arn:aws:sns:{c.region}:{c.account}:{name}"}
+
+
+def sns_publish(c):
+    topic = _named(c, "sns", "topics", c.one("topic-arn", True), "NotFound", "topic")
+    c.one("message", True)
+    c.act("publish_sns", {"id": topic.get("id"), "name": topic["name"], "message": c.one("message")})
+    return {"MessageId": f"{topic.get('id')}-{int(topic.get('published') or 0) + 1}"}
+
+
+def _queue_url(c, name):
+    return f"https://sqs.{c.region}.amazonaws.com/{c.account}/{name}"
+
+
+def sqs_create_queue(c):
+    name = c.one("queue-name", True)
+    if not any(q.get("name") == name for q in c.generic("sqs", "queues")):
+        c.act("create_sqs_queue", {"name": name})
+    return {"QueueUrl": _queue_url(c, name)}
+
+
+def _queue(c):
+    return _named(c, "sqs", "queues", c.one("queue-url", True), "AWS.SimpleQueueService.NonExistentQueue", "queue")
+
+
+def sqs_send(c):
+    queue = _queue(c)
+    c.one("message-body", True)
+    c.act("send_sqs", {"id": queue.get("id"), "name": queue["name"]})
+    return {"MessageId": f"{queue.get('id')}-{int(queue.get('messages') or 0) + 1}"}
+
+
+def sqs_receive(c):
+    queue = _queue(c)
+    result = c.act("receive_sqs", {"id": queue.get("id"), "name": queue["name"], "max": c.one("max-number-of-messages", default=1)})
+    # The simulation counts messages; it does not keep their bodies.
+    return {"Messages": [{"MessageId": f"{queue.get('id')}-{n + 1}"} for n in range(int(result.get("count") or 0))]}
+
+
+def sqs_purge(c):
+    queue = _queue(c)
+    c.act("purge_sqs", {"id": queue.get("id"), "name": queue["name"]})
+
+
+def secrets_get(c):
+    secret = _named(c, "secretsmanager", "secrets", c.one("secret-id", True), "ResourceNotFoundException", "secret")
+    result = c.act("get_secret_value", {"id": secret.get("id"), "name": secret["name"]})
+    return {"Name": secret["name"], "SecretString": result.get("value")}
+
+
+def secrets_create(c):
+    name = c.one("name", True)
+    c.act("create_secret", {"name": name, "description": c.one("description")}, "ResourceExistsException")
+    return {"Name": name, "ARN": f"arn:aws:secretsmanager:{c.region}:{c.account}:secret:{name}"}
+
+
+OPERATIONS.update({
+    ("route53", "create-hosted-zone"): route53_create_zone,
+    ("route53", "list-resource-record-sets"): route53_records,
+    ("route53", "change-resource-record-sets"): route53_change,
+    ("sns", "create-topic"): sns_create_topic, ("sns", "publish"): sns_publish,
+    ("sqs", "create-queue"): sqs_create_queue, ("sqs", "send-message"): sqs_send,
+    ("sqs", "receive-message"): sqs_receive, ("sqs", "purge-queue"): sqs_purge,
+    ("secretsmanager", "create-secret"): secrets_create, ("secretsmanager", "get-secret-value"): secrets_get,
+})
+
 # Services the account can hold but this lab's world starts empty: real (empty) answers, never an invented resource.
 for _service, _op, _service_key, _kind, _result in (
-    ("route53", "list-hosted-zones", "route53", "hostedzones", "HostedZones"),
-    ("route53", "list-health-checks", "route53", "healthchecks", "HealthChecks"),
+    ("route53", "list-hosted-zones", "route53", "hosted-zones", "HostedZones"),
+    ("route53", "list-health-checks", "route53", "health-checks", "HealthChecks"),
     ("cloudfront", "list-distributions", "cloudfront", "distributions", "Items"),
     ("cloudtrail", "describe-trails", "cloudtrail", "trails", "trailList"),
     ("kms", "list-keys", "kms", "keys", "Keys"), ("kms", "list-aliases", "kms", "aliases", "Aliases"),
     ("acm", "list-certificates", "acm", "certificates", "CertificateSummaryList"),
     ("sqs", "list-queues", "sqs", "queues", "QueueUrls"), ("sns", "list-topics", "sns", "topics", "Topics"),
     ("secretsmanager", "list-secrets", "secretsmanager", "secrets", "SecretList"),
-    ("wafv2", "list-web-acls", "waf", "webacls", "WebACLs"),
-    ("ssm", "describe-parameters", "ssm", "parameters", "Parameters"),
+    ("wafv2", "list-web-acls", "waf", "web-acls", "WebACLs"),
+    ("ssm", "describe-parameters", "systemsmanager", "parameters", "Parameters"),
     ("redshift", "describe-clusters", "redshift", "clusters", "Clusters"),
     ("guardduty", "list-detectors", "guardduty", "detectors", "DetectorIds"),
     ("glue", "get-jobs", "glue", "jobs", "Jobs"), ("glue", "get-databases", "glue", "databases", "DatabaseList"),

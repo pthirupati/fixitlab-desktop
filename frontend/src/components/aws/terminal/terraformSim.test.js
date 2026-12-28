@@ -95,3 +95,50 @@ describe('terraformSim terminal apply (shared tokenizer)', () => {
     expect(useAwsStore.getState().instances.length).toBe(afterFirst)
   })
 })
+
+describe('terraformSim modify and destroy', () => {
+  const VPC_TF = `resource "aws_vpc" "main" {
+  cidr_block = "10.42.0.0/16"
+}
+
+resource "aws_subnet" "a" {
+  vpc_id     = aws_vpc.main.id
+  cidr_block = "10.42.1.0/24"
+}
+
+resource "aws_instance" "app" {
+  ami           = "ami-0c02fb55956c7d316"
+  instance_type = "t3.micro"
+  subnet_id     = aws_subnet.a.id
+  tags = { Name = "tf-app" }
+}`
+
+  const live = () => useAwsStore.getState().instances.filter((i) => i.name === 'tf-app' && i.state !== 'terminated')
+
+  function workspace() {
+    const files = { '/root/main.tf': VPC_TF }
+    const tf = createTerraform({ store: useAwsStore.getState(), readFile: (p) => files[p] || null, getCwd: () => '/root', region: 'us-east-1' })
+    return { tf, files }
+  }
+
+  it('resizes the running instance in place', () => {
+    const { tf, files } = workspace()
+    tf.run(['apply'])
+    const [before] = live()
+    files['/root/main.tf'] = VPC_TF.replace('t3.micro', 't3.large')
+    expect(tf.run(['apply']).join('\n')).toMatch(/1 changed/)
+    expect(live()).toHaveLength(1)
+    expect(live()[0].id).toBe(before.id)
+    expect(live()[0].type).toBe('t3.large')
+  })
+
+  it('destroys dependents before what they depend on', () => {
+    const { tf } = workspace()
+    tf.run(['apply'])
+    const out = tf.run(['destroy']).join('\n')
+    expect(out).toMatch(/Destroy complete/)
+    expect(live()).toHaveLength(0)
+    expect(useAwsStore.getState().vpcs.some((v) => v.cidr === '10.42.0.0/16')).toBe(false)
+    expect(useAwsStore.getState().subnets.some((s) => s.cidr === '10.42.1.0/24')).toBe(false)
+  })
+})

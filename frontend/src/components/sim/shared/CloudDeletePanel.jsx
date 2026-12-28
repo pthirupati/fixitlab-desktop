@@ -9,7 +9,7 @@ const PAGES = {
     loadbalancers: [['load_balancer', 'load_balancers']],
     storage: [['storage_account', 'storage_accounts']],
     keyvault: [['key_vault', 'key_vaults']],
-    disks: [['snapshot', 'snapshots']],
+    disks: [['disk', 'disks'], ['snapshot', 'snapshots']],
   },
   gcp: {
     networking: [['subnet', 'networks'], ['network', 'networks'], ['forwarding_rule', 'forwarding_rules']],

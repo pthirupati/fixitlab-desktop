@@ -1932,9 +1932,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                 "error": "Configuration invalid",
                 "output": f"Error: Invalid configuration\n\n  on {exc}\n",
             }
-        if last_plan.get("actions") is not None:
+        failures: dict[str, str] = {}
+        planned = last_plan.get("actions") is not None
+        if planned:
+            from . import terraform_legacy_sync as legacy
             prior_state = tf.get("state_file") or empty_state()
             new_state = apply_plan_to_state(config, prior_state, last_plan)
+            # Destroys (and the old half of a replacement) run first, so a replacement is really a new resource.
+            gone = legacy.removed(last_plan, prior_state)
+            _mirror_destroy_to_clouds(str(session_id), legacy.instances(gone))
+            failures = legacy.destroy(str(session_id), gone)
+            new_state.setdefault("resources", {}).update({a: gone[a] for a in failures})
             tf["state_file"] = new_state
             outputs = compute_outputs(config, new_state)
             tf["outputs"] = outputs
@@ -1946,7 +1954,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         else:
             hcl_blob = "\n".join(str(v) for v in files.values() if isinstance(v, str))
             resources = _parse_tf_resources(hcl_blob or main)
-        if not resources:
+        if not resources and not last_plan.get("destroy"):
             # Preserve legacy default so empty workspaces still complete labs.
             resources = [{"type": "aws_instance", "name": "web", "status": "applied"}]
         for r in resources:
@@ -1955,7 +1963,16 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         # Drift is now derived: after apply, state matches config by construction.
         tf["drift_detected"] = False
         cloud_links = _mirror_apply_to_clouds(str(session_id), resources)
+        if planned:
+            changed = legacy.touched(last_plan, tf["state_file"])
+            legacy.create(str(session_id), changed)
+            failures.update(legacy.resize(str(session_id), changed))
         tf["cloud_links"] = cloud_links
+        if failures:
+            tf["last_plan"] = None
+            _save(session_id, entry)
+            return {"ok": False, "error": next(iter(failures.values())), "output": legacy.error_output(failures),
+                    "cloud_links": cloud_links}
         out = _format_apply_output(tool, tf, last_plan, outputs)
         if cloud_links:
             providers = ", ".join(sorted(k.upper() for k, v in cloud_links.items() if v))
@@ -2000,7 +2017,18 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                     f"Resource {prevented[0]} has lifecycle.prevent_destroy set.\n"
                 ),
             }
+        from . import terraform_legacy_sync as legacy
+        managed = (tf.get("state_file") or {}).get("resources") or {}
         cloud_links = _mirror_destroy_to_clouds(str(session_id), resources)
+        failures = legacy.destroy(str(session_id), managed)
+        if failures:
+            kept = {a: managed[a] for a in failures}
+            tf["state_file"] = {**(tf.get("state_file") or empty_state()), "resources": kept}
+            tf["resources"] = [{"type": e["type"], "name": e["name"], "status": "applied"} for e in kept.values()]
+            tf["last_plan"] = None
+            _save(session_id, entry)
+            return {"ok": False, "error": next(iter(failures.values())), "output": legacy.error_output(failures),
+                    "cloud_links": cloud_links}
         destroyed_n = len(resources)
         for r in resources:
             r["status"] = "destroyed"

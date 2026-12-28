@@ -7,6 +7,8 @@ import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy
 import MetricChart from '../../ui/MetricChart'
 import { BASE } from '../../layout/serviceNav'
 import { getResourceConfig, SERVICE_CONFIGS } from './serviceConfigs'
+import { GENERIC_COMMANDS } from '../../terminal/awscli'
+import RecordSets from './RecordSets'
 
 function statusToBadge(status) {
   const s = String(status || '').toLowerCase()
@@ -420,7 +422,6 @@ export function GenericResourceDetail() {
   const purgeSqsQueue = useAwsStore((s) => s.purgeSqsQueue)
   const getSecretValue = useAwsStore((s) => s.getSecretValue)
   const rotateSecret = useAwsStore((s) => s.rotateSecret)
-  const upsertRoute53Record = useAwsStore((s) => s.upsertRoute53Record)
   const scaleEksResource = useAwsStore((s) => s.scaleEksResource)
   const scaleEcsService = useAwsStore((s) => s.scaleEcsService)
   const pushFlash = useAwsStore((s) => s.pushFlash)
@@ -440,74 +441,60 @@ export function GenericResourceDetail() {
   // While the row is mid-transition (create walk / deleting / reboot / modify)
   // its action buttons are locked, mirroring the real console.
   const transient = isTransientRow(row)
+  const kind = `${service}/${resource}`
+  // Only these resource types have a modelled on/off state.
+  const toggle = {
+    'rds/databases': { off: 'Stop', on: 'Start' },
+    'eventbridge/rules': { off: 'Disable', on: 'Enable', offStatus: 'Disabled', onStatus: 'Active' },
+    'kms/keys': { off: 'Disable', on: 'Enable', offStatus: 'Disabled', onStatus: 'Enabled' },
+    'cloudfront/distributions': { off: 'Disable', on: 'Enable', offStatus: 'Disabled', onStatus: 'Deployed' },
+  }[kind]
   const canPause = !['disabled', 'stopped', 'inactive'].includes(normalizedStatus)
   const toggleStatus = () => {
-    const disabled = canPause
-    const next = disabled ? (service === 'rds' ? 'stopped' : 'Disabled') : (service === 'rds' ? 'available' : 'Active')
-    updateGenericResource(service, resource, row.id, { status: next, lastModified: new Date().toISOString() })
-    pushFlash('success', `${row.name} ${disabled ? 'disabled/stopped' : 'enabled/started'}`)
+    if (kind === 'rds/databases') {
+      const res = transitionGenericResource(service, resource, row.id, canPause ? 'stop' : 'start')
+      if (res?.ok === false) pushFlash('error', res.error)
+      else pushFlash('info', `${canPause ? 'Stopping' : 'Starting'} ${row.name}`)
+      return
+    }
+    updateGenericResource(service, resource, row.id, { status: canPause ? toggle.offStatus : toggle.onStatus, lastModified: new Date().toISOString() })
+    pushFlash('success', `${row.name} ${canPause ? 'disabled' : 'enabled'}`)
   }
 
-  const simulateRun = () => {
-    // RDS declares a reboot lifecycle action — drive it through the store so the
-    // row walks rebooting -> available via the durable tick.
-    if (service === 'rds' && cfg.lifecycle?.actions?.reboot) {
-      transitionGenericResource(service, resource, row.id, 'reboot')
+  const primary = {
+    'rds/databases': ['Reboot', () => {
+      transitionGenericResource(service, resource, row.id, 'reboot', undefined, { mirror: false })
       useAwsStore.getState()._syncAction('reboot_rds', { id: row.id, name: row.name })
       pushFlash('info', `Rebooting ${row.name}`)
-      return
-    }
-    if (service === 'sns' && resource === 'topics') {
+    }],
+    'sns/topics': ['Publish', () => {
       const res = publishSnsTopic(row.id)
-      if (res?.ok === false) { pushFlash('error', res.error); return }
-      pushFlash('success', `Published message to ${row.name}`)
-      return
-    }
-    if (service === 'sqs' && resource === 'queues') {
+      if (res?.ok === false) pushFlash('error', res.error)
+      else pushFlash('success', `Published message to ${row.name}`)
+    }],
+    'sqs/queues': ['Send message', () => {
       const res = sendSqsMessage(row.id)
-      if (res?.ok === false) { pushFlash('error', res.error); return }
-      pushFlash('success', `Sent message to ${row.name}`)
-      return
-    }
-    if (service === 'secretsmanager' && resource === 'secrets') {
+      if (res?.ok === false) pushFlash('error', res.error)
+      else pushFlash('success', `Sent message to ${row.name}`)
+    }],
+    'secretsmanager/secrets': ['Retrieve secret value', () => {
       const res = getSecretValue(row.id)
       if (res?.ok === false) { pushFlash('error', res.error); return }
       setSecretReveal(res.value)
       pushFlash('success', `Retrieved secret ${row.name}`)
-      return
-    }
-    if (service === 'route53' && resource === 'hosted-zones') {
-      const res = upsertRoute53Record(row.id, {
-        name: `app.${row.name || 'example.internal'}`,
-        type: 'A',
-        value: '10.0.0.50',
-        ttl: 300,
-      })
-      if (res?.ok === false) { pushFlash('error', res.error); return }
-      pushFlash('success', `Upserted A record on ${row.name}`)
-      return
-    }
-    const patch = {
-      lastRun: new Date().toISOString(),
-      status: rowStatus,
-      invocations: (row.invocations || row.executions || row.runs || 0) + 1,
-    }
-    if (service === 'lambda') patch.lastResult = 'Succeeded'
-    if (service === 'states') patch.executions = (row.executions || 0) + 1
-    if (service === 'glue') patch.runs = (row.runs || 0) + 1
-    updateGenericResource(service, resource, row.id, patch)
-    pushFlash('success', `Test action completed for ${row.name}`)
-  }
+    }],
+  }[kind]
 
-  const primaryActionLabel = () => {
-    if (service === 'lambda') return 'Test'
-    if (service === 'rds') return 'Reboot'
-    if (service === 'sns' && resource === 'topics') return 'Publish'
-    if (service === 'sqs' && resource === 'queues') return 'Send message'
-    if (service === 'secretsmanager' && resource === 'secrets') return 'Retrieve secret value'
-    if (service === 'route53' && resource === 'hosted-zones') return 'Create record'
-    return 'Run action'
-  }
+  // Only things this console really recorded; no invented history.
+  const activity = [
+    ['created', 'Create resource'], ['lastModified', 'Update resource'], ['lastPublish', 'Publish message'],
+    ['lastSend', 'Send message'], ['lastReceive', 'Receive messages'], ['lastPurge', 'Purge queue'],
+    ['lastAccessed', 'Get secret value'],
+  ].filter(([key]) => row[key]).map(([key, event]) => ({ time: new Date(row[key]).toLocaleString(), event, at: new Date(row[key]).getTime() }))
+    .sort((x, y) => y.at - x.at)
+
+  const cli = GENERIC_COMMANDS[service]?.[resource]
+  const cliService = { states: 'stepfunctions', eventbridge: 'events' }[service] || service
 
   const onDelete = () => {
     const res = deleteGenericResource(service, resource, row.id)
@@ -524,7 +511,7 @@ export function GenericResourceDetail() {
           title={row.name}
           action={(
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Button disabled={transient} onClick={simulateRun}>{primaryActionLabel()}</Button>
+              {primary && <Button disabled={transient} onClick={primary[1]}>{primary[0]}</Button>}
               {service === 'eks' && (resource === 'clusters' || resource === 'node-groups') && (
                 <>
                   <Button disabled={transient} onClick={() => {
@@ -580,7 +567,7 @@ export function GenericResourceDetail() {
                   else { setSecretReveal(res.value); pushFlash('success', `Rotated ${row.name}`) }
                 }}>Rotate secret</Button>
               )}
-              <Button disabled={transient} onClick={toggleStatus}>{canPause ? 'Disable / stop' : 'Enable / start'}</Button>
+              {toggle && <Button disabled={transient} onClick={toggleStatus}>{canPause ? toggle.off : toggle.on}</Button>}
               <Button variant="danger" disabled={transient} onClick={onDelete}>Delete</Button>
             </div>
           )}
@@ -600,17 +587,10 @@ export function GenericResourceDetail() {
             <Button onClick={() => setSecretReveal(null)}>Hide</Button>
           </div>
         )}
-        {service === 'route53' && resource === 'hosted-zones' && (row.recordSets || []).length > 0 && tab === 'overview' && (
-          <div className="aws-card" style={{ marginBottom: 16 }}>
-            <SectionLabel>Record sets</SectionLabel>
-            <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
-              {(row.recordSets || []).map((rec) => (
-                <div className="aws-kv" key={`${rec.name}-${rec.type}`}>
-                  <span className="k">{rec.type} {rec.name}</span>
-                  <span className="v">{rec.value} · TTL {rec.ttl}</span>
-                </div>
-              ))}
-            </div>
+        {kind === 'route53/hosted-zones' && <RecordSets zone={row} />}
+        {!primary && kind !== 'route53/hosted-zones' && (
+          <div className="aws-hint" data-testid="aws-run-not-simulated" style={{ marginBottom: 12 }}>
+            Running or testing this resource is not simulated. Its settings, tags and deletion are.
           </div>
         )}
         <div className="aws-card" style={{ marginBottom: 16 }}>
@@ -661,51 +641,27 @@ export function GenericResourceDetail() {
           )}
           {tab === 'activity' && (
             <div className="aws-card">
-              <SectionLabel>Recent activity</SectionLabel>
+              <SectionLabel>Recorded activity</SectionLabel>
               <DataTable
-                columns={[
-                  { key: 'time', label: 'Time' },
-                  { key: 'event', label: 'Event' },
-                  { key: 'status', label: 'Status', render: (r) => <Badge state={r.status}>{r.status}</Badge> },
-                  { key: 'source', label: 'Source' },
-                ]}
-                rows={[
-                  { time: row.lastRun ? new Date(row.lastRun).toLocaleString() : 'Just now', event: service === 'lambda' ? 'Test invocation' : 'Describe resource', status: row.lastResult || row.status || 'Succeeded', source: 'FixItLab console' },
-                  { time: new Date(row.created).toLocaleString(), event: 'Create resource', status: 'Succeeded', source: 'AWS Console' },
-                ]}
+                columns={[{ key: 'time', label: 'Time' }, { key: 'event', label: 'Event' }]}
+                rows={activity}
                 getRowKey={(r) => `${r.time}:${r.event}`}
                 tableId={`${service}:${resource}:${row.id}:activity`}
+                emptyTitle="No recorded activity"
               />
             </div>
           )}
           {tab === 'integrations' && (
-            <div style={{ display: 'grid', gap: 12 }}>
-              <div className="aws-card">
-                <SectionLabel>CLI and SDK integration</SectionLabel>
-                <div className="aws-hint" style={{ margin: '8px 0 12px' }}>
-                  These commands mirror the shape used by the real AWS CLI and operate against the local lab environment where implemented.
-                </div>
-                <pre className="aws-mono" style={{ background: 'var(--aws-page-bg)', padding: 12, overflowX: 'auto', borderRadius: 4, margin: 0 }}>{`aws ${serviceCfg.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')} list-${resource}
-aws ${serviceCfg.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')} describe-${resource.replace(/s$/, '')} --${cfg.idLabel || 'name'} ${row.name}
-terraform import ${service}_${resource.replace(/-/g, '_')}.${row.name.replace(/[^A-Za-z0-9_]/g, '_')} ${row.id}`}</pre>
-              </div>
-              <div className="aws-card">
-                <SectionLabel>Related console workflows</SectionLabel>
-                <DataTable
-                  columns={[
-                    { key: 'workflow', label: 'Workflow' },
-                    { key: 'purpose', label: 'Purpose' },
-                    { key: 'status', label: 'Lab support', render: (r) => <Badge state={r.status}>{r.status}</Badge> },
-                  ]}
-                  rows={[
-                    { workflow: 'Create / update resource', purpose: 'Exercise resource lifecycle controls from the console', status: 'Supported' },
-                    { workflow: 'Monitor metrics and activity', purpose: 'Inspect realistic CloudWatch-style charts and recent events', status: 'Supported' },
-                    { workflow: 'Terraform import/apply', purpose: 'Use IaC commands from CloudShell or EC2 SSH against the same AWS store', status: 'Supported' },
-                  ]}
-                  getRowKey={(r) => r.workflow}
-                  tableId={`${service}:${resource}:${row.id}:integrations`}
-                />
-              </div>
+            <div className="aws-card">
+              <SectionLabel>CLI</SectionLabel>
+              {cli ? (
+                <pre className="aws-mono" style={{ background: 'var(--aws-page-bg)', padding: 12, overflowX: 'auto', borderRadius: 4, margin: 0 }}>
+                  {[...new Set([`aws ${cliService} ${cli.list}`, `aws ${cliService} ${cli.describe} --${cli.nameFlag} ${row.name}`, `aws ${cliService} ${cli.delete} --${cli.nameFlag} ${row.name}`])].join('\n')}
+                </pre>
+              ) : (
+                <div className="aws-hint" style={{ marginTop: 8 }}>CLI commands for this resource type are not simulated.</div>
+              )}
+              <div className="aws-hint" style={{ marginTop: 8 }}>Integrations with other services are not simulated.</div>
             </div>
           )}
           {tab === 'monitoring' && (
@@ -719,7 +675,7 @@ terraform import ${service}_${resource.replace(/-/g, '_')}.${row.name.replace(/[
             <div className="aws-card">
               <DataTable
                 columns={[{ key: 'key', label: 'Key' }, { key: 'value', label: 'Value' }]}
-                rows={Object.entries(row.tags || { Environment: 'lab', Project: 'fixitlab' }).map(([key, value]) => ({ key, value }))}
+                rows={Object.entries(row.tags || {}).map(([key, value]) => ({ key, value }))}
                 getRowKey={(r) => r.key}
                 emptyTitle="No tags"
               />
@@ -743,6 +699,7 @@ export function BillingDashboard() {
   return (
     <div className="aws-page">
       <PageHeader title="Billing and Cost Management" />
+      <div className="aws-hint" style={{ marginBottom: 12 }}>Sample figures. Billing is not simulated and does not follow your resources.</div>
       <div className="aws-card" style={{ marginBottom: 16 }}>
         <SectionLabel>Month-to-date costs</SectionLabel>
         <div style={{ fontSize: 32, fontWeight: 700 }}>${total.toFixed(2)}</div>

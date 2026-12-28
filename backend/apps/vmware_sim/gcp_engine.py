@@ -13,13 +13,11 @@ the SAME session (see gcp_bridge.py).
 from __future__ import annotations
 
 import copy
-import json
 import random
 import time
 from typing import Any
 
-from django.core.cache import cache
-
+from apps.labs.provisioner.simulation import sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -50,19 +48,12 @@ MACHINE_TYPES: dict[str, dict[str, Any]] = {
 }
 
 
-def _session_key(session_id: str) -> str:
-    return f"gcp_session:{session_id}"
-
-
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "gcp")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "gcp", entry)
 
 
 def _now_iso() -> str:
@@ -309,7 +300,7 @@ def _decorate_state(state: dict, slug: str) -> None:
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "gcp")
 
 
 def _fw_allows(state: dict, port: str, instance: dict | None = None) -> bool:
@@ -758,7 +749,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         new_type = payload.get("machine_type") or ""
         if new_type not in MACHINE_TYPES:
             return {"ok": False, "error": f"The machine type '{new_type}' is not available"}
-        if inst.get("status") == "RUNNING":
+        # Terraform with allow_stopping_for_update stops and starts the instance itself.
+        if inst.get("status") == "RUNNING" and not payload.get("allow_stopping_for_update"):
             return {"ok": False, "error": "Stop the instance before changing its machine type"}
         old_type = inst["machine_type"]
         inst["machine_type"] = new_type
@@ -1132,10 +1124,10 @@ _GCLOUD_HELP = """Available command groups:
   gcloud compute instances set-machine-type NAME --machine-type=TYPE
   gcloud compute instances attach-disk NAME --disk=DISK
   gcloud compute instances detach-disk NAME --disk=DISK
-  gcloud compute disks list|create|snapshot
-  gcloud compute snapshots list
+  gcloud compute disks list|create|snapshot|delete
+  gcloud compute snapshots list|delete  |  gcloud compute forwarding-rules list|delete
   gcloud compute firewall-rules list|create|delete
-  gcloud compute networks list  |  gcloud compute networks subnets list|create
+  gcloud compute networks list|delete  |  gcloud compute networks subnets list|create|delete
   gcloud projects get-iam-policy|add-iam-policy-binding|remove-iam-policy-binding
   gsutil ls  |  gsutil mb gs://NAME  |  gsutil rb gs://NAME
   gcloud compute firewall-rules update|describe | routes list|create|delete | routers create | routers nats create
@@ -1241,6 +1233,12 @@ def _gc_instances(state: dict, session_id: str, args: list[str], opts: dict) -> 
     return _gc_error(f"Invalid choice: '{verb}'. {_GCLOUD_HINT}")
 
 
+def _gc_delete(session_id: str, kind: str, name: str, parent: str = "") -> dict:
+    if not name:
+        return _gc_error("argument NAME: Must be specified.")
+    return apply_action(session_id, "delete_resource", {"kind": kind, "name": name, "parent": parent})
+
+
 def _gc_disks(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
     verb = args[0] if args else ""
     rest = args[1:]
@@ -1271,6 +1269,8 @@ def _gc_disks(state: dict, session_id: str, args: list[str], opts: dict) -> dict
         if opts.get("snapshot_names"):
             payload["name"] = opts["snapshot_names"]
         return apply_action(session_id, "create_snapshot", payload)
+    if verb == "delete":
+        return _gc_delete(session_id, "disk", opts.get("name") or (rest[0] if rest else ""))
     return _gc_error(f"Invalid choice: '{verb}'. {_GCLOUD_HINT}")
 
 
@@ -1335,6 +1335,11 @@ def _gc_networks(state: dict, session_id: str, args: list[str], opts: dict) -> d
                 if opts.get(flag):
                     payload[flag] = opts[flag]
             return apply_action(session_id, "create_subnet", payload)
+        if verb == "delete":
+            name = rest[1] if len(rest) > 1 else opts.get("name", "")
+            owner = next((n.get("name", "") for n in state.get("networks") or []
+                          if any(sub.get("name") == name for sub in n.get("subnets") or [])), "")
+            return _gc_delete(session_id, "subnet", name, owner)
         return _gc_error(f"Invalid choice: '{verb}'. {_GCLOUD_HINT}")
 
     verb = args[0] if args else ""
@@ -1342,6 +1347,8 @@ def _gc_networks(state: dict, session_id: str, args: list[str], opts: dict) -> d
         rows = [[n.get("name", ""), n.get("mode", ""), str(len(n.get("subnets") or []))]
                 for n in state.get("networks") or []]
         return _gc_ok(_gc_table(["NAME", "SUBNET_MODE", "SUBNETS"], rows))
+    if verb == "delete":
+        return _gc_delete(session_id, "network", args[1] if len(args) > 1 else opts.get("name", ""))
     return _gc_error(f"Invalid choice: '{verb}'. {_GCLOUD_HINT}")
 
 
@@ -1463,6 +1470,9 @@ def run_command(session_id: str, command: str) -> dict:
             rows = [[s.get("name", ""), str(s.get("size_gb", "")), s.get("source_disk", ""), s.get("status", "")]
                     for s in state.get("snapshots") or []]
             return _gc_ok(_gc_table(["NAME", "DISK_SIZE_GB", "SRC_DISK", "STATUS"], rows))
+        if sub in ("snapshots", "forwarding-rules") and rest and rest[0] == "delete":
+            kind = "snapshot" if sub == "snapshots" else "forwarding_rule"
+            return _gc_delete(session_id, kind, rest[1] if len(rest) > 1 else opts.get("name", ""))
         if sub == "forwarding-rules" and rest and rest[0] == "list":
             rows = [[f.get("name", ""), f.get("region", ""), f.get("ip", ""),
                      str(f.get("port", "")), f.get("target", "")]
@@ -1474,3 +1484,6 @@ def run_command(session_id: str, command: str) -> dict:
         return _gc_projects(state, session_id, args, opts)
 
     return _gc_error(f"Invalid choice: '{group}'. {_GCLOUD_HINT}")
+
+
+sim_store.register("gcp", prefix="gcp_session", ttl=SESSION_TTL, drop=drop_session)
