@@ -37,8 +37,9 @@ _NAME = re.compile(r"[a-z]([a-z0-9-]{0,28}[a-z0-9])?")
 LIMITATIONS = [
     "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built and programs do "
     "not run. Static web pages are served from the files you built; other code is not executed.",
-    "Version-specific API changes between releases are not modelled: only the reported versions differ. There are no "
-    "kubeadm upgrade commands yet.",
+    "Version-specific API changes between releases are not modelled: only the reported versions differ. "
+    "Upgrades run over `ssh <node>` (package repository, apt, `kubeadm upgrade`, kubelet restart); kubeadm init, join, reset and "
+    "etcd backup are not available.",
     "GPU clusters have no real GPUs: devices, nvidia-smi / amd-smi readings and GPU workloads are modelled. MIG, time-slicing, "
     "DCGM metrics and GPU faults are not part of these clusters yet.",
 ]
@@ -212,7 +213,7 @@ def get_state(user) -> dict:
         with _bound(entry) as state:
             k8s_world.project(state)
             view = k8s_world.public_view(state)
-        clusters = [{"name": name, "context": _context_name(name), "version": c["profile"]["version"],
+        clusters = [{"name": name, "context": _context_name(name), "version": c["state"].get("cluster_version") or c["profile"]["version"],
                      "profile": c["profile"]["profile"], "nodes": _node_count(c["profile"]["profile"])}
                     for name, c in entry["clusters"].items()]
         forwards = entry["clusters"][entry["current"]]["state"].get("port_forwards") or {}

@@ -1903,6 +1903,14 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
         ctx.out.say(text)
         ctx.out.rc = rc
         return
+    from . import k8s_kubeadm
+    upgraded = k8s_kubeadm.node_command(ctx, node, cmd)
+    if upgraded is not None:
+        text, rc = upgraded
+        if text:
+            ctx.out.say(text)
+        ctx.out.rc = rc
+        return
     if KX.node_shell(ctx, node, target, cmd):
         return
     if prog == "systemctl":
