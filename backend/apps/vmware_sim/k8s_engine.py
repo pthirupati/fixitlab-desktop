@@ -16,7 +16,7 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import sim_store
 
-from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_world
+from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_multi, k8s_world
 from .graded_labs import GRADED_REFUSAL
 from .k8s_v2_facades import apply_v2_action, ensure_v2
 
@@ -816,9 +816,10 @@ def object_summary(view: dict) -> dict:
 def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict:
     state = entry["state"]
     slug = state.get("lab_slug") or entry.get("scenario_slug") or scenario_slug
-    k8s_world.project(state)
-    view = k8s_world.public_view(state)
-    k8s_kubeadm.hide_unreachable(state, view)
+    with k8s_multi.bound(state) as shown:
+        k8s_world.project(shown)
+        view = k8s_world.public_view(shown)
+        k8s_kubeadm.hide_unreachable(shown, view)
     summary = object_summary(view)
     return {"session_id": str(session_id), "scenario_slug": slug, "cluster": view, "summary": summary, "graded": True,
             "lab_browser": "_docker" in state, "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
@@ -1808,16 +1809,16 @@ def run_command(session_id: str, line: str, scenario_slug: str = "", files: dict
     _refresh_hardware(session_id, entry)
     for name, text in (files or {}).items():
         state.setdefault("files", {})[name] = str(text)
-    from . import k8s_kubectl
-    text, rc = k8s_kubectl.run_line(state, line)
+    text, rc = k8s_multi.run_line(state, line)
     k8s_world.project(state)
     _save_session(str(session_id), entry)
     return {"ok": rc == 0, "output": text, "exit_code": rc}
 
 
 def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> dict:
-    return object_action(entry["state"], action, payload, run=lambda line: run_command(session_id, line),
-                         save=lambda: _save_session(session_id, entry))
+    with k8s_multi.bound(entry["state"]) as shown:
+        return object_action(shown, action, payload, run=lambda line: run_command(session_id, line),
+                             save=lambda: _save_session(session_id, entry))
 
 
 def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
