@@ -1559,6 +1559,12 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
     _, _, defn = M.lookup_image(st, c["image"])
     defn = defn or {}
     prog = argv[0]
+    from . import k8s_gpu
+    if prog in k8s_gpu.TOOLS:
+        text, rc = k8s_gpu.exec_tool(st, pod, c, argv)
+        if rc and "command terminated with exit code" not in text:
+            text += f"\ncommand terminated with exit code {rc}"
+        return text, rc
     have = C._binary_exists(defn, prog)
     if not have:
         return (f'OCI runtime exec failed: exec failed: unable to start container process: exec: "{prog}": executable file not found in $PATH: unknown\n'
@@ -1889,6 +1895,13 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
     ctx.note("ssh", "Node", "", target)
     if host.get("hung") or host.get("powered_off"):  # nothing answers: only the hypervisor can bring the machine back
         ctx.out.fail(f"ssh: connect to host {target} port 22: Connection timed out", 255)
+        return
+    from . import k8s_gpu
+    on_gpu = k8s_gpu.host_command(ctx.state, node, cmd)
+    if on_gpu is not None:
+        text, rc = on_gpu
+        ctx.out.say(text)
+        ctx.out.rc = rc
         return
     if KX.node_shell(ctx, node, target, cmd):
         return

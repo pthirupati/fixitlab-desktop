@@ -23,6 +23,7 @@ import yaml
 from . import k8s_api as A
 from . import k8s_ctl as C
 from . import k8s_describe as D
+from . import k8s_gpu
 from . import k8s_kubectl_ext as KX
 from . import k8s_model as M
 from .k8s_model import K8sError
@@ -95,6 +96,7 @@ CHARTS: dict[str, dict] = {
                       "service.yaml": SERVICE_TPL.replace("webapp", "cache")},
     },
 }
+CHARTS["nvidia/gpu-operator"] = k8s_gpu.OPERATOR_CHART
 
 FLAG_VALUE = {"-n", "--namespace", "--set", "--set-string", "-f", "--values", "--version", "--revision", "--timeout", "-o", "--output", "--repo",
               "--description", "--kube-context", "--max", "--history-max", "-l", "--selector"}
@@ -336,12 +338,17 @@ def _ready(state: dict, ns: str, keys: list[tuple[str, str]]) -> tuple[bool, str
 
 # --------------------------------------------------------------------------- commands
 
+def _from_repo(ref: str, repos: dict) -> bool:
+    """The chart is served by the repository added under this alias."""
+    return (repos.get(ref.split("/")[0]) or "").rstrip("/") == CHARTS[ref].get("repo", REPO_URL)
+
+
 def _chart(ref: str, state: dict, verb: str) -> str:
     repo = ref.split("/")[0] if "/" in ref else ""
     repos = (state.get("helm") or {}).get("repos") or {}
     if "/" in ref and repo not in repos:
         raise K8sError(f'Error: {verb} FAILED: repo {repo} not found')
-    if ref not in CHARTS:
+    if ref not in CHARTS or not _from_repo(ref, repos):
         raise K8sError(f'Error: {verb} FAILED: chart "{ref.split("/")[-1]}" matching  not found in {repo or "local"} index. (try \'helm repo update\'): no chart name found')
     return ref
 
@@ -356,6 +363,8 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
     ns = a.get("-n", "--namespace", default=ctx.ns) or "default"
     verb = "UPGRADE" if upgrade else "INSTALLATION"
     pos = a.pos
+    if len(pos) == 1 and not upgrade and a.has("--generate-name", "-g"):
+        pos = [f"{pos[0].split('/')[-1]}-{int(st.get('clock', 0))}", pos[0]]
     if len(pos) < 2:
         raise K8sError(f"Error: \"helm {'upgrade' if upgrade else 'install'}\" requires 2 arguments\n\nUsage:  helm {'upgrade' if upgrade else 'install'} [NAME] [CHART] [flags]")
     name, ref = pos[0], pos[1]
@@ -571,7 +580,7 @@ def cmd_repo(ctx: Any, a: HArgs) -> None:
     if sub == "add":
         if len(a.pos) < 3:
             raise K8sError('Error: "helm repo add" requires 2 arguments')
-        if a.pos[2].rstrip("/") != REPO_URL:
+        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO):
             raise K8sError(f'Error: looks like "{a.pos[2]}" is not a valid chart repository or cannot be reached: Get "{a.pos[2].rstrip("/")}/index.yaml": dial tcp: lookup {(a.pos[2].split("/") + ["", "", a.pos[2]])[2]} on 10.96.0.10:53: no such host (this lab terminal has no internet; the lab repository is {REPO_URL})')
         h.setdefault("repos", {})[a.pos[1]] = a.pos[2]
         ctx.out.say(f'"{a.pos[1]}" has been added to your repositories')
@@ -596,7 +605,7 @@ def cmd_search(ctx: Any, a: HArgs) -> None:
     if not a.pos or a.pos[0] != "repo":
         raise K8sError("Error: helm search: only `helm search repo [keyword]` is available in this lab terminal")
     kw = a.pos[1] if len(a.pos) > 1 else ""
-    rows = [[ref, c["version"], c["appVersion"], c["description"]] for ref, c in CHARTS.items() if ref.split("/")[0] in repos and kw in ref]
+    rows = [[ref, c["version"], c["appVersion"], c["description"]] for ref, c in CHARTS.items() if _from_repo(ref, repos) and kw in ref]
     ctx.out.say(D.table(["NAME", "CHART VERSION", "APP VERSION", "DESCRIPTION"], rows) if rows else "No results found")
 
 

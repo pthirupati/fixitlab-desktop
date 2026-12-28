@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_api as A
-from . import k8s_browser, k8s_build, k8s_files, k8s_starters, k8s_world
+from . import k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_starters, k8s_world
 from . import k8s_ctl as C
 from . import k8s_engine
 from . import k8s_kubectl
@@ -28,20 +28,38 @@ PROFILES = {
     "standard": {"label": "1 control plane and 3 workers", "workers": 3},
     "small": {"label": "1 control plane and 2 workers", "workers": 2},
     "single": {"label": "Single node (the control plane runs workloads)", "workers": 0},
+    "nvidia-gpu": {"label": "NVIDIA GPUs (simulated): 1 CPU worker and 2 nodes with 8 x A100", "workers": 1, "accel": "nvidia", "gpu_nodes": 2},
+    "amd-gpu": {"label": "AMD GPUs (simulated): 1 CPU worker and 2 nodes with 8 x MI300X", "workers": 1, "accel": "amd", "gpu_nodes": 2},
 }
 MAX_CLUSTERS = 3
 MAX_LINE = 64 * 1024
 _NAME = re.compile(r"[a-z]([a-z0-9-]{0,28}[a-z0-9])?")
 LIMITATIONS = [
-    "Simulated CPU cluster (kubeadm style): there is no container runtime, so images are not really built and programs do "
+    "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built and programs do "
     "not run. Static web pages are served from the files you built; other code is not executed.",
     "Version-specific API changes between releases are not modelled: only the reported versions differ. There are no "
     "kubeadm upgrade commands yet.",
+    "GPU clusters have no real GPUs: devices, nvidia-smi / amd-smi readings and GPU workloads are modelled. MIG, time-slicing, "
+    "DCGM metrics and GPU faults are not part of these clusters yet.",
 ]
 
 
 def env_id(user) -> str:
     return str(uuid.uuid5(_NAMESPACE, str(user.pk)))
+
+
+def _node_count(profile: str) -> int:
+    return PROFILES[profile]["workers"] + PROFILES[profile].get("gpu_nodes", 0) + 1
+
+
+def _add_samples(files: dict, profile: str) -> None:
+    """The vendor's manifests, added next to the learner's files without replacing any."""
+    for path, text in k8s_gpu.SAMPLE_FILES.get(PROFILES[profile].get("accel", ""), {}).items():
+        if f"{k8s_files.ROOT}/{path}" not in files:
+            try:
+                k8s_files.write(files, path, text)
+            except k8s_files.FileError:
+                pass  # no room left in the project: the cluster still works
 
 
 def _context_name(cluster: str) -> str:
@@ -52,6 +70,10 @@ def _new_cluster(env: str, name: str, version: str, profile: str) -> dict:
     spec = {"name": name, "version": version, "workers": PROFILES[profile]["workers"]}
     state = k8s_world.new_world(seed=f"{env}:{name}", profile=spec)
     k8s_world.add_metrics_server(state)
+    k8s_gpu.register_images(state)
+    shape = PROFILES[profile]
+    if shape.get("accel"):
+        k8s_gpu.add_nodes(state, shape["accel"], shape["gpu_nodes"], shape["workers"] + 1)
     k8s_world._namespace_defaults(state)
     C.reconcile(state)
     state["_setup"] = False
@@ -191,7 +213,7 @@ def get_state(user) -> dict:
             k8s_world.project(state)
             view = k8s_world.public_view(state)
         clusters = [{"name": name, "context": _context_name(name), "version": c["profile"]["version"],
-                     "profile": c["profile"]["profile"], "nodes": PROFILES[c["profile"]["profile"]]["workers"] + 1}
+                     "profile": c["profile"]["profile"], "nodes": _node_count(c["profile"]["profile"])}
                     for name, c in entry["clusters"].items()]
         forwards = entry["clusters"][entry["current"]]["state"].get("port_forwards") or {}
         return {
@@ -224,6 +246,7 @@ def _cluster_action(user, entry: dict, action: str, payload: dict) -> dict:
             return {"ok": False, "error": "unknown version or size"}
         clusters[name] = _new_cluster(env, name, version, profile)
         k8s_build.publish(clusters[name]["state"], entry["docker"])
+        _add_samples(entry["files"], profile)
         entry["current"] = name
         return {"ok": True, "message": f"cluster {name} created; current context is {_context_name(name)}"}
     if action == "use_cluster":

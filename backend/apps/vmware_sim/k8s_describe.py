@@ -720,6 +720,10 @@ def describe_node(state: dict, n: dict) -> str:
     lim_m = sum(C.pod_limits(p)[1] for p in node_pods)
     L.append(f"  cpu                {ucpu}m ({ucpu * 100 // max(1, cpu_alloc)}%)  {lim_c}m ({lim_c * 100 // max(1, cpu_alloc)}%)")
     L.append(f"  memory             {M.fmt_mem(umem) or '0'} ({umem * 100 // max(1, mem_alloc)}%)  {M.fmt_mem(lim_m) or '0'} ({lim_m * 100 // max(1, mem_alloc)}%)")
+    from . import k8s_gpu
+    for res in sorted(k for k in alloc if "/" in k):
+        count = str(k8s_gpu.used(state, M.name_of(n), res))
+        L.append(f"  {res.ljust(19)}{count.ljust(14)}{count}")
     L.append(_events_block(state, n))
     return "\n".join(L)
 

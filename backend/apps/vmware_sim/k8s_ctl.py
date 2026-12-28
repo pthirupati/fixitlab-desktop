@@ -530,6 +530,7 @@ def _schedule(state: dict) -> None:
             _unschedulable(state, pod, msg)
             continue
         req_cpu, req_mem = pod_requests(pod)
+        from . import k8s_gpu
         for node in nodes:
             nname = M.name_of(node)
             taints = node["spec"].get("taints") or []
@@ -561,6 +562,7 @@ def _schedule(state: dict) -> None:
                 short.append("Insufficient memory")
             if upods + 1 > apods:
                 short.append("Too many pods")
+            short += k8s_gpu.shortages(state, pod, node)
             if short:
                 for s in short:
                     reasons[s] = reasons.get(s, 0) + 1
@@ -583,6 +585,7 @@ def _schedule(state: dict) -> None:
         chosen = feasible[0][2]
         cname = M.name_of(chosen)
         pod["spec"]["nodeName"] = cname
+        k8s_gpu.allocate(state, pod, chosen)
         pod["status"]["conditions"] = [{"type": "PodScheduled", "status": "True"}]
         idx = int(chosen.get("_idx", 0)) + 1
         chosen["_idx"] = idx
@@ -1024,6 +1027,18 @@ def _eval_pod(state: dict, pod: dict) -> None:
     st["podIP"] = ip
     st["podIPs"] = [{"ip": ip}]
     st["startTime"] = md.get("creationTimestamp")
+    from . import k8s_gpu
+    step = k8s_gpu.waiting_for_driver(state, pod, node)
+    if step:  # the Operator's validator loops in an init container until the driver (or toolkit) is there
+        st["phase"] = "Pending"
+        st["conditions"] = [{"type": "PodScheduled", "status": "True"}, {"type": "Initialized", "status": "False", "reason": "ContainersNotInitialized"},
+                            {"type": "ContainersReady", "status": "False"}, {"type": "Ready", "status": "False"}]
+        st["initContainerStatuses"] = [{"name": (spec.get("initContainers") or [{"name": step}])[0]["name"], "image": spec["containers"][0]["image"], "ready": False, "restartCount": 0,
+                                        "started": True, "state": {"running": {"startedAt": md.get("creationTimestamp")}}, "lastState": {}}]
+        st["containerStatuses"] = [{"name": c["name"], "image": c["image"], "ready": False, "restartCount": 0, "started": False,
+                                    "state": {"waiting": {"reason": "PodInitializing"}}, "lastState": {}} for c in spec.get("containers") or []]
+        pod["status"] = st
+        return
     restarts_default = 7 if pod.get("_aged") else 2
     ts_now = A.iso(int(state.get("clock", 0)) - 30)
     verr = _volume_errors(state, pod)
@@ -1097,7 +1112,7 @@ def _eval_pod(state: dict, pod: dict) -> None:
         cmd = list(c.get("command") or defn.get("entrypoint") or [])
         prog = _command_binary(cmd)
         restarts = int(restarts_default)
-        if prog and not _binary_exists(defn, prog):
+        if prog and not _binary_exists(defn, prog) and not k8s_gpu.injected(state, pod, prog):
             msg = (f'failed to create containerd task: failed to create shim task: OCI runtime create failed: runc create failed: unable to start '
                    f'container process: exec: "{prog}": executable file not found in $PATH: unknown')
             cs.update(restartCount=restarts, state={"waiting": {"reason": "CrashLoopBackOff", "message": f"back-off 5m0s restarting failed container={c['name']} pod={pname}_{ns}"}},
@@ -1221,6 +1236,7 @@ def _eval_pod(state: dict, pod: dict) -> None:
 def _eval_inits(state: dict, pod: dict, ns: str, ip: str, restarts: int, ts_now: str) -> tuple[list[dict], bool]:
     """Run the init containers in order. Returns (statuses, blocked): blocked while one is waiting, running or failing."""
     from . import k8s_ctl_ext as X
+    from . import k8s_gpu
     spec, pname = pod["spec"], M.name_of(pod)
     frozen = pod.setdefault("_frozen_init", {})
     out: list[dict] = []
@@ -1251,7 +1267,7 @@ def _eval_inits(state: dict, pod: dict, ns: str, ip: str, restarts: int, ts_now:
         cmd = list(c.get("command") or defn.get("entrypoint") or [])
         prog = _command_binary(cmd)
         crash = {"waiting": {"reason": "CrashLoopBackOff", "message": f"back-off 5m0s restarting failed container={c['name']} pod={pname}_{ns}"}}
-        if prog and not _binary_exists(defn, prog):
+        if prog and not _binary_exists(defn, prog) and not k8s_gpu.injected(state, pod, prog):
             msg = (f'failed to create containerd task: failed to create shim task: OCI runtime create failed: runc create failed: unable to start '
                    f'container process: exec: "{prog}": executable file not found in $PATH: unknown')
             cs.update(restartCount=restarts, state=crash, lastState={"terminated": {"exitCode": 128, "reason": "StartError", "message": msg, "startedAt": ts_now, "finishedAt": ts_now}})
@@ -1500,6 +1516,7 @@ def _sig(state: dict) -> str:
 
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
+    from . import k8s_gpu
     for _ in range(60):
         before = _sig(state)
         _gc(state)
@@ -1508,6 +1525,7 @@ def reconcile(state: dict) -> None:
         _deployments(state)
         _replicasets(state)
         X.workloads(state)
+        k8s_gpu.sync(state)
         _schedule(state)
         _pvc_binding(state)
         _kubelet(state)

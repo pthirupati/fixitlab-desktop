@@ -1,0 +1,432 @@
+"""GPU nodes for the learner's own Kubernetes clusters: NVIDIA (GPU Operator) and AMD (ROCm device plugin).
+
+A GPU node carries its vendor's device record from `gpu_fleet` / `gpu_model` in `_host["gpu"]`. The node advertises
+`nvidia.com/gpu` or `amd.com/gpu` only while the vendor's device plugin pod is ready on it and a driver is loaded; the
+scheduler then allocates whole devices, never more than the node has. `nvidia-smi` / `amd-smi` output comes from the
+same device record, shows only the devices a container was given, and is modelled: nothing here touches real hardware.
+
+Grounded in the GPU Operator getting-started page (chart v26.7.3, `driver.enabled=false`, the cuda-vectoradd sample)
+and ROCm/k8s-device-plugin (k8s-ds-amdgpu-dp.yaml). Operand image tags other than the chart's are assumed.
+"""
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from . import gpu_model as GM
+from . import gpu_shell as sh
+from . import gpu_smi
+from . import k8s_model as M
+from .gpu_fleet.amd import cli as amd_cli
+from .gpu_fleet.amd import node as amd_node
+
+VENDORS = {"nvidia": "nvidia.com/gpu", "amd": "amd.com/gpu"}
+NVIDIA_REPO = "https://helm.ngc.nvidia.com/nvidia"
+OPERATOR_VERSION = "v26.7.3"
+NVIDIA_DRIVER = "550.54.15"
+PRESENT_LABEL = "feature.node.kubernetes.io/pci-10de.present"
+TOOLS = ("nvidia-smi", "amd-smi", "rocm-smi", "rocminfo")
+NOTE = "[simulated] This lab has no GPU hardware: the values above are modelled, not measured."
+
+_OPERATOR = ("nvcr.io", "nvidia/gpu-operator")
+_DRIVER = ("nvcr.io", "nvidia/driver")
+_TOOLKIT = ("nvcr.io", "nvidia/k8s/container-toolkit")
+_PLUGIN = {"nvidia": ("nvcr.io", "nvidia/k8s-device-plugin"), "amd": ("docker.io", "rocm/k8s-device-plugin")}
+
+
+# --------------------------------------------------------------------------- nodes and images
+
+def add_nodes(state: dict, vendor: str, count: int, first_idx: int) -> None:
+    from . import k8s_world
+    for i in range(1, count + 1):
+        name = f"gpu-worker-{i}"
+        node = k8s_world.add_node(state, name, "32", "256Gi", zone=("zone-a", "zone-b")[(i - 1) % 2], idx=first_idx + i - 1)
+        if vendor == "nvidia":
+            record = GM.new_node(f"{state['seed']}:{name}", sku="a100-80", gpus=8, hostname=name, driver=NVIDIA_DRIVER)
+        else:
+            record = amd_node.new_node()
+        node["_host"]["gpu"] = {"vendor": vendor, "record": record}
+
+
+def register_images(state: dict) -> None:
+    from . import k8s_world as W
+
+    def image(ref: str, entrypoint: list[str], **kw: Any) -> None:
+        kw.setdefault("binaries", W.PUBLIC_BINARIES + entrypoint[:1])
+        W.add_image(state, ref, W.imgdef(0, entrypoint=entrypoint, **kw))
+
+    image(f"nvcr.io/nvidia/gpu-operator:{OPERATOR_VERSION}", ["gpu-operator"], log_start="starting manager")
+    image(f"nvcr.io/nvidia/driver:{NVIDIA_DRIVER}-ubuntu22.04", ["nvidia-driver", "init"], log_start="Loading NVIDIA driver kernel modules...")
+    image("nvcr.io/nvidia/k8s/container-toolkit:v1.18.0", ["nvidia-toolkit"], log_start="Setting up runtime")
+    image("nvcr.io/nvidia/k8s-device-plugin:v0.18.0", ["nvidia-device-plugin"], log_start="Starting to serve 'nvidia.com/gpu'")
+    W.add_image(state, "docker.io/rocm/k8s-device-plugin:latest",
+                W.imgdef(0, entrypoint=["./k8s-device-plugin"], binaries=["./k8s-device-plugin"], log_start="Starting device plugin manager"))
+    cuda = ["/cuda-samples/vectorAdd"]
+    image("nvcr.io/nvidia/k8s/cuda-sample:vectoradd-cuda12.5.0-ubuntu22.04", cuda, needs_gpu=True, batch={"log": [
+        "[Vector addition of 50000 elements]", "Copy input data from the host memory to the CUDA device",
+        "CUDA kernel launch with 196 blocks of 256 threads", "Copy output data from the CUDA device to the host memory",
+        "Test PASSED", "Done"]})
+    W.add_image(state, "docker.io/library/ubuntu:22.04", W.imgdef(0, entrypoint=["bash"], binaries=W.PUBLIC_BINARIES + ["bash", "nslookup"]))
+    W.add_image(state, "docker.io/rocm/pytorch:latest",
+                W.imgdef(0, entrypoint=["bash"], binaries=W.PUBLIC_BINARIES + ["bash", "amd-smi", "rocm-smi", "rocminfo"], rocm_tools=True))
+
+
+# --------------------------------------------------------------------------- extended resources
+
+def pod_requests(pod: dict) -> dict[str, int]:
+    """Extended resources a pod asks for (limits and requests are equal for them)."""
+    out: dict[str, int] = {}
+    for c in pod["spec"].get("containers") or []:
+        res = c.get("resources") or {}
+        for name, qty in {**(res.get("requests") or {}), **(res.get("limits") or {})}.items():
+            if "/" in name:
+                out[name] = out.get(name, 0) + int(str(qty))
+    return out
+
+
+def _live(state: dict, node_name: str, skip: dict | None = None):
+    for p in M.objs(state, "Pod").values():
+        if p is not skip and p["spec"].get("nodeName") == node_name and (p.get("status") or {}).get("phase") not in ("Succeeded", "Failed"):
+            yield p
+
+
+def used(state: dict, node_name: str, resource: str, skip: dict | None = None) -> int:
+    return sum(pod_requests(p).get(resource, 0) for p in _live(state, node_name, skip))
+
+
+def shortages(state: dict, pod: dict, node: dict) -> list[str]:
+    alloc = (node.get("status") or {}).get("allocatable") or {}
+    name = M.name_of(node)
+    return [f"Insufficient {res}" for res, n in sorted(pod_requests(pod).items())
+            if n and used(state, name, res, pod) + n > int(str(alloc.get(res, 0)))]
+
+
+def allocate(state: dict, pod: dict, node: dict) -> None:
+    gpu = (node.get("_host") or {}).get("gpu")
+    if not gpu or "_devices" in pod["metadata"]:
+        return
+    wanted = pod_requests(pod).get(VENDORS[gpu["vendor"]], 0)
+    if not wanted:
+        return
+    taken = {i for p in _live(state, M.name_of(node), pod) for i in p["metadata"].get("_devices") or []}
+    free = [i for i in range(len(gpu["record"]["gpus"])) if i not in taken]
+    if len(free) >= wanted:
+        pod["metadata"]["_devices"] = free[:wanted]
+
+
+def validate_resources(containers: list[dict], path: str, inv) -> None:
+    """The API server's rules for extended resources: whole numbers, a limit, and requests equal to it."""
+    for i, c in enumerate(containers):
+        res = c.get("resources") or {}
+        lim, req = res.get("limits") or {}, res.get("requests") or {}
+        for name in sorted({n for n in [*lim, *req] if "/" in n}):
+            field = f"{path}[{i}].resources.{'limits' if name in lim else 'requests'}[{name}]"
+            for qty in (lim.get(name), req.get(name)):
+                if qty is not None and not str(qty).isdigit():
+                    raise inv(field, f'Invalid value: "{qty}": must be an integer')
+            if name not in lim:
+                raise inv(f"{path}[{i}].resources.limits", "Required value: Limit must be set for non overcommitable resources")
+            if name in req and str(req[name]) != str(lim[name]):
+                raise inv(f"{path}[{i}].resources.requests", f'Invalid value: "{req[name]}": must be equal to {name} limit of {lim[name]}')
+
+
+# --------------------------------------------------------------------------- driver and plugin state
+
+def _images(pod: dict) -> set[tuple[str, str]]:
+    return {M.parse_image(c["image"])[:2] for c in pod["spec"].get("containers") or []}
+
+
+def _ready_on(state: dict, node_name: str, image: tuple[str, str]) -> bool:
+    from . import k8s_ctl as C
+    return any(C.pod_ready(p) and image in _images(p) for p in _live(state, node_name))
+
+
+def driver_loaded(state: dict, node: dict) -> bool:
+    gpu = node["_host"]["gpu"]
+    if gpu["vendor"] == "amd":
+        return bool(gpu["record"].get("driver_loaded"))
+    return _ready_on(state, M.name_of(node), _DRIVER)
+
+
+def waiting_for_driver(state: dict, pod: dict, node: dict) -> str:
+    """The init step a GPU Operator operand is stuck in on this node, or '' when it can start."""
+    gpu = (node.get("_host") or {}).get("gpu")
+    if not gpu or gpu["vendor"] != "nvidia":
+        return ""
+    images = _images(pod)
+    if not images & {_TOOLKIT, _PLUGIN["nvidia"]}:
+        return ""
+    if not driver_loaded(state, node):
+        return "driver-validation"
+    if _PLUGIN["nvidia"] in images and not _ready_on(state, M.name_of(node), _TOOLKIT):
+        return "toolkit-validation"
+    return ""
+
+
+def sync(state: dict) -> None:
+    """Update what GPU nodes advertise from the pods running on them. Called by the controllers before scheduling."""
+    nodes = [n for n in M.listing(state, "Node") if (n.get("_host") or {}).get("gpu")]
+    if not nodes:
+        return
+    from . import k8s_ctl as C
+    operator = any(C.pod_ready(p) and _OPERATOR in _images(p) for p in M.objs(state, "Pod").values())
+    for node in nodes:
+        vendor = node["_host"]["gpu"]["vendor"]
+        if operator and vendor == "nvidia":
+            node["metadata"]["labels"][PRESENT_LABEL] = "true"
+        resource = VENDORS[vendor]
+        status = node["status"]
+        healthy = _ready_on(state, M.name_of(node), _PLUGIN[vendor]) and driver_loaded(state, node)
+        if healthy:
+            count = str(len([g for g in node["_host"]["gpu"]["record"]["gpus"] if g.get("present", True)]))
+            status["capacity"][resource] = status["allocatable"][resource] = count
+        elif resource in status["capacity"]:
+            status["capacity"][resource] = status["allocatable"][resource] = "0"
+        for pod in _live(state, M.name_of(node)):
+            allocate(state, pod, node)
+
+
+# --------------------------------------------------------------------------- tools
+
+def _node_of(state: dict, pod: dict) -> dict | None:
+    return M.get(state, "Node", "", pod["spec"].get("nodeName") or "")
+
+
+def injected(state: dict, pod: dict, program: str) -> bool:
+    """nvidia-smi is put into a container by the NVIDIA runtime when devices are allocated, whatever the image."""
+    node = _node_of(state, pod)
+    gpu = (node or {}).get("_host", {}).get("gpu")
+    return bool(program == "nvidia-smi" and gpu and gpu["vendor"] == "nvidia" and pod["metadata"].get("_devices"))
+
+
+def _run_tool(state: dict, record: dict, vendor: str, devices: list[int], cmd: list[str]) -> tuple[str, int]:
+    prog, args = cmd[0], list(cmd[1:])
+    view = copy.deepcopy(record)
+    view["gpus"] = [view["gpus"][i] for i in devices]
+    for n, g in enumerate(view["gpus"]):
+        g["idx"] = n
+    if vendor == "nvidia":
+        view["clock"] += max(0, int(state.get("clock", 0)) - 90000)
+        reading = ("-L", "-q", "-i", "-h", "--help", "topo", "dmon", "pmon", "nvlink")
+        first = args[0] if args else ""
+        if args and not (first in reading or first.startswith(("--query-", "--format", "--id"))):
+            return f"nvidia-smi: `{' '.join(args)}` is not modelled inside a pod (this lab only reads GPU state)", 2
+        result = gpu_smi.nvidia_smi(view, args, "", {})
+        table = not args
+    else:
+        fn = {"amd-smi": amd_cli.c_amd_smi, "rocm-smi": amd_cli.c_rocm_smi}.get(prog) or sh.COMMANDS.get(prog)
+        result = fn({"fleet": view, "evidence": [], "clock": 0}, args, "", {})
+        table = not args or args == ["monitor"]
+    text = (result.out + result.err).rstrip("\n")
+    if table and result.code == 0:
+        text += "\n" + NOTE
+    return text, result.code
+
+
+def _exec_missing(prog: str) -> tuple[str, int]:
+    return (f'OCI runtime exec failed: exec failed: unable to start container process: exec: "{prog}": executable file not found '
+            "in $PATH: unknown\ncommand terminated with exit code 126"), 126
+
+
+def exec_tool(state: dict, pod: dict, container: dict, cmd: list[str]) -> tuple[str, int]:
+    """`kubectl exec POD -- nvidia-smi|amd-smi|...`, or a container whose command is one of them."""
+    prog = cmd[0]
+    node = _node_of(state, pod)
+    gpu = (node or {}).get("_host", {}).get("gpu")
+    defn = M.lookup_image(state, container["image"])[2] or {}
+    devices = list(pod["metadata"].get("_devices") or [])
+    if gpu and prog == "nvidia-smi" and gpu["vendor"] == "nvidia":
+        if _DRIVER in _images(pod):
+            devices = list(range(len(gpu["record"]["gpus"])))
+        if devices:
+            return _run_tool(state, gpu["record"], "nvidia", devices, cmd)
+    elif prog != "nvidia-smi" and defn.get("rocm_tools"):
+        if gpu and gpu["vendor"] == "amd" and devices:
+            return _run_tool(state, gpu["record"], "amd", devices, cmd)
+        return f"{prog}: no AMD GPU device is visible in this container (request amd.com/gpu)\ncommand terminated with exit code 2", 2
+    return _exec_missing(prog)
+
+
+def host_command(state: dict, node: dict, cmd: list[str]) -> tuple[str, int] | None:
+    """GPU commands run over ssh on a node. None when `cmd` is not one of them."""
+    prog = cmd[0]
+    if prog != "lspci" and prog not in TOOLS:
+        return None
+    gpu = (node.get("_host") or {}).get("gpu")
+    if prog == "lspci":
+        lines = ["00:00.0 Host bridge: Intel Corporation Device 09a2"]
+        if gpu and gpu["vendor"] == "nvidia":
+            lines += [f"{g['bus'][4:].lower()} 3D controller: NVIDIA Corporation GA100 [A100 SXM4 80GB] (rev a1)" for g in gpu["record"]["gpus"]]
+        elif gpu:
+            lines += [f"{g['bdf'][5:]} Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Aqua Vanjaram [Instinct MI300X]"
+                      for g in gpu["record"]["gpus"] if g["present"]]
+        return "\n".join(lines), 0
+    # The AMD driver and tools are installed on the host; the Operator's NVIDIA driver lives in its own container.
+    if gpu and gpu["vendor"] == "amd" and prog != "nvidia-smi":
+        return _run_tool(state, gpu["record"], "amd", list(range(len(gpu["record"]["gpus"]))), cmd)
+    return f"bash: {prog}: command not found", 127
+
+
+# --------------------------------------------------------------------------- the GPU Operator chart and sample files
+
+def _operand(name: str, image: str, flag: str, validation: str = "") -> str:
+    init = f"\n      initContainers:\n      - name: {validation}\n        image: {image}" if validation else ""
+    return f"""{{{{- if .Values.{flag}.enabled }}}}
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {name}
+spec:
+  selector:
+    matchLabels:
+      app: {name}
+  template:
+    metadata:
+      labels:
+        app: {name}
+    spec:
+      nodeSelector:
+        {PRESENT_LABEL}: "true"{init}
+      containers:
+      - name: {name.removesuffix('-daemonset')}
+        image: {image}
+        securityContext:
+          privileged: true
+{{{{- end }}}}
+"""
+
+
+_OPERATOR_TPL = f"""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-operator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gpu-operator
+  template:
+    metadata:
+      labels:
+        app: gpu-operator
+    spec:
+      containers:
+      - name: gpu-operator
+        image: nvcr.io/nvidia/gpu-operator:{OPERATOR_VERSION}
+"""
+
+OPERATOR_CHART = {
+    "name": "gpu-operator", "version": OPERATOR_VERSION, "appVersion": OPERATOR_VERSION, "repo": NVIDIA_REPO,
+    "description": "NVIDIA GPU Operator (simulated: driver, container toolkit and device plugin only)",
+    "values": {"driver": {"enabled": True}, "toolkit": {"enabled": True}, "devicePlugin": {"enabled": True}},
+    "templates": {
+        "operator.yaml": _OPERATOR_TPL,
+        "driver.yaml": _operand("nvidia-driver-daemonset", f"nvcr.io/nvidia/driver:{NVIDIA_DRIVER}-ubuntu22.04", "driver"),
+        "toolkit.yaml": _operand("nvidia-container-toolkit-daemonset", "nvcr.io/nvidia/k8s/container-toolkit:v1.18.0", "toolkit", "driver-validation"),
+        "device-plugin.yaml": _operand("nvidia-device-plugin-daemonset", "nvcr.io/nvidia/k8s-device-plugin:v0.18.0", "devicePlugin", "toolkit-validation"),
+    },
+}
+
+_NVIDIA_README = f"""# NVIDIA GPUs (simulated)
+
+The GPU nodes have no driver. Install the GPU Operator, then run the sample pod.
+
+    helm repo add nvidia {NVIDIA_REPO} && helm repo update
+    helm install --wait gpu-operator -n gpu-operator --create-namespace nvidia/gpu-operator --version={OPERATOR_VERSION}
+    kubectl get pods -n gpu-operator
+    kubectl describe node gpu-worker-1
+    kubectl apply -f gpu-nvidia/cuda-vectoradd.yaml
+    kubectl logs pod/cuda-vectoradd
+
+nvidia-smi works inside a pod that was given a GPU, and inside the driver pod. Telemetry is modelled.
+"""
+
+_AMD_README = """# AMD GPUs (simulated)
+
+The amdgpu driver is installed on the GPU nodes (`ssh gpu-worker-1 amd-smi`). Kubernetes does not offer the GPUs until
+the ROCm device plugin runs.
+
+    kubectl create -f gpu-amd/k8s-ds-amdgpu-dp.yaml
+    kubectl describe node gpu-worker-1
+    kubectl apply -f gpu-amd/amd-smi-pod.yaml
+    kubectl logs pod/amd-smi
+
+Telemetry is modelled.
+"""
+
+SAMPLE_FILES = {
+    "nvidia": {
+        "gpu-nvidia/README.md": _NVIDIA_README,
+        "gpu-nvidia/cuda-vectoradd.yaml": """apiVersion: v1
+kind: Pod
+metadata:
+  name: cuda-vectoradd
+spec:
+  restartPolicy: OnFailure
+  containers:
+  - name: cuda-vectoradd
+    image: "nvcr.io/nvidia/k8s/cuda-sample:vectoradd-cuda12.5.0-ubuntu22.04"
+    resources:
+      limits:
+        nvidia.com/gpu: 1
+""",
+    },
+    "amd": {
+        "gpu-amd/README.md": _AMD_README,
+        "gpu-amd/k8s-ds-amdgpu-dp.yaml": """apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: amdgpu-device-plugin-daemonset
+  namespace: kube-system
+spec:
+  selector:
+    matchLabels:
+      name: amdgpu-dp-ds
+  template:
+    metadata:
+      labels:
+        name: amdgpu-dp-ds
+    spec:
+      restartPolicy: Always
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      priorityClassName: system-node-critical
+      tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+      containers:
+      - image: rocm/k8s-device-plugin
+        name: amdgpu-dp-cntr
+        securityContext:
+          privileged: true
+          capabilities:
+            drop: ["ALL"]
+        volumeMounts:
+          - name: dp
+            mountPath: /var/lib/kubelet/device-plugins
+          - name: sys
+            mountPath: /sys
+      volumes:
+        - name: dp
+          hostPath:
+            path: /var/lib/kubelet/device-plugins
+        - name: sys
+          hostPath:
+            path: /sys
+""",
+        "gpu-amd/amd-smi-pod.yaml": """apiVersion: v1
+kind: Pod
+metadata:
+  name: amd-smi
+spec:
+  restartPolicy: Never
+  containers:
+  - name: amd-smi
+    image: rocm/pytorch:latest
+    command: ["amd-smi"]
+    resources:
+      limits:
+        amd.com/gpu: 1
+""",
+    },
+}

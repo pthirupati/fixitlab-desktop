@@ -395,6 +395,9 @@ def _validate_pod_spec(o: dict, spec: dict, path: str, inv, extra_volumes: tuple
         if not ic.get("image"):
             raise inv(f"{path}.initContainers[{i}].image", "Required value")
         names.append(ic["name"])
+    from . import k8s_gpu
+    k8s_gpu.validate_resources(ctrs, f"{path}.containers", inv)
+    k8s_gpu.validate_resources(spec.get("initContainers") or [], f"{path}.initContainers", inv)
     seen = set()
     for i, c in enumerate(ctrs):
         if not c.get("name"):
@@ -461,7 +464,7 @@ def _sanitize_incoming(o: dict) -> dict:
     o = copy.deepcopy(o)
     o.pop("status", None)
     md = o.setdefault("metadata", {})
-    for k in ("uid", "resourceVersion", "creationTimestamp", "generation", "managedFields", "selfLink", "_t", "deletionTimestamp"):
+    for k in ("uid", "resourceVersion", "creationTimestamp", "generation", "managedFields", "selfLink", "_t", "_devices", "deletionTimestamp"):
         md.pop(k, None)
     return o
 

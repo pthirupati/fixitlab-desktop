@@ -64,7 +64,7 @@ export default function K8sClusterBar({ workspace, busy, run }) {
               {workspace.profiles.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
             </select>
           </label>
-          <p className="text-xs text-slate-400">CPU nodes only. Release list checked on {workspace.versions_checked_on}.</p>
+          <p className="text-xs text-slate-400">GPU sizes are simulated: no real GPU, readings are modelled. Release list checked on {workspace.versions_checked_on}.</p>
         </div>
       </SimModal>
 

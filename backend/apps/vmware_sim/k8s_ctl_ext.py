@@ -980,6 +980,12 @@ def container_run(state: dict, pod: dict, c: dict, defn: dict) -> dict:
         return run_script(state, pod, args[1] if len(args) > 1 else "", files)
     prog = (cmd or [""])[0]
     rest = cmd[1:] + args
+    from . import k8s_gpu
+    if prog in k8s_gpu.TOOLS:
+        text, rc = k8s_gpu.exec_tool(state, pod, c, [prog, *rest])
+        return {"kind": "completed" if rc == 0 else "failed", "code": rc, "log": text.split("\n"), "seconds": 0}
+    if defn.get("needs_gpu") and not pod["metadata"].get("_devices"):
+        return {"kind": "failed", "code": 1, "log": ["CUDA error: no CUDA-capable device is detected"], "seconds": 0}
     if prog in ("sleep",):
         if rest and rest[0] in ("infinity", "inf"):
             return {"kind": "running", "code": 0, "log": [], "seconds": 10 ** 9}
