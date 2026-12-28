@@ -34,6 +34,7 @@ export const TECH_CATALOG = [
   { name: 'Terraform & IaC', slug: 'terraform', color: '#8a63d2', tag: 'IaC labs', description: 'Provision and debug infrastructure as code — providers, state, modules, and drift.' },
   { name: 'Windows Server', slug: 'windows', color: '#49b5ff', tag: 'AD & PowerShell labs', description: 'Administer Windows Server — Active Directory, services, networking, and PowerShell.' },
   { name: 'JavaScript', slug: 'javascript', color: '#f7c843', tag: 'Coding IDE', description: 'Solve JavaScript and Node tasks in a browser IDE with instant auto-grading.' },
+  { name: 'Forward Deployed Engineering', slug: 'fde', color: '#2dd4bf', tag: 'Customer delivery labs', description: 'Take customer engagements from discovery through integration, data, agents, deployment and acceptance.' },
 ]
 
 export function catalogEntryForTech(tech) {

@@ -1,0 +1,202 @@
+title: Prove to Meridian's auditors who did what
+slug: fde-audit-trail-bank
+technology: fde
+category: Data and audit
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 2400
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Meridian Bank engagement. Stage: Data and audit.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The audit is in two weeks. Events can currently be edited, nobody can list self-approved
+  payments, and dormant administrator accounts are found by hand. Deliver the controls as SQL the bank''s DBA can
+  review.
+
+
+  OBJECTIVE: Make the audit trail append-only and give auditors views of separation-of-duties breaches and dormant
+  privileged accounts.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: SQLite stands in for the bank''s database; a database owner could still drop the triggers, which
+  production controls with separate roles.
+
+  '
+objectives:
+- Stop updates and deletes on the audit table without stopping inserts
+- List approved payments that break separation of duties
+- List privileged users who have been inactive for more than 90 days
+initial_state: The audit is in two weeks. Events can currently be edited, nobody can list self-approved payments,
+  and dormant administrator accounts are found by hand. Deliver the controls as SQL the bank's DBA can review.
+hints:
+- order: 1
+  cost: 0
+  content: Write the statements in solution.sql. SQLite enforces append-only behaviour with BEFORE UPDATE and BEFORE
+    DELETE triggers.
+- order: 2
+  cost: 10
+  content: Inside a trigger, SELECT RAISE(ABORT, 'message') cancels the statement.
+- order: 3
+  cost: 25
+  content: For sod_violations, start from payments with approved_by not null and use NOT EXISTS against user_roles.
+- order: 4
+  cost: 40
+  content: For dormant_privileged, compare MAX(at) per user with date('2026-12-01', '-90 days'); a user with no
+    login has no maximum, so COALESCE it.
+- order: 5
+  cost: 60
+  content: Two triggers on audit_events, then two CREATE VIEW statements; use SELECT DISTINCT so a user with two
+    roles appears once.
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Meridian Bank: Data and audit.
+
+    Ticket: The audit is in two weeks. Events can currently be edited, nobody can list self-approved payments, and
+    dormant administrator accounts are found by hand. Deliver the controls as SQL the bank''s DBA can review.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: 'CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+
+      CREATE TABLE user_roles (user_id INTEGER NOT NULL, role TEXT NOT NULL);
+
+      CREATE TABLE logins (user_id INTEGER NOT NULL, at TEXT NOT NULL);
+
+      CREATE TABLE payments (id INTEGER PRIMARY KEY, created_by INTEGER NOT NULL, approved_by INTEGER, amount INTEGER
+      NOT NULL);
+
+      CREATE TABLE audit_events (id INTEGER PRIMARY KEY, actor_id INTEGER NOT NULL, action TEXT NOT NULL, target
+      TEXT NOT NULL, at TEXT NOT NULL);
+
+      INSERT INTO users VALUES (1,''Ana''),(2,''Bo''),(3,''Cem''),(4,''Dee''),(5,''Eli''),(6,''Fay'');
+
+      INSERT INTO user_roles VALUES (1,''initiator''),(2,''approver''),(3,''admin''),(4,''approver''),(5,''initiator''),(5,''approver''),(6,''admin'');
+
+      INSERT INTO logins VALUES (1,''2026-11-28''),(2,''2026-11-30''),(2,''2026-01-05''),(3,''2026-06-10''),(3,''2026-07-01''),(5,''2026-11-15''),(6,''2026-09-02'');
+
+      INSERT INTO payments VALUES (100,1,2,900),(101,5,5,12000),(102,1,3,400),(103,1,NULL,50),(104,5,4,700),(105,1,1,20);
+
+      INSERT INTO audit_events VALUES (1,1,''payment.create'',''100'',''2026-11-28''),(2,2,''payment.approve'',''100'',''2026-11-28'');
+
+      '
+    readonly: true
+  - path: solution.sql
+    content: '-- Meridian audit controls. Add:
+
+      --   1. audit_events must be append-only: UPDATE and DELETE fail, INSERT still works.
+
+      --   2. VIEW sod_violations(payment_id, user_id): approved payments where the approver is the creator,
+
+      --      or the approver does not hold the ''approver'' role. user_id is the approver.
+
+      --   3. VIEW dormant_privileged(user_id): holders of ''admin'' or ''approver'' whose latest login is more
+      than
+
+      --      90 days before 2026-12-01, or who never logged in. One row per user.
+
+      '
+    readonly: false
+  visible_tests:
+  - name: new events are still recorded
+    code: "def refused(statement):\n    try:\n        db.execute(statement)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute(\"INSERT INTO audit_events VALUES (3, 1, 'login', '1',\
+      \ '2026-12-01')\")\nassert scalar(\"SELECT COUNT(*) FROM audit_events\") == 3\nrows(\"SELECT payment_id, user_id\
+      \ FROM sod_violations\")\n"
+  hidden_tests:
+  - name: history cannot be rewritten
+    code: "def refused(statement):\n    try:\n        db.execute(statement)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\nassert refused(\"UPDATE audit_events SET actor_id = 9 WHERE id = 1\"\
+      ), \"an event was edited\"\nassert refused(\"DELETE FROM audit_events WHERE id = 2\"), \"an event was deleted\"\
+      \nassert rows(\"SELECT id, actor_id FROM audit_events ORDER BY id\") == [(1, 1), (2, 2)]\n"
+  - name: separation of duties breaches are exact
+    code: "def refused(statement):\n    try:\n        db.execute(statement)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ngot = sorted(rows(\"SELECT payment_id, user_id FROM sod_violations\"\
+      ))\nassert got == [(101, 5), (102, 3), (105, 1)], got\n"
+  - name: dormant privileged accounts are exact
+    code: "def refused(statement):\n    try:\n        db.execute(statement)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ngot = sorted(r[0] for r in rows(\"SELECT user_id FROM dormant_privileged\"\
+      ))\nassert got == [3, 4], got\n"
+  - name: the views follow the data
+    code: "def refused(statement):\n    try:\n        db.execute(statement)\n    except sqlite3.IntegrityError:\n\
+      \        return True\n    return False\ndb.execute(\"INSERT INTO logins VALUES (4, '2026-11-30')\")\ndb.execute(\"\
+      INSERT INTO payments VALUES (106, 2, 2, 5)\")\nassert sorted(r[0] for r in rows(\"SELECT user_id FROM dormant_privileged\"\
+      )) == [3]\nassert (106, 2) in rows(\"SELECT payment_id, user_id FROM sod_violations\")\n"
+  timeout: 12
+summary: Make the audit trail append-only and give auditors views of separation-of-duties breaches and dormant privileged
+  accounts.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- meridian
+- data-and-audit
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Append-only tables
+- Separation of duties queries
+- NULL handling in access reviews
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Prove to Meridian's auditors who did what
+  description: Make the audit trail append-only and give auditors views of separation-of-duties breaches and dormant
+    privileged accounts.
+  background: The audit is in two weeks. Events can currently be edited, nobody can list self-approved payments,
+    and dormant administrator accounts are found by hand. Deliver the controls as SQL the bank's DBA can review.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Controls enforced by the database hold even when an application path forgets them, and views\
+  \ give auditors a repeatable answer.\n\nOne correct solution.sql (others pass too):\n\nCREATE TRIGGER audit_no_update\
+  \ BEFORE UPDATE ON audit_events\nBEGIN\n  SELECT RAISE(ABORT, 'audit_events is append-only');\nEND;\n\nCREATE\
+  \ TRIGGER audit_no_delete BEFORE DELETE ON audit_events\nBEGIN\n  SELECT RAISE(ABORT, 'audit_events is append-only');\n\
+  END;\n\nCREATE VIEW sod_violations AS\nSELECT p.id AS payment_id, p.approved_by AS user_id\nFROM payments p\n\
+  WHERE p.approved_by IS NOT NULL\n  AND (p.approved_by = p.created_by\n       OR NOT EXISTS (SELECT 1 FROM user_roles\
+  \ r WHERE r.user_id = p.approved_by AND r.role = 'approver'));\n\nCREATE VIEW dormant_privileged AS\nSELECT DISTINCT\
+  \ r.user_id\nFROM user_roles r\nWHERE r.role IN ('admin', 'approver')\n  AND COALESCE((SELECT MAX(l.at) FROM logins\
+  \ l WHERE l.user_id = r.user_id), '0000-00-00') < date('2026-12-01', '-90 days');\n"
+solution:
+  summary: Controls enforced by the database hold even when an application path forgets them, and views give auditors
+    a repeatable answer. The change is in solution.sql.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

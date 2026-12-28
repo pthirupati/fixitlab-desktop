@@ -59,7 +59,7 @@ class Wave2LabContract(SimpleTestCase):
     def test_structure(self):
         for slug in WAVE2:
             lab = L.LABS[slug]
-            self.assertIn(lab.tech, ("linux", "rhel-linux"), slug)
+            self.assertIn(lab.tech, ("linux", "rhel-linux", "fde"), slug)
             self.assertGreaterEqual(len(lab.tasks), 3, slug)
             self.assertGreaterEqual(len(lab.objectives), 3, slug)
             self.assertEqual(len(lab.hints), 5, slug)
@@ -67,7 +67,7 @@ class Wave2LabContract(SimpleTestCase):
             self.assertEqual(costs, sorted(costs), slug)
             self.assertEqual(costs[0], 0, slug)
             self.assertTrue(lab.limits and lab.constraint_text and lab.partial and lab.damage and lab.fix, slug)
-            if slug not in PRACTICE:  # practice tickets keep the slug they were published under
+            if slug not in PRACTICE and lab.tech != "fde":  # practice and FDE labs keep their own slug prefix
                 self.assertTrue(slug.startswith("lx-"), slug)
 
     def test_untouched_fails_with_reasons_and_constraint_holds(self):

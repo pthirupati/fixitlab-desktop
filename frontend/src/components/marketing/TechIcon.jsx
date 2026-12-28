@@ -100,6 +100,12 @@ const ICONS = {
       <line x1="17" y1="17" x2="11" y2="17" />
     </>
   ),
+  fde: (
+    <>
+      <rect x="3" y="7" width="18" height="13" rx="2" />
+      <path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18" />
+    </>
+  ),
   'prompt-engineering': (
     <>
       <path d="M5 3v4M3 5h4M6 17v4M4 19h4" />

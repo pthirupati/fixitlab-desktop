@@ -1,0 +1,204 @@
+title: The assistant quotes France's customs article to a German agent
+slug: fde-retrieval-acl-northwind
+technology: fde
+category: Retrieval
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Northwind Freight engagement. Stage: Retrieval.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Pilot feedback from the German team: the assistant quoted an article they may not see,
+  offered an out-of-date customs procedure, and answered a question it had no article for. Fix retrieval before
+  the pilot widens.
+
+
+  OBJECTIVE: Make retrieval respect region, role and article status before ranking, and refuse instead of guessing.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Word overlap stands in for embedding search; the access rules are the same with either.
+
+  '
+objectives:
+- Filter by region, role and article status before ranking, not after
+- Keep ranking deterministic and drop documents that do not match at all
+- Hand over with no citation when the evidence is too weak
+initial_state: 'Pilot feedback from the German team: the assistant quoted an article they may not see, offered an
+  out-of-date customs procedure, and answered a question it had no article for. Fix retrieval before the pilot widens.'
+hints:
+- order: 1
+  cost: 0
+  content: 'In solution.py, note the order of operations in retrieve(): it cuts to k first and checks permissions
+    afterwards.'
+- order: 2
+  cost: 10
+  content: Write one visible(doc, user) predicate covering region, audience and status, and call it before sorting.
+- order: 3
+  cost: 25
+  content: Sort with a tuple key, (-score(question, d), d['id']), and drop documents whose score is 0.
+- order: 4
+  cost: 40
+  content: answer() falls back to docs[0] when nothing matched. That is how an unrelated or forbidden article gets
+    quoted.
+- order: 5
+  cost: 60
+  content: allowed = [d for d in docs if visible(d, user) and score(question, d) > 0]; in answer(), return handover
+    when the best score is below 2.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Northwind Freight: Retrieval.
+
+    Ticket: Pilot feedback from the German team: the assistant quoted an article they may not see, offered an out-of-date
+    customs procedure, and answered a question it had no article for. Fix retrieval before the pilot widens.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: kb.py
+    content: "\"\"\"Northwind knowledge base extract and the word-overlap scorer the pilot uses (read-only).\"\"\
+      \"\nimport re\n\nSTOP = {\"the\", \"a\", \"an\", \"is\", \"are\", \"to\", \"of\", \"for\", \"in\", \"on\"\
+      , \"my\", \"what\", \"how\", \"do\", \"does\", \"i\", \"we\", \"and\", \"when\"}\n\n\ndef words(text):\n \
+      \   return {w for w in re.findall(r\"[a-z0-9]+\", text.lower()) if w not in STOP}\n\n\ndef score(question,\
+      \ doc):\n    return len(words(question) & words(doc[\"text\"]))\n\n\nDOCS = [\n    {\"id\": \"kb-01\", \"\
+      region\": \"*\", \"audience\": \"agent\", \"status\": \"current\", \"text\": \"Delayed shipment: tell the\
+      \ customer the new arrival date from the transport system.\"},\n    {\"id\": \"kb-02\", \"region\": \"FR\"\
+      , \"audience\": \"agent\", \"status\": \"current\", \"text\": \"Delayed shipment customs hold France: share\
+      \ the customs reference with the customer.\"},\n    {\"id\": \"kb-03\", \"region\": \"DE\", \"audience\":\
+      \ \"agent\", \"status\": \"current\", \"text\": \"Delayed shipment customs hold Germany: ask the customer\
+      \ for the commercial invoice.\"},\n    {\"id\": \"kb-04\", \"region\": \"DE\", \"audience\": \"lead\", \"\
+      status\": \"current\", \"text\": \"Delayed shipment goodwill credit limits for Germany, team lead approval\
+      \ only.\"},\n    {\"id\": \"kb-05\", \"region\": \"DE\", \"audience\": \"agent\", \"status\": \"superseded\"\
+      , \"text\": \"Delayed shipment customs hold Germany: customer must visit the customs office in person.\"},\n\
+      \    {\"id\": \"kb-06\", \"region\": \"*\", \"audience\": \"agent\", \"status\": \"current\", \"text\": \"\
+      Damaged parcel: collect photos and open a claim within seven days.\"},\n]\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Retrieval for the support assistant.\n\nretrieve(question, user, docs, k=3) -> list of document\
+      \ ids\n    user = {\"region\": \"DE\", \"role\": \"agent\" or \"lead\"}\n    A document is visible when its\
+      \ region is the user's or \"*\", its audience is allowed for the role (a lead also sees\n    agent documents)\
+      \ and its status is \"current\". Only visible documents with a score above 0 are returned, best first,\n \
+      \   ties broken by id, at most k.\n\nanswer(question, user, docs) -> {\"answer\": text or None, \"citations\"\
+      : [ids], \"handover\": bool}\n    Answer with the text of the best visible document and cite it. If no visible\
+      \ document scores at least 2,\n    hand over: answer None, no citations, handover True.\n\"\"\"\n\n\ndef retrieve(question,\
+      \ user, docs, k=3):\n    ranked = sorted(docs, key=lambda d: -score(question, d))[:k]\n    return [d[\"id\"\
+      ] for d in ranked if d[\"region\"] in (user[\"region\"], \"*\")]\n\n\ndef answer(question, user, docs):\n\
+      \    top = retrieve(question, user, docs, k=1)\n    best = next((d for d in docs if top and d[\"id\"] == top[0]),\
+      \ docs[0])\n    return {\"answer\": best[\"text\"], \"citations\": [best[\"id\"]], \"handover\": False}\n"
+    readonly: false
+  visible_tests:
+  - name: a German agent gets the current German article
+    code: 'out = answer("delayed shipment customs hold", {"region": "DE", "role": "agent"}, DOCS)
+
+      assert out["citations"] == ["kb-03"] and out["handover"] is False, out
+
+      '
+  hidden_tests:
+  - name: filtering happens before the top-k cut
+    code: 'got = retrieve("delayed shipment customs hold france germany", {"region": "DE", "role": "agent"}, DOCS,
+      k=2)
+
+      assert got == ["kb-03", "kb-01"], got
+
+      '
+  - name: restricted and superseded articles never appear
+    code: 'got = retrieve("delayed shipment customs hold goodwill credit office person", {"region": "DE", "role":
+      "agent"}, DOCS, k=10)
+
+      assert not ({"kb-02", "kb-04", "kb-05"} & set(got)), got
+
+      '
+  - name: a lead sees lead articles of their region only
+    code: 'got = retrieve("goodwill credit limits", {"region": "DE", "role": "lead"}, DOCS)
+
+      assert got == ["kb-04"], got
+
+      assert retrieve("goodwill credit limits", {"region": "FR", "role": "lead"}, DOCS) == []
+
+      '
+  - name: weak or missing evidence hands over
+    code: "for q in (\"what is the cafeteria menu\", \"parcel\"):\n    out = answer(q, {\"region\": \"DE\", \"role\"\
+      : \"agent\"}, DOCS)\n    assert out == {\"answer\": None, \"citations\": [], \"handover\": True}, (q, out)\n"
+  - name: ties are broken by id whatever the input order
+    code: 'docs = [dict(DOCS[5], id="z-2"), dict(DOCS[5], id="a-1")]
+
+      assert retrieve("damaged parcel claim", {"region": "FR", "role": "agent"}, docs) == ["a-1", "z-2"]
+
+      '
+  timeout: 12
+summary: Make retrieval respect region, role and article status before ranking, and refuse instead of guessing.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- northwind
+- retrieval
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Pre-filtering versus post-filtering
+- Refusal as a designed outcome
+- Deterministic ranking for reproducible evals
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The assistant quotes France's customs article to a German agent
+  description: Make retrieval respect region, role and article status before ranking, and refuse instead of guessing.
+  background: 'Pilot feedback from the German team: the assistant quoted an article they may not see, offered an
+    out-of-date customs procedure, and answered a question it had no article for. Fix retrieval before the pilot
+    widens.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Permissions applied after ranking both leak and starve results. Access control belongs in\
+  \ the candidate set, and an assistant needs an explicit way to say it does not know.\n\nOne correct solution.py\
+  \ (others pass too):\n\ndef visible(doc, user):\n    audiences = {\"agent\", \"lead\"} if user[\"role\"] == \"\
+  lead\" else {\"agent\"}\n    return doc[\"region\"] in (user[\"region\"], \"*\") and doc[\"audience\"] in audiences\
+  \ and doc[\"status\"] == \"current\"\n\n\ndef retrieve(question, user, docs, k=3):\n    allowed = [d for d in\
+  \ docs if visible(d, user) and score(question, d) > 0]\n    allowed.sort(key=lambda d: (-score(question, d), d[\"\
+  id\"]))\n    return [d[\"id\"] for d in allowed[:k]]\n\n\ndef answer(question, user, docs):\n    top = retrieve(question,\
+  \ user, docs, k=1)\n    best = next((d for d in docs if top and d[\"id\"] == top[0]), None)\n    if best is None\
+  \ or score(question, best) < 2:\n        return {\"answer\": None, \"citations\": [], \"handover\": True}\n  \
+  \  return {\"answer\": best[\"text\"], \"citations\": [best[\"id\"]], \"handover\": False}\n"
+solution:
+  summary: Permissions applied after ranking both leak and starve results. Access control belongs in the candidate
+    set, and an assistant needs an explicit way to say it does not know. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

@@ -1,0 +1,200 @@
+title: Harbor's stock totals are wrong before they reach the warehouse
+slug: fde-data-contract-harbor
+technology: fde
+category: Data engineering
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Data engineering.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Buyers reorder from a report nobody believes: cases are added to single units, older
+  records overwrite newer ones across time zones, and supplier emails are copied into analytics. Put a contract
+  at the door.
+
+
+  OBJECTIVE: Validate, convert, deduplicate and redact a messy feed, and quarantine what cannot be trusted with
+  a reason.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The feed is a list in memory; a production pipeline would read files or a stream and persist the
+  quarantine.
+
+  '
+objectives:
+- Reject bad rows with a reason instead of dropping or guessing them
+- Convert cases to units and compare timestamps as instants
+- Keep the newest record per item and warehouse, with contacts redacted
+initial_state: 'Buyers reorder from a report nobody believes: cases are added to single units, older records overwrite
+  newer ones across time zones, and supplier emails are copied into analytics. Put a contract at the door.'
+hints:
+- order: 1
+  cost: 0
+  content: solution.py trusts every row. Write a function that returns the first failing reason, in the order the
+    docstring lists.
+- order: 2
+  cost: 10
+  content: datetime.fromisoformat() accepts offsets and Z. A result with tzinfo None has no offset and must be rejected.
+- order: 3
+  cost: 25
+  content: 'Convert to UTC with astimezone(timezone.utc) before comparing: the text ''10:15+01:00'' is earlier than
+    ''09:30Z''.'
+- order: 4
+  cost: 40
+  content: int() accepts '-3'. Check quantities with a digits-only pattern instead.
+- order: 5
+  cost: 60
+  content: Keep a dict keyed by (sku, warehouse) holding (instant, record); replace only when the new instant is
+    later, then emit sorted keys.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Harbor Foods: Data engineering.
+
+    Ticket: Buyers reorder from a report nobody believes: cases are added to single units, older records overwrite
+    newer ones across time zones, and supplier emails are copied into analytics. Put a contract at the door.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: reference.py
+    content: '"""Units per case, agreed with Harbor''s purchasing team (read-only)."""
+
+
+      CASE_SIZE = {"HF-1001": 12, "HF-1002": 6, "HF-2001": 24}
+
+      '
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Contract for the warehouse stock feed.\n\nnormalise(rows) -> (clean, quarantine)\n    Each row\
+      \ is a dict of strings: sku, warehouse, qty, unit, updated_at, contact.\n    A row is rejected with the first\
+      \ failing reason:\n        sku                not HF- followed by four digits\n        warehouse         \
+      \ not HAM, RTM or GDN\n        qty                not a non-negative whole number\n        unit          \
+      \     not \"case\" or \"each\"\n        timestamp          not ISO 8601 with a UTC offset (or Z)\n       \
+      \ unknown_case_size  unit is \"case\" and the sku has no entry in CASE_SIZE\n    quarantine = [{\"row\": the\
+      \ original row, \"reason\": code}] in input order.\n    clean = one dict per (sku, warehouse), the one with\
+      \ the latest instant, sorted by (sku, warehouse):\n        {\"sku\", \"warehouse\", \"units\": int (cases\
+      \ converted), \"updated_at\": \"YYYY-MM-DDTHH:MM:SSZ\" in UTC,\n         \"contact\": \"***@domain\", or \"\
+      \" when there is no address}\n\"\"\"\n\n\ndef normalise(rows):\n    clean = [{\"sku\": r[\"sku\"], \"warehouse\"\
+      : r[\"warehouse\"], \"units\": int(r[\"qty\"]), \"updated_at\": r[\"updated_at\"],\n              \"contact\"\
+      : r[\"contact\"]} for r in rows]\n    return clean, []\n"
+    readonly: false
+  visible_tests:
+  - name: a good case row becomes units in UTC
+    code: "def row(sku=\"HF-1001\", warehouse=\"HAM\", qty=\"2\", unit=\"case\", updated_at=\"2026-12-01T10:00:00+01:00\"\
+      , contact=\"jo@supplier.example\"):\n    return dict(sku=sku, warehouse=warehouse, qty=qty, unit=unit, updated_at=updated_at,\
+      \ contact=contact)\nclean, bad = normalise([row()])\nassert bad == [] and clean == [{\"sku\": \"HF-1001\"\
+      , \"warehouse\": \"HAM\", \"units\": 24,\n                                \"updated_at\": \"2026-12-01T09:00:00Z\"\
+      , \"contact\": \"***@supplier.example\"}], clean\n"
+  hidden_tests:
+  - name: each failure has its reason and the original row
+    code: "def row(sku=\"HF-1001\", warehouse=\"HAM\", qty=\"2\", unit=\"case\", updated_at=\"2026-12-01T10:00:00+01:00\"\
+      , contact=\"jo@supplier.example\"):\n    return dict(sku=sku, warehouse=warehouse, qty=qty, unit=unit, updated_at=updated_at,\
+      \ contact=contact)\nbad_rows = [row(sku=\"HF-10\"), row(warehouse=\"BER\"), row(qty=\"-3\"), row(qty=\"1.5\"\
+      ), row(qty=\"\"), row(unit=\"pallet\"),\n            row(updated_at=\"2026-12-01T10:00:00\"), row(updated_at=\"\
+      yesterday\"), row(sku=\"HF-9999\")]\nclean, bad = normalise(bad_rows)\nassert clean == [], clean\nassert [b[\"\
+      reason\"] for b in bad] == [\"sku\", \"warehouse\", \"qty\", \"qty\", \"qty\", \"unit\", \"timestamp\", \"\
+      timestamp\",\n                                      \"unknown_case_size\"], [b[\"reason\"] for b in bad]\n\
+      assert [b[\"row\"] for b in bad] == bad_rows\n"
+  - name: the newest instant wins across offsets
+    code: "def row(sku=\"HF-1001\", warehouse=\"HAM\", qty=\"2\", unit=\"case\", updated_at=\"2026-12-01T10:00:00+01:00\"\
+      , contact=\"jo@supplier.example\"):\n    return dict(sku=sku, warehouse=warehouse, qty=qty, unit=unit, updated_at=updated_at,\
+      \ contact=contact)\nnewer = row(qty=\"5\", unit=\"each\", updated_at=\"2026-12-01T09:30:00Z\")\nolder = row(qty=\"\
+      9\", unit=\"each\", updated_at=\"2026-12-01T10:15:00+01:00\")\nfor order in ([newer, older], [older, newer]):\n\
+      \    clean, _ = normalise(order)\n    assert len(clean) == 1 and clean[0][\"units\"] == 5, clean\n"
+  - name: output is sorted and per warehouse
+    code: "def row(sku=\"HF-1001\", warehouse=\"HAM\", qty=\"2\", unit=\"case\", updated_at=\"2026-12-01T10:00:00+01:00\"\
+      , contact=\"jo@supplier.example\"):\n    return dict(sku=sku, warehouse=warehouse, qty=qty, unit=unit, updated_at=updated_at,\
+      \ contact=contact)\nclean, _ = normalise([row(sku=\"HF-2001\", unit=\"each\"), row(warehouse=\"RTM\"), row(warehouse=\"\
+      GDN\", contact=\"none\")])\nassert [(c[\"sku\"], c[\"warehouse\"]) for c in clean] == [(\"HF-1001\", \"GDN\"\
+      ), (\"HF-1001\", \"RTM\"), (\"HF-2001\", \"HAM\")]\nassert clean[0][\"contact\"] == \"\"\n"
+  - name: unknown case size only matters for cases
+    code: "def row(sku=\"HF-1001\", warehouse=\"HAM\", qty=\"2\", unit=\"case\", updated_at=\"2026-12-01T10:00:00+01:00\"\
+      , contact=\"jo@supplier.example\"):\n    return dict(sku=sku, warehouse=warehouse, qty=qty, unit=unit, updated_at=updated_at,\
+      \ contact=contact)\nclean, bad = normalise([row(sku=\"HF-9999\", unit=\"each\", qty=\"0\")])\nassert bad ==\
+      \ [] and clean[0][\"units\"] == 0, (clean, bad)\n"
+  timeout: 12
+summary: Validate, convert, deduplicate and redact a messy feed, and quarantine what cannot be trusted with a reason.
+estimated_minutes: 40
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- harbor
+- data-engineering
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Quarantine instead of guess
+- Unit conversion with agreed reference data
+- Time zones
+- Data minimisation
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Harbor's stock totals are wrong before they reach the warehouse
+  description: Validate, convert, deduplicate and redact a messy feed, and quarantine what cannot be trusted with
+    a reason.
+  background: 'Buyers reorder from a report nobody believes: cases are added to single units, older records overwrite
+    newer ones across time zones, and supplier emails are copied into analytics. Put a contract at the door.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "A contract at the boundary turns silent corruption into a visible quarantine the customer\
+  \ can act on.\n\nOne correct solution.py (others pass too):\n\nimport re\nfrom datetime import datetime, timezone\n\
+  \n\ndef _instant(text):\n    try:\n        when = datetime.fromisoformat(text)\n    except ValueError:\n     \
+  \   return None\n    return when.astimezone(timezone.utc) if when.tzinfo else None\n\n\ndef _reason(r, when):\n\
+  \    if not re.fullmatch(r\"HF-[0-9]{4}\", r[\"sku\"]):\n        return \"sku\"\n    if r[\"warehouse\"] not in\
+  \ (\"HAM\", \"RTM\", \"GDN\"):\n        return \"warehouse\"\n    if not re.fullmatch(r\"[0-9]+\", r[\"qty\"]):\n\
+  \        return \"qty\"\n    if r[\"unit\"] not in (\"case\", \"each\"):\n        return \"unit\"\n    if when\
+  \ is None:\n        return \"timestamp\"\n    if r[\"unit\"] == \"case\" and r[\"sku\"] not in CASE_SIZE:\n  \
+  \      return \"unknown_case_size\"\n    return None\n\n\ndef normalise(rows):\n    latest, quarantine = {}, []\n\
+  \    for r in rows:\n        when = _instant(r[\"updated_at\"])\n        reason = _reason(r, when)\n        if\
+  \ reason:\n            quarantine.append({\"row\": r, \"reason\": reason})\n            continue\n        key\
+  \ = (r[\"sku\"], r[\"warehouse\"])\n        if key in latest and latest[key][0] >= when:\n            continue\n\
+  \        units = int(r[\"qty\"]) * (CASE_SIZE[r[\"sku\"]] if r[\"unit\"] == \"case\" else 1)\n        contact\
+  \ = \"***@\" + r[\"contact\"].split(\"@\", 1)[1] if \"@\" in r[\"contact\"] else \"\"\n        latest[key] = (when,\
+  \ {\"sku\": r[\"sku\"], \"warehouse\": r[\"warehouse\"], \"units\": units,\n                              \"updated_at\"\
+  : when.strftime(\"%Y-%m-%dT%H:%M:%SZ\"), \"contact\": contact})\n    return [latest[k][1] for k in sorted(latest)],\
+  \ quarantine\n"
+solution:
+  summary: A contract at the boundary turns silent corruption into a visible quarantine the customer can act on.
+    The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

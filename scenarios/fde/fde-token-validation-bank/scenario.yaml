@@ -1,0 +1,260 @@
+title: Meridian's API accepts any token that decodes
+slug: fde-token-validation-bank
+technology: fde
+category: Integration
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3300
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Meridian Bank engagement. Stage: Integration.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: A penetration tester edited the claims of a token in a text editor and approved a payment
+  with it. Implement validation for the single sign-on integration before the bank''s security review.
+
+
+  OBJECTIVE: Validate signature, algorithm, issuer, audience and time, survive key rotation and map groups to roles.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: HMAC (HS256) stands in for the RSA signatures most identity providers use: the standard library here
+  has no RSA. The order of checks and the claim rules are the same.
+
+  '
+objectives:
+- Refuse unsigned, re-signed, mistargeted and expired tokens with a specific code
+- Pick up a rotated signing key without refetching on every request
+- Grant only the roles the bank's groups map to
+initial_state: A penetration tester edited the claims of a token in a text editor and approved a payment with it.
+  Implement validation for the single sign-on integration before the bank's security review.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py only base64-decodes the claims. Split the token into three parts and decode header, claims
+    and signature separately.
+- order: 2
+  cost: 10
+  content: 'Never let the token choose the algorithm: compare header[''alg''] with ''HS256'' before anything else.'
+- order: 3
+  cost: 25
+  content: 'The signature covers the first two parts exactly as sent: hmac.new(key, (head64 + ''.'' + body64).encode(),
+    hashlib.sha256).'
+- order: 4
+  cost: 40
+  content: If the kid is not in cache['keys'], call fetch_jwks() once and look again. Use hmac.compare_digest for
+    the comparison.
+- order: 5
+  cost: 60
+  content: 'After the signature: iss equality; aud as a list or a single string; exp required with now > exp + LEEWAY;
+    nbf > now + LEEWAY.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Meridian Bank: Integration.
+
+    Ticket: A penetration tester edited the claims of a token in a text editor and approved a payment with it. Implement
+    validation for the single sign-on integration before the bank''s security review.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "\"\"\"Access-token validation for Meridian's payments API.\n\nvalidate(token, now, fetch_jwks, cache)\
+      \ -> claims dict, or raise TokenError(code)\n    token       compact JWT: base64url(header).base64url(claims).base64url(signature),\
+      \ no padding\n    now         current time in seconds\n    fetch_jwks  call it to get {kid: secret bytes}\
+      \ from the identity provider\n    cache       a dict you may use to keep the key set between calls\n\n   \
+      \ Checks, in this order, with the code raised:\n      malformed   not three parts, or header/claims are not\
+      \ base64url JSON objects\n      alg         header alg is not exactly \"HS256\"\n      kid         the key\
+      \ id is unknown, even after fetching the key set once more\n      signature   HMAC-SHA256 of \"header.claims\"\
+      \ does not match (compare in constant time)\n      iss         iss is not ISSUER\n      aud         AUDIENCE\
+      \ is not the aud string or in the aud list\n      expired     exp missing, or now is past exp by more than\
+      \ LEEWAY\n      not_yet     nbf present and more than LEEWAY in the future\n    Fetch the key set at most\
+      \ once per call, and not at all when the cached set already has the key.\n\nroles(claims) -> sorted list of\
+      \ application roles for claims[\"groups\"] using GROUP_ROLES; unknown groups grant nothing.\n\"\"\"\nimport\
+      \ base64\nimport hashlib\nimport hmac\nimport json\n\nISSUER = \"https://id.meridian.example\"\nAUDIENCE =\
+      \ \"payments-api\"\nLEEWAY = 60\nGROUP_ROLES = {\"pay-initiators\": \"payments:create\", \"pay-approvers\"\
+      : \"payments:approve\", \"auditors\": \"audit:read\"}\n\n\nclass TokenError(Exception):\n    def __init__(self,\
+      \ code):\n        super().__init__(code)\n        self.code = code\n\n\ndef validate(token, now, fetch_jwks,\
+      \ cache):\n    part = token.split(\".\")[1]\n    return json.loads(base64.urlsafe_b64decode(part + \"==\"\
+      ))\n\n\ndef roles(claims):\n    return sorted(claims.get(\"groups\", []))\n"
+    readonly: false
+  visible_tests:
+  - name: a good token is accepted
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\nassert validate(make(),\
+      \ 1000, Jwks(KEYS), {})[\"sub\"] == \"ana\"\nassert validate(make({\"aud\": [\"other\", \"payments-api\"]}),\
+      \ 1000, Jwks(KEYS), {})[\"sub\"] == \"ana\"\n"
+  hidden_tests:
+  - name: forged and unsigned tokens are refused
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\nhead, body, sig\
+      \ = make().split(\".\")\nchanged = enc({\"iss\": \"https://id.meridian.example\", \"aud\": \"payments-api\"\
+      , \"exp\": 2000, \"sub\": \"mallory\"})\nassert code(head + \".\" + changed + \".\" + sig) == \"signature\"\
+      \nassert code(make(key=b\"attacker-key\")) == \"signature\"\nnone = enc({\"alg\": \"none\", \"kid\": \"k1\"\
+      }) + \".\" + body + \".\"\nassert code(none) == \"alg\"\nassert code(make(alg=\"HS512\")) == \"alg\"\n"
+  - name: garbage is malformed
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\nfor t in (\"\"\
+      , \"a.b\", \"a.b.c.d\", \"!!!.???.***\", enc([1]) + \".\" + enc([2]) + \".x\"):\n    assert code(t) == \"\
+      malformed\", t\n"
+  - name: claims are checked
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\nassert code(make({\"\
+      iss\": \"https://id.evil.example\"})) == \"iss\"\nassert code(make({\"aud\": \"hr-api\"})) == \"aud\"\nassert\
+      \ code(make({\"aud\": [\"hr-api\"]})) == \"aud\"\nassert code(make({\"aud\": \"payments-api-test\"})) == \"\
+      aud\"\n"
+  - name: time has a small leeway only
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\nassert code(make({\"\
+      exp\": 1000}), now=1060) == \"accepted\"\nassert code(make({\"exp\": 1000}), now=1061) == \"expired\"\nassert\
+      \ code(make({\"nbf\": 1060})) == \"accepted\"\nassert code(make({\"nbf\": 1061})) == \"not_yet\"\nhead = enc({\"\
+      alg\": \"HS256\", \"kid\": \"k1\"}) + \".\" + enc({\"iss\": \"https://id.meridian.example\", \"aud\": \"payments-api\"\
+      })\nassert code(head + \".\" + enc(hmac.new(KEYS[\"k1\"], head.encode(), hashlib.sha256).digest())) == \"\
+      expired\"\n"
+  - name: rotation refetches once and only when needed
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\ncache, jwks =\
+      \ {}, Jwks({\"k1\": KEYS[\"k1\"]})\nassert code(make(), jwks=jwks, cache=cache) == \"accepted\" and jwks.calls\
+      \ == 1\nassert code(make(), jwks=jwks, cache=cache) == \"accepted\" and jwks.calls == 1\njwks.keys[\"k2\"\
+      ] = KEYS[\"k2\"]\nassert code(make(kid=\"k2\"), jwks=jwks, cache=cache) == \"accepted\" and jwks.calls ==\
+      \ 2\njwks.calls = 0\nassert code(make(kid=\"k9\", key=b\"x\"), jwks=jwks, cache=cache) == \"kid\" and jwks.calls\
+      \ == 1\n"
+  - name: groups map to roles and nothing else
+    code: "import base64, hashlib, hmac, json\nKEYS = {\"k1\": b\"first-signing-key\", \"k2\": b\"rotated-signing-key\"\
+      }\ndef enc(obj):\n    raw = obj if isinstance(obj, bytes) else json.dumps(obj).encode()\n    return base64.urlsafe_b64encode(raw).rstrip(b\"\
+      =\").decode()\ndef make(claims=None, kid=\"k1\", alg=\"HS256\", key=None):\n    body = {\"iss\": \"https://id.meridian.example\"\
+      , \"aud\": \"payments-api\", \"exp\": 2000, \"sub\": \"ana\"}\n    body.update(claims or {})\n    head = enc({\"\
+      alg\": alg, \"kid\": kid}) + \".\" + enc(body)\n    return head + \".\" + enc(hmac.new(key or KEYS[kid], head.encode(),\
+      \ hashlib.sha256).digest())\nclass Jwks:\n    def __init__(self, keys):\n        self.keys, self.calls = dict(keys),\
+      \ 0\n    def __call__(self):\n        self.calls += 1\n        return dict(self.keys)\ndef code(token, now=1000,\
+      \ jwks=None, cache=None):\n    try:\n        validate(token, now, jwks or Jwks(KEYS), {} if cache is None\
+      \ else cache)\n    except TokenError as e:\n        return e.code\n    return \"accepted\"\ngot = roles({\"\
+      groups\": [\"auditors\", \"pay-approvers\", \"payments:create\", \"domain-admins\", \"auditors\"]})\nassert\
+      \ got == [\"audit:read\", \"payments:approve\"], got\nassert roles({}) == []\n"
+  timeout: 12
+summary: Validate signature, algorithm, issuer, audience and time, survive key rotation and map groups to roles.
+estimated_minutes: 45
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- meridian
+- integration
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Algorithm allow-lists
+- Audience and issuer checks
+- Key rotation with a cached key set
+- Group to role mapping
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Meridian's API accepts any token that decodes
+  description: Validate signature, algorithm, issuer, audience and time, survive key rotation and map groups to
+    roles.
+  background: A penetration tester edited the claims of a token in a text editor and approved a payment with it.
+    Implement validation for the single sign-on integration before the bank's security review.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "A JWT is only trustworthy after every check, in an order where untrusted fields cannot steer\
+  \ the verification.\n\nOne correct solution.py (others pass too):\n\nimport base64\nimport hashlib\nimport hmac\n\
+  import json\n\nISSUER = \"https://id.meridian.example\"\nAUDIENCE = \"payments-api\"\nLEEWAY = 60\nGROUP_ROLES\
+  \ = {\"pay-initiators\": \"payments:create\", \"pay-approvers\": \"payments:approve\", \"auditors\": \"audit:read\"\
+  }\n\n\nclass TokenError(Exception):\n    def __init__(self, code):\n        super().__init__(code)\n        self.code\
+  \ = code\n\n\ndef _b64(part):\n    return base64.urlsafe_b64decode(part + \"=\" * (-len(part) % 4))\n\n\ndef validate(token,\
+  \ now, fetch_jwks, cache):\n    try:\n        head64, body64, sig64 = token.split(\".\")\n        header, claims,\
+  \ signature = json.loads(_b64(head64)), json.loads(_b64(body64)), _b64(sig64)\n    except (ValueError, TypeError):\n\
+  \        raise TokenError(\"malformed\")\n    if not isinstance(header, dict) or not isinstance(claims, dict):\n\
+  \        raise TokenError(\"malformed\")\n    if header.get(\"alg\") != \"HS256\":\n        raise TokenError(\"\
+  alg\")\n    kid = header.get(\"kid\")\n    if kid not in cache.get(\"keys\", {}):\n        cache[\"keys\"] = fetch_jwks()\n\
+  \    if kid not in cache[\"keys\"]:\n        raise TokenError(\"kid\")\n    expected = hmac.new(cache[\"keys\"\
+  ][kid], (head64 + \".\" + body64).encode(), hashlib.sha256).digest()\n    if not hmac.compare_digest(expected,\
+  \ signature):\n        raise TokenError(\"signature\")\n    if claims.get(\"iss\") != ISSUER:\n        raise TokenError(\"\
+  iss\")\n    aud = claims.get(\"aud\")\n    if AUDIENCE not in (aud if isinstance(aud, list) else [aud]):\n   \
+  \     raise TokenError(\"aud\")\n    if \"exp\" not in claims or now > claims[\"exp\"] + LEEWAY:\n        raise\
+  \ TokenError(\"expired\")\n    if \"nbf\" in claims and claims[\"nbf\"] > now + LEEWAY:\n        raise TokenError(\"\
+  not_yet\")\n    return claims\n\n\ndef roles(claims):\n    return sorted({GROUP_ROLES[g] for g in claims.get(\"\
+  groups\", []) if g in GROUP_ROLES})\n"
+solution:
+  summary: A JWT is only trustworthy after every check, in an order where untrusted fields cannot steer the verification.
+    The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

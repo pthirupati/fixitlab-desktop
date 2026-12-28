@@ -1,0 +1,222 @@
+title: Get Meridian's design past the architecture review board
+slug: fde-architecture-review-bank
+technology: fde
+category: Architecture
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Meridian Bank engagement. Stage: Architecture.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The first design for Meridian''s payments integration was sent back: it exposes the
+  database, holds personal data outside the permitted region, has no audit path and would not survive month end.
+  Submit a design that passes.
+
+
+  OBJECTIVE: Repair a design so it meets exposure, residency, availability, audit and budget rules at the same time.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The board''s rules are checked on the declared design; nothing is provisioned.
+
+  '
+objectives:
+- Fix trust boundaries, authentication and encryption on every flow
+- Size each tier for peak load and the loss of an instance, inside the budget
+- Keep personal data in region and give every change an audit path
+initial_state: 'The first design for Meridian''s payments integration was sent back: it exposes the database, holds
+  personal data outside the permitted region, has no audit path and would not survive month end. Submit a design
+  that passes.'
+hints:
+- order: 1
+  cost: 0
+  content: Edit solution.py. Read constraints.py first, then walk each entry of DESIGN['flows'] and ask who can
+    reach what.
+- order: 2
+  cost: 10
+  content: Remove the browser-to-db flow. Add the api to audit_worker to audit_log path.
+- order: 3
+  cost: 25
+  content: 'Peak is 450 requests per second and one api replica takes 120: four are needed, and one more for a failure.'
+- order: 4
+  cost: 40
+  content: 'Over-provisioning fails too: multiply replicas by MONTHLY_COST_PER_REPLICA and stay within 5200.'
+- order: 5
+  cost: 60
+  content: All in eu-central; gateway 2, api 5, audit_worker 2, db 2, audit_log 2; browser uses oidc, every other
+    flow mtls, all tls.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Meridian Bank: Architecture.
+
+    Ticket: The first design for Meridian''s payments integration was sent back: it exposes the database, holds
+    personal data outside the permitted region, has no audit path and would not survive month end. Submit a design
+    that passes.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: constraints.py
+    content: '"""Meridian''s agreed non-functional requirements and price list (read-only)."""
+
+
+      PEAK_RPS = 450            # requests per second at month end
+
+      RPS_PER_API_REPLICA = 120
+
+      MONTHLY_BUDGET = 5200
+
+      PII_REGION = "eu-central"
+
+      MONTHLY_COST_PER_REPLICA = {"gateway": 200, "api": 350, "audit_worker": 150, "db": 900, "audit_log": 300}
+
+
+      # Zones, from most exposed to least: internet, dmz, app, data
+
+      '
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"The design you will defend at Meridian's architecture board.\n\nRules from the board:\n  * the\
+      \ browser (internet) reaches the gateway and nothing else; only the app zone talks to the data zone;\n  *\
+      \ every flow is encrypted; users authenticate with \"oidc\" at the edge, services with \"mtls\";\n  * anything\
+      \ holding personal data runs in the permitted region;\n  * the service that takes money requests survives\
+      \ the loss of one replica at peak; gateway, database and audit log\n    are never single instances;\n  * every\
+      \ change made through the API reaches an append-only audit log that is separate from the database, directly\
+      \ or\n    through the audit worker;\n  * the monthly bill stays inside budget.\n\nEdit DESIGN. Component names\
+      \ must stay: gateway, api, audit_worker, db, audit_log (\"browser\" is the user's and is not listed).\n\"\"\
+      \"\nDESIGN = {\n    \"components\": {\n        \"gateway\": {\"zone\": \"dmz\", \"region\": \"us-east\", \"\
+      replicas\": 1, \"stores_pii\": False},\n        \"api\": {\"zone\": \"app\", \"region\": \"us-east\", \"replicas\"\
+      : 3, \"stores_pii\": True},\n        \"audit_worker\": {\"zone\": \"app\", \"region\": \"us-east\", \"replicas\"\
+      : 1, \"stores_pii\": True},\n        \"db\": {\"zone\": \"data\", \"region\": \"us-east\", \"replicas\": 1,\
+      \ \"stores_pii\": True},\n        \"audit_log\": {\"zone\": \"data\", \"region\": \"us-east\", \"replicas\"\
+      : 1, \"stores_pii\": True},\n    },\n    \"flows\": [\n        {\"from\": \"browser\", \"to\": \"gateway\"\
+      , \"auth\": \"none\", \"tls\": True},\n        {\"from\": \"gateway\", \"to\": \"api\", \"auth\": \"none\"\
+      , \"tls\": False},\n        {\"from\": \"browser\", \"to\": \"db\", \"auth\": \"none\", \"tls\": False},\n\
+      \        {\"from\": \"api\", \"to\": \"db\", \"auth\": \"mtls\", \"tls\": True},\n    ],\n}\n"
+    readonly: false
+  visible_tests:
+  - name: the components are the agreed five
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nassert\
+      \ set(C) == NAMES, sorted(C)\nassert C[\"gateway\"][\"zone\"] == \"dmz\" and C[\"api\"][\"zone\"] == \"app\"\
+      \ and C[\"db\"][\"zone\"] == \"data\"\nassert C[\"audit_worker\"][\"zone\"] == \"app\" and C[\"audit_log\"\
+      ][\"zone\"] == \"data\"\n"
+  hidden_tests:
+  - name: trust boundaries hold
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nfor f\
+      \ in F:\n    if f[\"from\"] == \"browser\":\n        assert f[\"to\"] == \"gateway\", \"the browser reaches\
+      \ \" + f[\"to\"]\n    if zone(f[\"to\"]) == \"data\":\n        assert zone(f[\"from\"]) == \"app\", f[\"from\"\
+      ] + \" reaches the data zone\"\n"
+  - name: every flow is encrypted and authenticated
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nfor f\
+      \ in F:\n    assert f[\"tls\"] is True, f\n    assert f[\"auth\"] == (\"oidc\" if f[\"from\"] == \"browser\"\
+      \ else \"mtls\"), f\n"
+  - name: the request path exists
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nedges\
+      \ = {(f[\"from\"], f[\"to\"]) for f in F}\nassert {(\"browser\", \"gateway\"), (\"gateway\", \"api\"), (\"\
+      api\", \"db\")} <= edges, sorted(edges)\n"
+  - name: changes reach a separate audit log
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nedges\
+      \ = {(f[\"from\"], f[\"to\"]) for f in F}\nassert (\"api\", \"audit_log\") in edges or {(\"api\", \"audit_worker\"\
+      ), (\"audit_worker\", \"audit_log\")} <= edges, sorted(edges)\n"
+  - name: personal data stays in region
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nfor name\
+      \ in (\"api\", \"audit_worker\", \"db\", \"audit_log\"):\n    assert C[name][\"stores_pii\"] is True, name\
+      \ + \" handles personal data\"\n    assert C[name][\"region\"] == PII_REGION, name + \" is outside the permitted\
+      \ region\"\n"
+  - name: capacity survives a lost instance
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nneed\
+      \ = -(-PEAK_RPS // RPS_PER_API_REPLICA) + 1\nassert C[\"api\"][\"replicas\"] >= need, \"peak load fails when\
+      \ one api replica is lost\"\nfor name in (\"gateway\", \"db\", \"audit_log\"):\n    assert C[name][\"replicas\"\
+      ] >= 2, name + \" is a single instance\"\n"
+  - name: the bill fits the budget
+    code: "C = DESIGN[\"components\"]\nF = DESIGN[\"flows\"]\nNAMES = {\"gateway\", \"api\", \"audit_worker\", \"\
+      db\", \"audit_log\"}\ndef zone(n):\n    return \"internet\" if n == \"browser\" else C[n][\"zone\"]\nbill\
+      \ = sum(MONTHLY_COST_PER_REPLICA[n] * C[n][\"replicas\"] for n in C)\nassert bill <= MONTHLY_BUDGET, \"monthly\
+      \ cost %d is over budget\" % bill\n"
+  timeout: 12
+summary: Repair a design so it meets exposure, residency, availability, audit and budget rules at the same time.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- meridian
+- architecture
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Trust boundaries and residency
+- N+1 sizing
+- Cost as a design constraint
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Get Meridian's design past the architecture review board
+  description: Repair a design so it meets exposure, residency, availability, audit and budget rules at the same
+    time.
+  background: 'The first design for Meridian''s payments integration was sent back: it exposes the database, holds
+    personal data outside the permitted region, has no audit path and would not survive month end. Submit a design
+    that passes.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "An architecture is a set of claims that can be checked: who reaches what, where data lives,\
+  \ what fails, what it costs.\n\nOne correct solution.py (others pass too):\n\nDESIGN = {\n    \"components\":\
+  \ {\n        \"gateway\": {\"zone\": \"dmz\", \"region\": \"eu-central\", \"replicas\": 2, \"stores_pii\": False},\n\
+  \        \"api\": {\"zone\": \"app\", \"region\": \"eu-central\", \"replicas\": 5, \"stores_pii\": True},\n  \
+  \      \"audit_worker\": {\"zone\": \"app\", \"region\": \"eu-central\", \"replicas\": 2, \"stores_pii\": True},\n\
+  \        \"db\": {\"zone\": \"data\", \"region\": \"eu-central\", \"replicas\": 2, \"stores_pii\": True},\n  \
+  \      \"audit_log\": {\"zone\": \"data\", \"region\": \"eu-central\", \"replicas\": 2, \"stores_pii\": True},\n\
+  \    },\n    \"flows\": [\n        {\"from\": \"browser\", \"to\": \"gateway\", \"auth\": \"oidc\", \"tls\": True},\n\
+  \        {\"from\": \"gateway\", \"to\": \"api\", \"auth\": \"mtls\", \"tls\": True},\n        {\"from\": \"api\"\
+  , \"to\": \"db\", \"auth\": \"mtls\", \"tls\": True},\n        {\"from\": \"api\", \"to\": \"audit_worker\", \"\
+  auth\": \"mtls\", \"tls\": True},\n        {\"from\": \"audit_worker\", \"to\": \"audit_log\", \"auth\": \"mtls\"\
+  , \"tls\": True},\n    ],\n}\n"
+solution:
+  summary: 'An architecture is a set of claims that can be checked: who reaches what, where data lives, what fails,
+    what it costs. The change is in solution.py.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

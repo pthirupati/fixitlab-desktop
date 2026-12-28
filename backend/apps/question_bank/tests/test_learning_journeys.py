@@ -54,6 +54,7 @@ def _seed_minimal_catalog():
         ("Docker & Containers", "docker"),
         ("Security", "security"),
         ("AI & Machine Learning", "ai-ml"),
+        ("Forward Deployed Engineering", "fde"),
     ]:
         Technology.objects.create(name=name, slug=slug)
 
@@ -83,9 +84,9 @@ class LearningJourneySeedTests(TestCase):
         _seed_minimal_catalog()
         call_command("seed_learning_journeys")
 
-    def test_seeds_exactly_twelve_active_journeys(self):
-        self.assertEqual(LearningJourney.objects.count(), 12)
-        self.assertEqual(LearningJourney.objects.filter(is_active=True).count(), 12)
+    def test_seeds_exactly_thirteen_active_journeys(self):
+        self.assertEqual(LearningJourney.objects.count(), 13)
+        self.assertEqual(LearningJourney.objects.filter(is_active=True).count(), 13)
         slugs = set(LearningJourney.objects.values_list("slug", flat=True))
         self.assertEqual(
             slugs,
@@ -102,12 +103,13 @@ class LearningJourneySeedTests(TestCase):
                 "ai-data-beginner",
                 "azure-cloud-administrator",
                 "gcp-cloud-operator",
+                "forward-deployed-engineer",
             },
         )
 
     def test_seed_is_idempotent(self):
         call_command("seed_learning_journeys")  # second run
-        self.assertEqual(LearningJourney.objects.count(), 12)
+        self.assertEqual(LearningJourney.objects.count(), 13)
         # Steps rebuilt, not duplicated.
         journey = LearningJourney.objects.get(slug="junior-linux-admin-rhcsa")
         self.assertEqual(journey.steps.count(), 7)
@@ -220,7 +222,7 @@ class LearningJourneyAPITests(TestCase):
         resp = self.client.get("/api/journeys/")
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(len(data), 12)
+        self.assertEqual(len(data), 13)
         first = data[0]
         for field in ("slug", "title", "role_label", "level", "step_count", "steps"):
             self.assertIn(field, first)

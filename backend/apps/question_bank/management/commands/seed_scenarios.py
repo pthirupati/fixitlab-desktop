@@ -64,6 +64,7 @@ TECH_META = {
     "soc": {"slug": "soc", "name": "SOC / SIEM Analyst", "icon": "shield", "color": "red", "order": 43},
     "azure": {"slug": "azure", "name": "Microsoft Azure", "icon": "cloud", "color": "blue", "order": 44},
     "gcp": {"slug": "gcp", "name": "Google Cloud Platform", "icon": "cloud", "color": "yellow", "order": 45},
+    "fde": {"slug": "fde", "name": "Forward Deployed Engineering", "icon": "briefcase", "color": "teal", "order": 46},
 }
 
 

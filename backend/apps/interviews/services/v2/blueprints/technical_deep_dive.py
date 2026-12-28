@@ -9,24 +9,24 @@ from __future__ import annotations
 import re
 
 from ..types import Question
-from . import tech_bank_data, tech_bank_infra, tech_bank_platform
+from . import tech_bank_data, tech_bank_fde, tech_bank_infra, tech_bank_platform
 from ._common import Ctx, entry, make_question, safe_fragment
 
 AGENDA = "talk through some hands-on technical problems, going a level deeper where it's useful"
 
 BANK: dict[str, list[tuple]] = {}
 DEFAULT_CLARS: dict[str, dict[str, str]] = {}
-for _mod in (tech_bank_infra, tech_bank_platform, tech_bank_data):
+for _mod in (tech_bank_infra, tech_bank_platform, tech_bank_data, tech_bank_fde):
     for _track, _entries in _mod.TRACKS.items():
         BANK[_track] = _entries
         DEFAULT_CLARS[_track] = _mod.DEFAULT_CLAR
 
-TRACK_ORDER = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "database", "backend"]
+TRACK_ORDER = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "database", "fde", "backend"]
 
 RELATED = {
     "linux": ["sre", "devops"], "sre": ["devops", "kubernetes"], "devops": ["kubernetes", "cloud"], "kubernetes": ["devops", "cloud"],
     "cloud": ["networking", "security"], "networking": ["linux", "security"], "security": ["linux", "cloud"],
-    "database": ["backend", "linux"], "backend": ["database", "devops"],
+    "database": ["backend", "linux"], "backend": ["database", "devops"], "fde": ["backend", "cloud"],
 }
 
 _KEYWORDS = {
@@ -38,6 +38,7 @@ _KEYWORDS = {
     "networking": ["network", "cisco", "bgp", "dns", "tcp", "load balanc", "f5", "firewall", "routing", "nginx"],
     "security": ["security", "devsecops", "vault", "iam", "siem", "soc", "pentest", "appsec"],
     "database": ["database", "sql", "postgres", "mysql", "mongodb", "oracle", "redis", "dba", "kafka", "rabbitmq"],
+    "fde": ["forward deployed", "forward-deployed", "fde"],
     "backend": ["backend", "back-end", "python", "java", "golang", "node", "django", "api", "spring", "software engineer", "developer"],
 }
 

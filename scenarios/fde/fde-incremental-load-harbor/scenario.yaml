@@ -1,0 +1,197 @@
+title: Late and repeated changes are rewinding Harbor's stock
+slug: fde-incremental-load-harbor
+technology: fde
+category: Data engineering
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 3300
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Data engineering.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: After every network hiccup the loader replays messages and stock figures jump back to
+  last week''s values; deleted items reappear. Replace the load statement with one that survives replay and disorder.
+
+
+  OBJECTIVE: Apply a change feed with watermarks, versions and tombstones so late or redelivered records cannot
+  undo newer ones.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: SQLite stands in for the customer''s warehouse; the same pattern is written with MERGE on most of
+  them.
+
+  '
+objectives:
+- Read only changes past the watermark and keep the highest version per key
+- Keep deletes as tombstones and never overwrite a newer row
+- Advance the watermark after applying
+initial_state: After every network hiccup the loader replays messages and stock figures jump back to last week's
+  values; deleted items reappear. Replace the load statement with one that survives replay and disorder.
+hints:
+- order: 1
+  cost: 0
+  content: solution.sql replays the whole feed in arrival order. Filter changes by the watermark in load_state first.
+- order: 2
+  cost: 10
+  content: Reduce the feed to one row per (sku, warehouse) with ROW_NUMBER() OVER (PARTITION BY sku, warehouse ORDER
+    BY version DESC).
+- order: 3
+  cost: 25
+  content: Use INSERT ... ON CONFLICT (sku, warehouse) DO UPDATE with a WHERE excluded.version > stock.version guard.
+- order: 4
+  cost: 40
+  content: 'A delete is not a DELETE statement: write qty 0 and deleted 1, so a later replay of an older upsert
+    still loses.'
+- order: 5
+  cost: 60
+  content: CTE latest (seq above watermark, ranked), insert rn = 1 with the upsert guard, then UPDATE load_state
+    to MAX(seq).
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Harbor Foods: Data engineering.
+
+    Ticket: After every network hiccup the loader replays messages and stock figures jump back to last week''s values;
+    deleted items reappear. Replace the load statement with one that survives replay and disorder.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: "CREATE TABLE stock (sku TEXT NOT NULL, warehouse TEXT NOT NULL, qty INTEGER NOT NULL, version INTEGER\
+      \ NOT NULL,\n                    deleted INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (sku, warehouse));\nCREATE\
+      \ TABLE changes (seq INTEGER PRIMARY KEY, sku TEXT NOT NULL, warehouse TEXT NOT NULL, qty INTEGER, version\
+      \ INTEGER NOT NULL, op TEXT NOT NULL);\nCREATE TABLE load_state (name TEXT PRIMARY KEY, watermark INTEGER\
+      \ NOT NULL);\nINSERT INTO stock (sku, warehouse, qty, version) VALUES ('HF-1001','HAM',50,3), ('HF-1002','HAM',10,7),\
+      \ ('HF-2001','RTM',80,2), ('HF-3001','GDN',5,1);\nINSERT INTO load_state VALUES ('stock', 100);\nINSERT INTO\
+      \ changes VALUES\n  (99,  'HF-3001','GDN', 999, 9, 'upsert'),\n  (101, 'HF-1001','HAM', 40, 4, 'upsert'),\n\
+      \  (102, 'HF-1001','HAM', 35, 5, 'upsert'),\n  (103, 'HF-1002','HAM', 99, 6, 'upsert'),\n  (104, 'HF-2001','RTM',\
+      \ NULL, 3, 'delete'),\n  (105, 'HF-4001','HAM', 12, 1, 'upsert'),\n  (106, 'HF-1001','HAM', 70, 4, 'upsert'),\n\
+      \  (107, 'HF-5001','GDN', NULL, 2, 'delete'),\n  (108, 'HF-5001','GDN', 8, 1, 'upsert');\n"
+    readonly: true
+  - path: solution.sql
+    content: '-- Apply the change feed to stock.
+
+      --   * Only changes with seq above the ''stock'' watermark are new.
+
+      --   * For each (sku, warehouse) the highest version wins, whatever order the changes arrived in,
+
+      --     and nothing may replace a row that already has that version or a newer one.
+
+      --   * A delete keeps the row as a tombstone: deleted = 1 and qty = 0.
+
+      --   * New keys are inserted. Finally move the watermark to the highest seq in the feed.
+
+      INSERT OR REPLACE INTO stock (sku, warehouse, qty, version)
+
+      SELECT sku, warehouse, COALESCE(qty, 0), version FROM changes;
+
+      '
+    readonly: false
+  visible_tests:
+  - name: the newest version of a changed item wins
+    code: 'assert rows("SELECT qty, version FROM stock WHERE sku = ''HF-1001''") == [(35, 5)]
+
+      '
+  hidden_tests:
+  - name: an older version never replaces a newer row
+    code: 'assert rows("SELECT qty, version, deleted FROM stock WHERE sku = ''HF-1002''") == [(10, 7, 0)]
+
+      '
+  - name: changes already loaded are ignored
+    code: 'assert rows("SELECT qty, version FROM stock WHERE sku = ''HF-3001''") == [(5, 1)]
+
+      '
+  - name: deletes are tombstones, including for items not seen before
+    code: 'assert rows("SELECT qty, version, deleted FROM stock WHERE sku = ''HF-2001''") == [(0, 3, 1)]
+
+      assert rows("SELECT qty, version, deleted FROM stock WHERE sku = ''HF-5001''") == [(0, 2, 1)]
+
+      '
+  - name: new items are inserted once
+    code: 'assert rows("SELECT qty, version, deleted FROM stock WHERE sku = ''HF-4001''") == [(12, 1, 0)]
+
+      assert scalar("SELECT COUNT(*) FROM stock") == 6
+
+      '
+  - name: the watermark moves to the end of the feed
+    code: 'assert scalar("SELECT watermark FROM load_state WHERE name = ''stock''") == 108
+
+      '
+  timeout: 12
+summary: Apply a change feed with watermarks, versions and tombstones so late or redelivered records cannot undo
+  newer ones.
+estimated_minutes: 45
+xp_reward: 300
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- harbor
+- data-engineering
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Watermarks
+- Upsert with a version guard
+- Soft deletes
+- Idempotent loads
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Late and repeated changes are rewinding Harbor's stock
+  description: Apply a change feed with watermarks, versions and tombstones so late or redelivered records cannot
+    undo newer ones.
+  background: After every network hiccup the loader replays messages and stock figures jump back to last week's
+    values; deleted items reappear. Replace the load statement with one that survives replay and disorder.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Delivery is at least once and unordered. Versions, tombstones and a watermark make the load\
+  \ safe to repeat.\n\nOne correct solution.sql (others pass too):\n\nWITH latest AS (\n  SELECT sku, warehouse,\
+  \ qty, version, op,\n         ROW_NUMBER() OVER (PARTITION BY sku, warehouse ORDER BY version DESC, seq DESC)\
+  \ AS rn\n  FROM changes\n  WHERE seq > (SELECT watermark FROM load_state WHERE name = 'stock')\n)\nINSERT INTO\
+  \ stock (sku, warehouse, qty, version, deleted)\nSELECT sku, warehouse,\n       CASE WHEN op = 'delete' THEN 0\
+  \ ELSE qty END,\n       version,\n       CASE WHEN op = 'delete' THEN 1 ELSE 0 END\nFROM latest\nWHERE rn = 1\n\
+  ON CONFLICT (sku, warehouse) DO UPDATE\n  SET qty = excluded.qty, version = excluded.version, deleted = excluded.deleted\n\
+  \  WHERE excluded.version > stock.version;\n\nUPDATE load_state SET watermark = (SELECT MAX(seq) FROM changes)\
+  \ WHERE name = 'stock';\n"
+solution:
+  summary: Delivery is at least once and unordered. Versions, tombstones and a watermark make the load safe to repeat.
+    The change is in solution.sql.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

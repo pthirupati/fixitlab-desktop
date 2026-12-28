@@ -1,0 +1,162 @@
+title: Tidewater's assistant gives old answers and the disk is filling
+slug: fde-pilot-incident-tidewater
+technology: fde
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Since yesterday''s troubleshooting session the pilot answers from last month''s model and
+  /var is nearly full. The unit file looks correct. The approved settings are in /etc/assistant/deployment.md. Restore
+  them before the morning shift.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: assistant is active, but it talks to the old model endpoint and writes debug logs; df shows /var about
+  90% full.
+
+
+  OBJECTIVE: Trace a leftover debugging override, restart onto the approved configuration and stop the log from
+  filling the disk.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: Disk usage is computed from file sizes in the lab filesystem model. The assistant is a stand-in process;
+  what is graded is its service configuration and logs.'
+objectives:
+- Find the configuration systemd really uses, not only the unit file
+- Remove the leftover override and restart so the process picks up the approved settings
+- Free the space and put rotation on the application log without touching the decision record
+initial_state: assistant is active, but it talks to the old model endpoint and writes debug logs; df shows /var
+  about 90% full.
+hints:
+- order: 1
+  cost: 0
+  content: '`systemctl cat assistant` prints the unit together with every drop-in. Compare the result with /etc/assistant/deployment.md.'
+- order: 2
+  cost: 10
+  content: Files under /etc/systemd/system/assistant.service.d/ override the unit, last assignment wins. Only one
+    of the two drop-ins is a leftover.
+- order: 3
+  cost: 25
+  content: 'After changing files: `systemctl daemon-reload`, then `systemctl restart assistant`. A reload alone
+    does not change a running process.'
+- order: 4
+  cost: 40
+  content: '`du -sh /var/log/*` finds the log. Write /etc/logrotate.d/assistant for /var/log/assistant/assistant.log
+    with a size or daily trigger, rotate, compress and copytruncate.'
+- order: 5
+  cost: 60
+  content: rm the debug.conf drop-in, daemon-reload, restart assistant, create the logrotate rule, then `logrotate
+    -f /etc/logrotate.d/assistant` and check `df -h /var`.
+summary: Trace a leftover debugging override, restart onto the approved configuration and stop the log from filling
+  the disk.
+estimated_minutes: 35
+xp_reward: 320
+prerequisites:
+- Comfortable with systemd and file permissions
+tags:
+- fde
+- systemd
+- drop-ins
+- logrotate
+- incident
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- systemctl cat and drop-in precedence
+- Reload versus restart
+- Rotate a live log
+- Leave agreed settings and records alone
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - logrotate
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tidewater's assistant gives old answers and the disk is filling
+  description: Trace a leftover debugging override, restart onto the approved configuration and stop the log from
+    filling the disk.
+  background: assistant is active, but it talks to the old model endpoint and writes debug logs; df shows /var about
+    90% full.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: A debug drop-in left from troubleshooting overrode the endpoint and log level, and debug logging filled
+    /var. Remove the drop-in, reload and restart, then rotate the application log.
+  files_changed: []
+  commands_run:
+  - rm /etc/systemd/system/assistant.service.d/debug.conf
+  - systemctl daemon-reload
+  - systemctl restart assistant
+  - printf '/var/log/assistant/assistant.log {\n    daily\n    rotate 7\n    compress\n    missingok\n    notifempty\n    copytruncate\n}\n'
+    > /etc/logrotate.d/assistant
+  - logrotate -f /etc/logrotate.d/assistant
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: systemd's configuration uses the approved endpoint and INFO logging
+    instruction: systemd's configuration uses the approved endpoint and INFO logging. Work in the terminal, then
+      press Check this task; the check reads the live state of the host.
+    expected_output: systemd's configuration uses the approved endpoint and INFO logging
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: assistant has been restarted onto that configuration
+    instruction: assistant has been restarted onto that configuration. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: assistant has been restarted onto that configuration
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: /var is below 85% used
+    instruction: /var is below 85% used. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: /var is below 85% used
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: A valid logrotate policy covers the application log (rotate, compress, schedule)
+    instruction: A valid logrotate policy covers the application log (rotate, compress, schedule). Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: A valid logrotate policy covers the application log (rotate, compress, schedule)
+limitations:
+- Disk usage is computed from file sizes in the lab filesystem model.
+- The assistant is a stand-in process; what is graded is its service configuration and logs.
