@@ -15,6 +15,7 @@ import logging
 
 import django
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import fabric, fabric_dell, vmware_labs, vmware_ops
@@ -1132,6 +1133,7 @@ def _find_ds(state: dict, ds_id: str | None = None, ds_name: str | None = None) 
 
 
 @sim_store.locked
+@gated("vmware")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Run one console action. A malformed request (wrong types, junk values) is refused with an error the learner can
     read instead of crashing the request: nothing is saved unless a handler completes, so a refused call leaves the

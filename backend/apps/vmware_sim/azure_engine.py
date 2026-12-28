@@ -18,6 +18,7 @@ import random
 import time
 from typing import Any
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -357,6 +358,7 @@ def check_port_reachable(session_id: str, port: str = "22") -> bool:
 
 
 @sim_store.locked
+@gated("azure")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)

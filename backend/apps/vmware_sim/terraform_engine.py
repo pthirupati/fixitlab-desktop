@@ -7,6 +7,7 @@ import shlex
 import time
 from typing import Any
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_store
 
 from .terraform_v2_facades import apply_v2_action, ensure_v2
@@ -1764,6 +1765,7 @@ def _mirror_destroy_to_clouds(session_id: str, resources: list[dict]) -> dict[st
 
 
 @sim_store.locked
+@gated("terraform")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)

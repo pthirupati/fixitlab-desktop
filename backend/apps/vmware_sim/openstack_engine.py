@@ -11,6 +11,7 @@ import random
 import time
 from typing import Any
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import openstack_labs, openstack_world
@@ -249,6 +250,7 @@ def drop_session(session_id: str) -> None:
 
 
 @sim_store.locked
+@gated("openstack")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)

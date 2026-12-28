@@ -22,6 +22,7 @@ import re
 import time
 from typing import Any
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
@@ -1007,6 +1008,7 @@ def _event(state: dict, message: str, severity: str = "info") -> None:
 
 
 @sim_store.locked
+@gated("aws")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)

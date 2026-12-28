@@ -22,6 +22,7 @@ import threading
 import time
 from collections import defaultdict
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 SESSION_TTL = 7200
@@ -1162,6 +1163,7 @@ _REPLACE_ACTIONS = {
 
 @sim_store.locked
 @_one_at_a_time
+@gated("datacenter")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)

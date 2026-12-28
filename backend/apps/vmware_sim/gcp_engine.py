@@ -17,6 +17,7 @@ import random
 import time
 from typing import Any
 
+from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
@@ -402,6 +403,7 @@ def _import_gcp_manifest_error(manifest: object) -> str | None:
 
 
 @sim_store.locked
+@gated("gcp")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     if action == "gcloud_cli":
