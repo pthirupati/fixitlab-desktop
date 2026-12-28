@@ -1,0 +1,220 @@
+title: The migration report says Harbor's numbers match. They do not
+slug: fde-reconciliation-harbor
+technology: fde
+category: Data engineering
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Data engineering.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Harbor''s finance lead counted one pallet by hand and it disagrees with the migration
+  status report. Build the reconciliation: every row that differs, and totals that are right.
+
+
+  OBJECTIVE: Replace a report that hides missing rows and multiplies totals with a reconciliation the customer can
+  sign.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: Money is held as floating point here to show the tolerance problem; store currency as integers or
+  decimals in real systems.
+
+  '
+objectives:
+- List rows missing on either side and rows whose quantity or cost differ
+- Produce warehouse totals that cannot be multiplied by a join
+- Tolerate floating point noise but not real cost differences
+initial_state: 'Harbor''s finance lead counted one pallet by hand and it disagrees with the migration status report.
+  Build the reconciliation: every row that differs, and totals that are right.'
+hints:
+- order: 1
+  cost: 0
+  content: In solution.sql, the draft view inner joins the two sides, so missing rows vanish, and joins movements,
+    which repeats rows before SUM.
+- order: 2
+  cost: 10
+  content: 'Totals need no join at all: UNION ALL the two tables into (warehouse, source_qty, target_qty) and group.'
+- order: 3
+  cost: 25
+  content: For missing_in_target use a LEFT JOIN from source_stock; for missing_in_source use NOT EXISTS from target_stock.
+- order: 4
+  cost: 40
+  content: Compare costs with ABS(t.unit_cost - s.unit_cost) > 0.005, not with <>.
+- order: 5
+  cost: 60
+  content: 'DROP nothing: replace the draft with two views, recon_diff (two SELECTs joined by UNION ALL) and warehouse_totals.'
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Harbor Foods: Data engineering.
+
+    Ticket: Harbor''s finance lead counted one pallet by hand and it disagrees with the migration status report.
+    Build the reconciliation: every row that differs, and totals that are right.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: 'CREATE TABLE source_stock (sku TEXT NOT NULL, warehouse TEXT NOT NULL, qty INTEGER NOT NULL, unit_cost
+      REAL NOT NULL, PRIMARY KEY (sku, warehouse));
+
+      CREATE TABLE target_stock (sku TEXT NOT NULL, warehouse TEXT NOT NULL, qty INTEGER NOT NULL, unit_cost REAL
+      NOT NULL, PRIMARY KEY (sku, warehouse));
+
+      CREATE TABLE movements (sku TEXT NOT NULL, warehouse TEXT NOT NULL, delta INTEGER NOT NULL);
+
+      INSERT INTO source_stock VALUES (''A'',''HAM'',10,2.5), (''B'',''HAM'',20,4.0), (''C'',''RTM'',30,1.1), (''D'',''RTM'',40,3.0),
+      (''E'',''GDN'',50,0.9);
+
+      INSERT INTO target_stock VALUES (''A'',''HAM'',10,2.5), (''B'',''HAM'',25,4.0), (''C'',''RTM'',30,1.25), (''E'',''GDN'',50,0.9000001),
+      (''F'',''GDN'',7,5.0);
+
+      INSERT INTO movements VALUES (''A'',''HAM'',1), (''A'',''HAM'',-1), (''A'',''HAM'',3), (''E'',''GDN'',5),
+      (''E'',''GDN'',-5);
+
+      '
+    readonly: true
+  - path: solution.sql
+    content: '-- Sign-off evidence for the migration.
+
+      --   recon_diff(sku, warehouse, issue, source_qty, target_qty), one row per problem:
+
+      --       missing_in_target   (target_qty NULL)
+
+      --       missing_in_source   (source_qty NULL)
+
+      --       qty_mismatch
+
+      --       cost_mismatch       quantities agree but unit_cost differs by more than 0.005
+
+      --   warehouse_totals(warehouse, source_qty, target_qty): total quantity per warehouse on both sides,
+
+      --       with every warehouse that appears on either side.
+
+      -- The draft below was used for the last status report.
+
+      CREATE VIEW warehouse_totals AS
+
+      SELECT s.warehouse, SUM(s.qty) AS source_qty, SUM(t.qty) AS target_qty
+
+      FROM source_stock s
+
+      JOIN target_stock t ON t.sku = s.sku AND t.warehouse = s.warehouse
+
+      LEFT JOIN movements m ON m.sku = s.sku AND m.warehouse = s.warehouse
+
+      GROUP BY s.warehouse;
+
+      '
+    readonly: false
+  visible_tests:
+  - name: totals are not inflated by movement rows
+    code: 'assert rows("SELECT source_qty, target_qty FROM warehouse_totals WHERE warehouse = ''HAM''") == [(30,
+      35)]
+
+      '
+  hidden_tests:
+  - name: totals include rows that exist on one side only
+    code: 'got = sorted(rows("SELECT warehouse, source_qty, target_qty FROM warehouse_totals"))
+
+      assert got == [("GDN", 50, 57), ("HAM", 30, 35), ("RTM", 70, 30)], got
+
+      '
+  - name: every difference is listed once with its kind
+    code: 'got = sorted(rows("SELECT sku, issue FROM recon_diff"))
+
+      assert got == [("B", "qty_mismatch"), ("C", "cost_mismatch"), ("D", "missing_in_target"), ("F", "missing_in_source")],
+      got
+
+      '
+  - name: quantities are shown from the side that has them
+    code: 'got = {r[0]: r[1:] for r in rows("SELECT sku, source_qty, target_qty FROM recon_diff")}
+
+      assert got["B"] == (20, 25) and got["D"] == (40, None) and got["F"] == (None, 7), got
+
+      '
+  - name: the diff follows the data
+    code: 'db.execute("UPDATE target_stock SET qty = 20 WHERE sku = ''B''")
+
+      db.execute("INSERT INTO target_stock VALUES (''D'',''RTM'',40,3.0)")
+
+      assert sorted(r[0] for r in rows("SELECT sku FROM recon_diff")) == ["C", "F"]
+
+      '
+  timeout: 12
+summary: Replace a report that hides missing rows and multiplies totals with a reconciliation the customer can sign.
+estimated_minutes: 40
+xp_reward: 280
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- harbor
+- data-engineering
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Join fan-out
+- Anti-joins
+- Reconciliation as acceptance evidence
+- Floating point tolerance
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The migration report says Harbor's numbers match. They do not
+  description: Replace a report that hides missing rows and multiplies totals with a reconciliation the customer
+    can sign.
+  background: 'Harbor''s finance lead counted one pallet by hand and it disagrees with the migration status report.
+    Build the reconciliation: every row that differs, and totals that are right.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Sign-off needs row-level differences and totals computed independently of them.\n\nOne correct\
+  \ solution.sql (others pass too):\n\nCREATE VIEW recon_diff AS\nSELECT s.sku, s.warehouse,\n       CASE WHEN t.sku\
+  \ IS NULL THEN 'missing_in_target'\n            WHEN t.qty <> s.qty THEN 'qty_mismatch'\n            ELSE 'cost_mismatch'\
+  \ END AS issue,\n       s.qty AS source_qty, t.qty AS target_qty\nFROM source_stock s\nLEFT JOIN target_stock\
+  \ t ON t.sku = s.sku AND t.warehouse = s.warehouse\nWHERE t.sku IS NULL OR t.qty <> s.qty OR ABS(t.unit_cost -\
+  \ s.unit_cost) > 0.005\nUNION ALL\nSELECT t.sku, t.warehouse, 'missing_in_source', NULL, t.qty\nFROM target_stock\
+  \ t\nWHERE NOT EXISTS (SELECT 1 FROM source_stock s WHERE s.sku = t.sku AND s.warehouse = t.warehouse);\n\nCREATE\
+  \ VIEW warehouse_totals AS\nSELECT warehouse, SUM(source_qty) AS source_qty, SUM(target_qty) AS target_qty\nFROM\
+  \ (SELECT warehouse, qty AS source_qty, 0 AS target_qty FROM source_stock\n      UNION ALL\n      SELECT warehouse,\
+  \ 0, qty FROM target_stock)\nGROUP BY warehouse;\n"
+solution:
+  summary: Sign-off needs row-level differences and totals computed independently of them. The change is in solution.sql.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

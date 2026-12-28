@@ -14,10 +14,10 @@ from apps.interviews.services.v2.blueprints import BLUEPRINTS, behavioural, hiri
 from apps.interviews.services.v2.types import ROUND_KINDS, STAGES, Memory, Move, Understanding, question_from_dict
 
 BACKEND = Path(__file__).resolve().parent.parent
-TRACKS = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "database", "backend"]
+TRACKS = ["linux", "sre", "devops", "kubernetes", "cloud", "networking", "security", "database", "fde", "backend"]
 TRACK_PROFILE = {"linux": "RHEL Linux", "sre": "SRE observability", "devops": "Jenkins CI/CD", "kubernetes": "Kubernetes",
                  "cloud": "AWS cloud", "networking": "Cisco network BGP", "security": "DevSecOps security", "database": "PostgreSQL database",
-                 "backend": "Python backend developer"}
+                 "fde": "Forward Deployed Engineer", "backend": "Python backend developer"}
 
 
 def _profile(level="mid", tech="Kubernetes", minutes=30, **extra):

@@ -1,0 +1,188 @@
+title: Tidewater says the assistant takes seven seconds. Find where
+slug: fde-latency-traces-tidewater
+technology: fde
+category: Troubleshooting
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Tidewater Utilities engagement. Stage: Troubleshooting.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The pilot team wants to buy a faster model because ''the model is slow''. The dashboard
+  shows averages only. Analyse the traces and tell them what actually dominates the slow requests.
+
+
+  OBJECTIVE: Compute self time and tail latency from traces so the fix targets the real cause, not the obvious suspect.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The traces are a small fixed export shaped like distributed tracing spans.
+
+  '
+objectives:
+- Subtract child time correctly, including parallel children
+- Report tail latency per operation, adding up serial repeats
+- Name the operation responsible for the slow requests
+initial_state: The pilot team wants to buy a faster model because 'the model is slow'. The dashboard shows averages
+  only. Analyse the traces and tell them what actually dominates the slow requests.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py averages durations, so the root span looks worst and repeated calls look cheap. Work out
+    self time per span first.
+- order: 2
+  cost: 10
+  content: 'Key children by (trace, parent span id): span ids are only unique inside a trace.'
+- order: 3
+  cost: 25
+  content: To measure child coverage, sort the intervals and extend the last end only by what is new.
+- order: 4
+  cost: 40
+  content: Sum self time per name inside each trace before taking the percentile, so three lookups count as one
+    slow request.
+- order: 5
+  cost: 60
+  content: Nearest rank is sorted_values[ceil(0.95 * n) - 1]; include 0 for traces that lack the name.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Tidewater Utilities: Troubleshooting.
+
+    Ticket: The pilot team wants to buy a faster model because ''the model is slow''. The dashboard shows averages
+    only. Analyse the traces and tell them what actually dominates the slow requests.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: traces.py
+    content: "\"\"\"Traces exported from the pilot (read-only). Times are milliseconds from the start of each request.\"\
+      \"\"\n\n\ndef _s(trace, span, parent, name, start, end):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\n\n\ndef pilot_traces():\n    spans\
+      \ = []\n    for n in range(20):\n        t = \"t%02d\" % n\n        lookups = 3 if n % 4 == 0 else 1\n   \
+      \     crm_end = 400 + 1500 * lookups\n        end = crm_end + 1700\n        spans += [_s(t, t + \"r\", None,\
+      \ \"request\", 0, end),\n                  _s(t, t + \"a\", t + \"r\", \"auth\", 0, 60),\n               \
+      \   _s(t, t + \"v\", t + \"r\", \"vector_search\", 60, 380),\n                  _s(t, t + \"k\", t + \"r\"\
+      , \"keyword_search\", 60, 400)]\n        for i in range(lookups):\n            spans.append(_s(t, t + \"c%d\"\
+      \ % i, t + \"r\", \"crm_lookup\", 400 + 1500 * i, 400 + 1500 * (i + 1)))\n        spans.append(_s(t, t + \"\
+      m\", t + \"r\", \"model\", crm_end, end - 20))\n    return spans\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Find where the pilot's time goes.\n\nreport(spans) -> {\"p95_total_ms\": int, \"p95_self_ms\"\
+      : {span name: int}, \"culprit\": span name}\n    A span's self time is its duration minus the time covered\
+      \ by its children. Children can run in parallel:\n    overlapping intervals count once.\n    Per trace, add\
+      \ the self time of spans with the same name (serial retries add up).\n    p95 is the nearest-rank 95th percentile\
+      \ across traces; a trace without that name counts as 0.\n    p95_total_ms is that percentile of the root span's\
+      \ duration (the root has parent None).\n    culprit is the name with the largest p95 self time (alphabetically\
+      \ first on a tie).\n\"\"\"\n\n\ndef report(spans):\n    by_name = {}\n    for s in spans:\n        by_name.setdefault(s[\"\
+      name\"], []).append(s[\"end_ms\"] - s[\"start_ms\"])\n    means = {k: sum(v) // len(v) for k, v in by_name.items()}\n\
+      \    return {\"p95_total_ms\": means.get(\"request\", 0), \"p95_self_ms\": means, \"culprit\": max(means,\
+      \ key=means.get)}\n"
+    readonly: false
+  visible_tests:
+  - name: the pilot's culprit is not the model
+    code: "def s(span, parent, name, start, end, trace=\"x\"):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\nout = report(pilot_traces())\nassert\
+      \ out[\"culprit\"] == \"crm_lookup\", out\nassert out[\"p95_self_ms\"][\"crm_lookup\"] == 4500 and out[\"\
+      p95_self_ms\"][\"model\"] == 1680, out\n"
+  hidden_tests:
+  - name: parallel children count once
+    code: "def s(span, parent, name, start, end, trace=\"x\"):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\nout = report([s(\"r\", None, \"request\"\
+      , 0, 100), s(\"a\", \"r\", \"a\", 10, 60), s(\"b\", \"r\", \"b\", 30, 70), s(\"c\", \"r\", \"c\", 40, 50)])\n\
+      assert out[\"p95_self_ms\"][\"request\"] == 40, out\n"
+  - name: touching and separate children
+    code: "def s(span, parent, name, start, end, trace=\"x\"):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\nout = report([s(\"r\", None, \"request\"\
+      , 0, 100), s(\"a\", \"r\", \"a\", 0, 20), s(\"b\", \"r\", \"b\", 20, 30), s(\"c\", \"r\", \"c\", 50, 60)])\n\
+      assert out[\"p95_self_ms\"][\"request\"] == 60, out\n"
+  - name: the pilot numbers
+    code: "def s(span, parent, name, start, end, trace=\"x\"):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\nout = report(pilot_traces())\nassert\
+      \ out[\"p95_total_ms\"] == 6600, out[\"p95_total_ms\"]\nassert out[\"p95_self_ms\"][\"request\"] == 20 and\
+      \ out[\"p95_self_ms\"][\"auth\"] == 60, out[\"p95_self_ms\"]\n"
+  - name: tail, absent names and span ids reused across traces
+    code: "def s(span, parent, name, start, end, trace=\"x\"):\n    return {\"trace\": trace, \"span\": span, \"\
+      parent\": parent, \"name\": name, \"start_ms\": start, \"end_ms\": end}\nspans = []\nfor i in range(20):\n\
+      \    t = \"t%d\" % i\n    spans.append(s(\"r\", None, \"request\", 0, 1000 if i < 18 else 9000, t))\n    if\
+      \ i >= 18:\n        spans.append(s(\"q\", \"r\", \"queue\", 0, 8000, t))\nout = report(spans)\nassert out[\"\
+      p95_total_ms\"] == 9000 and out[\"p95_self_ms\"] == {\"request\": 1000, \"queue\": 8000}, out\nassert out[\"\
+      culprit\"] == \"queue\"\n"
+  timeout: 12
+summary: Compute self time and tail latency from traces so the fix targets the real cause, not the obvious suspect.
+estimated_minutes: 35
+xp_reward: 250
+prerequisites:
+- Basic Python
+tags:
+- fde
+- tidewater
+- troubleshooting
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Self time versus duration
+- Why averages mislead
+- Finding serial retries in traces
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tidewater says the assistant takes seven seconds. Find where
+  description: Compute self time and tail latency from traces so the fix targets the real cause, not the obvious
+    suspect.
+  background: The pilot team wants to buy a faster model because 'the model is slow'. The dashboard shows averages
+    only. Analyse the traces and tell them what actually dominates the slow requests.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Tail latency and self time point at serial repeated lookups; a faster model would not have\
+  \ helped.\n\nOne correct solution.py (others pass too):\n\nimport math\n\n\ndef _covered(intervals):\n    total,\
+  \ last = 0, None\n    for start, end in sorted(intervals):\n        if last is None or start > last:\n       \
+  \     total, last = total + end - start, end\n        elif end > last:\n            total, last = total + end\
+  \ - last, end\n    return total\n\n\ndef _p95(values):\n    values = sorted(values)\n    return values[math.ceil(0.95\
+  \ * len(values)) - 1]\n\n\ndef report(spans):\n    children = {}\n    for s in spans:\n        if s[\"parent\"\
+  ] is not None:\n            children.setdefault((s[\"trace\"], s[\"parent\"]), []).append((s[\"start_ms\"], s[\"\
+  end_ms\"]))\n    traces, totals, names = {}, [], set()\n    for s in spans:\n        own = s[\"end_ms\"] - s[\"\
+  start_ms\"] - _covered(children.get((s[\"trace\"], s[\"span\"]), []))\n        per = traces.setdefault(s[\"trace\"\
+  ], {})\n        per[s[\"name\"]] = per.get(s[\"name\"], 0) + own\n        names.add(s[\"name\"])\n        if s[\"\
+  parent\"] is None:\n            totals.append(s[\"end_ms\"] - s[\"start_ms\"])\n    p95 = {n: _p95([per.get(n,\
+  \ 0) for per in traces.values()]) for n in names}\n    culprit = sorted(p95, key=lambda n: (-p95[n], n))[0]\n\
+  \    return {\"p95_total_ms\": _p95(totals), \"p95_self_ms\": p95, \"culprit\": culprit}\n"
+solution:
+  summary: Tail latency and self time point at serial repeated lookups; a faster model would not have helped. The
+    change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

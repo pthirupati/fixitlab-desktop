@@ -1,0 +1,201 @@
+title: Write an upgrade runbook Cascade's night shift can trust
+slug: fde-upgrade-runbook-clinic
+technology: fde
+category: Handover
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3300
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Cascade Clinics engagement. Stage: Handover.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Cascade''s own operators will perform the upgrade after you leave. The draft has no
+  rollback and migrates without a backup. It will be executed with a failure injected at every step in turn.
+
+
+  OBJECTIVE: Write steps and rollbacks that survive a failure at any point; the runbook is executed, not read.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The appliance is a small state model; real upgrades add timing, partial networks and human error.
+
+  '
+objectives:
+- Order the steps so each one's preconditions are met
+- Give every destructive step a rollback that is safe even if the step half-finished
+- Abort before downtime when disk is short and verify health before closing the window
+initial_state: Cascade's own operators will perform the upgrade after you leave. The draft has no rollback and migrates
+  without a backup. It will be executed with a failure injected at every step in turn.
+hints:
+- order: 1
+  cost: 0
+  content: Edit solution.py. appliance.py states what each action requires; the draft fails on its very first step.
+- order: 2
+  cost: 10
+  content: Open the change window first, check the disk before stopping anything, and back up only after the workers
+    are stopped.
+- order: 3
+  cost: 25
+  content: 'Rollbacks run newest first, starting with the failed step itself: think about what state each one finds.'
+- order: 4
+  cost: 40
+  content: 'migrate_db is undone by restore_db, which needs stopped workers: so the rollback of start_workers must
+    be stop_workers.'
+- order: 5
+  cost: 60
+  content: announce_window/close_window, check_disk/noop, stop_workers/start_workers, backup, verify, migrate_db/restore_db,
+    install_new/install_old, start_workers/stop_workers, health_check, close_window.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Cascade Clinics: Handover.
+
+    Ticket: Cascade''s own operators will perform the upgrade after you leave. The draft has no rollback and migrates
+    without a backup. It will be executed with a failure injected at every step in turn.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: appliance.py
+    content: "\"\"\"A model of the clinic's appliance and the runner that executes a runbook against it (read-only).\n\
+      \nOn a failed step the runner executes the rollback of that step and of every earlier step, newest first:\
+      \ the failing step\nmay have half-applied, so each rollback must be safe to run even when its step did not\
+      \ finish.\nActions: announce_window, close_window, check_disk, stop_workers, start_workers, backup_db, verify_backup,\
+      \ migrate_db,\nrestore_db, install_new, install_old, health_check, noop.\n\"\"\"\n\n\nclass StepFailed(Exception):\n\
+      \    pass\n\n\nclass Appliance:\n    def __init__(self, free_gb=40):\n        self.version, self.schema, self.records\
+      \ = \"1.0\", 1, 1000\n        self.workers, self.window, self.backup, self.free_gb = True, False, None, free_gb\n\
+      \        self.log = []\n\n    def need(self, condition, why):\n        if not condition:\n            raise\
+      \ StepFailed(why)\n\n    def do(self, action, inject=False):\n        self.log.append(action)\n        if\
+      \ inject:\n            if action == \"migrate_db\":\n                self.schema, self.records = \"partial\"\
+      , 400\n            raise StepFailed(\"injected failure in \" + action)\n        if action == \"announce_window\"\
+      :\n            self.window = True\n        elif action == \"close_window\":\n            self.need(self.workers,\
+      \ \"do not close the window while the service is down\")\n            self.window = False\n        elif action\
+      \ == \"check_disk\":\n            self.need(self.free_gb >= 10, \"not enough free disk for a backup\")\n \
+      \       elif action == \"stop_workers\":\n            self.need(self.window, \"stopping the service outside\
+      \ a change window\")\n            self.workers = False\n        elif action == \"start_workers\":\n      \
+      \      self.need((self.version, self.schema) in ((\"1.0\", 1), (\"2.0\", 2)), \"application and database versions\
+      \ do not match\")\n            self.workers = True\n        elif action == \"backup_db\":\n            self.need(not\
+      \ self.workers, \"a backup taken while workers write is not consistent\")\n            self.backup = {\"schema\"\
+      : self.schema, \"records\": self.records, \"verified\": False}\n        elif action == \"verify_backup\":\n\
+      \            self.need(self.backup is not None, \"there is no backup to verify\")\n            self.backup[\"\
+      verified\"] = True\n        elif action == \"migrate_db\":\n            self.need(not self.workers, \"migrating\
+      \ under live traffic\")\n            self.need(self.backup and self.backup[\"verified\"], \"no verified backup\"\
+      )\n            self.schema = 2\n        elif action == \"restore_db\":\n            self.need(not self.workers,\
+      \ \"restoring under live traffic\")\n            self.need(self.backup and self.backup[\"verified\"], \"no\
+      \ verified backup to restore\")\n            self.schema, self.records = self.backup[\"schema\"], self.backup[\"\
+      records\"]\n        elif action == \"install_new\":\n            self.need(self.schema == 2, \"version 2.0\
+      \ needs the migrated schema\")\n            self.version = \"2.0\"\n        elif action == \"install_old\"\
+      :\n            self.version = \"1.0\"\n        elif action == \"health_check\":\n            self.need(self.workers,\
+      \ \"nothing is running to check\")\n        elif action != \"noop\":\n            raise StepFailed(\"unknown\
+      \ action \" + action)\n\n\ndef execute(runbook, appliance, fail_at=None):\n    \"\"\"Run runbook = [{\"action\"\
+      , \"rollback\"}]. Returns \"upgraded\" or \"rolled_back\"; raises StepFailed if a rollback fails.\"\"\"\n\
+      \    for i, step in enumerate(runbook):\n        try:\n            appliance.do(step[\"action\"], inject=(i\
+      \ == fail_at))\n        except StepFailed:\n            for done in reversed(runbook[: i + 1]):\n        \
+      \        appliance.do(done[\"rollback\"])\n            return \"rolled_back\"\n    return \"upgraded\"\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Upgrade runbook for the Cascade appliance, version 1.0 to 2.0.\n\nEvery step is {\"action\"\
+      : name, \"rollback\": name}. See appliance.py for what each action needs.\nThe runbook must upgrade when all\
+      \ goes well, and leave version 1.0 running with all data when any step fails.\nIt must not stop the service\
+      \ if the upgrade cannot succeed for lack of disk, and it must prove the new version healthy\nbefore the window\
+      \ is closed.\n\"\"\"\n\nRUNBOOK = [\n    {\"action\": \"stop_workers\", \"rollback\": \"noop\"},\n    {\"\
+      action\": \"migrate_db\", \"rollback\": \"noop\"},\n    {\"action\": \"install_new\", \"rollback\": \"noop\"\
+      },\n    {\"action\": \"start_workers\", \"rollback\": \"noop\"},\n]\n"
+    readonly: false
+  visible_tests:
+  - name: the happy path upgrades
+    code: "def old_and_whole(a):\n    return (a.version, a.schema, a.records, a.workers, a.window) == (\"1.0\",\
+      \ 1, 1000, True, False)\na = Appliance()\nassert execute(RUNBOOK, a) == \"upgraded\"\nassert (a.version, a.schema,\
+      \ a.records, a.workers, a.window) == (\"2.0\", 2, 1000, True, False), a.log\n"
+  hidden_tests:
+  - name: a failure at any step leaves version 1.0 whole
+    code: "def old_and_whole(a):\n    return (a.version, a.schema, a.records, a.workers, a.window) == (\"1.0\",\
+      \ 1, 1000, True, False)\nassert len(RUNBOOK) >= 6\nfor i in range(len(RUNBOOK)):\n    a = Appliance()\n  \
+      \  assert execute(RUNBOOK, a, fail_at=i) == \"rolled_back\"\n    assert old_and_whole(a), (\"after failing\
+      \ step %d (%s)\" % (i + 1, RUNBOOK[i][\"action\"]),\n                              a.version, a.schema, a.records,\
+      \ a.workers, a.window)\n"
+  - name: a full disk aborts before any downtime
+    code: "def old_and_whole(a):\n    return (a.version, a.schema, a.records, a.workers, a.window) == (\"1.0\",\
+      \ 1, 1000, True, False)\na = Appliance(free_gb=5)\nassert execute(RUNBOOK, a) == \"rolled_back\"\nassert \"\
+      stop_workers\" not in a.log and old_and_whole(a), a.log\n"
+  - name: the new version is checked before the window closes
+    code: "def old_and_whole(a):\n    return (a.version, a.schema, a.records, a.workers, a.window) == (\"1.0\",\
+      \ 1, 1000, True, False)\nactions = [s[\"action\"] for s in RUNBOOK]\nassert \"health_check\" in actions and\
+      \ actions[-1] == \"close_window\", actions\nassert actions.index(\"health_check\") > actions.index(\"start_workers\"\
+      ) > actions.index(\"install_new\")\n"
+  - name: the backup is verified before the schema changes
+    code: "def old_and_whole(a):\n    return (a.version, a.schema, a.records, a.workers, a.window) == (\"1.0\",\
+      \ 1, 1000, True, False)\nactions = [s[\"action\"] for s in RUNBOOK]\nassert actions.index(\"backup_db\") <\
+      \ actions.index(\"verify_backup\") < actions.index(\"migrate_db\"), actions\n"
+  timeout: 12
+summary: Write steps and rollbacks that survive a failure at any point; the runbook is executed, not read.
+estimated_minutes: 45
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- cascade
+- handover
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Preconditions and rollback per step
+- Verified backups
+- Failure injection as acceptance
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Write an upgrade runbook Cascade's night shift can trust
+  description: Write steps and rollbacks that survive a failure at any point; the runbook is executed, not read.
+  background: Cascade's own operators will perform the upgrade after you leave. The draft has no rollback and migrates
+    without a backup. It will be executed with a failure injected at every step in turn.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "A runbook is code run by tired people. Testing it with a failure at every step is how you\
+  \ know the rollback exists.\n\nOne correct solution.py (others pass too):\n\nRUNBOOK = [\n    {\"action\": \"\
+  announce_window\", \"rollback\": \"close_window\"},\n    {\"action\": \"check_disk\", \"rollback\": \"noop\"},\n\
+  \    {\"action\": \"stop_workers\", \"rollback\": \"start_workers\"},\n    {\"action\": \"backup_db\", \"rollback\"\
+  : \"noop\"},\n    {\"action\": \"verify_backup\", \"rollback\": \"noop\"},\n    {\"action\": \"migrate_db\", \"\
+  rollback\": \"restore_db\"},\n    {\"action\": \"install_new\", \"rollback\": \"install_old\"},\n    {\"action\"\
+  : \"start_workers\", \"rollback\": \"stop_workers\"},\n    {\"action\": \"health_check\", \"rollback\": \"noop\"\
+  },\n    {\"action\": \"close_window\", \"rollback\": \"noop\"},\n]\n"
+solution:
+  summary: A runbook is code run by tired people. Testing it with a failure at every step is how you know the rollback
+    exists. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

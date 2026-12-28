@@ -456,6 +456,41 @@ JOURNEYS = [
              "description": "You can operate core GCP networking, compute, and identity with confidence."},
         ],
     },
+    {
+        "slug": "forward-deployed-engineer",
+        "title": "Forward Deployed Engineer",
+        "role_label": "Forward Deployed Engineer",
+        "level": "intermediate",
+        "primary_tech": "fde",
+        "description": (
+            "Deliver software inside a customer's world: discovery, scoping, architecture, integration, data, agents "
+            "and evaluations, deployment, incidents and acceptance, across five invented customer engagements. "
+            "Comfortable Python, SQL and Linux are assumed."
+        ),
+        "steps": [
+            {"kind": "scenarios", "title": "Warm-up: discovery, capacity and acceptance",
+             "refs": ["fde-discovery-northwind", "fde-capacity-plan-clinic", "fde-acceptance-gate-tidewater"], "est": 95,
+             "description": "The three judgements every engagement starts and ends with."},
+            {"kind": "project", "title": "Northwind: a support assistant people will trust",
+             "ref": "fde-northwind-support-assistant", "est": 360,
+             "description": "Discovery, permission-aware retrieval, agent tool controls and an evaluation gate."},
+            {"kind": "project", "title": "Harbor Foods: stock data the buyers can believe",
+             "ref": "fde-harbor-foods-data", "est": 360,
+             "description": "Data contract, incremental load, reconciliation and a slow query."},
+            {"kind": "project", "title": "Meridian Bank: single sign-on, provisioning and audit",
+             "ref": "fde-meridian-bank-integration", "est": 420,
+             "description": "Architecture review, token validation, user provisioning and audit controls."},
+            {"kind": "project", "title": "Cascade Clinics: deploy with no internet",
+             "ref": "fde-cascade-clinics-airgap", "est": 360,
+             "description": "Offline bundle checks, sizing, a host install and an upgrade runbook."},
+            {"kind": "project", "title": "Tidewater: rescue a failing pilot",
+             "ref": "fde-tidewater-pilot-rescue", "est": 360,
+             "description": "A live incident, latency diagnosis, a resilient model call and the acceptance decision."},
+            {"kind": "milestone", "title": "Milestone: engagement delivered",
+             "est": None,
+             "description": "You have taken customer problems from first interview to an acceptance decision."},
+        ],
+    },
 ]
 
 

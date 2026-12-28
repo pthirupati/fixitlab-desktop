@@ -27,6 +27,8 @@ TECH_BASE = {
               "tutorial": "linux-zero-hero", "prereq": "Basic Linux command-line literacy"},
     "rhel-linux": {"os": "FixitLab RHEL 9 host", "pre": ["bash", "coreutils", "systemctl", "journalctl", "firewall-cmd", "dnf"],
                    "tutorial": "rhel-linux-zero-hero", "prereq": "Basic Linux command-line literacy"},
+    "fde": {"os": "FixitLab RHEL 9 host", "pre": ["bash", "coreutils", "systemctl", "journalctl", "firewall-cmd", "logrotate"],
+            "tutorial": "linux-zero-hero", "prereq": "Comfortable with systemd and file permissions"},
     "shell-script": {"os": "FixitLab bash lab host", "pre": ["bash", "coreutils", "awk", "sed", "grep", "find"],
                      "tutorial": "bash-shell-zero-hero", "prereq": "Basic shell script literacy"},
 }

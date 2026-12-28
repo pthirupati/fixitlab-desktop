@@ -1,0 +1,185 @@
+title: Harbor's dispatch screen times out every morning
+slug: fde-slow-dashboard-harbor
+technology: fde
+category: Performance
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: database
+coding_mode: true
+time_limit: 2400
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Harbor Foods engagement. Stage: Performance.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: SQL (SQLite) in the editor; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Dispatchers wait half a minute for the list of today''s open orders. Adding an index
+  on created_at, tried last week, changed nothing. Find out why and fix it.
+
+
+  OBJECTIVE: Make a dashboard query use an index by removing functions from its filtered columns, without changing
+  its results.
+
+
+  WORK TO DO: edit solution.sql.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your script runs after the read-only setup
+  on a fresh in-memory database for every check. Any correct solution passes.
+
+
+  LIMITATIONS: Plans come from SQLite; other databases word them differently but the two rules taught here carry
+  over.
+
+  '
+objectives:
+- Read the query plan and see why no index can be used
+- Rewrite the filters so they can use an index and add one that also serves the ordering
+- Keep the rows and their order identical
+initial_state: Dispatchers wait half a minute for the list of today's open orders. Adding an index on created_at,
+  tried last week, changed nothing. Find out why and fix it.
+hints:
+- order: 1
+  cost: 0
+  content: Run EXPLAIN QUERY PLAN SELECT * FROM open_orders_today; from solution.sql. A SCAN of orders means every
+    row is read.
+- order: 2
+  cost: 10
+  content: date(created_at) and upper(warehouse) hide the columns from any index on them.
+- order: 3
+  cost: 25
+  content: warehouse is already constrained to upper case. A day is the half-open range from '2026-12-01' up to
+    but excluding '2026-12-02'.
+- order: 4
+  cost: 40
+  content: 'Put the equality columns first and the range column last: (warehouse, status, created_at). The same
+    index then delivers the ORDER BY.'
+- order: 5
+  cost: 60
+  content: DROP VIEW open_orders_today; CREATE INDEX on orders (warehouse, status, created_at); recreate the view
+    with plain comparisons.
+coding_spec:
+  language: sql
+  entrypoint: solution.sql
+  kind: fix
+  instructions: 'Harbor Foods: Performance.
+
+    Ticket: Dispatchers wait half a minute for the list of today''s open orders. Adding an index on created_at,
+    tried last week, changed nothing. Find out why and fix it.
+
+
+    Edit solution.sql; every other file is read-only. Your script runs after the read-only setup on a fresh in-memory
+    database for every check. Then press Check Solution.
+
+    '
+  files:
+  - path: schema.sql
+    content: "CREATE TABLE orders (id INTEGER PRIMARY KEY, warehouse TEXT NOT NULL CHECK (warehouse = upper(warehouse)),\
+      \ status TEXT NOT NULL,\n                     created_at TEXT NOT NULL, customer TEXT NOT NULL, total INTEGER\
+      \ NOT NULL);\nWITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 6000)\nINSERT INTO\
+      \ orders\nSELECT n,\n       CASE n % 3 WHEN 0 THEN 'HAM' WHEN 1 THEN 'RTM' ELSE 'GDN' END,\n       CASE n\
+      \ % 7 WHEN 0 THEN 'open' ELSE 'closed' END,\n       datetime('2026-11-28 00:00:00', '+' || (n * 97) || ' seconds'),\n\
+      \       'c' || (n % 50),\n       (n * 13) % 900\nFROM seq;\nCREATE VIEW open_orders_today AS\nSELECT id, customer,\
+      \ total, created_at FROM orders\nWHERE date(created_at) = '2026-12-01' AND upper(warehouse) = 'HAM' AND status\
+      \ = 'open'\nORDER BY created_at;\n"
+    readonly: true
+  - path: solution.sql
+    content: '-- The dispatch screen reads: SELECT * FROM open_orders_today
+
+      -- It takes too long on the customer''s full table. Make it use an index:
+
+      --   * it must return the same rows, in the same order;
+
+      --   * you may drop and recreate the view and add indexes; do not copy data into other tables.
+
+      '
+    readonly: false
+  visible_tests:
+  - name: the screen shows the same orders
+    code: "WANT = (\"SELECT id, customer, total, created_at FROM orders NOT INDEXED WHERE date(created_at) = '2026-12-01'\
+      \ \"\n        \"AND upper(warehouse) = 'HAM' AND status = 'open' ORDER BY created_at\")\ndef plan():\n   \
+      \ return \" | \".join(str(r[-1]) for r in db.execute(\"EXPLAIN QUERY PLAN SELECT * FROM open_orders_today\"\
+      ))\nexpected = rows(WANT)\nassert len(expected) > 10 and rows(\"SELECT * FROM open_orders_today\") == expected\n\
+      assert \"USING\" in plan() and \"INDEX\" in plan(), plan()\n"
+  hidden_tests:
+  - name: the table is searched, not scanned
+    code: "WANT = (\"SELECT id, customer, total, created_at FROM orders NOT INDEXED WHERE date(created_at) = '2026-12-01'\
+      \ \"\n        \"AND upper(warehouse) = 'HAM' AND status = 'open' ORDER BY created_at\")\ndef plan():\n   \
+      \ return \" | \".join(str(r[-1]) for r in db.execute(\"EXPLAIN QUERY PLAN SELECT * FROM open_orders_today\"\
+      ))\np = plan()\nassert \"SEARCH orders USING\" in p and \"SCAN orders\" not in p, p\n"
+  - name: the filter narrows on all three columns
+    code: "WANT = (\"SELECT id, customer, total, created_at FROM orders NOT INDEXED WHERE date(created_at) = '2026-12-01'\
+      \ \"\n        \"AND upper(warehouse) = 'HAM' AND status = 'open' ORDER BY created_at\")\ndef plan():\n   \
+      \ return \" | \".join(str(r[-1]) for r in db.execute(\"EXPLAIN QUERY PLAN SELECT * FROM open_orders_today\"\
+      ))\np = plan()\nassert \"warehouse=?\" in p and \"status=?\" in p and \"created_at>?\" in p, p\n"
+  - name: no separate sorting step
+    code: "WANT = (\"SELECT id, customer, total, created_at FROM orders NOT INDEXED WHERE date(created_at) = '2026-12-01'\
+      \ \"\n        \"AND upper(warehouse) = 'HAM' AND status = 'open' ORDER BY created_at\")\ndef plan():\n   \
+      \ return \" | \".join(str(r[-1]) for r in db.execute(\"EXPLAIN QUERY PLAN SELECT * FROM open_orders_today\"\
+      ))\nassert \"TEMP B-TREE\" not in plan(), plan()\n"
+  - name: new orders appear, at both edges of the day
+    code: "WANT = (\"SELECT id, customer, total, created_at FROM orders NOT INDEXED WHERE date(created_at) = '2026-12-01'\
+      \ \"\n        \"AND upper(warehouse) = 'HAM' AND status = 'open' ORDER BY created_at\")\ndef plan():\n   \
+      \ return \" | \".join(str(r[-1]) for r in db.execute(\"EXPLAIN QUERY PLAN SELECT * FROM open_orders_today\"\
+      ))\ndb.execute(\"INSERT INTO orders VALUES (9001, 'HAM', 'open', '2026-12-01 00:00:00', 'edge', 1)\")\ndb.execute(\"\
+      INSERT INTO orders VALUES (9002, 'HAM', 'open', '2026-12-01 23:59:59', 'edge', 1)\")\ndb.execute(\"INSERT\
+      \ INTO orders VALUES (9003, 'HAM', 'open', '2026-12-02 00:00:00', 'edge', 1)\")\ngot = [r[0] for r in rows(\"\
+      SELECT * FROM open_orders_today\")]\nassert 9001 in got and 9002 in got and 9003 not in got\nassert got ==\
+      \ [r[0] for r in rows(WANT)]\n"
+  timeout: 12
+summary: Make a dashboard query use an index by removing functions from its filtered columns, without changing its
+  results.
+estimated_minutes: 30
+xp_reward: 220
+prerequisites:
+- Basic SQL
+tags:
+- fde
+- harbor
+- performance
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Sargable predicates
+- Composite index column order
+- Reading a query plan
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - sqlite3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Harbor's dispatch screen times out every morning
+  description: Make a dashboard query use an index by removing functions from its filtered columns, without changing
+    its results.
+  background: Dispatchers wait half a minute for the list of today's open orders. Adding an index on created_at,
+    tried last week, changed nothing. Find out why and fix it.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "An index helps only when the query compares the indexed column itself; column order decides\
+  \ how much it helps.\n\nOne correct solution.sql (others pass too):\n\nDROP VIEW open_orders_today;\n\nCREATE\
+  \ INDEX orders_dispatch ON orders (warehouse, status, created_at);\n\nCREATE VIEW open_orders_today AS\nSELECT\
+  \ id, customer, total, created_at FROM orders\nWHERE warehouse = 'HAM' AND status = 'open'\n  AND created_at >=\
+  \ '2026-12-01' AND created_at < '2026-12-02'\nORDER BY created_at;\n"
+solution:
+  summary: An index helps only when the query compares the indexed column itself; column order decides how much
+    it helps. The change is in solution.sql.
+  files_changed:
+  - solution.sql
+  commands_run: []
+  reference_docs: ''

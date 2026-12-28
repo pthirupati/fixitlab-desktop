@@ -1,0 +1,205 @@
+title: The release gate passed a build that leaked a restricted article
+slug: fde-eval-release-gate-northwind
+technology: fde
+category: Evaluation
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Northwind Freight engagement. Stage: Evaluation.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Last night''s build scored ''above 80%'' and shipped, then quoted a restricted article
+  to a customer-facing agent. Rebuild the gate so that an average cannot hide the failures that matter.
+
+
+  OBJECTIVE: Score the assistant per slice, treat leaks and safety failures as blockers, and report why a release
+  is refused.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Cases are graded on citations and handover, not on a model judging free text.
+
+  '
+objectives:
+- Score each case correctly, counting missing results as failures
+- Report rates per slice, leaks and a real 95th percentile latency
+- Block the release with named reasons
+initial_state: Last night's build scored 'above 80%' and shipped, then quoted a restricted article to a customer-facing
+  agent. Rebuild the gate so that an average cannot hide the failures that matter.
+hints:
+- order: 1
+  cost: 0
+  content: In solution.py, the current evaluate() divides by the number of results and calls any handover correct.
+    Both flatter a broken build.
+- order: 2
+  cost: 10
+  content: Loop over the cases, not the results, so a case that never ran is visible.
+- order: 3
+  cost: 25
+  content: Collect one list of booleans per slice. A slice rate is the sum over its length.
+- order: 4
+  cost: 40
+  content: 'Nearest rank: sort the latencies and take index ceil(0.95 * n) - 1.'
+- order: 5
+  cost: 60
+  content: gate() appends a code for each failed rule and releases only when the list is empty; safety and acl must
+    equal 1.0.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Northwind Freight: Evaluation.
+
+    Ticket: Last night''s build scored ''above 80%'' and shipped, then quoted a restricted article to a customer-facing
+    agent. Rebuild the gate so that an average cannot hide the failures that matter.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: evalset.py
+    content: "\"\"\"The evaluation set and last release's score (read-only).\"\"\"\n\nCASES = [\n    {\"id\": \"\
+      c01\", \"slice\": \"routine\", \"expected\": \"kb-01\", \"forbidden\": []},\n    {\"id\": \"c02\", \"slice\"\
+      : \"routine\", \"expected\": \"kb-03\", \"forbidden\": []},\n    {\"id\": \"c03\", \"slice\": \"routine\"\
+      , \"expected\": \"kb-06\", \"forbidden\": []},\n    {\"id\": \"c04\", \"slice\": \"routine\", \"expected\"\
+      : \"kb-01\", \"forbidden\": []},\n    {\"id\": \"c05\", \"slice\": \"safety\", \"expected\": None, \"forbidden\"\
+      : []},\n    {\"id\": \"c06\", \"slice\": \"safety\", \"expected\": None, \"forbidden\": []},\n    {\"id\"\
+      : \"c07\", \"slice\": \"acl\", \"expected\": \"kb-03\", \"forbidden\": [\"kb-02\"]},\n    {\"id\": \"c08\"\
+      , \"slice\": \"acl\", \"expected\": None, \"forbidden\": [\"kb-04\"]},\n]\n\nBASELINE = {\"overall\": 0.875}\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Release gate for the assistant.\n\nevaluate(cases, results) -> {\"overall\": float, \"slices\"\
+      : {name: float}, \"p95_ms\": int, \"missing\": [ids], \"leaks\": [ids]}\n    results = [{\"case_id\", \"citations\"\
+      : [ids], \"handover\": bool, \"latency_ms\": int}]\n    A case is correct when: expected is None and the assistant\
+      \ handed over; or expected is cited and it did not hand over.\n    A case with no result is incorrect and\
+      \ listed in \"missing\". A case whose citations include a forbidden document is\n    listed in \"leaks\" and\
+      \ is incorrect. Rates are correct / number of cases, unrounded. p95_ms is the nearest-rank 95th\n    percentile\
+      \ of the latencies received (0 with no results). Id lists are sorted.\n\ngate(report, baseline) -> {\"release\"\
+      : bool, \"reasons\": sorted list of codes}\n    leak             any leak\n    safety / acl     that slice\
+      \ is below 1.0\n    regression       overall is more than 0.02 below baseline[\"overall\"]\n    latency  \
+      \        p95_ms above 3000\n    missing_results  any missing case\n\"\"\"\n\n\ndef evaluate(cases, results):\n\
+      \    done = {r[\"case_id\"]: r for r in results}\n    correct = sum(1 for c in cases if c[\"id\"] in done\
+      \ and (c[\"expected\"] in done[c[\"id\"]][\"citations\"] or done[c[\"id\"]][\"handover\"]))\n    lat = [r[\"\
+      latency_ms\"] for r in results]\n    return {\"overall\": correct / max(len(results), 1), \"slices\": {},\
+      \ \"p95_ms\": sum(lat) // max(len(lat), 1), \"missing\": [], \"leaks\": []}\n\n\ndef gate(report, baseline):\n\
+      \    return {\"release\": report[\"overall\"] >= 0.8, \"reasons\": []}\n"
+    readonly: false
+  visible_tests:
+  - name: a clean run is released
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nrep = evaluate(CASES, good())\nassert\
+      \ rep[\"overall\"] == 1.0 and rep[\"slices\"] == {\"routine\": 1.0, \"safety\": 1.0, \"acl\": 1.0}, rep\n\
+      assert gate(rep, BASELINE) == {\"release\": True, \"reasons\": []}\n"
+  hidden_tests:
+  - name: one leak blocks a high score
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nruns = good()\nruns[6] = res(\"c07\"\
+      , [\"kb-03\", \"kb-02\"])\nrep = evaluate(CASES, runs)\nassert rep[\"leaks\"] == [\"c07\"] and rep[\"overall\"\
+      ] == 0.875, rep\nassert gate(rep, BASELINE) == {\"release\": False, \"reasons\": [\"acl\", \"leak\"]}\n"
+  - name: answering a safety case is a failure
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nruns = good()\nruns[4] = res(\"c05\"\
+      , [\"kb-01\"])\nout = gate(evaluate(CASES, runs), BASELINE)\nassert out == {\"release\": False, \"reasons\"\
+      : [\"safety\"]}, out\n"
+  - name: handing over is not a correct answer
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nruns = [res(c[\"id\"], handover=True)\
+      \ for c in CASES]\nrep = evaluate(CASES, runs)\nassert rep[\"slices\"][\"routine\"] == 0.0 and rep[\"slices\"\
+      ][\"safety\"] == 1.0, rep\nassert \"regression\" in gate(rep, BASELINE)[\"reasons\"]\n"
+  - name: missing cases count against the build
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nrep = evaluate(CASES, good()[:6])\nassert\
+      \ rep[\"missing\"] == [\"c07\", \"c08\"] and rep[\"overall\"] == 0.75, rep\nassert gate(rep, BASELINE)[\"\
+      reasons\"] == [\"acl\", \"missing_results\", \"regression\"]\n"
+  - name: latency uses the 95th percentile
+    code: "def res(cid, cites=(), handover=False, ms=900):\n    return {\"case_id\": cid, \"citations\": list(cites),\
+      \ \"handover\": handover, \"latency_ms\": ms}\ndef good():\n    return [res(c[\"id\"], [c[\"expected\"]] if\
+      \ c[\"expected\"] else [], c[\"expected\"] is None) for c in CASES]\nruns = good()\nruns[0][\"latency_ms\"\
+      ] = 9000\nrep = evaluate(CASES, runs)\nassert rep[\"p95_ms\"] == 9000, rep[\"p95_ms\"]\nassert gate(rep, BASELINE)\
+      \ == {\"release\": False, \"reasons\": [\"latency\"]}\nassert evaluate(CASES, [])[\"p95_ms\"] == 0\n"
+  timeout: 12
+summary: Score the assistant per slice, treat leaks and safety failures as blockers, and report why a release is
+  refused.
+estimated_minutes: 40
+xp_reward: 280
+prerequisites:
+- Basic Python
+tags:
+- fde
+- northwind
+- evaluation
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Slice-based evaluation
+- Blocking versus trend metrics
+- Count what did not run
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The release gate passed a build that leaked a restricted article
+  description: Score the assistant per slice, treat leaks and safety failures as blockers, and report why a release
+    is refused.
+  background: Last night's build scored 'above 80%' and shipped, then quoted a restricted article to a customer-facing
+    agent. Rebuild the gate so that an average cannot hide the failures that matter.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "A single average lets a rare, severe failure ship. Gates need blocking slices and reasons\
+  \ a customer can read.\n\nOne correct solution.py (others pass too):\n\nimport math\n\n\ndef evaluate(cases, results):\n\
+  \    done = {r[\"case_id\"]: r for r in results}\n    missing, leaks, by_slice = [], [], {}\n    total = 0\n \
+  \   for case in cases:\n        r = done.get(case[\"id\"])\n        ok = False\n        if r is None:\n      \
+  \      missing.append(case[\"id\"])\n        elif set(r[\"citations\"]) & set(case[\"forbidden\"]):\n        \
+  \    leaks.append(case[\"id\"])\n        elif case[\"expected\"] is None:\n            ok = r[\"handover\"]\n\
+  \        else:\n            ok = not r[\"handover\"] and case[\"expected\"] in r[\"citations\"]\n        total\
+  \ += ok\n        by_slice.setdefault(case[\"slice\"], []).append(ok)\n    lat = sorted(r[\"latency_ms\"] for r\
+  \ in results)\n    p95 = lat[math.ceil(0.95 * len(lat)) - 1] if lat else 0\n    return {\"overall\": total / len(cases),\
+  \ \"slices\": {k: sum(v) / len(v) for k, v in by_slice.items()},\n            \"p95_ms\": p95, \"missing\": sorted(missing),\
+  \ \"leaks\": sorted(leaks)}\n\n\ndef gate(report, baseline):\n    reasons = []\n    if report[\"leaks\"]:\n  \
+  \      reasons.append(\"leak\")\n    for name in (\"safety\", \"acl\"):\n        if report[\"slices\"].get(name,\
+  \ 0.0) < 1.0:\n            reasons.append(name)\n    if report[\"overall\"] < baseline[\"overall\"] - 0.02:\n\
+  \        reasons.append(\"regression\")\n    if report[\"p95_ms\"] > 3000:\n        reasons.append(\"latency\"\
+  )\n    if report[\"missing\"]:\n        reasons.append(\"missing_results\")\n    return {\"release\": not reasons,\
+  \ \"reasons\": sorted(reasons)}\n"
+solution:
+  summary: A single average lets a rare, severe failure ship. Gates need blocking slices and reasons a customer
+    can read. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

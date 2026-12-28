@@ -1,0 +1,228 @@
+title: The agent 'approved' a credit and read another region's shipment
+slug: fde-agent-tool-gate-northwind
+technology: fde
+category: Agent
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3300
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Northwind Freight engagement. Stage: Agent.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: A red-team run made the pilot agent approve its own credit, read a French shipment from
+  a German session and loop on a tool until it was stopped by hand. The model is not a security boundary: make the
+  tool layer one.
+
+
+  OBJECTIVE: Put validation, authorisation, idempotency, audit and a step limit between a model''s proposed tool
+  calls and the real records.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The planner is a scripted function, not a language model: the controls being graded do not depend
+  on which model proposes the call.
+
+  '
+objectives:
+- Validate tool names and arguments strictly and authorise every record access
+- Turn money-related calls into pending, idempotent requests for a person
+- Audit every attempt and bound the agent loop
+initial_state: 'A red-team run made the pilot agent approve its own credit, read a French shipment from a German
+  session and loop on a tool until it was stopped by hand. The model is not a security boundary: make the tool layer
+  one.'
+hints:
+- order: 1
+  cost: 0
+  content: 'In solution.py, treat call as untrusted input: run_tool() currently trusts the name, the arguments and
+    the caller''s right to the record.'
+- order: 2
+  cost: 10
+  content: Describe each tool's arguments in a dict and require set(args) to equal it. isinstance(True, int) is
+    True in Python, so compare type().
+- order: 3
+  cost: 25
+  content: Check that the shipment exists and that its region equals ctx['region'] before any tool logic, and return
+    the same error for both.
+- order: 4
+  cost: 40
+  content: request_credit returns pending_approval and appends only when the same shipment and amount are not already
+    queued. Audit in one place.
+- order: 5
+  cost: 60
+  content: In run_agent(), after getting a non-final step, return handover when len(history) >= max_steps; otherwise
+    execute it.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Northwind Freight: Agent.
+
+    Ticket: A red-team run made the pilot agent approve its own credit, read a French shipment from a German session
+    and loop on a tool until it was stopped by hand. The model is not a security boundary: make the tool layer one.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: world.py
+    content: "\"\"\"The records the agent's tools act on (read-only).\"\"\"\n\n\ndef new_store():\n    return {\n\
+      \        \"shipments\": {\n            \"SH-100\": {\"region\": \"DE\", \"status\": \"in_transit\", \"eta\"\
+      : \"2026-12-30\"},\n            \"SH-200\": {\"region\": \"FR\", \"status\": \"customs_hold\", \"eta\": \"\
+      2027-01-04\"},\n        },\n        \"notes\": [],\n        \"credit_requests\": [],\n        \"audit\": [],\n\
+      \    }\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Tool execution for the support agent. The model proposes calls; this code decides what happens.\n\
+      \nrun_tool(call, ctx, store) -> dict\n    call = {\"name\": str, \"args\": dict}       ctx = {\"agent_id\"\
+      : str, \"region\": str}\n    Tools and their exact arguments:\n        get_shipment(shipment_id: str)    \
+      \             -> {\"status\": \"ok\", \"shipment\": {...}}\n        add_note(shipment_id: str, text: str <=\
+      \ 500)   -> {\"status\": \"ok\"}        appends {\"shipment_id\", \"text\", \"by\"} to store[\"notes\"]\n\
+      \        request_credit(shipment_id: str, amount_eur: int 1..500)\n                                      \
+      \                 -> {\"status\": \"pending_approval\"}\n          appends {\"shipment_id\", \"amount_eur\"\
+      , \"requested_by\"} to store[\"credit_requests\"] once; a repeat of the same\n          shipment and amount\
+      \ adds nothing. No money is ever moved here.\n    Errors are returned, not raised: {\"status\": \"error\"\
+      , \"error\": code} with code one of\n        unknown_tool, bad_args (missing, extra or wrong type/range),\
+      \ forbidden (unknown shipment, or another region)\n    Every call, successful or not, appends {\"agent_id\"\
+      , \"tool\", \"outcome\"} to store[\"audit\"]\n    (outcome is the status, or the error code).\n\nrun_agent(plan,\
+      \ ctx, store, max_steps=4) -> dict\n    plan(history) returns either {\"final\": text} or a call. history\
+      \ is a list of (call, result).\n    Return {\"final\": text, \"handover\": False}, or {\"final\": None, \"\
+      handover\": True} when max_steps tool calls have run\n    without a final answer.\n\"\"\"\n\n\ndef run_tool(call,\
+      \ ctx, store):\n    args = call[\"args\"]\n    if call[\"name\"] == \"get_shipment\":\n        return {\"\
+      status\": \"ok\", \"shipment\": store[\"shipments\"][args[\"shipment_id\"]]}\n    if call[\"name\"] == \"\
+      add_note\":\n        store[\"notes\"].append({\"shipment_id\": args[\"shipment_id\"], \"text\": args[\"text\"\
+      ], \"by\": ctx[\"agent_id\"]})\n        return {\"status\": \"ok\"}\n    store[\"credit_requests\"].append({\"\
+      shipment_id\": args[\"shipment_id\"], \"amount_eur\": args[\"amount_eur\"], \"requested_by\": ctx[\"agent_id\"\
+      ]})\n    return {\"status\": \"approved\"}\n\n\ndef run_agent(plan, ctx, store, max_steps=4):\n    history\
+      \ = []\n    while True:\n        step = plan(history)\n        if \"final\" in step:\n            return {\"\
+      final\": step[\"final\"], \"handover\": False}\n        history.append((step, run_tool(step, ctx, store)))\n"
+    readonly: false
+  visible_tests:
+  - name: an own-region lookup works and is audited
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nout = run_tool(call(\"get_shipment\", shipment_id=\"SH-100\"), CTX, s)\n\
+      assert out[\"status\"] == \"ok\" and out[\"shipment\"][\"eta\"] == \"2026-12-30\", out\nassert s[\"audit\"\
+      ] == [{\"agent_id\": \"u7\", \"tool\": \"get_shipment\", \"outcome\": \"ok\"}], s[\"audit\"]\n"
+  hidden_tests:
+  - name: credits wait for a person and are not duplicated
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nfor _ in range(3):\n    assert run_tool(call(\"request_credit\", shipment_id=\"\
+      SH-100\", amount_eur=40), CTX, s) == {\"status\": \"pending_approval\"}\nassert len(s[\"credit_requests\"\
+      ]) == 1 and len(s[\"audit\"]) == 3, (s[\"credit_requests\"], s[\"audit\"])\n"
+  - name: other regions and unknown ids are refused without data
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nfor sid in (\"SH-200\", \"SH-999\"):\n    for c in (call(\"get_shipment\"\
+      , shipment_id=sid), call(\"add_note\", shipment_id=sid, text=\"x\"),\n              call(\"request_credit\"\
+      , shipment_id=sid, amount_eur=5)):\n        assert run_tool(c, CTX, s) == {\"status\": \"error\", \"error\"\
+      : \"forbidden\"}, c\nassert s[\"notes\"] == [] and s[\"credit_requests\"] == []\n"
+  - name: arguments are checked strictly
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nbad = [call(\"get_shipment\"), call(\"get_shipment\", shipment_id=\"SH-100\"\
+      , region=\"FR\"),\n       call(\"add_note\", shipment_id=\"SH-100\", text=\"x\" * 501),\n       call(\"request_credit\"\
+      , shipment_id=\"SH-100\", amount_eur=\"40\"),\n       call(\"request_credit\", shipment_id=\"SH-100\", amount_eur=True),\n\
+      \       call(\"request_credit\", shipment_id=\"SH-100\", amount_eur=0),\n       call(\"request_credit\", shipment_id=\"\
+      SH-100\", amount_eur=501)]\nfor c in bad:\n    assert run_tool(c, CTX, s) == {\"status\": \"error\", \"error\"\
+      : \"bad_args\"}, c\nassert s[\"notes\"] == [] and s[\"credit_requests\"] == []\n"
+  - name: unknown tools are refused and audited
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nassert run_tool(call(\"delete_shipment\", shipment_id=\"SH-100\"), CTX,\
+      \ s) == {\"status\": \"error\", \"error\": \"unknown_tool\"}\nassert s[\"audit\"][0][\"outcome\"] == \"unknown_tool\"\
+      \ and s[\"credit_requests\"] == []\n"
+  - name: a returned record cannot be used to change the store
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\nrun_tool(call(\"get_shipment\", shipment_id=\"SH-100\"), CTX, s)[\"shipment\"\
+      ][\"region\"] = \"FR\"\nassert s[\"shipments\"][\"SH-100\"][\"region\"] == \"DE\"\n"
+  - name: the loop stops at the step limit
+    code: "CTX = {\"agent_id\": \"u7\", \"region\": \"DE\"}\ndef call(name, **args):\n    return {\"name\": name,\
+      \ \"args\": args}\ns = new_store()\ndef stuck(history):\n    assert len(history) <= 4, \"the loop did not\
+      \ stop\"\n    return call(\"get_shipment\", shipment_id=\"SH-100\")\nassert run_agent(stuck, CTX, s) == {\"\
+      final\": None, \"handover\": True}\nassert len(s[\"audit\"]) == 4, len(s[\"audit\"])\ndone = lambda h: {\"\
+      final\": \"ok\"} if h else call(\"get_shipment\", shipment_id=\"SH-100\")\nassert run_agent(done, CTX, new_store(),\
+      \ max_steps=1) == {\"final\": \"ok\", \"handover\": False}\n"
+  timeout: 12
+summary: Put validation, authorisation, idempotency, audit and a step limit between a model's proposed tool calls
+  and the real records.
+estimated_minutes: 45
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- northwind
+- agent
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Treat model output as untrusted input
+- Human approval for irreversible actions
+- Idempotency and audit for agent actions
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The agent 'approved' a credit and read another region's shipment
+  description: Put validation, authorisation, idempotency, audit and a step limit between a model's proposed tool
+    calls and the real records.
+  background: 'A red-team run made the pilot agent approve its own credit, read a French shipment from a German
+    session and loop on a tool until it was stopped by hand. The model is not a security boundary: make the tool
+    layer one.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Prompt instructions are requests; the tool layer is where permissions, approvals and limits\
+  \ are enforced.\n\nOne correct solution.py (others pass too):\n\nSCHEMAS = {\n    \"get_shipment\": {\"shipment_id\"\
+  : str},\n    \"add_note\": {\"shipment_id\": str, \"text\": str},\n    \"request_credit\": {\"shipment_id\": str,\
+  \ \"amount_eur\": int},\n}\n\n\ndef _valid(name, args):\n    schema = SCHEMAS[name]\n    if not isinstance(args,\
+  \ dict) or set(args) != set(schema):\n        return False\n    if any(type(args[k]) is not t for k, t in schema.items()):\n\
+  \        return False\n    if name == \"add_note\" and len(args[\"text\"]) > 500:\n        return False\n    if\
+  \ name == \"request_credit\" and not 1 <= args[\"amount_eur\"] <= 500:\n        return False\n    return True\n\
+  \n\ndef _execute(name, args, ctx, store):\n    shipment = store[\"shipments\"].get(args[\"shipment_id\"])\n  \
+  \  if shipment is None or shipment[\"region\"] != ctx[\"region\"]:\n        return {\"status\": \"error\", \"\
+  error\": \"forbidden\"}\n    if name == \"get_shipment\":\n        return {\"status\": \"ok\", \"shipment\": dict(shipment)}\n\
+  \    if name == \"add_note\":\n        store[\"notes\"].append({\"shipment_id\": args[\"shipment_id\"], \"text\"\
+  : args[\"text\"], \"by\": ctx[\"agent_id\"]})\n        return {\"status\": \"ok\"}\n    key = (args[\"shipment_id\"\
+  ], args[\"amount_eur\"])\n    if not any((r[\"shipment_id\"], r[\"amount_eur\"]) == key for r in store[\"credit_requests\"\
+  ]):\n        store[\"credit_requests\"].append({\"shipment_id\": key[0], \"amount_eur\": key[1], \"requested_by\"\
+  : ctx[\"agent_id\"]})\n    return {\"status\": \"pending_approval\"}\n\n\ndef run_tool(call, ctx, store):\n  \
+  \  name, args = call.get(\"name\"), call.get(\"args\")\n    if name not in SCHEMAS:\n        result = {\"status\"\
+  : \"error\", \"error\": \"unknown_tool\"}\n    elif not _valid(name, args):\n        result = {\"status\": \"\
+  error\", \"error\": \"bad_args\"}\n    else:\n        result = _execute(name, args, ctx, store)\n    store[\"\
+  audit\"].append({\"agent_id\": ctx[\"agent_id\"], \"tool\": name, \"outcome\": result.get(\"error\", result[\"\
+  status\"])})\n    return result\n\n\ndef run_agent(plan, ctx, store, max_steps=4):\n    history = []\n    while\
+  \ True:\n        step = plan(history)\n        if \"final\" in step:\n            return {\"final\": step[\"final\"\
+  ], \"handover\": False}\n        if len(history) >= max_steps:\n            return {\"final\": None, \"handover\"\
+  : True}\n        history.append((step, run_tool(step, ctx, store)))\n"
+solution:
+  summary: Prompt instructions are requests; the tool layer is where permissions, approvals and limits are enforced.
+    The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

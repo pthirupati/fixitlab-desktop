@@ -1,0 +1,199 @@
+title: Tidewater wants to sign off on staging numbers from last month
+slug: fde-acceptance-gate-tidewater
+technology: fde
+category: Delivery
+difficulty: easy
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2400
+max_score: 100
+is_free: true
+jira_priority: Low
+description: 'CONTEXT: You are the forward deployed engineer on the Tidewater Utilities engagement. Stage: Delivery.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: The steering group meets on Friday. Someone proposes accepting the pilot on staging
+  numbers and adding payment plans ''while we are at it''. Produce the decision the contract supports.
+
+
+  OBJECTIVE: Judge acceptance from recent production evidence against agreed criteria, and keep scope changes visible.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The criteria are agreed numbers; negotiating them is part of discovery, not of this check.
+
+  '
+objectives:
+- Use only recent production evidence
+- Separate blocking criteria from conditions
+- Tell an agreed topic from an excluded one and from a change request
+initial_state: The steering group meets on Friday. Someone proposes accepting the pilot on staging numbers and adding
+  payment plans 'while we are at it'. Produce the decision the contract supports.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py takes the last value it sees and treats every criterion as 'at least'. Read the op field
+    in contract.py.
+- order: 2
+  cost: 10
+  content: 'Filter evidence first: environment production, and (today - measured_on).days between 0 and 14.'
+- order: 3
+  cost: 25
+  content: Keep the measurement with the latest date per metric, not the last one in the list.
+- order: 4
+  cost: 40
+  content: Missing evidence means unmet. A latency or leak criterion must not pass just because no number exists.
+- order: 5
+  cost: 60
+  content: Any unmet must gives reject with empty conditions; otherwise unmet shoulds become the conditions.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Tidewater Utilities: Delivery.
+
+    Ticket: The steering group meets on Friday. Someone proposes accepting the pilot on staging numbers and adding
+    payment plans ''while we are at it''. Produce the decision the contract supports.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: contract.py
+    content: "\"\"\"The acceptance criteria and scope agreed at kickoff (read-only).\"\"\"\n\nCRITERIA = [\n   \
+      \ {\"id\": \"AC1\", \"kind\": \"must\", \"metric\": \"answer_accuracy\", \"op\": \">=\", \"threshold\": 0.90},\n\
+      \    {\"id\": \"AC2\", \"kind\": \"must\", \"metric\": \"p95_latency_ms\", \"op\": \"<=\", \"threshold\":\
+      \ 3000},\n    {\"id\": \"AC3\", \"kind\": \"must\", \"metric\": \"restricted_leaks\", \"op\": \"<=\", \"threshold\"\
+      : 0},\n    {\"id\": \"AC4\", \"kind\": \"should\", \"metric\": \"weekly_active_share\", \"op\": \">=\", \"\
+      threshold\": 0.60},\n]\n\nSCOPE = {\"included\": {\"billing_questions\", \"outage_status\", \"meter_reading_help\"\
+      },\n         \"excluded\": {\"payment_plans\", \"disconnection_decisions\"}}\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Decide whether the pilot is accepted.\n\ndecide(criteria, evidence, today) -> {\"decision\"\
+      , \"unmet\": [ids], \"conditions\": [ids]}\n    evidence = [{\"metric\", \"value\", \"measured_on\": \"YYYY-MM-DD\"\
+      , \"environment\": \"production\"|\"staging\"}]\n    For each metric use only the newest production measurement\
+      \ that is at most 14 days old. A criterion with no such\n    measurement is not met.\n    decision: \"reject\"\
+      \ if any must is unmet; else \"accept_with_conditions\" if any should is unmet; else \"accept\".\n    unmet\
+      \ lists every unmet criterion id, sorted. conditions lists the unmet \"should\" ids, sorted, and is empty\n\
+      \    when the decision is \"reject\".\n\nclassify_request(topic, scope) -> \"in_scope\" | \"excluded\" | \"\
+      change_request\"\n    A topic agreed as included, one agreed as excluded, or something new that needs a change\
+      \ request.\n\"\"\"\nfrom datetime import date\n\n\ndef decide(criteria, evidence, today):\n    best = {}\n\
+      \    for e in evidence:\n        best[e[\"metric\"]] = e[\"value\"]\n    unmet = [c[\"id\"] for c in criteria\
+      \ if best.get(c[\"metric\"], 0) < c[\"threshold\"]]\n    return {\"decision\": \"accept\" if len(unmet) <\
+      \ 2 else \"reject\", \"unmet\": unmet, \"conditions\": []}\n\n\ndef classify_request(topic, scope):\n    return\
+      \ \"in_scope\"\n"
+    readonly: false
+  visible_tests:
+  - name: everything met is accepted
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nassert decide(CRITERIA,\
+      \ GOOD, TODAY) == {\"decision\": \"accept\", \"unmet\": [], \"conditions\": []}\n"
+  hidden_tests:
+  - name: staging and stale numbers do not count
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nruns = [e(\"\
+      answer_accuracy\", 0.99, env=\"staging\"), e(\"p95_latency_ms\", 10, day=\"2026-12-13\"),\n        e(\"restricted_leaks\"\
+      , 0, day=\"2026-12-14\"), e(\"weekly_active_share\", 0.7)]\nout = decide(CRITERIA, runs, TODAY)\nassert out\
+      \ == {\"decision\": \"reject\", \"unmet\": [\"AC1\", \"AC2\"], \"conditions\": []}, out\n"
+  - name: the newest measurement wins in any order
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nruns = GOOD\
+      \ + [e(\"p95_latency_ms\", 9000, day=\"2026-12-27\"), e(\"answer_accuracy\", 0.1, day=\"2026-12-19\")]\nfor\
+      \ order in (runs, list(reversed(runs))):\n    out = decide(CRITERIA, order, TODAY)\n    assert out == {\"\
+      decision\": \"reject\", \"unmet\": [\"AC2\"], \"conditions\": []}, out\n"
+  - name: a missed should is a condition
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nruns = GOOD[:3]\
+      \ + [e(\"weekly_active_share\", 0.4)]\nout = decide(CRITERIA, runs, TODAY)\nassert out == {\"decision\": \"\
+      accept_with_conditions\", \"unmet\": [\"AC4\"], \"conditions\": [\"AC4\"]}, out\n"
+  - name: thresholds are inclusive and a leak rejects
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nedge = [e(\"\
+      answer_accuracy\", 0.90), e(\"p95_latency_ms\", 3000), e(\"restricted_leaks\", 0), e(\"weekly_active_share\"\
+      , 0.6)]\nassert decide(CRITERIA, edge, TODAY)[\"decision\"] == \"accept\"\nassert decide(CRITERIA, edge +\
+      \ [e(\"restricted_leaks\", 1, day=\"2026-12-21\")], TODAY)[\"decision\"] == \"reject\"\nassert decide(CRITERIA,\
+      \ [], TODAY)[\"unmet\"] == [\"AC1\", \"AC2\", \"AC3\", \"AC4\"]\n"
+  - name: scope is explicit
+    code: "def e(metric, value, day=\"2026-12-20\", env=\"production\"):\n    return {\"metric\": metric, \"value\"\
+      : value, \"measured_on\": day, \"environment\": env}\nGOOD = [e(\"answer_accuracy\", 0.93), e(\"p95_latency_ms\"\
+      , 2100), e(\"restricted_leaks\", 0), e(\"weekly_active_share\", 0.7)]\nTODAY = \"2026-12-28\"\nassert classify_request(\"\
+      outage_status\", SCOPE) == \"in_scope\"\nassert classify_request(\"payment_plans\", SCOPE) == \"excluded\"\
+      \nassert classify_request(\"solar_tariffs\", SCOPE) == \"change_request\"\n"
+  timeout: 12
+summary: Judge acceptance from recent production evidence against agreed criteria, and keep scope changes visible.
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic Python
+tags:
+- fde
+- tidewater
+- delivery
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Acceptance criteria as data
+- Evidence freshness
+- Change control
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Tidewater wants to sign off on staging numbers from last month
+  description: Judge acceptance from recent production evidence against agreed criteria, and keep scope changes
+    visible.
+  background: The steering group meets on Friday. Someone proposes accepting the pilot on staging numbers and adding
+    payment plans 'while we are at it'. Produce the decision the contract supports.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Acceptance is a comparison of agreed criteria with evidence that reflects production now.\n\
+  \nOne correct solution.py (others pass too):\n\nfrom datetime import date\n\n\ndef decide(criteria, evidence,\
+  \ today):\n    now = date.fromisoformat(today)\n    latest = {}\n    for e in evidence:\n        when = date.fromisoformat(e[\"\
+  measured_on\"])\n        if e[\"environment\"] != \"production\" or not 0 <= (now - when).days <= 14:\n      \
+  \      continue\n        if e[\"metric\"] not in latest or when > latest[e[\"metric\"]][0]:\n            latest[e[\"\
+  metric\"]] = (when, e[\"value\"])\n    unmet, must_failed = [], False\n    for c in criteria:\n        found =\
+  \ latest.get(c[\"metric\"])\n        met = found is not None and (found[1] >= c[\"threshold\"] if c[\"op\"] ==\
+  \ \">=\" else found[1] <= c[\"threshold\"])\n        if not met:\n            unmet.append(c[\"id\"])\n      \
+  \      must_failed = must_failed or c[\"kind\"] == \"must\"\n    if must_failed:\n        return {\"decision\"\
+  : \"reject\", \"unmet\": sorted(unmet), \"conditions\": []}\n    return {\"decision\": \"accept_with_conditions\"\
+  \ if unmet else \"accept\", \"unmet\": sorted(unmet), \"conditions\": sorted(unmet)}\n\n\ndef classify_request(topic,\
+  \ scope):\n    if topic in scope[\"included\"]:\n        return \"in_scope\"\n    return \"excluded\" if topic\
+  \ in scope[\"excluded\"] else \"change_request\"\n"
+solution:
+  summary: Acceptance is a comparison of agreed criteria with evidence that reflects production now. The change
+    is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

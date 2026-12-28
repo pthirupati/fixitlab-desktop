@@ -423,6 +423,10 @@ def _code_recipes(scenarios):
     for spec in _mod("supportbot_labs").LABS:
         yield spec["slug"], "supportbot_labs", dict(project)
 
+    fde = _mod("fde_common")
+    for lab in fde.load():
+        yield lab["slug"], "fde_common", {lab["edit"]: lab["solution"]}
+
     # academy data-science / sqlite packs: slug = academy-<tech>-NNN-<domain>-<topic>[-cycle]
     for tech, module, key in (("data-science", "data_science_academy_catalog", "reference"),
                               ("sqlite", "sqlite_academy_catalog", "solution")):

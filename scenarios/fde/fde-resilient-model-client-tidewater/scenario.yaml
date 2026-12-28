@@ -1,0 +1,238 @@
+title: One slow provider takes the whole pilot down with it
+slug: fde-resilient-model-client-tidewater
+technology: fde
+category: Production readiness
+difficulty: expert
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3600
+max_score: 100
+is_free: false
+jira_priority: Critical
+description: 'CONTEXT: You are the forward deployed engineer on the Tidewater Utilities engagement. Stage: Production
+  readiness. The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: When the model provider had a bad hour, every request retried forever with a 60 second
+  timeout, users queued and the provider rate limited Tidewater for a day. Rewrite the client.
+
+
+  OBJECTIVE: Give the model call a deadline, selective retries with backoff, a fallback and a circuit breaker.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Time is a controlled clock so the behaviour is exact; real clients add jitter to the backoff.
+
+  '
+objectives:
+- Keep every request inside a total time budget
+- Retry only what can succeed on retry, honouring Retry-After
+- Stop calling a failing provider and recover by itself
+initial_state: When the model provider had a bad hour, every request retried forever with a 60 second timeout, users
+  queued and the provider rate limited Tidewater for a day. Rewrite the client.
+hints:
+- order: 1
+  cost: 0
+  content: 'solution.py catches Exception and loops. Separate the three error types in errors.py first: only two
+    of them deserve a retry.'
+- order: 2
+  cost: 10
+  content: Record start = clock() and derive the remaining budget from it before every attempt and every sleep.
+- order: 3
+  cost: 25
+  content: 'Decide how many primary attempts this call may make from the breaker: 3 when closed, 0 while open, 1
+    after OPEN_SECONDS.'
+- order: 4
+  cost: 40
+  content: Count consecutive failures in the breaker dict, set opened_at at three, and clear the dict on success.
+- order: 5
+  cost: 60
+  content: Never sleep a wait that is >= the time left. After the loop raise DeadlineExceeded if nothing is left,
+    otherwise call the fallback once.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Tidewater Utilities: Production readiness.
+
+    Ticket: When the model provider had a bad hour, every request retried forever with a 60 second timeout, users
+    queued and the provider rate limited Tidewater for a day. Rewrite the client.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: errors.py
+    content: "\"\"\"Errors the model providers raise, and the deadline error your client raises (read-only).\"\"\
+      \"\n\n\nclass Retryable(Exception):\n    \"\"\"429 or 5xx. retry_after is in seconds, or None.\"\"\"\n\n \
+      \   def __init__(self, status, retry_after=None):\n        super().__init__(str(status))\n        self.status,\
+      \ self.retry_after = status, retry_after\n\n\nclass Fatal(Exception):\n    \"\"\"400, 401, 403: the request\
+      \ itself is wrong.\"\"\"\n\n\nclass CallTimeout(Exception):\n    pass\n\n\nclass DeadlineExceeded(Exception):\n\
+      \    pass\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"The assistant's call to the model.\n\ncall_model(prompt, primary, fallback, clock, sleep, breaker)\
+      \ -> {\"text\", \"source\": \"primary\"|\"fallback\", \"attempts\": int}\n    primary(prompt, timeout) and\
+      \ fallback(prompt, timeout) return text or raise. clock() is seconds; sleep(s) waits.\n    Budget: DEADLINE\
+      \ seconds in total; each attempt gets min(ATTEMPT_TIMEOUT, time left).\n    Primary: up to 3 attempts. Retry\
+      \ only Retryable and CallTimeout. Wait retry_after if given, else 0.5 then 1.0.\n             If the wait\
+      \ would use up the remaining time, do not sleep: go to the fallback.\n             Fatal is raised to the\
+      \ caller at once, with no fallback.\n    Fallback: one attempt with the time left; raise DeadlineExceeded\
+      \ if none is left.\n    attempts counts primary attempts made in this call.\n    Circuit breaker (breaker\
+      \ is a dict shared between calls, starting empty):\n      every failed primary attempt counts; at 3 consecutive\
+      \ failures the circuit opens and primary is not called again\n      for OPEN_SECONDS. After that one trial\
+      \ attempt is allowed: success closes the circuit, failure reopens it.\n\"\"\"\nDEADLINE = 10.0\nATTEMPT_TIMEOUT\
+      \ = 4.0\nOPEN_SECONDS = 30.0\n\n\ndef call_model(prompt, primary, fallback, clock, sleep, breaker):\n    attempts\
+      \ = 0\n    while True:\n        attempts += 1\n        try:\n            return {\"text\": primary(prompt,\
+      \ 60), \"source\": \"primary\", \"attempts\": attempts}\n        except Exception:\n            sleep(1)\n\
+      \            if attempts > 10:\n                return {\"text\": fallback(prompt, 60), \"source\": \"fallback\"\
+      , \"attempts\": attempts}\n"
+    readonly: false
+  visible_tests:
+  - name: a transient error is retried
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc = Clock()\np = provider(c, Retryable(503),\
+      \ \"hello\")\nout = call_model(\"q\", p, provider(c, \"backup\"), c, c.sleep, {})\nassert out == {\"text\"\
+      : \"hello\", \"source\": \"primary\", \"attempts\": 2}, out\nassert c.slept == [0.5], c.slept\n"
+  hidden_tests:
+  - name: retries back off and end in the fallback
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc = Clock()\np = provider(c, Retryable(503))\n\
+      f = provider(c, \"backup\")\nout = call_model(\"q\", p, f, c, c.sleep, {})\nassert out == {\"text\": \"backup\"\
+      , \"source\": \"fallback\", \"attempts\": 3}, out\nassert c.slept == [0.5, 1.0] and len(p.calls) == 3 and\
+      \ len(f.calls) == 1, c.slept\n"
+  - name: a bad request is not retried or rerouted
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc = Clock()\np, f = provider(c, Fatal(\"\
+      400\")), provider(c, \"backup\")\ntry:\n    call_model(\"q\", p, f, c, c.sleep, {})\nexcept Fatal:\n    pass\n\
+      else:\n    raise AssertionError(\"Fatal must reach the caller\")\nassert len(p.calls) == 1 and f.calls ==\
+      \ []\n"
+  - name: attempt timeouts shrink with the budget
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc = Clock()\np, f = provider(c, CallTimeout(),\
+      \ cost=4.0), provider(c, \"backup\")\ntry:\n    out = call_model(\"q\", p, f, c, c.sleep, {})\nexcept DeadlineExceeded:\n\
+      \    pass\nelse:\n    raise AssertionError(\"ten seconds were used up, the fallback had none left\")\nassert\
+      \ p.calls == [4.0, 4.0, 0.5] and f.calls == [], p.calls\n"
+  - name: Retry-After is honoured only if it fits
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc = Clock()\np = provider(c, Retryable(429,\
+      \ 2), \"ok\")\nassert call_model(\"q\", p, provider(c, \"b\"), c, c.sleep, {})[\"source\"] == \"primary\"\
+      \ and c.slept == [2]\nc = Clock()\np, f = provider(c, Retryable(429, 60), \"ok\"), provider(c, \"b\")\nout\
+      \ = call_model(\"q\", p, f, c, c.sleep, {})\nassert out == {\"text\": \"b\", \"source\": \"fallback\", \"\
+      attempts\": 1} and c.slept == [], (out, c.slept)\n"
+  - name: the circuit opens, stays open, then tries once
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc, br = Clock(), {}\np, f = provider(c,\
+      \ Retryable(503)), provider(c, \"b\")\ncall_model(\"q\", p, f, c, c.sleep, br)\nassert len(p.calls) == 3\n\
+      out = call_model(\"q\", p, f, c, c.sleep, br)\nassert out[\"attempts\"] == 0 and len(p.calls) == 3, out\n\
+      c.t += 31\nout = call_model(\"q\", p, f, c, c.sleep, br)\nassert out[\"attempts\"] == 1 and len(p.calls) ==\
+      \ 4, out\nout = call_model(\"q\", p, f, c, c.sleep, br)\nassert out[\"attempts\"] == 0, \"a failed trial must\
+      \ reopen the circuit\"\n"
+  - name: success closes the circuit
+    code: "class Clock:\n    def __init__(self):\n        self.t, self.slept = 100.0, []\n    def __call__(self):\n\
+      \        return self.t\n    def sleep(self, s):\n        self.slept.append(s)\n        self.t += s\ndef provider(clock,\
+      \ *script, cost=0.0):\n    calls = []\n    def run(prompt, timeout):\n        calls.append(timeout)\n    \
+      \    assert len(calls) <= 20, \"the provider is being hammered\"\n        step = script[min(len(calls), len(script))\
+      \ - 1]\n        clock.t += min(cost, timeout)\n        if isinstance(step, Exception):\n            raise\
+      \ step\n        return step\n    run.calls = calls\n    return run\nc, br = Clock(), {}\ncall_model(\"q\"\
+      , provider(c, Retryable(503)), provider(c, \"b\"), c, c.sleep, br)\nc.t += 31\nassert call_model(\"q\", provider(c,\
+      \ \"up\"), provider(c, \"b\"), c, c.sleep, br)[\"source\"] == \"primary\"\np = provider(c, Retryable(500),\
+      \ \"again\")\nassert call_model(\"q\", p, provider(c, \"b\"), c, c.sleep, br) == {\"text\": \"again\", \"\
+      source\": \"primary\", \"attempts\": 2}\n"
+  timeout: 12
+summary: Give the model call a deadline, selective retries with backoff, a fallback and a circuit breaker.
+estimated_minutes: 50
+xp_reward: 350
+prerequisites:
+- Basic Python
+tags:
+- fde
+- tidewater
+- production-readiness
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Deadline budgets
+- Retry-After and backoff
+- Circuit breakers
+- Degraded modes
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: One slow provider takes the whole pilot down with it
+  description: Give the model call a deadline, selective retries with backoff, a fallback and a circuit breaker.
+  background: When the model provider had a bad hour, every request retried forever with a 60 second timeout, users
+    queued and the provider rate limited Tidewater for a day. Rewrite the client.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Timeouts, selective retry, fallback and a breaker keep a dependency's bad hour from becoming\
+  \ the customer's outage.\n\nOne correct solution.py (others pass too):\n\nDEADLINE = 10.0\nATTEMPT_TIMEOUT = 4.0\n\
+  OPEN_SECONDS = 30.0\n\n\ndef call_model(prompt, primary, fallback, clock, sleep, breaker):\n    start = clock()\n\
+  \n    def left():\n        return DEADLINE - (clock() - start)\n\n    opened = breaker.get(\"opened_at\")\n  \
+  \  if opened is None:\n        tries = 3\n    elif clock() - opened >= OPEN_SECONDS:\n        tries = 1\n    else:\n\
+  \        tries = 0\n    attempts = 0\n    while attempts < tries and left() > 0:\n        attempts += 1\n    \
+  \    try:\n            text = primary(prompt, min(ATTEMPT_TIMEOUT, left()))\n        except (Retryable, CallTimeout)\
+  \ as error:\n            breaker[\"failures\"] = breaker.get(\"failures\", 0) + 1\n            if breaker[\"failures\"\
+  ] >= 3:\n                breaker[\"opened_at\"] = clock()\n                break\n            wait = getattr(error,\
+  \ \"retry_after\", None)\n            if wait is None:\n                wait = 0.5 * attempts\n            if\
+  \ attempts >= tries or wait >= left():\n                break\n            sleep(wait)\n        else:\n      \
+  \      breaker.clear()\n            return {\"text\": text, \"source\": \"primary\", \"attempts\": attempts}\n\
+  \    if left() <= 0:\n        raise DeadlineExceeded(\"no time left for the fallback\")\n    return {\"text\"\
+  : fallback(prompt, left()), \"source\": \"fallback\", \"attempts\": attempts}\n"
+solution:
+  summary: Timeouts, selective retry, fallback and a breaker keep a dependency's bad hour from becoming the customer's
+    outage. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

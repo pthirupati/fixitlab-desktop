@@ -1,0 +1,173 @@
+title: Install Cascade's extractor service to their standard
+slug: fde-extractor-service-clinic
+technology: fde
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2400
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The extractor was copied onto Cascade''s offline server and does not start. Their security
+  team will reject anything that runs as root or leaves the API token readable. Their installation standard is in
+  /etc/extractor/INSTALL.md.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host (hostname rhel-prod-01). You are root on a training host that behaves like
+  a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: systemctl status extractor shows a failed unit; the clinic''s application cannot reach port 8443.
+
+
+  OBJECTIVE: Bring a failed vendor install up as an unprivileged service with a protected token, owned data, boot
+  start and one open port.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the host (parsed unit files, permissions,
+  disk accounting, firewall zones, labels ...), and the collateral-damage constraint must still hold. The checklist
+  updates as you work and each task can be checked on its own. Nothing is graded by looking for a marker or a magic
+  string.
+
+
+  LIMITATIONS: The service is a stand-in program; what is graded is the host configuration around it. The host is
+  one server without network access; no package installation is involved.'
+objectives:
+- Find why the service does not start from systemd's own messages
+- Run it as its own system account with the settings file it actually has
+- Protect the token, give the account its data directory, enable the unit and open only the agreed port
+initial_state: systemctl status extractor shows a failed unit; the clinic's application cannot reach port 8443.
+hints:
+- order: 1
+  cost: 0
+  content: '`systemctl status extractor` and `journalctl -u extractor` show the first failure. Read /etc/extractor/INSTALL.md
+    before changing anything.'
+- order: 2
+  cost: 10
+  content: The unit /etc/systemd/system/extractor.service names an EnvironmentFile that does not exist. Compare
+    it with `ls -l /etc/extractor`.
+- order: 3
+  cost: 25
+  content: Create the account with `useradd -r -s /sbin/nologin extractor`, set User=extractor in the unit, then
+    `systemctl daemon-reload`.
+- order: 4
+  cost: 40
+  content: 'The token file is world readable: systemd reads EnvironmentFile as root, so `chmod 600` is enough. `chown`
+    the data directory to the service account.'
+- order: 5
+  cost: 60
+  content: Fix EnvironmentFile and User, daemon-reload, chmod 600 /etc/extractor/extractor.env, chown extractor:extractor
+    /var/lib/extractor, `systemctl enable --now extractor`, then `firewall-cmd --permanent --add-port=8443/tcp`
+    and `firewall-cmd --reload`.
+summary: Bring a failed vendor install up as an unprivileged service with a protected token, owned data, boot start
+  and one open port.
+estimated_minutes: 40
+xp_reward: 320
+prerequisites:
+- Comfortable with systemd and file permissions
+tags:
+- fde
+- systemd
+- permissions
+- service-accounts
+- firewalld
+- on-premises
+linked_tutorial: linux-zero-hero
+what_you_will_learn:
+- Read unit failures
+- Least privilege for services
+- Protect secrets in environment files
+- Persistent firewall rules
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host
+    hostname: rhel-prod-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - coreutils
+  - systemctl
+  - journalctl
+  - firewall-cmd
+  - logrotate
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Install Cascade's extractor service to their standard
+  description: Bring a failed vendor install up as an unprivileged service with a protected token, owned data, boot
+    start and one open port.
+  background: systemctl status extractor shows a failed unit; the clinic's application cannot reach port 8443.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: The unit pointed at a settings file that does not exist and ran as root. Create the system account, correct
+    the unit, tighten the token file, hand over the data directory, enable the service and open 8443/tcp permanently.
+  files_changed: []
+  commands_run:
+  - useradd -r -s /sbin/nologin extractor
+  - sed -i 's|^EnvironmentFile=.*|EnvironmentFile=/etc/extractor/extractor.env|' /etc/systemd/system/extractor.service
+  - sed -i 's/^User=root/User=extractor/' /etc/systemd/system/extractor.service
+  - chmod 600 /etc/extractor/extractor.env
+  - chown extractor:extractor /var/lib/extractor
+  - systemctl daemon-reload
+  - systemctl enable --now extractor
+  - firewall-cmd --permanent --add-port=8443/tcp
+  - firewall-cmd --reload
+  reference_docs: linux-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: extractor is running as its own system account
+    instruction: extractor is running as its own system account. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: extractor is running as its own system account
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The service loads its settings from a file only root can read
+    instruction: The service loads its settings from a file only root can read. Work in the terminal, then press
+      Check this task; the check reads the live state of the host.
+    expected_output: The service loads its settings from a file only root can read
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The service account owns the data directory and others cannot write to it
+    instruction: The service account owns the data directory and others cannot write to it. Work in the terminal,
+      then press Check this task; the check reads the live state of the host.
+    expected_output: The service account owns the data directory and others cannot write to it
+  - step: 4
+    task: t4
+    command: '# task:t4'
+    next_on: task_check
+    title: extractor starts at boot
+    instruction: extractor starts at boot. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: extractor starts at boot
+  - step: 5
+    task: t5
+    command: '# task:t5'
+    next_on: task_check
+    title: 8443/tcp is open now and after a firewall reload
+    instruction: 8443/tcp is open now and after a firewall reload. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: 8443/tcp is open now and after a firewall reload
+limitations:
+- The service is a stand-in program; what is graded is the host configuration around it.
+- The host is one server without network access; no package installation is involved.

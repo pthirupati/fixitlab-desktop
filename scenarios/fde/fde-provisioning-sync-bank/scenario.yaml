@@ -1,0 +1,222 @@
+title: The nightly user sync duplicates people and ignores leavers
+slug: fde-provisioning-sync-bank
+technology: fde
+category: Integration
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3300
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Meridian Bank engagement. Stage: Integration.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Meridian''s auditors found leavers who could still sign in, and a truncated HR export
+  once disabled half a branch. Rewrite the sync so it is safe to run every night, twice if need be.
+
+
+  OBJECTIVE: Build a paginated, rate-limit aware, idempotent provisioning sync with a safety brake on mass deactivation.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: The HR system and application are in-process objects with the same shape as a SCIM-style API; no
+  network is used.
+
+  '
+objectives:
+- Read every page of the HR feed and back off when rate limited
+- Create, update and deactivate so that a second run changes nothing
+- Refuse to write when the feed would deactivate an implausible share of users
+initial_state: Meridian's auditors found leavers who could still sign in, and a truncated HR export once disabled
+  half a branch. Rewrite the sync so it is safe to run every night, twice if need be.
+hints:
+- order: 1
+  cost: 0
+  content: In solution.py, sync() reads one page and creates everyone on it. Loop on the cursor returned by hr.list_page()
+    first.
+- order: 2
+  cost: 10
+  content: 'Wrap the page request in a retry loop: on RateLimited, sleep(e.retry_after) and request the same cursor.'
+- order: 3
+  cost: 25
+  content: 'Compute the three id lists from two dicts before writing anything: what HR says and what the app holds.'
+- order: 4
+  cost: 40
+  content: Count the app's currently active users. If len(deactivate) is larger than ratio times that, raise SyncError.
+- order: 5
+  cost: 60
+  content: 'Order: read all pages, diff, safety check, return early on dry_run, then create, update and deactivate.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Meridian Bank: Integration.
+
+    Ticket: Meridian''s auditors found leavers who could still sign in, and a truncated HR export once disabled
+    half a branch. Rewrite the sync so it is safe to run every night, twice if need be.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: world.py
+    content: "\"\"\"Meridian's HR feed and the application's user store (read-only). The same interfaces are used\
+      \ by the grader.\"\"\"\n\n\nclass RateLimited(Exception):\n    def __init__(self, retry_after):\n        super().__init__(\"\
+      429 Too Many Requests\")\n        self.retry_after = retry_after\n\n\nclass SyncError(Exception):\n    pass\n\
+      \n\nclass HrDirectory:\n    \"\"\"list_page(cursor) -> (users, next_cursor). Pass None first; next_cursor\
+      \ is None on the last page.\"\"\"\n\n    def __init__(self, users, page_size=2, fail=()):\n        self.users,\
+      \ self.size, self.fail, self.calls = users, page_size, list(fail), 0\n\n    def list_page(self, cursor=None):\n\
+      \        self.calls += 1\n        if self.fail:\n            wait = self.fail.pop(0)\n            if wait\
+      \ is not None:\n                raise RateLimited(wait)\n        start = cursor or 0\n        end = start\
+      \ + self.size\n        return [dict(u) for u in self.users[start:end]], (end if end < len(self.users) else\
+      \ None)\n\n\nclass AppUsers:\n    def __init__(self, users):\n        self.users = {u[\"id\"]: dict(u) for\
+      \ u in users}\n        self.writes = []\n\n    def list_users(self):\n        return {k: dict(v) for k, v\
+      \ in self.users.items()}\n\n    def create(self, user):\n        self.writes.append((\"create\", user[\"id\"\
+      ]))\n        self.users[user[\"id\"]] = dict(user)\n\n    def update(self, user_id, fields):\n        self.writes.append((\"\
+      update\", user_id))\n        self.users[user_id].update(fields)\n\n    def deactivate(self, user_id):\n  \
+      \      self.writes.append((\"deactivate\", user_id))\n        self.users[user_id][\"active\"] = False\n"
+    readonly: true
+  - path: solution.py
+    content: "\"\"\"Nightly provisioning: make the application's users match HR.\n\nsync(hr, app, sleep, max_deactivate_ratio=0.2,\
+      \ dry_run=False) -> {\"create\": [ids], \"update\": [ids], \"deactivate\": [ids]}\n    Users are dicts {\"\
+      id\", \"email\", \"department\", \"active\"}.\n    * Read every page. On RateLimited call sleep(e.retry_after)\
+      \ and ask for the same page again; after 5 attempts on one\n      page raise SyncError.\n    * create: active\
+      \ in HR and absent from the app.\n    * update: present in both, active in HR, and email, department or active\
+      \ differ (this re-activates a returning user).\n    * deactivate: active in the app but inactive in, or missing\
+      \ from, HR. Users are never deleted.\n    * If the deactivations exceed max_deactivate_ratio of the app's\
+      \ active users, raise SyncError and write nothing:\n      a truncated feed must not lock the bank out.\n \
+      \   * dry_run returns the same report and writes nothing. Lists are sorted.\n\"\"\"\n\n\ndef sync(hr, app,\
+      \ sleep, max_deactivate_ratio=0.2, dry_run=False):\n    users, _ = hr.list_page()\n    for u in users:\n \
+      \       if u[\"active\"]:\n            app.create(u)\n    return {\"create\": [u[\"id\"] for u in users],\
+      \ \"update\": [], \"deactivate\": []}\n"
+    readonly: false
+  visible_tests:
+  - name: the first run makes the expected changes
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\nhr,\
+      \ app = world()\nassert sync(hr, app, lambda s: None) == WANT\nassert app.users[\"c\"][\"active\"] is False\
+      \ and app.users[\"e\"][\"active\"] is True and app.users[\"b\"][\"department\"] == \"risk\"\n"
+  hidden_tests:
+  - name: a second run is a no-op
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\nhr,\
+      \ app = world()\nsync(hr, app, lambda s: None)\napp.writes.clear()\nassert sync(hr, app, lambda s: None) ==\
+      \ {\"create\": [], \"update\": [], \"deactivate\": []} and app.writes == []\n"
+  - name: rate limits are honoured
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\nhr,\
+      \ app = world(fail=[3, 7])\nslept = []\nassert sync(hr, app, slept.append) == WANT\nassert slept == [3, 7],\
+      \ slept\n"
+  - name: a feed that never answers changes nothing
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\nhr,\
+      \ app = world(fail=[1] * 20)\nslept = []\ntry:\n    sync(hr, app, slept.append)\nexcept SyncError:\n    pass\n\
+      else:\n    raise AssertionError(\"expected SyncError\")\nassert app.writes == [] and len(slept) <= 5 and hr.calls\
+      \ == 5, (slept, hr.calls)\n"
+  - name: a truncated feed is refused before any write
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\napp\
+      \ = world()[1]\ntry:\n    sync(HrDirectory([u(\"a\"), u(\"b\")]), app, lambda s: None)\nexcept SyncError:\n\
+      \    pass\nelse:\n    raise AssertionError(\"expected SyncError\")\nassert app.writes == []\n"
+  - name: dry run writes nothing and missing users are leavers
+    code: "def u(i, active=True, dept=\"ops\", email=None):\n    return {\"id\": i, \"email\": email or i + \"@meridian.example\"\
+      , \"department\": dept, \"active\": active}\ndef world(fail=()):\n    hr = HrDirectory([u(\"a\"), u(\"b\"\
+      , dept=\"risk\"), u(\"c\", active=False), u(\"d\"), u(\"e\"), u(\"f\"), u(\"g\"), u(\"n\")], 2, fail)\n  \
+      \  app = AppUsers([u(\"a\"), u(\"b\"), u(\"c\"), u(\"d\"), u(\"e\", active=False), u(\"f\"), u(\"g\")])\n\
+      \    return hr, app\nWANT = {\"create\": [\"n\"], \"update\": [\"b\", \"e\"], \"deactivate\": [\"c\"]}\nhr,\
+      \ app = world()\nassert sync(hr, app, lambda s: None, dry_run=True) == WANT and app.writes == []\napp = AppUsers([u(x)\
+      \ for x in \"abcde\"] + [u(\"z\")])\nhr = HrDirectory([u(x) for x in \"abcde\"])\nassert sync(hr, app, lambda\
+      \ s: None)[\"deactivate\"] == [\"z\"] and \"z\" in app.users\n"
+  timeout: 12
+summary: Build a paginated, rate-limit aware, idempotent provisioning sync with a safety brake on mass deactivation.
+estimated_minutes: 45
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- meridian
+- integration
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Cursor pagination
+- Retry-After
+- Idempotent reconciliation
+- Blast-radius limits
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The nightly user sync duplicates people and ignores leavers
+  description: Build a paginated, rate-limit aware, idempotent provisioning sync with a safety brake on mass deactivation.
+  background: Meridian's auditors found leavers who could still sign in, and a truncated HR export once disabled
+    half a branch. Rewrite the sync so it is safe to run every night, twice if need be.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Integrations run unattended: they need to be repeatable, patient with the other system and\
+  \ unwilling to destroy on bad input.\n\nOne correct solution.py (others pass too):\n\ndef _read_all(hr, sleep):\n\
+  \    users, cursor = [], None\n    while True:\n        for attempt in range(5):\n            try:\n         \
+  \       page, following = hr.list_page(cursor)\n                break\n            except RateLimited as e:\n\
+  \                if attempt == 4:\n                    raise SyncError(\"still rate limited after 5 attempts\"\
+  )\n                sleep(e.retry_after)\n        users += page\n        if following is None:\n            return\
+  \ {u[\"id\"]: u for u in users}\n        cursor = following\n\n\ndef sync(hr, app, sleep, max_deactivate_ratio=0.2,\
+  \ dry_run=False):\n    source = _read_all(hr, sleep)\n    current = app.list_users()\n    create = sorted(i for\
+  \ i, u in source.items() if u[\"active\"] and i not in current)\n    update = sorted(i for i, u in source.items()\
+  \ if u[\"active\"] and i in current\n                    and any(current[i][k] != u[k] for k in (\"email\", \"\
+  department\", \"active\")))\n    deactivate = sorted(i for i, u in current.items() if u[\"active\"] and not source.get(i,\
+  \ {}).get(\"active\"))\n    active = sum(1 for u in current.values() if u[\"active\"])\n    if len(deactivate)\
+  \ > max_deactivate_ratio * active:\n        raise SyncError(\"refusing to deactivate %d of %d users\" % (len(deactivate),\
+  \ active))\n    report = {\"create\": create, \"update\": update, \"deactivate\": deactivate}\n    if dry_run:\n\
+  \        return report\n    for i in create:\n        app.create(source[i])\n    for i in update:\n        app.update(i,\
+  \ {k: source[i][k] for k in (\"email\", \"department\", \"active\")})\n    for i in deactivate:\n        app.deactivate(i)\n\
+  \    return report\n"
+solution:
+  summary: 'Integrations run unattended: they need to be repeatable, patient with the other system and unwilling
+    to destroy on bad input. The change is in solution.py.'
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

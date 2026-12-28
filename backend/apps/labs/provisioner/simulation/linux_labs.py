@@ -763,6 +763,7 @@ from . import linux_script_labs2  # noqa: E402,F401
 from . import linux_script_labs3  # noqa: E402,F401
 from . import linux_script_labs4  # noqa: E402,F401
 from . import kvm_labs  # noqa: E402,F401  (QEMU/KVM virt-* labs)
+from . import linux_labs_fde  # noqa: E402,F401  (customer-host labs of the FDE track)
 
 # optional labs kept outside this package; they call register() on import
 try:

@@ -1,0 +1,200 @@
+title: Verify the release bundle before it enters the clinic network
+slug: fde-airgap-bundle-clinic
+technology: fde
+category: Provisioning
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Cascade Clinics engagement. Stage: Provisioning.
+  The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Cascade''s network has no internet. Releases arrive on a drive, and last month a half-copied
+  file and an old runtime were installed before anyone noticed. Write the check that runs before installation.
+
+
+  OBJECTIVE: Check integrity, completeness, version compatibility and install order of an offline bundle.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Checksums detect damage and unnoticed edits; proving who built the bundle also needs a signature,
+  which this lab does not cover.
+
+  '
+objectives:
+- Detect missing, altered and unexpected files
+- Check minimum versions numerically
+- Produce a dependency-safe install order, and none at all when something is wrong
+initial_state: Cascade's network has no internet. Releases arrive on a drive, and last month a half-copied file
+  and an old runtime were installed before anyone noticed. Write the check that runs before installation.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py approves everything. Start with hashlib.sha256(files[path]).hexdigest() for each listed path.
+- order: 2
+  cost: 10
+  content: 'Look in both directions: listed files that are absent, and files on the drive that nothing lists.'
+- order: 3
+  cost: 25
+  content: Compare versions as tuples of integers; as text, '1.10' sorts before '1.9'.
+- order: 4
+  cost: 40
+  content: 'Install order is a topological sort: repeatedly take the alphabetically first component whose requirements
+    are already placed.'
+- order: 5
+  cost: 60
+  content: If no component is ready while some are waiting, that is the cycle. Return an empty order whenever errors
+    is non-empty.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Cascade Clinics: Provisioning.
+
+    Ticket: Cascade''s network has no internet. Releases arrive on a drive, and last month a half-copied file and
+    an old runtime were installed before anyone noticed. Write the check that runs before installation.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "\"\"\"Verify an offline release bundle before anything is installed.\n\nverify(manifest, files) ->\
+      \ {\"ok\": bool, \"errors\": [sorted strings], \"install_order\": [component names]}\n    manifest = {\"components\"\
+      : [{\"name\", \"path\", \"sha256\", \"version\", \"requires\": {name: minimum_version}}]}\n    files    =\
+      \ {path: bytes}, everything found on the transfer drive\n    errors:\n        \"missing:<path>\"         \
+      \  listed file is not on the drive\n        \"tampered:<path>\"          its SHA-256 differs from the manifest\n\
+      \        \"unlisted:<path>\"          a file on the drive that the manifest does not list\n        \"unknown_dep:<name>-><dep>\"\
+      \  requires something that is not in the bundle\n        \"version:<name>-><dep>\"    the bundled dep is older\
+      \ than required (versions are dotted numbers: 1.10 > 1.9)\n        \"cycle\"                    components\
+      \ require each other\n    install_order lists every component after everything it requires, choosing alphabetically\
+      \ among those that are ready.\n    It is empty whenever there is any error.\n\"\"\"\nimport hashlib\n\n\n\
+      def verify(manifest, files):\n    names = [c[\"name\"] for c in manifest[\"components\"]]\n    return {\"\
+      ok\": True, \"errors\": [], \"install_order\": names}\n"
+    readonly: false
+  visible_tests:
+  - name: a complete bundle installs dependencies first
+    code: "import hashlib\ndef bundle(spec):\n    files, comps = {}, []\n    for name, version, requires in spec:\n\
+      \        path = name + \".tar\"\n        files[path] = (name + \" \" + version).encode()\n        comps.append({\"\
+      name\": name, \"path\": path, \"sha256\": hashlib.sha256(files[path]).hexdigest(),\n                     \
+      \ \"version\": version, \"requires\": requires})\n    return {\"components\": comps}, files\nGOOD = [(\"extractor\"\
+      , \"2.4\", {\"runtime\": \"1.9\", \"models\": \"3.0\"}), (\"models\", \"3.0\", {\"runtime\": \"1.2\"}),\n\
+      \        (\"runtime\", \"1.10\", {}), (\"dashboard\", \"1.0\", {\"extractor\": \"2.0\"})]\nout = verify(*bundle(GOOD))\n\
+      assert out == {\"ok\": True, \"errors\": [], \"install_order\": [\"runtime\", \"models\", \"extractor\", \"\
+      dashboard\"]}, out\n"
+  hidden_tests:
+  - name: altered, missing and extra files are named
+    code: "import hashlib\ndef bundle(spec):\n    files, comps = {}, []\n    for name, version, requires in spec:\n\
+      \        path = name + \".tar\"\n        files[path] = (name + \" \" + version).encode()\n        comps.append({\"\
+      name\": name, \"path\": path, \"sha256\": hashlib.sha256(files[path]).hexdigest(),\n                     \
+      \ \"version\": version, \"requires\": requires})\n    return {\"components\": comps}, files\nGOOD = [(\"extractor\"\
+      , \"2.4\", {\"runtime\": \"1.9\", \"models\": \"3.0\"}), (\"models\", \"3.0\", {\"runtime\": \"1.2\"}),\n\
+      \        (\"runtime\", \"1.10\", {}), (\"dashboard\", \"1.0\", {\"extractor\": \"2.0\"})]\nmanifest, files\
+      \ = bundle(GOOD)\nfiles[\"models.tar\"] = b\"truncated\"\ndel files[\"runtime.tar\"]\nfiles[\"notes.sh\"]\
+      \ = b\"echo\"\nout = verify(manifest, files)\nassert out == {\"ok\": False, \"errors\": [\"missing:runtime.tar\"\
+      , \"tampered:models.tar\", \"unlisted:notes.sh\"], \"install_order\": []}, out\n"
+  - name: versions compare as numbers
+    code: "import hashlib\ndef bundle(spec):\n    files, comps = {}, []\n    for name, version, requires in spec:\n\
+      \        path = name + \".tar\"\n        files[path] = (name + \" \" + version).encode()\n        comps.append({\"\
+      name\": name, \"path\": path, \"sha256\": hashlib.sha256(files[path]).hexdigest(),\n                     \
+      \ \"version\": version, \"requires\": requires})\n    return {\"components\": comps}, files\nGOOD = [(\"extractor\"\
+      , \"2.4\", {\"runtime\": \"1.9\", \"models\": \"3.0\"}), (\"models\", \"3.0\", {\"runtime\": \"1.2\"}),\n\
+      \        (\"runtime\", \"1.10\", {}), (\"dashboard\", \"1.0\", {\"extractor\": \"2.0\"})]\nout = verify(*bundle([(\"\
+      a\", \"1.0\", {\"b\": \"1.10\"}), (\"b\", \"1.9\", {})]))\nassert out[\"errors\"] == [\"version:a->b\"] and\
+      \ out[\"install_order\"] == [], out\nassert verify(*bundle([(\"a\", \"1.0\", {\"b\": \"1.9\"}), (\"b\", \"\
+      1.10\", {})]))[\"ok\"]\n"
+  - name: unknown dependencies and cycles are refused
+    code: "import hashlib\ndef bundle(spec):\n    files, comps = {}, []\n    for name, version, requires in spec:\n\
+      \        path = name + \".tar\"\n        files[path] = (name + \" \" + version).encode()\n        comps.append({\"\
+      name\": name, \"path\": path, \"sha256\": hashlib.sha256(files[path]).hexdigest(),\n                     \
+      \ \"version\": version, \"requires\": requires})\n    return {\"components\": comps}, files\nGOOD = [(\"extractor\"\
+      , \"2.4\", {\"runtime\": \"1.9\", \"models\": \"3.0\"}), (\"models\", \"3.0\", {\"runtime\": \"1.2\"}),\n\
+      \        (\"runtime\", \"1.10\", {}), (\"dashboard\", \"1.0\", {\"extractor\": \"2.0\"})]\nout = verify(*bundle([(\"\
+      a\", \"1.0\", {\"ghost\": \"1.0\"})]))\nassert out[\"errors\"] == [\"unknown_dep:a->ghost\"] and out[\"install_order\"\
+      ] == [], out\nout = verify(*bundle([(\"a\", \"1.0\", {\"b\": \"1.0\"}), (\"b\", \"1.0\", {\"a\": \"1.0\"}),\
+      \ (\"c\", \"1.0\", {})]))\nassert out[\"errors\"] == [\"cycle\"] and out[\"install_order\"] == [], out\n"
+  - name: independent components install alphabetically
+    code: "import hashlib\ndef bundle(spec):\n    files, comps = {}, []\n    for name, version, requires in spec:\n\
+      \        path = name + \".tar\"\n        files[path] = (name + \" \" + version).encode()\n        comps.append({\"\
+      name\": name, \"path\": path, \"sha256\": hashlib.sha256(files[path]).hexdigest(),\n                     \
+      \ \"version\": version, \"requires\": requires})\n    return {\"components\": comps}, files\nGOOD = [(\"extractor\"\
+      , \"2.4\", {\"runtime\": \"1.9\", \"models\": \"3.0\"}), (\"models\", \"3.0\", {\"runtime\": \"1.2\"}),\n\
+      \        (\"runtime\", \"1.10\", {}), (\"dashboard\", \"1.0\", {\"extractor\": \"2.0\"})]\nout = verify(*bundle([(\"\
+      zeta\", \"1\", {}), (\"alpha\", \"1\", {}), (\"mid\", \"1\", {\"zeta\": \"1\"})]))\nassert out[\"install_order\"\
+      ] == [\"alpha\", \"zeta\", \"mid\"], out\n"
+  timeout: 12
+summary: Check integrity, completeness, version compatibility and install order of an offline bundle.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- cascade
+- provisioning
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Checksums for transfer integrity
+- Compatibility constraints
+- Dependency ordering
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Verify the release bundle before it enters the clinic network
+  description: Check integrity, completeness, version compatibility and install order of an offline bundle.
+  background: Cascade's network has no internet. Releases arrive on a drive, and last month a half-copied file and
+    an old runtime were installed before anyone noticed. Write the check that runs before installation.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Without a registry to fall back on, the bundle has to prove itself complete, unaltered and\
+  \ compatible before install.\n\nOne correct solution.py (others pass too):\n\nimport hashlib\n\n\ndef _v(text):\n\
+  \    return tuple(int(p) for p in text.split(\".\"))\n\n\ndef verify(manifest, files):\n    parts = {c[\"name\"\
+  ]: c for c in manifest[\"components\"]}\n    errors = []\n    for c in parts.values():\n        if c[\"path\"\
+  ] not in files:\n            errors.append(\"missing:\" + c[\"path\"])\n        elif hashlib.sha256(files[c[\"\
+  path\"]]).hexdigest() != c[\"sha256\"]:\n            errors.append(\"tampered:\" + c[\"path\"])\n        for dep,\
+  \ minimum in c.get(\"requires\", {}).items():\n            if dep not in parts:\n                errors.append(\"\
+  unknown_dep:%s->%s\" % (c[\"name\"], dep))\n            elif _v(parts[dep][\"version\"]) < _v(minimum):\n    \
+  \            errors.append(\"version:%s->%s\" % (c[\"name\"], dep))\n    listed = {c[\"path\"] for c in parts.values()}\n\
+  \    errors += [\"unlisted:\" + p for p in files if p not in listed]\n    order, done = [], set()\n    waiting\
+  \ = {n: {d for d in c.get(\"requires\", {}) if d in parts} for n, c in parts.items()}\n    while waiting:\n  \
+  \      ready = sorted(n for n, deps in waiting.items() if deps <= done)\n        if not ready:\n            errors.append(\"\
+  cycle\")\n            break\n        order.append(ready[0])\n        done.add(ready[0])\n        del waiting[ready[0]]\n\
+  \    return {\"ok\": not errors, \"errors\": sorted(errors), \"install_order\": [] if errors else order}\n"
+solution:
+  summary: Without a registry to fall back on, the bundle has to prove itself complete, unaltered and compatible
+    before install. The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
