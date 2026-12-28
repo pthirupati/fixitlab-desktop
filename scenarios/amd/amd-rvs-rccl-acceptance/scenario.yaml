@@ -1,0 +1,188 @@
+title: 'Accept an MI300X node: RVS first, then a multi-GPU RCCL test'
+slug: amd-rvs-rccl-acceptance
+technology: amd
+category: Operate
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Before the MI300X node joins the training pool it must pass the ROCm Validation Suite and
+  reach full collective bandwidth on eight GPUs. Both currently fail or underperform.
+
+
+  ENVIRONMENT: A simulated AMD ROCm GPU server reached through the lab terminal (typed commands, real command grammar):
+  gpu-node-07, Ubuntu 22.04, Docker and a single-node Kubernetes. A live checklist shows each task as the node reaches
+  that state.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and every constraint
+  must hold. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. RVS run levels are reduced to pass or fail on the faults this model holds; bandwidth figures
+  are computed, not measured.'
+initial_state: Before the MI300X node joins the training pool it must pass the ROCm Validation Suite and reach full
+  collective bandwidth on eight GPUs. Both currently fail or underperform.
+objectives:
+- Install the validation suite and run it
+- Repair what RVS reports until it passes
+- Remove the collective settings that slow or stop the test
+- Reach full bandwidth with all_reduce_perf on 8 GPUs
+hints:
+- order: 1
+  cost: 0
+  content: rvs -g lists the GPUs; rvs -r 3 reports PASS or FAIL per card.
+- order: 2
+  cost: 10
+  content: One card has an xGMI link down and one is pinned to the low performance level.
+- order: 3
+  cost: 25
+  content: amd-smi reset -G -g <n> retrains the link; amd-smi set -g all -l AUTO restores the level.
+- order: 4
+  cost: 40
+  content: RCCL reads NCCL_* variables. A login shell must be reloaded after editing /etc/profile.d.
+- order: 5
+  cost: 60
+  content: reset GPU 1; set AUTO; delete the NCCL_P2P_DISABLE and NCCL_SOCKET_IFNAME lines; exec bash -l; run all_reduce_perf.
+summary: Install the validation suite and run it; Repair what RVS reports until it passes; Remove the collective
+  settings that slow or stop the test; Reach full bandwidth with all_reduce_perf on 8 GPUs.
+estimated_minutes: 45
+xp_reward: 260
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- amd
+- rvs
+- rccl
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Install the validation suite and run it
+- Repair what RVS reports until it passes
+- Remove the collective settings that slow or stop the test
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - amd-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'Accept an MI300X node: RVS first, then a multi-GPU RCCL test'
+  description: Install the validation suite and run it; Repair what RVS reports until it passes; Remove the collective
+    settings that slow or stop the test; Reach full bandwidth with all_reduce_perf on 8 GPUs.
+  background: Before the MI300X node joins the training pool it must pass the ROCm Validation Suite and reach full
+    collective bandwidth on eight GPUs. Both currently fail or underperform.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: At least one checklist task or constraint does not hold on the node yet.
+solution:
+  summary: apt-get install -y rocm-validation-suite; rvs -g; rvs -r 3; amd-smi xgmi; amd-smi metric -l; amd-smi
+    reset -G -g 1; amd-smi set -g all -l AUTO; rvs -r 3; sed -i '/NCCL_P2P_DISABLE/d' /etc/profile.d/rccl.sh; sed
+    -i '/NCCL_SOCKET_IFNAME/d' /etc/profile.d/rccl.sh; exec bash -l; all_reduce_perf -b 8 -e 1G -f 2 -g 8
+  files_changed: []
+  commands_run:
+  - apt-get install -y rocm-validation-suite
+  - rvs -g
+  - rvs -r 3
+  - amd-smi xgmi
+  - amd-smi metric -l
+  - amd-smi reset -G -g 1
+  - amd-smi set -g all -l AUTO
+  - rvs -r 3
+  - sed -i '/NCCL_P2P_DISABLE/d' /etc/profile.d/rccl.sh
+  - sed -i '/NCCL_SOCKET_IFNAME/d' /etc/profile.d/rccl.sh
+  - exec bash -l
+  - all_reduce_perf -b 8 -e 1G -f 2 -g 8
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: rvs
+    command: '# task:rvs'
+    next_on: task_check
+    title: Install the validation suite and run it
+    instruction: apt-get install -y rocm-validation-suite; rvs -r 3 Press Check this task when you are done; the
+      check reads the live state of the node.
+    expected_output: Install the validation suite and run it
+  - step: 2
+    task: repair
+    command: '# task:repair'
+    next_on: task_check
+    title: Repair what RVS reports until it passes
+    instruction: Look at amd-smi xgmi and amd-smi metric -l. Press Check this task when you are done; the check
+      reads the live state of the node.
+    expected_output: Repair what RVS reports until it passes
+  - step: 3
+    task: env
+    command: '# task:env'
+    next_on: task_check
+    title: Remove the collective settings that slow or stop the test
+    instruction: cat /etc/profile.d/rccl.sh Press Check this task when you are done; the check reads the live state
+      of the node.
+    expected_output: Remove the collective settings that slow or stop the test
+  - step: 4
+    task: rccl
+    command: '# task:rccl'
+    next_on: task_check
+    title: Reach full bandwidth with all_reduce_perf on 8 GPUs
+    instruction: exec bash -l; all_reduce_perf -b 8 -e 1G -f 2 -g 8 Press Check this task when you are done; the
+      check reads the live state of the node.
+    expected_output: Reach full bandwidth with all_reduce_perf on 8 GPUs
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- RVS run levels are reduced to pass or fail on the faults this model holds; bandwidth figures are computed, not
+  measured.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. apt-get install -y rocm-validation-suite
+
+  2. rvs -g
+
+  3. rvs -r 3
+
+  4. amd-smi xgmi
+
+  5. amd-smi metric -l
+
+  6. amd-smi reset -G -g 1
+
+  7. amd-smi set -g all -l AUTO
+
+  8. rvs -r 3
+
+  9. sed -i ''/NCCL_P2P_DISABLE/d'' /etc/profile.d/rccl.sh
+
+  10. sed -i ''/NCCL_SOCKET_IFNAME/d'' /etc/profile.d/rccl.sh
+
+  11. exec bash -l
+
+  12. all_reduce_perf -b 8 -e 1G -f 2 -g 8'

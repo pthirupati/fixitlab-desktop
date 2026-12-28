@@ -16,6 +16,7 @@ from django.core.cache import cache
 from . import gpu_model as M
 from . import gpu_ops as ops
 from . import gpu_shell as sh
+from .gpu_fleet.amd import node as amd_node
 
 SESSION_TTL = 7200
 EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/")
@@ -57,7 +58,28 @@ def _ensure(session_id, slug: str = "") -> dict:
     return entry
 
 
+def amd_summary(S: dict, node: dict) -> dict:
+    gpus = []
+    for g in node["gpus"]:
+        busy = [p for p in S["procs"] if g["idx"] in p["gpu"]]
+        total = amd_node.sku(node)["mem_gb"] * 1024
+        gpus.append({"idx": g["idx"], "name": amd_node.sku(node)["name"], "bus": g["bdf"], "temp": 104 if g.get("hot") else (68 if busy else 48),
+                     "power": 640 if busy else 140, "power_limit": g["power_cap"], "mem_used": sum(p["mem"] for p in busy), "mem_total": total,
+                     "util": min(100, sum(p["util"] for p in busy)), "clock": 0, "pstate": "", "persistence": False, "mig": "", "ecc_dbe": g.get("ue", 0),
+                     "retired_pending": bool(g.get("pending")), "reasons": ["hotspot_throttle"] if g.get("hot") else [], "off_bus": not g["present"],
+                     "pcie": "", "partition": g["partition"], "mem_partition": g["mem_partition"], "perf": g["perf"]})
+    return {"vendor": "amd", "hostname": S["host"]["name"], "kernel": S["host"]["kernel"], "os": S["host"]["os"],
+            "driver": {"kernel_module": f"amdgpu (ROCm {node['driver_release']})" if node["driver_loaded"] else None,
+                       "library": f"ROCm {node['rocm_release']}" if node["rocm_in_path"] else "not installed", "cuda": "n/a"},
+            "gpus": gpus, "boots": S["boots"],
+            "procs": [{"pid": p["pid"], "user": p["user"], "name": p["name"], "gpu": p["gpu"], "mem": p["mem"], "container": p.get("container", "")}
+                      for p in S["procs"] if p["gpu"]],
+            "services": [{"name": n, "active": v["active"], "enabled": v["enabled"]} for n, v in sorted(S["services"].items())]}
+
+
 def node_summary(S: dict) -> dict:
+    if S.get("fleet"):
+        return amd_summary(S, S["fleet"])
     gpus = []
     for g in S["gpus"]:
         v = M.view(S, g)

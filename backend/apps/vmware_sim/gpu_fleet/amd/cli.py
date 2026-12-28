@@ -40,6 +40,92 @@ def _no_driver(tool: str) -> sh.R:
     return sh.fail(f"{tool}: amdgpu driver is not loaded (amdgpu not found in modules)", 2)
 
 
+def _metric(node, g, p, what):
+    """Modelled values: idle figures plus the load of the processes on the card."""
+    load = 1 if any(g["idx"] in pr["gpu"] for pr in node.get("_procs", [])) else 0
+    if what in ("-t", "--temperature"):
+        hot = g.get("hot")
+        return ["TEMPERATURE:", f"    EDGE: {'N/A'}", f"    HOTSPOT: {104 if hot else 48 + 20 * load} C", f"    MEM: {88 if hot else 42 + 14 * load} C"]
+    if what in ("-p", "--power"):
+        return ["POWER:", f"    SOCKET_POWER: {min(g['power_cap'], 140 + 500 * load)} W", f"    POWER_CAP: {g['power_cap']} W"]
+    if what in ("-e", "--ecc"):
+        return ["ECC:", f"    TOTAL_CORRECTABLE_COUNT: {g.get('ce', 0)}", f"    TOTAL_UNCORRECTABLE_COUNT: {g.get('ue', 0)}"]
+    return ["THROTTLE:", f"    PROCHOT_RESIDENCY_ACC: {'increasing' if g.get('hot') else 0}", f"    PPT_RESIDENCY_ACC: {'increasing' if g['power_cap'] < N.sku(node)['tbp_w'] else 0}"]
+
+
+METRICS = ("-t", "--temperature", "-p", "--power", "-e", "--ecc", "-T", "--throttle")
+
+
+def _selected(node: dict, rest: list[str]) -> tuple[list[dict], list[str]] | None:
+    """Split a `-g <n|all>` selector from the other arguments."""
+    rest = list(rest)
+    cards = N.present(node)
+    for flag in ("-g", "--gpu"):
+        if flag in rest:
+            i = rest.index(flag)
+            if i + 1 >= len(rest):
+                return None
+            want = rest[i + 1]
+            del rest[i:i + 2]
+            if want != "all":
+                cards = [g for g in cards if str(g["idx"]) == want or g["bdf"] == want]
+                if not cards:
+                    return None
+    return cards, rest
+
+
+def _change(S: dict, node: dict, sub: str, rest: list[str]) -> sh.R:
+    """`amd-smi set` and `amd-smi reset` (amd-smi 6.4 flags)."""
+    sel = _selected(node, rest)
+    if sel is None:
+        return _usage("amd-smi", [sub, *rest])
+    cards, rest = sel
+    if sub == "reset":
+        if rest in (["-G"], ["--gpureset"]):
+            busy = [g["idx"] for g in cards if any(g["idx"] in pr["gpu"] for pr in S["procs"])]
+            if busy:
+                return sh.fail(f"amd-smi: cannot reset GPU {busy[0]}: it is in use by a running process", 1)
+            for g in cards:
+                g["xgmi_down"] = False
+                if g.get("pending"):
+                    g["bad_pages"] = g.get("bad_pages", []) + [f"0x{0x1f4000 + 4096 * k:010x}" for k in range(g["pending"])]
+                    g["pending"] = 0
+                g["ue"] = 0
+                S["kernlog"].append(f"[ 1204.000000] amdgpu {g['bdf']}: amdgpu: GPU reset succeeded (simulated)")
+                M.note(S, "amd-reset", g["idx"])
+            return sh.ok("\n".join(f"GPU: {g['idx']}\n    RESET: Successfully reset GPU" for g in cards))
+        if rest in (["-o"], ["--power-cap"]):
+            for g in cards:
+                g["power_cap"] = N.sku(node)["tbp_w"]
+            M.note(S, "amd-reset", "power-cap")
+            return sh.ok("Power cap reset to the default (simulated)")
+        return _usage("amd-smi", [sub, *rest])
+    if len(rest) != 2:
+        return _usage("amd-smi", [sub, *rest])
+    flag, value = rest[0], rest[1].upper()
+    if flag in ("-l", "--perf-level") and value in ("AUTO", "LOW", "HIGH"):
+        for g in cards:
+            g["perf"] = value.lower()
+    elif flag in ("-C", "--compute-partition") and value in N.sku(node)["compute_partitions"]:
+        if S["procs"]:
+            return sh.fail("amd-smi: cannot change the compute partition while processes are using the GPUs", 1)
+        for g in cards:
+            g["partition"] = value
+    elif flag in ("-M", "--memory-partition") and value in N.sku(node)["memory_partitions"]:
+        if S["procs"]:
+            return sh.fail("amd-smi: cannot change the memory partition while processes are using the GPUs", 1)
+        for g in cards:
+            g["mem_partition"] = value
+            g["mem_reload"] = True
+    elif flag in ("-o", "--power-cap") and value.isdigit() and 0 < int(value) <= N.sku(node)["tbp_w"]:
+        for g in cards:
+            g["power_cap"] = int(value)
+    else:
+        return sh.fail(f"amd-smi: invalid value or flag: {flag} {rest[1]}", 1)
+    M.note(S, "amd-set", f"{flag} {value}")
+    return sh.ok("\n".join(f"GPU: {g['idx']}\n    Successfully set {flag} {value}" for g in cards))
+
+
 def _blocks(node: dict, rows) -> str:
     out = []
     for n, (g, p) in enumerate(N.logical(node)):
@@ -97,6 +183,12 @@ def c_amd_smi(S, args, stdin, env):
             text = _blocks(node, lambda g, p: [line for fn in wanted for line in fn(node, g, p)])
     elif sub == "metric" and rest in (["-l"], ["--perf-level"]):
         text = _blocks(node, lambda g, p: [f"PERF_LEVEL: AMDSMI_DEV_PERF_LEVEL_{g['perf'].upper()}"])
+    elif sub == "metric" and rest and all(a in METRICS for a in rest):
+        node["_procs"] = S["procs"]
+        text = _blocks(node, lambda g, p: [line for a in rest for line in _metric(node, g, p, a)])
+        node.pop("_procs")
+    elif sub in ("set", "reset") and node.get("managed"):
+        return _change(S, node, sub, rest)
     elif sub == "partition" and rest in ([], ["-c"], ["--current"]):
         text = _blocks(node, lambda g, p: _partition(node, g, p))
     elif sub == "xgmi" and rest in ([], ["-l"], ["--link-status"]):
@@ -108,10 +200,12 @@ def c_amd_smi(S, args, stdin, env):
             f"GPU{a['idx']}  " + " ".join(f"{'SELF' if a is b else 'XGMI':<5}" for b in cards) for a in cards)
     elif sub == "firmware" and not rest:
         text = _blocks(node, lambda g, p: ["FW_LIST: not modelled"])
-    elif sub == "bad-pages" and not rest:
-        text = _blocks(node, lambda g, p: ["RETIRED: No bad pages found."])
+    elif sub == "bad-pages" and not rest:  # all cards
+        text = _blocks(node, lambda g, p: ([f"RETIRED: {a}" for a in g.get("bad_pages", [])] or ["RETIRED: No bad pages found."])
+                       + ([f"PENDING: {g['pending']} page(s); reset the GPU to retire them"] if g.get("pending") else []))
     elif sub == "process" and not rest:
-        text = _blocks(node, lambda g, p: ["PROCESS_INFO: No running processes detected"])
+        text = _blocks(node, lambda g, p: [f"PROCESS_INFO: PID {pr['pid']} NAME {pr['name']} MEM {pr['mem']} MB"
+                                           for pr in S["procs"] if g["idx"] in pr["gpu"]] or ["PROCESS_INFO: No running processes detected"])
     elif sub == "version" and not rest:
         text = f"AMDSMI Tool: version not modelled | ROCm release: {node['rocm_release']}"
     if text is None:
@@ -148,6 +242,10 @@ def c_rocm_smi(S, args, stdin, env):
         text = per_card(lambda g: f"Card series: {N.sku(node)['name']}")
     elif one == "--showdriverversion":
         text = f"Driver version: amdgpu from the ROCm {node['driver_release']} release"
+    elif one in ("--showtemp", "-t"):
+        text = per_card(lambda g: f"Temperature (Sensor junction) (C): {104 if g.get('hot') else 48}")
+    elif one in ("--showpower", "-P"):
+        text = per_card(lambda g: f"Current Socket Graphics Package Power (W): {min(g['power_cap'], 140)}")
     elif one == "--showtopo":
         text = "\n".join(f"GPU{g['idx']}: xGMI " + ("one link down" if g["xgmi_down"] else "up") for g in N.present(node))
     else:

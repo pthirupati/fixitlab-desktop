@@ -26,6 +26,7 @@ export const TECH_CATALOG = [
   { name: 'Bare Metal & IPMI', slug: 'baremetal', color: '#feb155', tag: 'MAAS & BMC labs', description: 'Drive servers over IPMI/BMC — power, sensors, boot order, and remote console.' },
   { name: 'AI Infrastructure Engineering', slug: 'ai-infra', color: '#76b900', tag: 'AI infra career track', description: 'Separate career track: MAAS, VyOS, LXD, AWX, Packer/ImageDev, cloud-init, GPU sanity (H100/H200/B300/AMD), and Datacenter twin — DCOps / Bare Metal / PSINFRA fleet ops.' },
   { name: 'GPU & NVIDIA', slug: 'gpu', color: '#b266e0', tag: 'GPU fleet ops', description: 'Troubleshoot GPU drivers, CUDA, XID faults, ECC row-remap, NVLink, MIG, and DCGM diagnostics.' },
+  { name: 'AMD GPU & ROCm', slug: 'amd', color: '#ed1c24', tag: 'AMD Instinct ops', description: 'Install, upgrade and troubleshoot amdgpu and ROCm, amd-smi, partitioning, RAS errors, RVS and RCCL.' },
   { name: '3D Datacenter', slug: 'datacenter', color: '#f97316', tag: 'Walkable 3D twin', description: 'Walk a live data hall in first person — swap failed sleds, chase thermal and power faults, and trace cabling.' },
   { name: 'AI / ML & LLM Ops', slug: 'ai-ml', color: '#22d3ee', tag: 'LLM & agent labs', description: 'Serve and debug models — inference endpoints, RAG pipelines, agent workflows, and MLOps registries.' },
   { name: 'Data Science', slug: 'data-science', color: '#38bdf8', tag: 'Notebook & SQL labs', description: 'Wrangle real datasets — pandas, SQL, feature engineering, leakage traps, and dashboards.' },

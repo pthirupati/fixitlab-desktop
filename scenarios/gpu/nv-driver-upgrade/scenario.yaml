@@ -1,0 +1,181 @@
+title: Upgrade the NVIDIA driver from 535 to 550 without breaking the node
+slug: nv-driver-upgrade
+technology: gpu
+category: Operate
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: gpu-node-07 runs driver 535.129.03. The platform team needs driver 550 before Monday. Take
+  the node out of scheduling, upgrade the driver and the matching Fabric Manager, load the new module, validate
+  with DCGM and return the node to service.
+
+
+  ENVIRONMENT: A simulated NVIDIA GPU server reached through the lab terminal (typed commands, real command grammar):
+  gpu-node-07, Ubuntu 22.04, Docker and a single-node Kubernetes. A live checklist shows each task as the node reaches
+  that state.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and every constraint
+  must hold. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Package installation, module load and DKMS are simulated state changes; no driver is built.'
+initial_state: gpu-node-07 runs driver 535.129.03. The platform team needs driver 550 before Monday. Take the node
+  out of scheduling, upgrade the driver and the matching Fabric Manager, load the new module, validate with DCGM
+  and return the node to service.
+objectives:
+- Drain the node before touching the driver
+- Install driver 550 and the Fabric Manager of the same version
+- Make the running kernel module match the new library
+- Validate with dcgmi diag and return the node to scheduling
+hints:
+- order: 1
+  cost: 0
+  content: nvidia-smi shows the driver version now; apt-cache policy nvidia-driver-550-server shows what can be
+    installed.
+- order: 2
+  cost: 10
+  content: Drain first. On an NVSwitch node the Fabric Manager version must match the driver exactly.
+- order: 3
+  cost: 25
+  content: Installing packages changes the library at once but the loaded kernel module stays old until it is reloaded.
+- order: 4
+  cost: 40
+  content: Stop dcgm-exporter, nvidia-dcgm, nvidia-persistenced and nvidia-fabricmanager before rmmod.
+- order: 5
+  cost: 60
+  content: kubectl drain; systemctl stop (services); apt-get install; rmmod; modprobe nvidia; systemctl start; dcgmi
+    diag -r 1; kubectl uncordon.
+summary: Drain the node before touching the driver; Install driver 550 and the Fabric Manager of the same version;
+  Make the running kernel module match the new library; Validate with dcgmi diag and return the node to scheduling.
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- driver
+- upgrade
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Drain the node before touching the driver
+- Install driver 550 and the Fabric Manager of the same version
+- Make the running kernel module match the new library
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Upgrade the NVIDIA driver from 535 to 550 without breaking the node
+  description: Drain the node before touching the driver; Install driver 550 and the Fabric Manager of the same
+    version; Make the running kernel module match the new library; Validate with dcgmi diag and return the node
+    to scheduling.
+  background: gpu-node-07 runs driver 535.129.03. The platform team needs driver 550 before Monday. Take the node
+    out of scheduling, upgrade the driver and the matching Fabric Manager, load the new module, validate with DCGM
+    and return the node to service.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: At least one checklist task or constraint does not hold on the node yet.
+solution:
+  summary: kubectl drain gpu-node-07 --ignore-daemonsets; systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced
+    nvidia-fabricmanager; apt-get install -y nvidia-driver-550-server nvidia-fabricmanager-550; rmmod nvidia_drm
+    nvidia_modeset nvidia_uvm nvidia; modprobe nvidia; systemctl start nvidia-fabricmanager nvidia-persistenced
+    nvidia-dcgm dcgm-exporter; dcgmi diag -r 1; kubectl uncordon gpu-node-07
+  files_changed: []
+  commands_run:
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced nvidia-fabricmanager
+  - apt-get install -y nvidia-driver-550-server nvidia-fabricmanager-550
+  - rmmod nvidia_drm nvidia_modeset nvidia_uvm nvidia
+  - modprobe nvidia
+  - systemctl start nvidia-fabricmanager nvidia-persistenced nvidia-dcgm dcgm-exporter
+  - dcgmi diag -r 1
+  - kubectl uncordon gpu-node-07
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: drain
+    command: '# task:drain'
+    next_on: task_check
+    title: Drain the node before touching the driver
+    instruction: kubectl drain gpu-node-07 --ignore-daemonsets Press Check this task when you are done; the check
+      reads the live state of the node.
+    expected_output: Drain the node before touching the driver
+  - step: 2
+    task: packages
+    command: '# task:packages'
+    next_on: task_check
+    title: Install driver 550 and the Fabric Manager of the same version
+    instruction: apt-get install -y nvidia-driver-550-server nvidia-fabricmanager-550 Press Check this task when
+      you are done; the check reads the live state of the node.
+    expected_output: Install driver 550 and the Fabric Manager of the same version
+  - step: 3
+    task: module
+    command: '# task:module'
+    next_on: task_check
+    title: Make the running kernel module match the new library
+    instruction: Stop the GPU services, rmmod nvidia_drm nvidia_modeset nvidia_uvm nvidia, then modprobe nvidia
+      (or reboot). Press Check this task when you are done; the check reads the live state of the node.
+    expected_output: Make the running kernel module match the new library
+  - step: 4
+    task: return
+    command: '# task:return'
+    next_on: task_check
+    title: Validate with dcgmi diag and return the node to scheduling
+    instruction: Start the services, dcgmi diag -r 1, kubectl uncordon gpu-node-07. Press Check this task when you
+      are done; the check reads the live state of the node.
+    expected_output: Validate with dcgmi diag and return the node to scheduling
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Package installation, module load and DKMS are simulated state changes; no driver is built.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. kubectl drain gpu-node-07 --ignore-daemonsets
+
+  2. systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced nvidia-fabricmanager
+
+  3. apt-get install -y nvidia-driver-550-server nvidia-fabricmanager-550
+
+  4. rmmod nvidia_drm nvidia_modeset nvidia_uvm nvidia
+
+  5. modprobe nvidia
+
+  6. systemctl start nvidia-fabricmanager nvidia-persistenced nvidia-dcgm dcgm-exporter
+
+  7. dcgmi diag -r 1
+
+  8. kubectl uncordon gpu-node-07'

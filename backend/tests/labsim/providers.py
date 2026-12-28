@@ -396,8 +396,9 @@ def _terminal_recipes(scenarios):
 
     for slug, lab in L.LABS.items():
         yield slug, "apps.linux_labs", ("linux", lab)
-    for slug, lines in _mod("tests.gpu_lab_fixes").FIXES.items():
-        yield slug, "tests.gpu_lab_fixes", ("lines", lines)
+    for source in ("tests.gpu_lab_fixes", "tests.gpu_vendor_fixes"):
+        for slug, lines in _mod(source).FIXES.items():
+            yield slug, source, ("lines", lines)
     del S
 
 
