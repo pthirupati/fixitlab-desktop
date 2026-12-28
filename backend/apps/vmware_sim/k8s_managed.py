@@ -149,6 +149,52 @@ def sync_nodes(state: dict) -> None:
     k8s_ctl.reconcile(state)
 
 
+def autoscale(state: dict) -> None:
+    """Node pool autoscaling (AKS cluster autoscaler, GKE node pool autoscaling): add nodes while a pod is
+    unschedulable and a larger pool could take it. Scale-down is not modelled."""
+    from . import k8s_ctl
+    if state.get("_autoscaling"):
+        return
+    state["_autoscaling"] = True
+    try:
+        for _ in range(10):
+            pool_name = _pool_to_grow(state)
+            if not pool_name:
+                break
+            state["cloud"]["pools"][pool_name]["count"] += 1
+            sync_nodes(state)
+            k8s_ctl.reconcile(state)
+    finally:
+        state.pop("_autoscaling", None)
+
+
+def _pool_to_grow(state: dict) -> str:
+    from . import k8s_ctl
+    cloud = state["cloud"]
+    for pod in M.listing(state, "Pod"):
+        conditions = (pod.get("status") or {}).get("conditions") or []
+        if not any(c.get("type") == "PodScheduled" and c.get("reason") == "Unschedulable" for c in conditions):
+            continue
+        cpu, mem = k8s_ctl.pod_requests(pod)
+        selector = pod["spec"].get("nodeSelector") or {}
+        for name, pool in cloud["pools"].items():
+            limits = pool.get("autoscale")
+            if not limits or pool["count"] >= limits["max"] or pool.get("taints"):
+                continue
+            labels = {_pool_label(cloud["provider"]): name, **pool.get("labels", {})}
+            node_cpu, node_mem = SIZES[cloud["provider"]][pool["size"]]
+            if all(labels.get(k) == v for k, v in selector.items()) and cpu < M.parse_cpu(node_cpu) and mem < M.parse_mem(node_mem):
+                return name
+    return ""
+
+
+def _limits(f: dict, low: str, high: str) -> dict:
+    lowest, highest = _count(_need(f, low), 0), _count(_need(f, high), 1)
+    if lowest > highest:
+        raise CloudError(f"error: --{low} must not be larger than --{high}")
+    return {"min": lowest, "max": highest}
+
+
 def create_cluster(state: dict, name: str, version: str, region: str, **extra: Any) -> None:
     from . import k8s_kubeadm, k8s_world
     cloud = state["cloud"]
@@ -437,14 +483,23 @@ def _az(state: dict, words: list[str], f: dict) -> str:
                     raise CloudError("error: --node-taints takes key=value:Effect")
                 taints.append({"key": found.group(1), "value": found.group(2), "effect": found.group(3)})
             _add_pool(state, name, _count(f.get("node-count", "3"), 1), _size("aks", f.get("node-vm-size", "")),
-                      cloud["cluster"]["version"], mode=f.get("mode", "User"), labels=labels, taints=taints)
+                      cloud["cluster"]["version"], mode=f.get("mode", "User"), labels=labels, taints=taints,
+                      **({"autoscale": _limits(f, "min-count", "max-count")} if "enable-cluster-autoscaler" in f else {}))
         elif action == "scale":
             _pool(cloud, name)["count"] = _count(_need(f, "node-count", "c"))
+            sync_nodes(state)
+        elif action == "update":
+            if "enable-cluster-autoscaler" in f or "update-cluster-autoscaler" in f:
+                _pool(cloud, name)["autoscale"] = _limits(f, "min-count", "max-count")
+            elif "disable-cluster-autoscaler" in f:
+                _pool(cloud, name).pop("autoscale", None)
+            else:
+                raise CloudError("az aks nodepool update: this lab supports the cluster autoscaler flags")
             sync_nodes(state)
         elif action == "upgrade":
             _upgrade_pool(state, name, _version(f.get("kubernetes-version", cloud["cluster"]["version"])))
         else:
-            raise CloudError("az aks nodepool: use add, list, scale or upgrade")
+            raise CloudError("az aks nodepool: use add, list, scale, update or upgrade")
         return json.dumps({"name": name, **cloud["pools"][name], "provisioningState": "Succeeded"}, indent=2)
     name = _need(f, "name", "n")
     c = _cluster(cloud, name)
@@ -496,7 +551,8 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
         if verb != "create" or not rest:
             raise CloudError("gcloud container node-pools: use create or list")
         _add_pool(state, rest[0], _count(f.get("num-nodes", "3"), 1), _size("gke", f.get("machine-type", "")), cloud["cluster"]["version"],
-                  labels=_kv(f.get("node-labels", "")))
+                  labels=_kv(f.get("node-labels", "")),
+                  **({"autoscale": _limits(f, "min-nodes", "max-nodes")} if "enable-autoscaling" in f else {}))
         return f"Created node pool [{rest[0]}]."
     if group != "clusters":
         raise CloudError(f"gcloud container {group} is not simulated in this lab")
@@ -520,6 +576,16 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
         cloud["caller"] = f.get("account", cloud["identity"])
         state["kube_context"] = f"gke_demo-project_{c['region']}_{name}"
         return f"Fetching cluster endpoint and auth data.\nkubeconfig entry generated for {name}."
+    if verb == "update":
+        pool = f.get("node-pool", "default-pool")
+        if "enable-autoscaling" in f:
+            _pool(cloud, pool)["autoscale"] = _limits(f, "min-nodes", "max-nodes")
+        elif "no-enable-autoscaling" in f:
+            _pool(cloud, pool).pop("autoscale", None)
+        else:
+            raise CloudError("gcloud container clusters update: this lab supports the node autoscaling flags")
+        sync_nodes(state)
+        return f"Updated node pool [{pool}] of cluster [{name}]."
     if verb == "resize":
         pool = f.get("node-pool", "default-pool")
         _pool(cloud, pool)["count"] = _count(_need(f, "num-nodes", "size"))

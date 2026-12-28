@@ -1594,6 +1594,9 @@ def reconcile(state: dict) -> None:
         if _sig(state) == before:
             break
     _misc_status(state)
+    if state.get("cloud"):
+        from . import k8s_managed
+        k8s_managed.autoscale(state)
 
 
 def pods_of_deployment(state: dict, dep: dict) -> list[dict]:

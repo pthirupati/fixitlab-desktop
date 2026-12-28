@@ -340,6 +340,33 @@ register(
     limitations=[LIMIT],
 )
 
+def _setup_gke_autoscale(state):
+    running_cluster(state, "gke", "catalog")
+    manifest = web(6, cpu="800m")
+    W.apply_yaml(state, manifest)
+    W._namespace_defaults(state)
+    state["files"]["/home/lab/web.yaml"] = manifest
+
+
+register(
+    "k8s-gke-autoscale-pool",
+    title="Let the Node Pool Grow by Itself",
+    ticket="On the GKE cluster catalog (zone us-central1-a), web in shop runs 6 replicas of 800m CPU each and some stay Pending. Demand varies, "
+           "so do not resize by hand: enable autoscaling on default-pool with a minimum of 2 and a maximum of 5 nodes. Keep the replica "
+           "count and the CPU request.",
+    setup=_setup_gke_autoscale,
+    tasks=[
+        ("diagnose", "Find why pods are Pending", "kubectl describe pod -n shop", lambda s: ok(audit_has(s, ("describe",), "Pod", "web-"),
+                                                                                             "describe a Pending web pod first")),
+        ("autoscale", "default-pool autoscales between 2 and 5 nodes",
+         "gcloud container clusters update catalog --enable-autoscaling --node-pool default-pool --min-nodes 2 --max-nodes 5 --zone us-central1-a",
+         lambda s: ok(pool_of(s, "default-pool").get("autoscale") == {"min": 2, "max": 5}, "autoscaling 2 to 5 is not enabled on default-pool")),
+        ("serve", "All 6 replicas run", "kubectl get pods -n shop", lambda s: serving(s, 6)),
+    ],
+    constraints=[lambda s: unchanged(s, "Deployment", "shop", "web", "the web Deployment")],
+    limitations=[LIMIT, "Autoscaling only adds nodes; scale-down is not simulated."],
+)
+
 GKE_DEV = "dana@example.com"
 
 
