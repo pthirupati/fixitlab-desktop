@@ -21,6 +21,10 @@ export const itsmApi = {
   submitChange: (ticketId, payload) => api.post(`/itsm/tickets/${ticketId}/changes/`, payload),
   changeStep: (changeId, op, notes = '') => api.post(`/itsm/changes/${changeId}/`, { op, notes }),
 
+  // Problem management: open the root-cause record of an incident, then investigate and resolve it.
+  raiseProblem: (ticketId) => api.post(`/itsm/tickets/${ticketId}/problems/`, {}),
+  updateProblem: (problemId, payload) => api.post(`/itsm/problems/${problemId}/`, payload),
+
   getTicket: (ticketId) => api.get(`/itsm/tickets/${ticketId}/`),
   transition: (ticketId, state, extra = {}) =>
     api.post(`/itsm/tickets/${ticketId}/transition/`, { state, ...extra }),

@@ -4,7 +4,7 @@
  * job template allows (AWX ignores everything else, so offering more would be a lie).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, cleanup, screen, fireEvent } from '@testing-library/react'
+import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react'
 
 const action = vi.fn(async () => ({ ok: true, job_id: 7 }))
 vi.mock('../../api/awx', () => ({
@@ -17,6 +17,8 @@ vi.mock('../../api/awx', () => ({
   },
 }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn() }, Toaster: () => null }))
+// CodeMirror does not take fireEvent.change, so a textarea stands in for it.
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea data-testid="awx-file-editor" value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
 import AwxGradedView from './AwxGradedView'
 
@@ -55,6 +57,19 @@ describe('AwxGradedView', () => {
     mount('projects')
     fireEvent.click(screen.getByTestId('awx-project-1-sync'))
     expect(action).toHaveBeenCalledWith('sync_project', 's1', 1)
+  })
+
+  it('edits project files in the same working copy as the terminal, then commits them', async () => {
+    const project = { ...inv.projects[0], id: 1, files: { 'site.yml': '- hosts: all\n' }, working: { 'site.yml': '- hosts: web\n' }, pushed: {} }
+    render(<AwxGradedView nav="projects" inv={{ ...inv, projects: [project] }} run={(fn) => fn()} refresh={vi.fn()} busy={false} sessionId="s1" setNav={vi.fn()} />)
+    fireEvent.click(screen.getByTestId('awx-project-1-files'))
+    expect(screen.getByTestId('awx-file-editor').value).toBe('- hosts: web\n')
+    fireEvent.change(screen.getByTestId('awx-file-editor'), { target: { value: '- hosts: db\n' } })
+    fireEvent.click(screen.getByTestId('awx-file-save'))
+    expect(action).toHaveBeenCalledWith('s1', 'cli_write_file', { project_id: 1, path: 'site.yml', content: '- hosts: db\n' })
+    await waitFor(() => expect(screen.getByTestId('awx-file-editor').value).toBe('- hosts: web\n'))
+    fireEvent.click(screen.getByTestId('awx-file-commit'))
+    expect(action).toHaveBeenCalledWith('s1', 'project_commit_file', { project_id: 1, path: 'site.yml', content: '- hosts: web\n' })
   })
 
   it('offers no prompts for a template that does not allow them', () => {

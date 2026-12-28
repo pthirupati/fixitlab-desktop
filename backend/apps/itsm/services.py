@@ -126,6 +126,8 @@ def ensure_scenario_ticket(user, scenario, session=None) -> tuple[ItsmTicket, bo
         if session and existing.session_id != session.id:
             existing.session = session
             existing.save(update_fields=["session", "updated_at"])
+        if session:
+            change.publish_gate(existing)
         if session and change.required_actions(scenario):
             # Under change control each run works the incident again, so it must be open again.
             if existing.is_closed:
@@ -185,7 +187,8 @@ def transition_ticket(ticket: ItsmTicket, new_state: str, *, user=None, close_co
     if new_state in (C.STATE_RESOLVED, C.STATE_CLOSED) and ticket.parent_id is None:
         # Closing the PARENT requires its sub-tickets to be done — like a real
         # change/incident you cannot close with open child requests.
-        open_children = ticket.children.filter(state__in=C.ACTIVE_STATES)
+        # A problem record outlives the incident: root-cause work does not hold the service restoration open.
+        open_children = ticket.children.filter(state__in=C.ACTIVE_STATES).exclude(ticket_type=C.TYPE_PROBLEM)
         if open_children.exists():
             raise ValueError(
                 f"Cannot resolve {ticket.number}: it has open sub-tickets "
@@ -299,6 +302,55 @@ def raise_sub_ticket(
     return sub
 
 
+PROBLEM_FIELDS = ("root_cause", "workaround", "permanent_fix")
+
+
+@transaction.atomic
+def raise_problem(parent: ItsmTicket, *, user, short_description: str = "") -> ItsmTicket:
+    """Open the problem record that investigates why the incident happened."""
+    if parent.parent_id or parent.ticket_type != C.TYPE_INCIDENT:
+        raise ValueError("A problem is raised from an incident.")
+    existing = parent.children.filter(ticket_type=C.TYPE_PROBLEM).exclude(state__in=C.TERMINAL_STATES).first()
+    if existing:
+        raise ValueError(f"{existing.number} is already investigating this incident.")
+    problem = open_ticket(
+        user=user, scenario=parent.scenario, session=parent.session, parent=parent, ticket_type=C.TYPE_PROBLEM,
+        short_description=(short_description or "").strip() or f"Root cause of {parent.number}: {parent.short_description}",
+        priority=parent.priority, assignment_group=parent.assignment_group, author_user=user,
+    )
+    add_note(parent, f"Problem {problem.number} opened to find the root cause.", kind=ItsmWorkNote.KIND_STATE,
+             author=user.get_username(), author_user=user)
+    return problem
+
+
+@transaction.atomic
+def update_problem(problem: ItsmTicket, payload: dict, *, user) -> ItsmTicket:
+    """Record root cause, workaround and permanent fix; ``resolve`` needs a root cause and a permanent fix."""
+    if problem.ticket_type != C.TYPE_PROBLEM:
+        raise ValueError("Not a problem record.")
+    if problem.is_closed or problem.state == C.STATE_RESOLVED:
+        raise ValueError(f"{problem.number} is already resolved.")
+    info = dict((problem.action_params or {}).get("problem") or {})
+    for key in PROBLEM_FIELDS:
+        if key in payload:
+            info[key] = str(payload.get(key) or "").strip()[:2000]
+    resolve = bool(payload.get("resolve"))
+    if resolve and (len(info.get("root_cause", "")) < 20 or len(info.get("permanent_fix", "")) < 20):
+        raise ValueError("Write the root cause and the permanent fix (20 characters or more each) before resolving.")
+    problem.action_params = {**(problem.action_params or {}), "problem": info}
+    problem.state = C.STATE_RESOLVED if resolve else C.STATE_IN_PROGRESS
+    if resolve:
+        problem.resolved_at = timezone.now()
+    problem.save()
+    who = user.get_username()
+    add_note(problem, "Problem resolved." if resolve else "Investigation updated.", kind=ItsmWorkNote.KIND_STATE,
+             author=who, author_user=user)
+    if resolve and problem.parent_id:
+        add_note(problem.parent, f"{problem.number} resolved. Root cause: {info['root_cause']}", kind=ItsmWorkNote.KIND_STATE,
+                 author=who, author_user=user)
+    return problem
+
+
 @transaction.atomic
 def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
     """Simulate the assigned team actioning a sub-ticket → mutate sim + resolve.
@@ -307,7 +359,7 @@ def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
     via the vmware_bridge so it becomes visible in the lab after a rescan.
     Idempotent: re-fulfilling an already-resolved sub-ticket is a no-op.
     """
-    if sub.state in C.TERMINAL_STATES or sub.state == C.STATE_RESOLVED or sub.ticket_type == C.TYPE_CHANGE:
+    if sub.state in C.TERMINAL_STATES or sub.state == C.STATE_RESOLVED or sub.ticket_type in (C.TYPE_CHANGE, C.TYPE_PROBLEM):
         return sub
 
     session_id = str(sub.session_id) if sub.session_id else ""
@@ -340,7 +392,8 @@ def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
             parent = sub.parent
             if outcome.parent_note:
                 add_note(parent, outcome.parent_note, kind=ItsmWorkNote.KIND_SYSTEM, author=team)
-            if parent.state == C.STATE_ON_HOLD and not parent.children.filter(state__in=C.ACTIVE_STATES).exists():
+            if parent.state == C.STATE_ON_HOLD and not parent.children.filter(state__in=C.ACTIVE_STATES).exclude(
+                    ticket_type=C.TYPE_PROBLEM).exists():
                 parent.state = C.STATE_IN_PROGRESS
                 parent.save(update_fields=["state", "updated_at"])
                 add_note(

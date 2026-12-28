@@ -42,6 +42,7 @@ const { api } = vi.hoisted(() => {
 vi.mock('../../api/cicd', () => ({ cicdApi: api, default: api }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }, Toaster: () => null }))
 vi.mock('../lab/LabChromeBar', () => ({ default: () => null }))
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea data-testid="code-editor" value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
 import CicdLabConsole from './CicdLabConsole'
 

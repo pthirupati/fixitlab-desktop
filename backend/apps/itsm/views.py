@@ -28,10 +28,12 @@ from .services import (
     ask_assignment_group,
     ensure_scenario_ticket,
     fulfil_sub_ticket,
+    raise_problem,
     raise_sub_ticket,
     scenario_itsm_config,
     transfer_ticket,
     transition_ticket,
+    update_problem,
 )
 
 
@@ -316,6 +318,41 @@ class ItsmChangeStepView(APIView):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
         parent = ticket.parent
+        parent.refresh_from_db()
+        return Response(serialize_ticket(parent, include_notes=True, include_children=True))
+
+
+class ItsmProblemView(APIView):
+    """POST /api/itsm/tickets/<incident_id>/problems/ — open the root-cause record of an incident."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        parent = _get_user_ticket(request.user, ticket_id)
+        if not parent:
+            return Response({"error": "Ticket not found"}, status=404)
+        try:
+            raise_problem(parent, user=request.user, short_description=str(request.data.get("short_description") or ""))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        parent.refresh_from_db()
+        return Response(serialize_ticket(parent, include_notes=True, include_children=True), status=201)
+
+
+class ItsmProblemStepView(APIView):
+    """POST /api/itsm/problems/<problem_id>/ {"root_cause", "workaround", "permanent_fix", "resolve"}"""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, ticket_id):
+        ticket = _get_user_ticket(request.user, ticket_id)
+        if not ticket:
+            return Response({"error": "Ticket not found"}, status=404)
+        try:
+            update_problem(ticket, request.data, user=request.user)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        parent = ticket.parent or ticket
         parent.refresh_from_db()
         return Response(serialize_ticket(parent, include_notes=True, include_children=True))
 

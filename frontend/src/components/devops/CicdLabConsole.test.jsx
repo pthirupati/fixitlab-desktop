@@ -31,6 +31,8 @@ const { api } = vi.hoisted(() => {
       resources: [{ kind: 'Deployment', name: 'web', namespace: 'web', key: 'web/Deployment/web', sync: 'OutOfSync', health: 'Healthy', diff: '-replicas: 2\n+replicas: 4', prune: false }] }] },
     flux: { GitRepository: [{ kind: 'GitRepository', name: 'apps', ready: false, message: 'timeout', suspended: false, depends: [], yaml: 'kind: GitRepository\n' }] },
     ui: { tabs: ['actions', 'code', 'pulls', 'settings', 'cache', 'registry', 'iam', 'cluster', 'argocd', 'flux'], default: 'actions' },
+    delivery: [{ namespace: 'production', name: 'app', source: { sha: 'abc1234', message: 'ci: tweak', author: 'alice' }, build: { run_id: 7, number: 3, workflow: 'CI', result: 'failure' },
+      artifact: { image: 'r/app:2', in_registry: false, digest: '' }, deploy: { revision: 2, ready: 0, desired: 2 }, monitor: { health: 'Degraded', reason: 'Readiness probe failed', errors: [] } }],
   }
   const state = { graded: true, goal: { title: 'Fix it' }, lab: { done: 1, total: 3, tasks: [
     { id: 'a', text: 'First', do: 'hint', done: true, detail: '' }, { id: 'b', text: 'Second', do: 'hint', done: false, detail: 'why not' },
@@ -42,6 +44,8 @@ vi.mock('../../api/cicd', () => ({ cicdApi: api, default: api }))
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }, Toaster: () => null }))
 vi.mock('../lab/LabChromeBar', () => ({ default: () => null }))
 vi.mock('./CicdPipelineSim', () => ({ default: () => <div data-testid="legacy-sim" /> }))
+// CodeMirror does not take fireEvent.change, so a textarea stands in for it.
+vi.mock('../ide/CodeEditor', () => ({ default: ({ value, onChange }) => <textarea data-testid="code-editor" value={value} onChange={(e) => onChange(e.target.value)} /> }))
 
 import CicdLabConsole from './CicdLabConsole'
 import CicdSimEntry from './CicdSimEntry'
@@ -90,6 +94,22 @@ describe('graded CI/CD console', () => {
     await waitFor(() => expect(lastAction()).toEqual(['s1', 'revert_commit', { branch: 'main', sha: 'abc1234' }]))
   })
 
+  it('saves to the working copy and runs terminal commands against the same lab', async () => {
+    await open()
+    tab('code')
+    fireEvent.click(await screen.findByTestId('file-jest.config.json'))
+    fireEvent.change(screen.getByTestId('code-editor'), { target: { value: '{"bail": 1}\n' } })
+    fireEvent.click(screen.getByTestId('save-file'))
+    await waitFor(() => expect(lastAction()).toEqual(['s1', 'write_file', { branch: 'main', path: 'jest.config.json', content: '{"bail": 1}\n' }]))
+    await waitFor(() => expect(screen.getByTestId('code-editor').value).toBe('{}\n')) // the save has settled
+    api.action.mockResolvedValueOnce({ ok: true, rc: 0, lines: ['On branch main'] })
+    const input = screen.getByTestId('cicd-shell-input')
+    fireEvent.change(input, { target: { value: 'git status' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => expect(lastAction()).toEqual(['s1', 'cli', { command: 'git status' }]))
+    await waitFor(() => expect(screen.getByTestId('cicd-shell-output').textContent).toContain('On branch main'))
+  })
+
   it('sends settings changes: secret, protection rule, permissions', async () => {
     await open()
     tab('settings')
@@ -114,6 +134,15 @@ describe('graded CI/CD console', () => {
     await waitFor(() => expect(lastAction()).toEqual(['s1', 'request_review', { number: 12, user: 'bob' }]))
     fireEvent.click(screen.getByTestId('merge-pr'))
     await waitFor(() => expect(lastAction()).toEqual(['s1', 'merge_pr', { number: 12 }]))
+  })
+
+  it('shows the delivery chain from commit to health', async () => {
+    await open()
+    tab('delivery')
+    const panel = await screen.findByTestId('delivery-panel')
+    expect(panel.textContent).toMatch(/CI #3: failure/)
+    expect(panel.textContent).toMatch(/Not in this registry/)
+    expect(screen.getByTestId('health-app').textContent).toBe('Degraded')
   })
 
   it('operates caches, tokens and trust policies', async () => {

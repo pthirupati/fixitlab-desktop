@@ -233,8 +233,12 @@ class Shell:
             return "inventory", None, ap[len(INV_ROOT) + 1:]
         return "none", None, ap
 
+    def clone(self, proj: dict) -> dict[str, str]:
+        """The synced checkout plus what was pushed since: a push never takes a change out of your own clone."""
+        return {**(proj.get("files") or {}), **pushed_files(self.s, proj["id"])}
+
     def tree(self, proj: dict) -> dict[str, str]:
-        files = dict(proj.get("files") or {})
+        files = self.clone(proj)
         for key, text in self.c["overlay"].items():
             pid, _, rel = key.partition(":")
             if str(pid) == str(proj["id"]):
@@ -268,7 +272,7 @@ class Shell:
             if not rel or rel.endswith("/"):
                 raise CliError([f"bash: {ap}: Is a directory"])
             key = f"{proj['id']}:{rel}"
-            if text is not None and (proj.get("files") or {}).get(rel) == text:
+            if text is not None and self.clone(proj).get(rel) == text:
                 self.c["overlay"].pop(key, None)
             else:
                 self.c["overlay"][key] = text
@@ -1130,3 +1134,47 @@ class Shell:
 
 def run_command(state: dict, line: str) -> dict:
     return Shell(state).run(line)
+
+
+def write_working_file(state: dict, p: dict) -> dict:
+    """The editor's Save: the same working tree the terminal reads, edits and pushes."""
+    shell = Shell(state)
+    proj = awx_ops.project_by(state, p.get("project_id"))
+    path = str(p.get("path") or "").strip().lstrip("/")
+    content = p.get("content")
+    if proj is None:
+        return {"ok": False, "error": "Project not found"}
+    if not path or ".." in path.split("/") or not isinstance(content, str):
+        return {"ok": False, "error": "path and content are required"}
+    try:
+        shell.write(f"{PROJ_ROOT}/{proj['name']}/{path}", content)
+    except CliError as exc:
+        return {"ok": False, "error": " ".join(exc.lines)}
+    return {"ok": True, "message": "Saved to the working copy (not committed yet)"}
+
+
+def working_files(state: dict, project_id: Any) -> dict[str, str | None]:
+    """Uncommitted edits of one project: path to content (None when deleted)."""
+    out = {}
+    for key, text in ((state.get("cli") or {}).get("overlay") or {}).items():
+        pid, _, rel = key.partition(":")
+        if pid == str(project_id):
+            out[rel] = text
+    return out
+
+
+def pushed_files(state: dict, project_id: Any) -> dict[str, str]:
+    """Files committed to the project's repository that its checkout does not have yet (cleared by a sync)."""
+    return dict(((state.get("cli") or {}).get("pushed") or {}).get(str(project_id)) or {})
+
+
+def deploys(line: str) -> bool:
+    """True when a terminal line would change managed hosts (a playbook run that is not a dry or listing run)."""
+    try:
+        argv = shlex.split(line)
+    except ValueError:
+        return False
+    if argv[:1] != ["ansible-playbook"]:
+        return False
+    return not any(a in ("--check", "-C", "--syntax-check", "--list-tasks", "--list-hosts", "--list-tags", "--version", "-h", "--help")
+                   for a in argv[1:])
