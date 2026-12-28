@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, RotateCw, Home, Star, MoreHorizontal } from 'lucide-react'
+import { NotSimButton } from '../ui'
 
 const DEFAULT_URL = 'https://localhost/'
 const HOME_HTML = {

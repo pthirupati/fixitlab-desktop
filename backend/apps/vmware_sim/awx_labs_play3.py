@@ -363,7 +363,7 @@ LABS.register(
     title="Bad Release Reaches Every Host at Once",
     ticket="'Roll out webapp 2.5.0' updates web01, web02 and web03 together, then fails the health gate everywhere: webapp 2.5.0 has a regression. Turn it into a rolling update that "
            "touches one host at a time and stops at the first failure, so a bad release costs one host, not the fleet. Preview with check mode before you run it for real."
-           " Change control applies to the rollout: raise a change in the Ticket tab and wait for CAB approval first.",
+           " Change control applies to the rollout, so raise a change in the Ticket tab and wait for CAB approval first.",
     setup=_r11_setup,
     tasks=[
         ("serial", "Roll out in small batches (serial) so the first failure can stop the play",

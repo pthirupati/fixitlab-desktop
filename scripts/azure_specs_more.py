@@ -256,7 +256,7 @@ SPECS_MORE = {
         "title": "Orphaned Disks: Clean Up the Bill Without Losing Data You Cannot Recreate",
         "difficulty": "medium", "minutes": 18, "xp": 150, "priority": "Medium",
         "summary": "Delete disposable orphan disks, snapshot an unknown one before deleting it, and respect a legal-hold lock.",
-        "symptom": "Four unattached disks cost about $253 a month: old-build-cache (CI), vm-web03_OsDisk (retired VM), report-export-disk (untagged, contents unknown) and db-restore-2025 (legal hold, delete lock). app01-data is attached and in use." ' Change control applies to deleting a disk: raise a change in the Ticket tab and wait for CAB approval first.',
+        "symptom": "Four unattached disks cost about $253 a month: old-build-cache (CI), vm-web03_OsDisk (retired VM), report-export-disk (untagged, contents unknown) and db-restore-2025 (legal hold, delete lock). app01-data is attached and in use." ' Change control applies to deleting a disk, so raise a change in the Ticket tab and wait for CAB approval first.',
         "objectives": ["Delete old-build-cache and vm-web03_OsDisk",
                        "Snapshot report-export-disk",
                        "Delete report-export-disk after the snapshot exists",

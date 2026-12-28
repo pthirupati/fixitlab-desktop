@@ -340,7 +340,7 @@ SPECS = {
         "title": "Helm Upgrade Failed in CI and Left the Release in 'failed' State",
         "difficulty": "hard", "minutes": 25, "xp": 170, "priority": "High",
         "summary": "Get Helm release app deployed again, fix the readiness probe path in values-prod.yaml, and make the pipeline roll back failed upgrades by itself with --atomic.",
-        "symptom": "The last deploy ran `helm upgrade --wait`, timed out, and release app is stuck in 'failed'. The previous version still answers, but nothing new can ship." ' Change control applies to a rollback or deployment: raise a change in the Ticket tab and wait for CAB approval first.',
+        "symptom": "The last deploy ran `helm upgrade --wait`, timed out, and release app is stuck in 'failed'. The previous version still answers, but nothing new can ship." ' Change control applies to a rollback or deployment, so raise a change in the Ticket tab and wait for CAB approval first.',
         "objectives": ["Read the release history and find why revision 3 failed", "Restore a deployed release and correct the probe path in chart/values-prod.yaml", "Add --atomic to the pipeline's helm upgrade and confirm a green run"],
         "hints": [
             (0, "Open the Helm tab: each revision has a status. Revision 3 is failed; its description and the run log give the reason."),
