@@ -380,11 +380,13 @@ export default function AzureConsole({
 
   const openDetail = (collection, name) => setDetail({ collection, name })
   const goNav = (key) => { setDetail(null); setNav(key) }
-  const nameLink = (collection) => (r) => (
+  const nameLink = (collection) => function NameCell(r) {
+    return (
     <button type="button" className="text-sky-700 hover:underline font-semibold" onClick={(e) => { e.stopPropagation(); openDetail(collection, r.name) }}>
       {r.name}
     </button>
-  )
+    )
+  }
   const inGroup = (group) => Object.entries(st)
     .reduce((n, [key, rows]) => n + (key !== 'resource_groups' && Array.isArray(rows) ? rows.filter((r) => r?.resource_group === group).length : 0), 0)
   const attachVmName = attachVm || vms[0]?.name || ''

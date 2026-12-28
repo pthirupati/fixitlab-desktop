@@ -366,11 +366,13 @@ export default function GcpConsole({
 
   const openDetail = (collection, name) => setDetail({ collection, name })
   const goNav = (key) => { setDetail(null); setNav(key) }
-  const nameLink = (collection) => (r) => (
+  const nameLink = (collection) => function NameCell(r) {
+    return (
     <button type="button" className="text-sky-700 hover:underline font-semibold" onClick={(e) => { e.stopPropagation(); openDetail(collection, rowName(r)) }}>
       {rowName(r)}
     </button>
-  )
+    )
+  }
 
   const renderOverview = () => (
     <div className="space-y-4">

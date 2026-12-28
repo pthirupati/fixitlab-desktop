@@ -751,7 +751,9 @@ def k_gpu_pod(ns: str, app: str, vendor: str) -> Block:
     other = "amd" if vendor == "nvidia" else "nvidia"
 
     def setup(state):
-        _gpu_node(state, vendor)
+        from apps.vmware_sim import k8s_model as M
+        status = M.get(state, "Node", "", _gpu_node(state, vendor))["status"]
+        status["capacity"][res] = status["allocatable"][res] = "8"  # the scheduler only places what a node advertises
         _app(state, ns, app, _image(state, f"{ns}/{app}:1.0"), replicas=1, podspec=f"      nodeSelector: {{accelerator: {other}}}\n")
     extra = {"nodeSelector": {"accelerator": label}, "tolerations": [{"key": res, "operator": "Exists", "effect": "NoSchedule"}]}
     cmd = _strategic(ns, app, {"resources": {"limits": {res: "1"}}}, extra)
