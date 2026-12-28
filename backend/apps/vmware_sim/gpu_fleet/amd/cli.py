@@ -53,8 +53,8 @@ def _list(node, g, p):
 
 
 def _asic(node, g, p):
-    return ["ASIC:", f"    MARKET_NAME: {N.SKU['name']}", "    VENDOR_NAME: Advanced Micro Devices Inc. [AMD/ATI]",
-            f"    TARGET_GRAPHICS_VERSION: {N.SKU['isa']}"]
+    return ["ASIC:", f"    MARKET_NAME: {N.sku(node)['name']}", "    VENDOR_NAME: Advanced Micro Devices Inc. [AMD/ATI]",
+            f"    TARGET_GRAPHICS_VERSION: {N.sku(node)['isa']}"]
 
 
 def _driver(node, g, p):
@@ -62,11 +62,11 @@ def _driver(node, g, p):
 
 
 def _limits(node, g, p):
-    return ["LIMIT:", f"    MAX_POWER: {N.SKU['tbp_w']} W", f"    SOCKET_POWER_LIMIT: {g['power_cap']} W"]
+    return ["LIMIT:", f"    MAX_POWER: {N.sku(node)['tbp_w']} W", f"    SOCKET_POWER_LIMIT: {g['power_cap']} W"]
 
 
 def _vram(node, g, p):
-    return ["VRAM:", f"    TYPE: {N.SKU['hbm']}", f"    SIZE: {N.SKU['mem_gb']} GB per card (all partitions)"]
+    return ["VRAM:", f"    TYPE: {N.sku(node)['hbm']}", f"    SIZE: {N.sku(node)['mem_gb']} GB per card (all partitions)"]
 
 
 def _partition(node, g, p):
@@ -88,7 +88,7 @@ def c_amd_smi(S, args, stdin, env):
     text = None
     if sub == "" or (sub == "monitor" and not rest):
         text = "GPU  BDF           NAME                     PARTITION  POWER_CAP\n" + "\n".join(
-            f"{n:<5}{g['bdf']:<14}{N.SKU['name']:<25}{g['partition']:<11}{g['power_cap']} W" for n, (g, _) in enumerate(N.logical(node)))
+            f"{n:<5}{g['bdf']:<14}{N.sku(node)['name']:<25}{g['partition']:<11}{g['power_cap']} W" for n, (g, _) in enumerate(N.logical(node)))
     elif sub == "list" and not rest:
         text = _blocks(node, lambda g, p: _list(node, g, p))
     elif sub == "static":
@@ -135,7 +135,7 @@ def c_rocm_smi(S, args, stdin, env):
     one = args[0] if len(args) == 1 else ""
     if not args:
         text = "GPU  Name    Perf    PwrCap  Partition\n" + "\n".join(
-            f"{n:<5}MI300X  {g['perf']:<8}{str(g['power_cap']) + 'W':<8}{g['partition']}" for n, g in cards)
+            f"{n:<5}{N.sku(node)['name'].split()[-1]:<8}{g['perf']:<8}{str(g['power_cap']) + 'W':<8}{g['partition']}" for n, g in cards)
     elif one == "--showperflevel":
         text = per_card(lambda g: f"Performance Level: {g['perf']}")
     elif one == "--showmaxpower":
@@ -145,7 +145,7 @@ def c_rocm_smi(S, args, stdin, env):
     elif one == "--showmemorypartition":
         text = per_card(lambda g: f"Memory Partition: {g['mem_partition']}")
     elif one == "--showproductname":
-        text = per_card(lambda g: f"Card series: {N.SKU['name']}")
+        text = per_card(lambda g: f"Card series: {N.sku(node)['name']}")
     elif one == "--showdriverversion":
         text = f"Driver version: amdgpu from the ROCm {node['driver_release']} release"
     elif one == "--showtopo":
@@ -167,10 +167,10 @@ def c_rocminfo(S, args, stdin, env):
         return sh.fail("Unable to open /dev/kfd read-write: Permission denied\n(run as service user vllm)", 1)
     out = ["ROCk module is loaded", "HSA Agents (GPU agents shown; CPU agents not modelled)"]
     for n, (g, _) in enumerate(N.logical(node)):
-        out += [f"Agent {n + 1}", f"  Name:                    {N.SKU['isa']}", f"  Marketing Name:          {N.SKU['name']}",
+        out += [f"Agent {n + 1}", f"  Name:                    {N.sku(node)['isa']}", f"  Marketing Name:          {N.sku(node)['name']}",
                 "  Device Type:             GPU"]
     if node["hsa_override"]:
         out.append(f"(lab note) HSA_OVERRIDE_GFX_VERSION={node['hsa_override']} is set: kernels are loaded for that ISA instead of "
-                   f"{N.SKU['isa']} and abort with 'invalid code object'. A supported GPU needs no override.")
+                   f"{N.sku(node)['isa']} and abort with 'invalid code object'. A supported GPU needs no override.")
     M.note(S, "rocminfo")
     return sh.ok("\n".join(out))
