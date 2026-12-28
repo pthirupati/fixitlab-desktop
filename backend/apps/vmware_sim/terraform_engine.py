@@ -4,11 +4,10 @@ from __future__ import annotations
 
 import copy
 import shlex
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from .terraform_v2_facades import apply_v2_action, ensure_v2
 
@@ -171,21 +170,18 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "terraform")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "terraform", entry)
 
 
 def clear_session(session_id: str) -> None:
     """Remove Terraform/AWS CLI lab state when the parent lab session terminates."""
     from . import terraform_mirror
     terraform_mirror.clear(str(session_id))
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "terraform")
 
 
 def _sync_files_to_sim_shell(session_id: str, files: dict) -> None:
@@ -525,6 +521,7 @@ resource "vsphere_virtual_machine" "clone" {
 """
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -543,6 +540,7 @@ def _ensure(session_id: str, slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -564,8 +562,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "terraform")
 
 
 # ── Real HCL parsing ─────────────────────────────────────────────────────────
@@ -1764,6 +1763,7 @@ def _mirror_destroy_to_clouds(session_id: str, resources: list[dict]) -> dict[st
     return {k: v for k, v in links.items() if v}
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -2119,6 +2119,7 @@ def validate_terraform_task(session_id: str, scenario_slug: str, task_id: str) -
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
 
 
+@sim_store.locked
 def validate_terraform_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load(session_id)
     if not entry:
@@ -2165,3 +2166,6 @@ def validate_terraform_lab(session_id: str, scenario_slug: str = "") -> tuple[bo
     if "lock" in slug and "resource" not in main_tf and "aws_instance" not in main_tf:
         pass  # lock scenario may not require file edits
     return True, "Terraform lab objectives met"
+
+
+sim_store.register("terraform", prefix="terraform_session", ttl=SESSION_TTL, drop=drop_session)

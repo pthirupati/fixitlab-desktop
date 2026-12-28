@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import monitoring_graded
 from .monitoring_labs import LABS
@@ -48,14 +48,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "monitoring")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "monitoring", entry)
 
 
 def _now() -> float:
@@ -964,6 +961,7 @@ def _apply_preset(state: dict, slug: str) -> None:
         broken["summary"] = "Investigate the monitoring stack: inspect datasources, targets, panels, and alert rules to find the misconfiguration."
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -1087,6 +1085,7 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
         pass
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     if entry["state"].get("graded"):
@@ -1157,10 +1156,12 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "monitoring")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Interactive UI actions. The headline action is `query` (PromQL). Other
     actions let the learner toggle inspection state. None of these grade the
@@ -1636,3 +1637,7 @@ def validate_monitoring_lab(session_id: str, scenario_slug: str = "") -> tuple[b
             return False, "Apply your fix in the console before checking"
 
     return True, "Monitoring stack healthy — validation passed"
+
+
+sim_store.register("monitoring", prefix="monitoring_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.monitoring)

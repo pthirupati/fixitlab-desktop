@@ -22,7 +22,7 @@ import re
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -930,6 +930,7 @@ def _advance_lifecycle(state: dict) -> bool:
     return changed
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -949,6 +950,7 @@ def _ensure(session_id: str, slug: str = "") -> dict:
 _ensure_session = _ensure
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -987,6 +989,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
     sim_store.delete(session_id, "aws")
 
@@ -1003,6 +1006,7 @@ def _event(state: dict, message: str, severity: str = "info") -> None:
     state.setdefault("events", []).insert(0, {"time": _now_iso(), "message": message, "severity": severity})
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -3633,6 +3637,7 @@ def _v2_row(state: dict, service: str, resource: str, ident: str) -> dict | None
     return next((r for r in rows if r.get("name") == ident or r.get("id") == ident), None)
 
 
+@sim_store.locked
 def validate_aws_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     """Grade per-scenario objectives from the broken-marker seeded at ensure time.
 
@@ -3936,4 +3941,5 @@ def validate_aws_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
 
 
-sim_store.register("aws", prefix="aws_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("aws", prefix="aws_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.aws)

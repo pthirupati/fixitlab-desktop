@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import copy
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import awx_ops
 from .awx_labs import LABS
@@ -21,14 +20,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "awx")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "awx", entry)
 
 
 def _now_iso() -> str:
@@ -1413,6 +1409,7 @@ def _apply_preset(state: dict, slug: str) -> None:
         state["broken"] = {"project_sync_failed": True}
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -1530,6 +1527,7 @@ def _merge_maas_identity_hosts(state: dict, session_id: str) -> None:
         inv["sources"] = max(int(inv.get("sources") or 0), 1)
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     ensure_v2(entry["state"])
@@ -1571,8 +1569,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "awx")
 
 
 _LAUNCHES = {"launch_template", "launch_workflow", "workflow_launch", "launch_as", "relaunch_job"}
@@ -1590,6 +1589,7 @@ def _change_refusal(session_id: str, action: str, payload: dict) -> str | None:
     return blocked(session_id, "deploy")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -2030,6 +2030,7 @@ def _describe_broken(broken: dict) -> str:
     return "; ".join(parts)
 
 
+@sim_store.locked
 def validate_awx_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load(session_id)
     if not entry:
@@ -2046,6 +2047,7 @@ def validate_awx_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, st
     return True, "AWX lab objectives met"
 
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     """Per-task results for the objective checklist (None when the lab has no task list)."""
     entry = _load(session_id)
@@ -2065,3 +2067,6 @@ def validate_awx_task(session_id: str, scenario_slug: str, task_id: str) -> tupl
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("awx", prefix="awx_session", ttl=SESSION_TTL, drop=drop_session)

@@ -17,7 +17,7 @@ import random
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -224,6 +224,7 @@ def network_or(state: dict) -> str:
     return state["networks"][0]["name"] if state.get("networks") else "vpc-prod"
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -253,6 +254,7 @@ def _advance_lifecycle(state: dict) -> bool:
     return changed
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -299,6 +301,7 @@ def _decorate_state(state: dict, slug: str) -> None:
         state["lab"] = LABS.lab_block(state, state.get("lab_slug") or slug)
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
     sim_store.delete(session_id, "gcp")
 
@@ -398,6 +401,7 @@ def _import_gcp_manifest_error(manifest: object) -> str | None:
     return None
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     if action == "gcloud_cli":
@@ -1012,6 +1016,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 # Grader — fail-CLOSED, matching every sibling engine's contract.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_gcp_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load(session_id)
     if not entry:
@@ -1040,6 +1045,7 @@ def validate_gcp_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, st
     return True, "GCP validation passed"
 
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     """Per-task results for a graded lab, or None for a legacy session."""
     entry = _load(session_id)
@@ -1393,6 +1399,7 @@ def _gsutil(state: dict, session_id: str, tokens: list[str]) -> dict:
     return _gc_error(f"CommandException: Invalid command '{verb}'.")
 
 
+@sim_store.locked
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `gcloud ...` or `gsutil ...` line against the session state.
 
@@ -1486,4 +1493,5 @@ def run_command(session_id: str, command: str) -> dict:
     return _gc_error(f"Invalid choice: '{group}'. {_GCLOUD_HINT}")
 
 
-sim_store.register("gcp", prefix="gcp_session", ttl=SESSION_TTL, drop=drop_session)
+sim_store.register("gcp", prefix="gcp_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.gcp)

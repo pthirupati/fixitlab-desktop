@@ -21,13 +21,12 @@ production) for multi-worker safety (SESSION_TTL=7200).
 from __future__ import annotations
 
 import copy
-import json
 import re
 import shlex
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import nmap_ext
 from . import nmap_model as nm
@@ -53,14 +52,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "nmap")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "nmap", entry)
 
 
 def _now_iso() -> str:
@@ -159,6 +155,7 @@ def _free_play_goal(state: dict) -> None:
                      "objective": "No graded lab is attached to this session. Scan 10.10.10.0/24 to explore; Check passes once 10.10.10.10 has answered a scan."}
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -183,6 +180,7 @@ def _port_key(p: dict) -> str:
     return f"{p['port']}" if p.get("proto", "tcp") == "tcp" else f"{p['port']}/udp"
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     if _advance_ports(entry["state"]["inventory"]):
@@ -239,8 +237,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     return out
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "nmap")
 
 
 # ---------------------------------------------------------------------------
@@ -369,6 +368,7 @@ def _record_finding(state: dict, p: dict) -> dict:
     return {"ok": True, "message": f"Finding #{fid} recorded: {ip}{':' + str(port) + '/' + proto if has_port else ''} {service} ({risk})"}
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """Interactive actions. The headline action is `scan` (an nmap run): {command} or {targets, flags, ports, sudo}.
 
@@ -469,6 +469,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 # Grading
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -485,6 +486,7 @@ def validate_nmap_task(session_id: str, scenario_slug: str, task_id: str) -> tup
     return False, f"Unknown task '{task_id}'"
 
 
+@sim_store.locked
 def validate_nmap_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -501,3 +503,6 @@ def validate_nmap_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, s
             return False, "Free-play check: scan the network until " + ", ".join(missing) + " answers"
         return True, "Free-play check passed: 10.10.10.10 answered a scan"
     return False, "No validation goal configured for this scenario"
+
+
+sim_store.register("nmap", prefix="nmap_session", ttl=SESSION_TTL, drop=drop_session)

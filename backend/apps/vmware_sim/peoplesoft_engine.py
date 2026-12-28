@@ -42,11 +42,10 @@ engines (SESSION_TTL=7200). Pure stdlib — no external/paid dependencies.
 from __future__ import annotations
 
 import copy
-import json
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import peoplesoft_labs, peoplesoft_ops
 from .peoplesoft_v2_facades import apply_v2_action, ensure_v2
@@ -59,14 +58,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "peoplesoft")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "peoplesoft", entry)
 
 
 def _now_iso() -> str:
@@ -975,6 +971,7 @@ def _apply_preset(state: dict, slug: str) -> None:
 # Session lifecycle (mirrors the other engines)
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load_session(key)
@@ -990,6 +987,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     ensure_v2(entry["state"]["world"])
@@ -1071,8 +1069,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "peoplesoft")
 
 
 # ---------------------------------------------------------------------------
@@ -1080,6 +1079,7 @@ def drop_session(session_id: str) -> None:
 # Every handler returns {"ok": bool, ...}. Unknown actions never raise.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -1652,6 +1652,7 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
 # Validation — grade on whether the broken state was fixed via the intended fix.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def validate_peoplesoft_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -1813,3 +1814,6 @@ def validate_peoplesoft_task(session_id: str, scenario_slug: str, task_id: str) 
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("peoplesoft", prefix="peoplesoft_session", ttl=SESSION_TTL, drop=drop_session)

@@ -13,11 +13,10 @@ Sessions live in the Django cache (SESSION_TTL=7200), like the other simulator e
 
 from __future__ import annotations
 
-import json
 import shlex
 import time
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import graded_labs
 from .secops_labs import LABS, META
@@ -37,14 +36,11 @@ def _key(session_id: str) -> str:
 
 
 def _load_session(session_id: str) -> dict | None:
-    data = cache.get(_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "secops")
 
 
 def _save_session(session_id: str, entry: dict) -> None:
-    cache.set(_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "secops", entry)
 
 
 def _blank_state() -> dict:
@@ -52,6 +48,7 @@ def _blank_state() -> dict:
             "events": [], "world": {}, "goal": {}}
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     entry = _load_session(str(session_id))
     if entry is not None:
@@ -71,8 +68,9 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
 _ensure = _ensure_session
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_key(str(session_id)))
+    sim_store.delete(session_id, "secops")
 
 
 def _meta(state: dict) -> dict:
@@ -148,6 +146,7 @@ def _lab_view(state: dict) -> dict | None:
             "grading": meta.get("grading", "")}
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -159,6 +158,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load_session(str(session_id))
@@ -218,6 +218,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
 # ── grading ──────────────────────────────────────────────────────────────────
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -234,6 +235,7 @@ def validate_secops_task(session_id: str, scenario_slug: str, task_id: str) -> t
     return False, f"Unknown task '{task_id}'"
 
 
+@sim_store.locked
 def validate_secops_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load_session(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -246,3 +248,6 @@ def validate_secops_lab(session_id: str, scenario_slug: str = "") -> tuple[bool,
 
 __all__ = ["get_state", "apply_action", "drop_session", "lab_task_results", "validate_secops_lab", "validate_secops_task",
            "run_command", "event", "graded_labs"]
+
+
+sim_store.register("secops", prefix="secops_session", ttl=SESSION_TTL, drop=drop_session)

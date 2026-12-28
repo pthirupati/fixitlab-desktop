@@ -7,12 +7,11 @@ Neutron networks, Cinder volumes, Glance images. Zero real OpenStack APIs.
 from __future__ import annotations
 
 import copy
-import json
 import random
 import time
 from typing import Any
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import openstack_labs, openstack_world
 from .openstack_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -44,14 +43,11 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "openstack")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "openstack", entry)
 
 
 def _now_iso() -> str:
@@ -184,6 +180,7 @@ def _scenario_overlay(state: dict, scenario_slug: str) -> None:
         state["_preset_applied"] = False
 
 
+@sim_store.locked
 def _ensure(session_id: str, scenario_slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -216,6 +213,7 @@ def _advance_lifecycle(state: dict) -> bool:
     return changed
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
@@ -245,10 +243,12 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "openstack")
 
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(session_id)
@@ -752,6 +752,7 @@ def _cli_floating_ip(state: dict, session_id: str, args: list[str], opts: dict) 
     return _cli_error(f"openstack floating ip: '{verb}' is not recognized. {_CLI_PROMPT_HINT}")
 
 
+@sim_store.locked
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `openstack ...` CLI line against the session state.
 
@@ -840,6 +841,7 @@ def run_command(session_id: str, command: str) -> dict:
 # Grader — fail-CLOSED, matching azure/gcp/aws.
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def _settled(session_id: str) -> dict | None:
     entry = _load(session_id)
     if entry and entry["state"].get("graded") and openstack_world.settle(entry["state"]):
@@ -893,3 +895,7 @@ def validate_openstack_lab(session_id: str, scenario_slug: str = "") -> tuple[bo
     if not state.get("_preset_applied"):
         return False, "NO_VALIDATION_SCRIPT"
     return True, "OpenStack validation passed"
+
+
+sim_store.register("openstack", prefix="openstack_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.openstack)

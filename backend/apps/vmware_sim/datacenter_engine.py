@@ -22,7 +22,7 @@ import threading
 import time
 from collections import defaultdict
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 SESSION_TTL = 7200
 
@@ -146,15 +146,15 @@ def _session_key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_session_key(str(session_id)))
+    data = sim_store.load(session_id, "datacenter")
     if data is not None:
-        return json.loads(data) if isinstance(data, str) else data
+        return data
     # Cache-cold fallback: recover from LabSession.simulation_snapshot["datacenter"]
     return _load_from_snapshot(session_id)
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_session_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "datacenter", entry)
     _mirror_to_snapshot(session_id, entry)
 
 
@@ -835,6 +835,7 @@ def _apply_preset(state: dict, slug: str) -> None:
         state["broken"] = {"server": None, "component": "pdu", "target": pdu["id"]}
 
 
+@sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
     entry = _load(session_id)
     if entry is None:
@@ -964,6 +965,7 @@ def _sync_plant_to_floor(state: dict, unit: str, on: bool) -> None:
     state["plant_sync"] = _floor_plant(state)
 
 
+@sim_store.locked
 @_one_at_a_time
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     from apps.vmware_sim.datacenter_digital_twin import enrich_server, campus_rooms, campus_assets
@@ -1128,8 +1130,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     }
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_session_key(str(session_id)))
+    sim_store.delete(session_id, "datacenter")
     try:
         from apps.labs.provisioner.simulation.chaos_engine import drop_session as chaos_drop
         chaos_drop(session_id)
@@ -1157,6 +1160,7 @@ _REPLACE_ACTIONS = {
 }
 
 
+@sim_store.locked
 @_one_at_a_time
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
@@ -3973,3 +3977,7 @@ def validate_datacenter_task(session_id: str, scenario_slug: str, task_id: str) 
     if not task:
         return False, f"Unknown task {task_id}"
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
+
+
+sim_store.register("datacenter", prefix="datacenter_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.datacenter)

@@ -14,10 +14,9 @@ cache (Redis in production) for multi-worker safety (SESSION_TTL=7200).
 from __future__ import annotations
 
 import copy
-import json
 import time
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import netlab_boot as boot
 from . import netlab_cisco as cisco
@@ -35,14 +34,11 @@ def _key(session_id: str) -> str:
 
 
 def _load(session_id: str) -> dict | None:
-    data = cache.get(_key(str(session_id)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(session_id, "netlab")
 
 
 def _save(session_id: str, entry: dict) -> None:
-    cache.set(_key(str(session_id)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(session_id, "netlab", entry)
 
 
 def _now_iso() -> str:
@@ -72,6 +68,7 @@ def _free_play(s: dict) -> None:
                  "objective": "No graded lab is attached. Explore with ping/traceroute/ip/show commands; Check passes when PC1 can reach SRV1 (10.0.0.10)."}
 
 
+@sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
     entry = _load(key)
@@ -127,6 +124,7 @@ def _link_view(net: Net, state: dict) -> list[dict]:
     return out
 
 
+@sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -150,14 +148,16 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     return out
 
 
+@sim_store.locked
 def drop_session(session_id: str) -> None:
-    cache.delete(_key(str(session_id)))
+    sim_store.delete(session_id, "netlab")
 
 
 # ---------------------------------------------------------------------------
 # actions
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """`cli` {device, line}: run one console line on one device. `reset` is refused in graded labs."""
     payload = payload or {}
@@ -218,6 +218,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 # grading
 # ---------------------------------------------------------------------------
 
+@sim_store.locked
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
     entry = _load(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -234,6 +235,7 @@ def validate_netlab_task(session_id: str, scenario_slug: str, task_id: str) -> t
     return False, f"Unknown task '{task_id}'"
 
 
+@sim_store.locked
 def validate_netlab_lab(session_id: str, scenario_slug: str = "") -> tuple[bool, str]:
     entry = _load(str(session_id)) or _ensure_session(session_id, scenario_slug)
     state = entry["state"]
@@ -247,3 +249,7 @@ def validate_netlab_lab(session_id: str, scenario_slug: str = "") -> tuple[bool,
     if r["ok"]:
         return True, "Free-play check passed: PC1 reaches SRV1"
     return False, f"Free-play check: PC1 cannot reach SRV1 yet ({r['reason'] or r['kind']})"
+
+
+sim_store.register("netlab", prefix="netlab_session", ttl=SESSION_TTL, drop=drop_session,
+                   resources=sim_adapters.netlab)
