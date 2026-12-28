@@ -758,7 +758,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         new_type = payload.get("machine_type") or ""
         if new_type not in MACHINE_TYPES:
             return {"ok": False, "error": f"The machine type '{new_type}' is not available"}
-        if inst.get("status") == "RUNNING":
+        # Terraform with allow_stopping_for_update stops and starts the instance itself.
+        if inst.get("status") == "RUNNING" and not payload.get("allow_stopping_for_update"):
             return {"ok": False, "error": "Stop the instance before changing its machine type"}
         old_type = inst["machine_type"]
         inst["machine_type"] = new_type

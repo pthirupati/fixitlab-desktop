@@ -1038,6 +1038,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             _save(session_id, entry)
         return lab_res
 
+    if action == "modify_instance_type":
+        inst = _find_instance(state, payload.get("instance_id") or "")
+        new_type = payload.get("type") or ""
+        if not inst or inst.get("state") == "terminated":
+            return {"ok": False, "error": "InvalidInstanceID.NotFound: The instance does not exist"}
+        if new_type not in INSTANCE_TYPES:
+            return {"ok": False, "error": f"InvalidParameterValue: '{new_type}' is not a valid instance type"}
+        if inst.get("type") != new_type:
+            _event(state, f"Instance {inst.get('name')} type changed from {inst.get('type')} to {new_type}", "success")
+            inst["type"] = new_type
+            _save(session_id, entry)
+        return {"ok": True, "message": "Instance type changed"}
+
     # ── EC2 launch ────────────────────────────────────────────────────────────
     if action == "launch_instance":
         name = (payload.get("name") or "").strip()
