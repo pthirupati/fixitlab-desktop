@@ -39,3 +39,10 @@ class CombinedLabsNameRealFiles(SimpleTestCase):
             if re.search(r"(?<![\w./])schema\.sql(?!\w)", text):
                 wrong.append(path.parent.name)
         self.assertEqual(wrong, [])
+
+
+class PeopleSoftHintsNameScreens(SimpleTestCase):
+    def test_hints_name_console_screens_not_internal_actions(self):
+        root = Path(settings.BASE_DIR).parent / "scenarios" / "peoplesoft"
+        internal = re.compile(r"`(view_servers|view_repo|view_distribution|run_nvision|wf_view|ldap_test)`|the run control of")
+        self.assertEqual([p.parent.name for p in root.glob("*/scenario.yaml") if internal.search(p.read_text(encoding="utf-8"))], [])
