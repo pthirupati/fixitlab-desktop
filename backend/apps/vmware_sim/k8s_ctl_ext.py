@@ -21,6 +21,7 @@ import shlex
 from typing import Any
 
 from . import k8s_api as A
+from . import k8s_admission
 from . import k8s_ctl as C
 from . import k8s_model as M
 from . import k8s_net as N
@@ -147,7 +148,10 @@ def _quota_missing(state: dict, ns: str, pod: dict) -> str | None:
 
 
 def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
-    """LimitRange defaulting and validation, then ResourceQuota. Returns the API error text or None."""
+    """Pod Security, LimitRange defaulting and validation, then ResourceQuota. Returns the API error text or None."""
+    refused = k8s_admission.admit(state, ns, pod)
+    if refused:
+        return refused
     apply_limitrange_defaults(state, ns, pod["spec"])
     errs = limitrange_violations(state, ns, pod["spec"])
     if errs:

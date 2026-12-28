@@ -1,0 +1,123 @@
+title: The Rollout That Pod Security Refuses
+slug: k8s-psa-restricted-rollout
+technology: kubernetes
+category: Secure
+scenario_type: troubleshoot
+difficulty: medium
+lab_mode: simulation
+simulation_type: kubernetes
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: The platform team has raised a ticket: The Rollout That Pod Security Refuses.
+
+
+  ENVIRONMENT: FixitLab''s simulated kubeadm cluster. The terminal runs kubectl, helm and ssh <node>; the Code editor holds the files under /home/lab.
+
+
+  TICKET: The security team now enforces the restricted Pod Security Standard on the payments namespace. The last change to the ledger deployment never rolled out, and any lost pod cannot be replaced. Make ledger compliant and get all 3 replicas updated and ready. The namespace must keep enforcing restricted. The manifest is payments/ledger.yaml.
+
+
+  HOW IT IS GRADED: every task in the lab''s checklist must be true on the live cluster state and every constraint must hold.
+
+
+  LIMITATIONS: A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. Pod Security Admission models enforce mode only; whether the image can run as the chosen user is not simulated.'
+initial_state: The security team now enforces the restricted Pod Security Standard on the payments namespace. The last change to the ledger deployment never rolled out, and any lost pod cannot be replaced. Make ledger compliant and get all 3 replicas updated and ready. The namespace must keep enforcing restricted. The manifest is payments/ledger.yaml.
+objectives:
+- Find the refusal
+- ledger meets restricted and is fully rolled out
+hints:
+- order: 1
+  cost: 0
+  content: kubectl get deployment,replicaset -n payments shows the new ReplicaSet with no pods.
+- order: 2
+  cost: 10
+  content: kubectl get events -n payments prints the exact refusal.
+- order: 3
+  cost: 25
+  content: The message lists every field the restricted standard requires.
+- order: 4
+  cost: 40
+  content: Set them in payments/ledger.yaml under the pod and container securityContext.
+- order: 5
+  cost: 60
+  content: 'runAsNonRoot: true, runAsUser: 101, seccompProfile type RuntimeDefault, allowPrivilegeEscalation: false, capabilities drop [ALL].'
+summary: Make a workload pass the restricted Pod Security Standard.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic kubernetes literacy
+tags:
+- troubleshoot
+- hands-on
+- kubernetes
+- pod-security
+linked_tutorial: kubernetes-platform-zero-hero
+what_you_will_learn:
+- Find the refusal
+- ledger meets restricted and is fully rolled out
+environment:
+  nodes:
+  - role: control-plane
+    os: Ubuntu 22.04 (modelled)
+    hostname: cp-1
+    ip: 10.0.1.10
+    specs: 4 vCPU / 8 GiB, tainted NoSchedule
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-1
+    ip: 10.0.1.11
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-2
+    ip: 10.0.1.12
+    specs: 4 vCPU / 8 GiB
+  - role: worker
+    os: Ubuntu 22.04 (modelled)
+    hostname: worker-3
+    ip: 10.0.1.13
+    specs: 4 vCPU / 8 GiB
+  pre_installed:
+  - kubectl
+  - ssh
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The Rollout That Pod Security Refuses
+  description: Make a workload pass the restricted Pod Security Standard.
+  background: The security team now enforces the restricted Pod Security Standard on the payments namespace. The last change to the ledger deployment never rolled out, and any lost pod cannot be replaced. Make ledger compliant and get all 3 replicas updated and ready. The namespace must keep enforcing restricted. The manifest is payments/ledger.yaml.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task in the checklist is complete.
+solution:
+  summary: "kubectl get events -n payments; kubectl apply -f - <<EOF\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: ledger, namespace: payments, labels: {app: ledger}}\nspec:\n  replicas: 3\n  selector: {matchLabels: {app: ledger}}\n  template:\n    metadata: {labels: {app: ledger}}\n    spec:\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n        seccompProfile: {type: RuntimeDefault}\n      containers:\n      - name: ledger\n        image: docker.io/library/nginx:1.25\n        securityContext:\n          allowPrivilegeEscalation: false\n          capabilities: {drop: [ALL]}\nEOF"
+  files_changed: []
+  commands_run:
+  - kubectl get events -n payments
+  - "kubectl apply -f - <<EOF\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: ledger, namespace: payments, labels: {app: ledger}}\nspec:\n  replicas: 3\n  selector: {matchLabels: {app: ledger}}\n  template:\n    metadata: {labels: {app: ledger}}\n    spec:\n      securityContext:\n        runAsNonRoot: true\n        runAsUser: 101\n        seccompProfile: {type: RuntimeDefault}\n      containers:\n      - name: ledger\n        image: docker.io/library/nginx:1.25\n        securityContext:\n          allowPrivilegeEscalation: false\n          capabilities: {drop: [ALL]}\nEOF"
+  reference_docs: kubernetes-fundamentals
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: diagnose
+    command: '# task:diagnose'
+    next_on: task_check
+    title: Find the refusal
+    instruction: Read the events or describe the new ReplicaSet. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: Find the refusal
+  - step: 2
+    task: fix
+    command: '# task:fix'
+    next_on: task_check
+    title: ledger meets restricted and is fully rolled out
+    instruction: Harden the pod template and apply it. Press Check this task when you are done; the check reads the live cluster state.
+    expected_output: ledger meets restricted and is fully rolled out
+limitations:
+- 'A training model of Kubernetes, not a real cluster: there is no container runtime. Timings are instant. Pod Security Admission models enforce mode only; whether the image can run as the chosen user is not simulated.'

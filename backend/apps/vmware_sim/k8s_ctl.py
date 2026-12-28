@@ -13,6 +13,7 @@ import math
 from typing import Any
 
 from . import k8s_api as A
+from . import k8s_admission
 from . import k8s_model as M
 from . import k8s_net as N
 
@@ -432,6 +433,10 @@ def _daemonsets(state: dict) -> None:
             A.pod_spec_defaults(pod["spec"])
             pod["spec"]["nodeName"] = nname
             A._new_meta(state, pod)
+            refused = k8s_admission.admit(state, ns, pod)
+            if refused:
+                A.record_event(state, ds, "Warning", "FailedCreate", f"Error creating: {refused}")
+                continue
             idx = int(node.get("_idx", 0)) + 1
             node["_idx"] = idx
             pod["metadata"]["_ip"] = f"10.244.{int(node.get('_cidr', 1))}.{9 + idx}"
