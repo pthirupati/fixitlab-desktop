@@ -304,6 +304,14 @@ def _engine_recipes():
     for slug in pjava.SLUGS:
         yield slug, "secops", "apps.vmware_sim.practice_java_labs", (lambda s: lambda sid: pjava_solve(sid, s))(slug)
 
+    cyr = _mod("tests.test_secrange_labs")
+
+    def range_solve(sid, slug):
+        _mod("apps.vmware_sim.secops_engine").get_state(sid, slug)
+        cyr.apply_fix(sid, slug)
+    for slug in cyr.SPECS:
+        yield slug, "secops", "apps.vmware_sim.secrange_labs", (lambda s: lambda sid: range_solve(sid, s))(slug)
+
     ws = _mod("tests.test_wireshark_labs")
 
     def wireshark(sid, slug):

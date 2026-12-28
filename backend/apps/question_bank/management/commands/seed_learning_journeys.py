@@ -491,6 +491,40 @@ JOURNEYS = [
              "description": "You have taken customer problems from first interview to an acceptance decision."},
         ],
     },
+    {
+        "slug": "cybersecurity-engineer",
+        "title": "Cybersecurity Engineer",
+        "role_label": "Cybersecurity Engineer",
+        "level": "intermediate",
+        "primary_tech": "cybersecurity",
+        "description": (
+            "Harden, detect, respond, test and design on one simulated company estate. Every target, log and alert lives "
+            "inside the app. Basic networking and Linux are assumed."
+        ),
+        "steps": [
+            {"kind": "scenarios", "title": "Warm-up: exposure, access and alerts",
+             "refs": ["cyr-exposure-map", "cyr-iam-access-review", "cyr-alert-triage"], "est": 90,
+             "description": "See what is exposed, who can get in and which alert matters."},
+            {"kind": "project", "title": "Know the estate and close the easy doors",
+             "ref": "cyr-baseline-hardening", "est": 240,
+             "description": "Exposure, access review, workstation hardening and vulnerability triage."},
+            {"kind": "project", "title": "Detect, hunt and automate",
+             "ref": "cyr-detect-and-hunt", "est": 360,
+             "description": "Triage, DNS tunnelling, detection rules, intelligence hunting and a response playbook."},
+            {"kind": "project", "title": "Incident: from persistence to recovery",
+             "ref": "cyr-incident-response", "est": 360,
+             "description": "Malware triage, persistence, ransomware containment and a forensic timeline."},
+            {"kind": "project", "title": "Test your own application, then fix what you found",
+             "ref": "cyr-attack-and-defend", "est": 360,
+             "description": "API testing, a scoped engagement, a compromised container and exposed cloud storage."},
+            {"kind": "project", "title": "Design, build and prove security",
+             "ref": "cyr-secure-by-design", "est": 360,
+             "description": "Threat modelling, pipeline gates, least privilege and control evidence."},
+            {"kind": "milestone", "title": "Milestone: incident handled end to end",
+             "est": None,
+             "description": "You have hardened, detected, contained, tested and reported on one estate."},
+        ],
+    },
 ]
 
 

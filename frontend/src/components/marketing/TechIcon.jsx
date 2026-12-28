@@ -100,6 +100,13 @@ const ICONS = {
       <line x1="17" y1="17" x2="11" y2="17" />
     </>
   ),
+  cybersecurity: (
+    <>
+      <path d="M12 2 4 5v6c0 5 3.4 8.5 8 10 4.6-1.5 8-5 8-10V5z" />
+      <rect x="9" y="11" width="6" height="5" rx="1" />
+      <path d="M10 11V9.5a2 2 0 0 1 4 0V11" />
+    </>
+  ),
   fde: (
     <>
       <rect x="3" y="7" width="18" height="13" rx="2" />
