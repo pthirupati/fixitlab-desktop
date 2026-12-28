@@ -726,6 +726,9 @@ def s3_put_pab(c):
     raw = c.one("public-access-block-configuration", True)
     settings = {k: v.lower() == "true" for k, v in re.findall(r"(\w+)\"?\s*[=:]\s*(true|false)", raw, re.I)}
     blocked = all(settings.get(k) for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets"))
+    if c.state.get("graded"):  # graded accounts refuse summary-field edits: use the real operation
+        c.act("put_public_access_block", {"bucket": c.one("bucket", True), **settings})
+        return
     _patch(c, {"publicAccess": _PAB_BLOCKED if blocked else "Objects can be public", "publicAccessBlock": settings})
 
 
@@ -760,6 +763,9 @@ def s3_get_policy(c):
 
 
 def s3_put_policy(c):
+    if c.state.get("graded"):
+        c.act("put_bucket_policy", {"bucket": c.one("bucket", True), "policy": _document(c, "policy")}, "MalformedPolicy")
+        return
     _patch(c, {"policy": _document(c, "policy")})
 
 

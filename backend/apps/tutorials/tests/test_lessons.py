@@ -20,7 +20,7 @@ class LessonContentTests(TestCase):
         for lesson in LESSONS:
             with self.subTest(lesson=lesson.slug):
                 self.assertLessEqual(len(lesson.slug), 80)
-                self.assertIn(lesson.level, {"beginner", "intermediate", "advanced"})
+                self.assertIn(lesson.level, {"beginner", "intermediate", "advanced", "production"})
                 for text in (lesson.title, lesson.summary, lesson.simple, lesson.analogy, lesson.why, lesson.diagram,
                              lesson.real_world):
                     self.assertTrue(text.strip())

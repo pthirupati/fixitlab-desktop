@@ -52,7 +52,7 @@ class Lesson:
     slug: str
     tech: str
     title: str
-    level: str                  # beginner | intermediate | advanced
+    level: str                  # beginner | intermediate | advanced | production
     minutes: int
     summary: str
     simple: str                 # the idea in everyday words
@@ -68,6 +68,7 @@ class Lesson:
     sim_type: str = "rhel"
     hostname: str = "lab01"
     cwd: str = "/root"
+    consoles: tuple = ()        # ((console name, engine lab slug), ...), see lesson_consoles.py
 
     @property
     def graded_steps(self) -> tuple:
