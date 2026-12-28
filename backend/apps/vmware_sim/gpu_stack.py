@@ -475,7 +475,7 @@ def alloc_resources(S: dict) -> dict:
         res["nvidia.com/gpu"] = plain * cfg["replicas"]
         for g in migs:
             for gi in g["gis"]:
-                name = "nvidia.com/mig-" + M.MIG_PROFILES[gi["profile"]][0]
+                name = "nvidia.com/mig-" + M.mig_table(g)[gi["profile"]][0]
                 res[name] = res.get(name, 0) + 1
     return res
 

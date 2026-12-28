@@ -1,51 +1,100 @@
 """AI infrastructure topic faults: ROCm, Packer, AWX, Terraform, VyOS, Kubernetes, vLLM, image and DC-ops tooling."""
-from .gpu_topics_dsl import act, bios, conf, fault, grub, idrac, mod, svc, sysctl, tool
+from .gpu_fleet import load_fleet
+from .gpu_topics_dsl import Knob, act, bios, conf, fault, grub, idrac, mod, svc, sysctl, tool
 
-# ── ROCm / amdgpu ───────────────────────────────────────────────────────────
+# ── ROCm / amdgpu (MI300X). The tools are the AMD provider's (gpu_fleet.amd); each fault changes the device record ──
 AMD = "gpu-node-07 is an AMD Instinct MI300X host (8 accelerators, ROCm). "
-SMI = "GPU  Name    Temp  AvgPwr  VRAM%  GPU%\n" + "\n".join(f"{i}    MI300X  {41 + i % 3}c   {142 + i}W    0%     0%" for i in range(8))
 
 
 def rocm(key, title, symptom, *knobs, **kw):
-    kw["extra"] = [*kw.get("extra", []), ("rocm-smi", r"", SMI)]
     fault(key, "rocm", title, AMD + symptom, *knobs, **kw)
 
 
+def on_node(knob, change):
+    """``change(node, value)`` keeps the AMD device record in step with the knob."""
+    knob.effect = lambda S, value: change(load_fleet(S), value)
+    return knob
+
+
+def _amdgpu_loaded(S, value):
+    load_fleet(S)["driver_loaded"] = value == "loaded"
+    S["drv"]["modules"] = ["amdgpu"] if value == "loaded" else []
+
+
+def with_effect(knob, effect):
+    knob.effect = effect
+    return knob
+
+
+def from_tool(knob):
+    """The provider renders this knob's state, so the knob has no canned answer of its own."""
+    knob.show = []
+    return knob
+
+
+def cards(field, convert=lambda v: v):
+    def change(node, value):
+        for g in node["gpus"]:
+            g[field] = convert(value)
+    return change
+
+
+def setting(set_cmd, pattern, legacy, legacy_pattern, bad, good, **kw):
+    """A card setting changed with amd-smi (taught first) or with the older rocm-smi flag."""
+    kn = from_tool(tool("", "", set_cmd, pattern, bad, good, **kw))
+    kn.sets.append((legacy, legacy_pattern, None))
+    return kn
+
+
+GPUS = r"(?:(?:-g|--gpu) all )?"
+
+
 rocm("gpu-rocm-kfd-permissions", "Users denied access to /dev/kfd", "rocminfo fails for the service user with 'Unable to open /dev/kfd': it is not in the render and video groups.",
-     act("id vllm", "uid=999(vllm) gid=999(vllm) groups={v}", "999(vllm)", "999(vllm),44(video),109(render)",
-         ("usermod -aG render,video vllm", r"-a ?-?G (render,video|video,render) vllm", "999(vllm),44(video),109(render)", ["999(vllm)"])), look="rocminfo; id vllm",
-     extra=[("rocminfo", r"", "Unable to open /dev/kfd read-write: Permission denied\n(run as service user vllm)")])
-rocm("gpu-amd-mi300-rocm-driver-mismatch", "ROCm userspace newer than the amdgpu driver", "After a ROCm 6.2 userspace upgrade, hipInfo fails: the amdgpu DKMS module is still 6.0.",
-     act("dkms status amdgpu", "amdgpu/{v}: installed", "6.7.0-6.0", "6.8.5-6.2",
-         ("apt-get install -y amdgpu-dkms", r"install (-y )?amdgpu-dkms( -y)?", "6.8.5-6.2 (reboot required)", ["6.7.0-6.0"]),
-         ("reboot", r"", "6.8.5-6.2", ["6.8.5-6.2 (reboot required)"])), look="dkms status amdgpu; rocm-smi --showdriverversion",
-     extra=[("rocm-smi", r"--showdriverversion", "ROCm userspace 6.2 needs amdgpu 6.8.x (install amdgpu-dkms, then reboot)")])
+     on_node(act("id vllm", "uid=999(vllm) gid=999(vllm) groups={v}", "999(vllm)", "999(vllm),44(video),109(render)",
+                 ("usermod -aG render,video vllm", r"-a ?-?G (render,video|video,render) vllm", "999(vllm),44(video),109(render)", ["999(vllm)"])),
+             lambda n, v: n.update(kfd_groups="render" in v)), look="rocminfo; id vllm")
+rocm("gpu-amd-mi300-rocm-driver-mismatch", "ROCm userspace newer than the amdgpu driver",
+     "After a ROCm 6.2 userspace upgrade, hipInfo fails: the amdgpu DKMS driver still comes from the ROCm 5.7 release, more than two releases behind.",
+     on_node(act("dkms status amdgpu", "amdgpu-dkms (ROCm {v} release): installed", "5.7", "6.2",
+                 ("apt-get install -y amdgpu-dkms", r"install (-y )?amdgpu-dkms( -y)?", "6.2 (reboot required)", ["5.7"]),
+                 ("reboot", r"", "6.2", ["6.2 (reboot required)"])),
+             lambda n, v: n.update(driver_release="5.7" if v.startswith("5.7") or "reboot" in v else "6.2")),
+     look="dkms status amdgpu; amd-smi static --driver",
+     extra=[("dkms", r"status amdgpu", "Before ROCm 6.4, AMD supports an amdgpu driver and ROCm user space within two releases of each other.")])
 rocm("gpu-amd-smi-mi300x-missing", "amd-smi reports a missing MI300X", "amd-smi lists 7 of 8 GPUs. The missing card left the bus after a fault.",
-     act("amd-smi list", "GPUs enumerated: {v}", "7 (0000:c1:00.0 missing)", "8",
-         ("ipmitool chassis power cycle", r"chassis power cycle", "8", ["7 (0000:c1:00.0 missing)"])), look="amd-smi list; dmesg",
-     extra=[("amd-smi", r"list", "A cold reset of the host (ipmitool chassis power cycle) re-enumerates the card.")])
+     on_node(from_tool(act("", "", "7 (0000:c1:00.0 missing)", "8",
+                           ("ipmitool chassis power cycle", r"chassis power cycle", "8", ["7 (0000:c1:00.0 missing)"]))),
+             lambda n, v: n["gpus"][6].update(present=v == "8")), look="amd-smi list; dmesg", verify="amd-smi list")
 rocm("gpu-rccl-allreduce-hang-amd", "RCCL all-reduce hangs on MI300X", "Multi-GPU jobs hang in init: RCCL is told to use an interface that does not exist on this host.",
      conf("/etc/profile.d/rccl.sh", "export NCCL_SOCKET_IFNAME", "ib7", "eth0", sep="=", check="bash -lc env"), look="cat /etc/profile.d/rccl.sh; ip -br addr", verify="bash -lc env")
-rocm("gpu-rocm-smi-xgmi-degraded", "rocm-smi shows degraded xGMI links", "rocm-smi --showtopo reports one xGMI link down: the BIOS restricts xGMI link width on this board.",
-     bios("BIOS.IntegratedDevices.XgmiLinkWidth", "x2", "Auto"), look="rocm-smi --showtopo; racadm get BIOS.IntegratedDevices",
-     extra=[("rocm-smi", r"--showtopo", "xGMI: GPU0-GPU1 link running reduced width; check the BIOS xGMI link width")])
+rocm("gpu-rocm-smi-xgmi-degraded", "rocm-smi shows degraded xGMI links",
+     "amd-smi xgmi (and rocm-smi --showtopo) report one xGMI link down on GPU 1 and the kernel log has an xGMI error. No job is running: reset the GPUs to retrain the fabric.",
+     on_node(from_tool(act("", "", "down", "up", ("amd-smi reset -G", r"reset (?:-G|--gpureset)(?: (?:-g|--gpu) (?:all|1))?", "up", ["down"]))),
+             lambda n, v: n["gpus"][1].update(xgmi_down=v != "up")), look="amd-smi xgmi; dmesg", verify="amd-smi xgmi", verify_alt=("rocm-smi --showtopo",))
 rocm("rocm-amdgpu-blacklisted", "amdgpu driver blacklisted", "rocm-smi reports 'ERROR: amdgpu not found in modules': an image hardening script blacklisted it.",
      conf("/etc/modprobe.d/hardening.conf", "install amdgpu", "/bin/false", "/sbin/modprobe --ignore-install amdgpu", sep=" ", check="update-initramfs -u"),
-     act("lsmod amdgpu", "amdgpu: {v}", "not loaded", "loaded", ("modprobe amdgpu", r"amdgpu", "loaded", ["not loaded"])), look="lsmod amdgpu; cat /etc/modprobe.d/hardening.conf", verify="lsmod amdgpu")
+     with_effect(act("lsmod amdgpu", "amdgpu: {v}", "not loaded", "loaded", ("modprobe amdgpu", r"amdgpu", "loaded", ["not loaded"])), _amdgpu_loaded), look="lsmod amdgpu; cat /etc/modprobe.d/hardening.conf", verify="lsmod amdgpu")
 rocm("rocm-perf-level-low", "Performance level forced low", "Throughput is a third of expected: every MI300X is pinned to the 'low' performance level.",
-     tool("rocm-smi --showperflevel", "Performance Level: {v}", "rocm-smi --setperflevel auto", r"--setperflevel (?P<v>\w+)", "low", "auto"), look="rocm-smi --showperflevel")
+     on_node(setting("amd-smi set -l AUTO", r"set " + GPUS + r"(?:-l|--perf-level) (?P<v>\w+)", "rocm-smi --setperflevel auto", r"--setperflevel (?P<v>\w+)",
+                     "low", "auto", ok="(?i)auto"), cards("perf", str.lower)), look="amd-smi metric --perf-level",
+     verify="amd-smi metric --perf-level", verify_alt=("amd-smi metric -l", "rocm-smi --showperflevel"))
 rocm("rocm-power-cap", "MI300X power cap too low", "The cards are capped at 400 W; the board default is 750 W.",
-     tool("rocm-smi --showmaxpower", "Max Graphics Package Power (W): {v}", "rocm-smi --setpoweroverdrive 750", r"--setpoweroverdrive (?P<v>\d+)", "400", "750",
-          path="/etc/default/rocm-tuning", key="POWER_CAP_W", sep="="), look="rocm-smi --showmaxpower")
+     on_node(setting("amd-smi set -o 750", r"set " + GPUS + r"(?:-o|--power-cap) (?P<v>\d+)", "rocm-smi --setpoweroverdrive 750", r"--setpoweroverdrive (?P<v>\d+)",
+                     "400", "750", path="/etc/default/rocm-tuning", key="POWER_CAP_W", sep="="), cards("power_cap", lambda v: int(v) if v.isdigit() else 0)),
+     look="amd-smi static --limit", verify="amd-smi static --limit", verify_alt=("amd-smi static -l", "rocm-smi --showmaxpower"))
 rocm("rocm-visible-devices", "ROCm job sees one GPU", "Training uses a single MI300X: ROCR_VISIBLE_DEVICES is pinned in a profile script.",
      conf("/etc/profile.d/rocm-vis.sh", "export ROCR_VISIBLE_DEVICES", "0", "0,1,2,3,4,5,6,7", sep="=", check="bash -lc env"), look="bash -lc env", verify="bash -lc env")
 rocm("rocm-path-missing", "ROCm tools and libraries not found", "`rocminfo: command not found` and librocm libraries fail to load after the ROCm upgrade moved /opt/rocm.",
-     conf("/etc/profile.d/rocm.sh", "export PATH", "$PATH:/opt/rocm-5.7.1/bin", "$PATH:/opt/rocm-6.2.0/bin", sep="=", check="bash -lc env"),
+     on_node(conf("/etc/profile.d/rocm.sh", "export PATH", "$PATH:/opt/rocm-5.7.1/bin", "$PATH:/opt/rocm-6.2.0/bin", sep="=", check="bash -lc env"),
+             lambda n, v: n.update(rocm_in_path="rocm-6.2.0" in v)),
      conf("/etc/ld.so.conf.d/rocm.conf", "libdir", "/opt/rocm-5.7.1/lib", "/opt/rocm-6.2.0/lib", sep=" ", check="ldconfig"), look="ls /etc/profile.d; ldconfig -p", verify="ldconfig")
 rocm("rocm-compute-partition", "Compute partition mode wrong for training", "A training job sees 64 small devices: the accelerators are in CPX partition mode; training needs SPX.",
-     tool("rocm-smi --showcomputepartition", "Compute Partition: {v}", "rocm-smi --setcomputepartition SPX", r"--setcomputepartition (?P<v>\w+)", "CPX", "SPX"), look="rocm-smi --showcomputepartition")
-rocm("rocm-hsa-override", "Stale HSA override crashes kernels", "Every kernel aborts with 'invalid code object': a workaround forces the ISA of a consumer card.",
-     conf("/etc/environment.d/rocm.conf", "HSA_OVERRIDE_GFX_VERSION", "10.3.0", "9.4.2", sep="=", check="rocminfo"), look="rocminfo; cat /etc/environment.d/rocm.conf", verify="rocminfo")
+     on_node(setting("amd-smi set -C SPX", r"set " + GPUS + r"(?:-C|--compute-partition) (?P<v>\w+)", "rocm-smi --setcomputepartition SPX", r"--setcomputepartition (?P<v>\w+)",
+                     "CPX", "SPX", ok="(?i)SPX"), cards("partition", lambda v: v.upper() if v.upper() in ("SPX", "DPX", "QPX", "CPX") else "CPX")),
+     look="amd-smi partition --current", verify="amd-smi partition --current", verify_alt=("amd-smi partition -c", "rocm-smi --showcomputepartition"))
+rocm("rocm-hsa-override", "Stale HSA override crashes kernels", "Every kernel aborts with 'invalid code object': a leftover workaround overrides the ISA of a GPU that ROCm supports natively.",
+     on_node(Knob("10.3.0", "", path="/etc/environment.d/rocm.conf", key="HSA_OVERRIDE_GFX_VERSION", sep="=", apply="cmd:rocminfo", absent=True),
+             lambda n, v: n.update(hsa_override=v)), look="rocminfo; cat /etc/environment.d/rocm.conf", verify="rocminfo")
 rocm("rocm-container-device", "Container cannot use ROCm", "The vLLM ROCm container reports no GPU: /dev/kfd is not passed through.",
      conf("/opt/rocm-app/compose.env", "DEVICES", "/dev/dri", "/dev/kfd,/dev/dri", sep="=", check="docker compose config"), look="docker compose config", verify="docker compose config")
 

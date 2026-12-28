@@ -14,6 +14,9 @@ import re
 from . import gpu_model as M
 from . import gpu_ops as ops
 from . import gpu_shell as sh
+from .gpu_fleet import device, load_fleet, save_fleet
+from .gpu_fleet.amd import cli as _amd_cli  # noqa: F401  (registers the AMD tools before any fault hooks them)
+from .gpu_fleet.amd import node as amd_node
 
 FAULTS: dict = {}
 KNOBS: dict = {}
@@ -26,20 +29,25 @@ GRUB = "/etc/default/grub"
 
 class Knob:
     def __init__(self, bad, good, *, path=None, key=None, sep="=", apply="now", show=(), sets=(), vfile=None, ok=None,
-                 cmd=None, service=None, fatal=False, log="", fix=None, quiet=False):
+                 cmd=None, service=None, fatal=False, log="", fix=None, quiet=False, absent=False):
         self.bad, self.good, self.path, self.key, self.sep, self.apply = str(bad), str(good), path, key, sep, apply
         self.show, self.sets, self.vfile, self.ok_re = list(show), list(sets), vfile, ok
         self.service, self.fatal, self.log, self.fix_lines, self.quiet = service, fatal, log, fix, quiet
         self.kid = ""
+        self.absent, self.effect = absent, None  # absent: the fix is to remove the line. effect(S, value): device state.
 
     def is_good(self, value) -> bool:
+        if self.absent:
+            return value in (None, "")
         if value is None:
             return False
         return bool(re.fullmatch(self.ok_re, str(value))) if self.ok_re else str(value) == self.good
 
 
 class Fault:
-    def __init__(self, key, topic, title, symptom, *knobs, look="", learn="", goal="", verify="", extra=(), forbid=()):
+    def __init__(self, key, topic, title, symptom, *knobs, look="", learn="", goal="", verify="", extra=(), forbid=(),
+                 sku="", verify_alt=()):
+        self.sku, self.verify_alt = sku, tuple(verify_alt)
         self.key, self.topic, self.title, self.symptom, self.knobs = key, topic, title, symptom, list(knobs)
         self.look, self.learn, self.goal, self.verify = look, learn or title, goal, verify
         self.extra, self.forbid = list(extra), list(forbid)
@@ -138,6 +146,8 @@ def _set_live(S, k, value):
         M.put_file(S, k.vfile[0], k.vfile[1].format(v=value))
     if k.path and k.path == TUNING:
         _to_gpus(S, k.key, value)
+    if k.effect:
+        k.effect(S, value)
 
 
 def _to_gpus(S, key, value):
@@ -168,7 +178,9 @@ def _apply_by_check(S, k):
 
 def _from_file(S, k):
     value = persisted(S, k)
-    return k.bad if value is None else value
+    if value is None:
+        return "" if k.absent else k.bad
+    return value
 
 
 def _apply_boot_value(S, k):
@@ -235,11 +247,14 @@ def _dispatch(name):
         out, hit, refused = [], False, ""
         if name == "nvidia-smi":
             return _nvsmi(S, args, stdin, env)
+        node = load_fleet(S)
+        if node and not node["driver_loaded"] and name in ("amd-smi", "rocm-smi"):
+            return _WRAPPED[name](S, args, stdin, env)  # nothing can be set on cards the driver does not see
         for kid in list(S.get("tk", {})):
             k = KNOBS[kid]
             if k.apply == f"cmd:{name} {line}".strip():
                 _apply_by_check(S, k)
-                hit = hit or not k.show
+                hit = hit or not (k.show or k.effect)  # a knob with a device effect lets the real tool answer
         for kid in list(S.get("tk", {})):
             k = KNOBS[kid]
             fk = kid.rsplit(".", 1)[0]
@@ -283,6 +298,8 @@ def _dispatch(name):
             if line in ("serveraction powercycle", "serveraction hardreset", "chassis power cycle") or name == "reboot":
                 ops.do_reboot(S)
                 out.append("(the server restarted and the lab shell reconnected)")
+            if name == "dcops-ticket":
+                out.insert(0, "dcops-ticket (lab tooling, not a vendor command): request recorded.")
             return sh.ok("\n".join(out))
         if refused and name not in ("reboot", "racadm", "ipmitool"):
             return sh.fail(refused, 1)
@@ -408,6 +425,8 @@ def _setup(f: Fault):
         S.setdefault("tk", {})
         if f.topic == "rocm":
             _amd_node(S)
+        else:
+            _claim_sku(S, f.sku)
         services = []
         for k in f.knobs:
             S["tk"][k.kid] = {"live": k.bad}
@@ -417,6 +436,8 @@ def _setup(f: Fault):
                 S["tk"][k.kid]["grubcfg"] = k.bad
             if k.vfile:
                 M.put_file(S, k.vfile[0], k.vfile[1].format(v=k.bad))
+            if k.effect:
+                k.effect(S, k.bad)
             if k.path == TUNING:
                 _to_gpus(S, k.key, k.bad)
                 services.append(("gpu-tuning", k))
@@ -441,11 +462,23 @@ def _setup(f: Fault):
 
 def _amd_node(S):
     """An Instinct MI300X host: no NVIDIA devices, driver or daemons."""
+    if load_fleet(S):
+        return
+    save_fleet(S, amd_node.new_node())
     S["gpus"], S["procs"], S["nvswitch"] = [], [], False
     S["drv"].update(kmod=None, lib="", modules=["amdgpu"])
     S["drv"]["pkgs"] = {"docker": "24.0.7"}
     for name in [n for n in S["services"] if "nvidia" in n or "dcgm" in n]:
         del S["services"][name]
+
+
+def _claim_sku(S, sku):
+    """The node is the part the ticket names. Two tickets that need different parts fall back to the default A100 node."""
+    if not sku:
+        return
+    claims = S.setdefault("sku_claims", [])
+    claims.append(sku)
+    device.set_sku(S, sku if len(set(claims)) == 1 else "a100-80")
 
 
 def _tuning_start(S, unit):
@@ -480,7 +513,7 @@ def _verified(f):
         if not ok:
             return False, why
         since = max(S["tk"][k.kid].get("applied", 0) for k in f.knobs)
-        return (True, "") if any(f.verify in h for h in S["history"][since:]) else (False, f"confirm it: run `{f.verify}` after your change")
+        return (True, "") if any(v in h for h in S["history"][since:] for v in (f.verify, *f.verify_alt)) else (False, f"confirm it: run `{f.verify}` after your change")
     return pred
 
 
@@ -517,6 +550,10 @@ def solution(key: str) -> list[str]:
             lines += k.fix_lines
             continue
         if k.path:
+            if k.absent:
+                lines.append(f"sed -i '/^{k.key}{k.sep}/d' {k.path}")
+                lines.append(k.apply[4:])
+                continue
             if k.sep == "grub":
                 old = k.key if k.bad == "set" else f"{k.key}={k.bad}"
                 new = "" if not k.good else (k.key if k.good == "set" else f"{k.key}={k.good}")

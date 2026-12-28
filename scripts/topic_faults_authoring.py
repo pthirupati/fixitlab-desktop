@@ -212,7 +212,7 @@ def main() -> int:
         data["tags"] = list(dict.fromkeys(["fix", "hands-on", lab["_tech"], topic.group(2) if topic else slug.split("-", 1)[1]]))
         if any(p.startswith("t:") and gpu_topics.FAULTS[p[2:]].topic == "rocm" for p in parts):
             data["environment"] = {**data["environment"], "nodes": [{**data["environment"]["nodes"][0], "os": "Ubuntu 22.04 MI300X node (modelled)"}],
-                                   "pre_installed": ["rocm-smi", "rocminfo", "docker", "systemctl"]}
+                                   "pre_installed": ["amd-smi", "rocm-smi", "rocminfo", "docker", "systemctl"]}
         if len(built) == 1:
             for key in ("description", "summary", "initial_state"):
                 data[key] = (data[key].replace("holds 1 tickets for you", "holds one ticket for you")

@@ -10,6 +10,7 @@ import re
 import time
 
 from . import gpu_model as M
+from .gpu_fleet.amd import node as amd_node
 from . import gpu_shell as sh
 from .gpu_shell import COMMANDS, R, cmd, fail, flags_and_args, ok
 
@@ -179,6 +180,8 @@ def c_lsof(S, args, stdin, env):
 @cmd("dmesg")
 def c_dmesg(S, args, stdin, env):
     M.note(S, "dmesg")
+    if S.get("fleet"):
+        return ok("\n".join([f"[    0.000000] Linux version {S['host']['kernel']}", *amd_node.dmesg(S["fleet"]), *S["kernlog"]]))
     base = [f"[    0.000000] Linux version {S['host']['kernel']} (buildd@lcy02-amd64) (gcc (Ubuntu 11.4.0))",
             "[   11.402113] nvidia: loading out-of-tree module taints kernel.",
             f"[   11.640022] NVRM: loading NVIDIA UNIX x86_64 Kernel Module  {S['drv']['kmod'] or S['drv']['lib']}"]
@@ -205,11 +208,13 @@ def c_journalctl(S, args, stdin, env):
 def c_lspci(S, args, stdin, env):
     fl, val, pos = flags_and_args(args, "s")
     rows = []
-    names = {"Volta": "GV100GL [Tesla V100 PCIe 32GB]", "Ampere": "GA100 [A100 SXM4 80GB]", "Hopper": "GH100 [H100 SXM5 80GB]", "Ada Lovelace": "AD102GL [L40S]"}
     for g in S["gpus"]:
-        rows.append((g["bus"].split(":", 1)[1], f"3D controller: NVIDIA Corporation {names[M.sku_of(g)['arch']]} (rev {'ff' if g['off_bus'] else 'a1'})", g))
-    if S.get("nvswitch"):
-        rows += [(f"{0x20 + i:02x}:00.0", "Bridge: NVIDIA Corporation GA100 [A100 NVSwitch] (rev a1)", None) for i in range(6)]
+        rows.append((g["bus"].split(":", 1)[1], f"3D controller: NVIDIA Corporation {M.sku_of(g)['pci_name']} (rev {'ff' if g['off_bus'] else 'a1'})", g))
+    if S.get("nvswitch") and S["gpus"] and M.sku_of(S["gpus"][0])["nvswitch"]:
+        desc, count = M.sku_of(S["gpus"][0])["nvswitch"]
+        rows += [(f"{0x20 + i:02x}:00.0", desc, None) for i in range(count)]
+    if S.get("fleet"):
+        rows += [(g["bdf"].split(":", 1)[1], "Processing accelerators: AMD Instinct MI300X", None) for g in amd_node.present(S["fleet"])]
     if "s" in val:
         rows = [r for r in rows if r[0].lower() == val["s"].lower() or r[0].lower().startswith(val["s"].lower())]
     out = []
@@ -261,18 +266,12 @@ def c_lsblk(S, args, stdin, env):
     return ok("\n".join(out))
 
 
-@cmd("rocm-smi")
-def c_rocm_smi(S, args, stdin, env):
-    # Every modelled node in these labs carries NVIDIA cards, so the tool finds no amdgpu driver.
-    return fail("ERROR: amdgpu not found in modules (this node has NVIDIA GPUs: use nvidia-smi)", 2)
-
-
 @cmd("maas")
 def c_maas(S, args, stdin, env):
     host, gpus = S["host"], len(S["gpus"])
     machine = {"system_id": M.h("maas", host["name"])[:6], "hostname": host["name"], "status_name": "Deployed", "power_state": "on",
                "osystem": "ubuntu", "distro_series": "jammy", "architecture": "amd64/generic", "ip_addresses": [host["ip"]],
-               "tag_names": ["gpu"], "gpu_count": gpus}
+               "tag_names": ["gpu"], "gpu_count": len(amd_node.present(S["fleet"])) if S.get("fleet") else gpus}
     if args[:1] == ["list"]:
         return ok("admin http://10.20.40.2:5240/MAAS/api/2.0/ (modelled)")
     if args[:1] == ["login"]:
@@ -575,7 +574,7 @@ def do_reboot(S: dict) -> None:
     S["uptime0"] = -(S["clock"] - M.BASE_CLOCK) + 90
     S["env"], S["cwd"] = {}, "/root"
     S["drv"]["kmod"] = S["drv"]["lib"]
-    S["drv"]["modules"] = ["nvidia", "nvidia_uvm", "nvidia_modeset", "nvidia_drm"]
+    S["drv"]["modules"] = ["amdgpu"] if S.get("fleet") else ["nvidia", "nvidia_uvm", "nvidia_modeset", "nvidia_drm"]
     for hook in BOOT_HOOKS:
         hook(S)
     for g in S["gpus"]:

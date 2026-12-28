@@ -13,6 +13,9 @@ from . import gpu_shell as sh
 from . import gpu_smi  # noqa: F401
 from . import gpu_stack as stack
 from . import gpu_ext  # noqa: F401  (registers commands)
+from .gpu_fleet.amd import cli as amd_cli
+
+amd_cli.guard_nvidia_tools()
 
 UNITS = {
     "nvidia-persistenced": ("NVIDIA Persistence Daemon", "[Unit]\nDescription=NVIDIA Persistence Daemon\nAfter=network-online.target\n\n[Service]\nType=forking\nExecStart=/usr/bin/nvidia-persistenced --verbose\n\n[Install]\nWantedBy=multi-user.target"),

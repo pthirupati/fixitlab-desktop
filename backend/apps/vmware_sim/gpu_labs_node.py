@@ -557,7 +557,7 @@ def t_n_pkg(S):
 
 
 def t_n_up(S):
-    return P(svc_active(S, "nvidia-fabricmanager") and gpu_smi.fabric_ok(S) and all(g["links_up"] == 12 for g in S["gpus"]), "the fabric manager is not running: NVLink traffic is inactive on every GPU")
+    return P(svc_active(S, "nvidia-fabricmanager") and gpu_smi.fabric_ok(S) and M.all_links_up(S), "the fabric manager is not running: NVLink traffic is inactive on every GPU")
 
 
 def t_n_pcie(S):

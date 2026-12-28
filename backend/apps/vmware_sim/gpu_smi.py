@@ -69,6 +69,16 @@ def memtxt(v: int) -> str:
     return f"{v}MiB"
 
 
+def mig_mode(g: dict, pending: bool = False) -> str:
+    if not M.mig_table(g):
+        return "N/A"
+    return (g["mig_pending"] or g["mig_mode"]) if pending else g["mig_mode"]
+
+
+def mem_clock(g: dict) -> int | str:
+    return M.sku_of(g)["mem_clock"] or "N/A"
+
+
 # ── default table ───────────────────────────────────────────────────────────────────────────────────────────────────────
 def table(S: dict, gpus: list[dict]) -> str:
     d = S["drv"]
@@ -93,7 +103,7 @@ def table(S: dict, gpus: list[dict]) -> str:
         c2 = f"{mem:>21} "
         c3 = f"{str(v['util']) + '%':>9}{CM_SHORT.get(g.get('cm', 'Default'), 'Default'):>12} "
         L.append(f"|{c1:<41}|{c2:<22}|{c3:<22}|")
-        L.append(f"|{'':41}|{'':22}|{g['mig_mode']:>21} |")
+        L.append(f"|{'':41}|{'':22}|{mig_mode(g):>21} |")
         L.append("+-----------------------------------------+----------------------+----------------------+")
     L += ["", "+" + "-" * (W - 2) + "+", "| Processes:".ljust(W - 1) + "|",
           "|  GPU   GI   CI        PID   Type   Process name                            GPU Memory |",
@@ -116,7 +126,7 @@ def list_gpus(S: dict, gpus: list[dict]) -> str:
         if g["mig_mode"] == "Enabled":
             for gi in g["gis"]:
                 for ci in gi["cis"]:
-                    name = M.MIG_PROFILES[gi["profile"]][0]
+                    name = M.mig_table(g)[gi["profile"]][0]
                     out.append(f"  MIG {name:<10} Device {ci['dev']:>2}: (UUID: {ci['uuid']})")
     return "\n".join(out)
 
@@ -139,7 +149,7 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
         return allq or n in secs
     if allq:
         o += [kv("Product Name", s["name"], 4), kv("Product Brand", "NVIDIA", 4), kv("Persistence Mode", "Enabled" if g["pm"] else "Disabled", 4),
-              "    MIG Mode", kv("Current", g["mig_mode"]), kv("Pending", g["mig_pending"] or g["mig_mode"]),
+              "    MIG Mode", kv("Current", mig_mode(g)), kv("Pending", mig_mode(g, True)),
               kv("GPU UUID", g["uuid"], 4), kv("Minor Number", g["idx"], 4)]
     if has("PERFORMANCE"):
         r = v["reasons"]
@@ -163,8 +173,15 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
               "        Aggregate", kv("SRAM Correctable", e["agg_sbe"], 12), kv("SRAM Uncorrectable", e["agg_dbe"], 12)]
     if has("PAGE_RETIREMENT"):
         rt = g["retired"]
-        o += ["    Retired Pages", kv("Single Bit ECC", rt["sbe"]), kv("Double Bit ECC", rt["dbe"]),
-              kv("Pending Page Blacklist", "Yes" if rt["pending"] else "No")]
+        na = M.row_remapping(g)
+        o += ["    Retired Pages", kv("Single Bit ECC", "N/A" if na else rt["sbe"]), kv("Double Bit ECC", "N/A" if na else rt["dbe"]),
+              kv("Pending Page Blacklist", "N/A" if na else "Yes" if rt["pending"] else "No")]
+    if has("ROW_REMAPPER") and M.row_remapping(g):
+        rm = g.get("remap", {})
+        o += ["    Remapped Rows", kv("Correctable Error", rm.get("cor", 0)), kv("Uncorrectable Error", rm.get("unc", 0)),
+              kv("Pending", "Yes" if rm.get("pending") else "No"), kv("Remapping Failure Occurred", "No")]
+    elif has("ROW_REMAPPER"):
+        o += ["    Remapped Rows                         : N/A"]
     if has("TEMPERATURE"):
         o += ["    Temperature", kv("GPU Current Temp", f"{v['temp']} C"), kv("GPU Shutdown Temp", f"{s['shut_temp']} C"),
               kv("GPU Slowdown Temp", f"{v['slow_temp']} C"), kv("GPU Max Operating Temp", f"{v['slow_temp'] - 2} C")]
@@ -173,7 +190,7 @@ def q_sections(S: dict, g: dict, secs: set[str]) -> list[str]:
               kv("Requested Power Limit", f"{g['pl']:.2f} W"), kv("Default Power Limit", f"{s['pl_def']:.2f} W"),
               kv("Min Power Limit", f"{s['pl_min']:.2f} W"), kv("Max Power Limit", f"{s['pl_max']:.2f} W")]
     if has("CLOCK"):
-        o += ["    Clocks", kv("SM", f"{v['clock']} MHz"), kv("Memory", "1593 MHz"), "    Max Clocks", kv("SM", f"{s['boost']} MHz")]
+        o += ["    Clocks", kv("SM", f"{v['clock']} MHz"), kv("Memory", f"{mem_clock(g)} MHz" if M.sku_of(g)["mem_clock"] else "N/A"), "    Max Clocks", kv("SM", f"{s['boost']} MHz")]
         if g["locked_clocks"]:
             o += ["    Locked Clocks (nvidia-smi -lgc; modelled field)", kv("Graphics Max", f"{g['locked_clocks']} MHz")]
     if has("COMPUTE") or allq:
@@ -215,7 +232,7 @@ FIELDS = {  # field -> (unit, fn(S,g,v) -> raw value)
     "memory.free": ("MiB", lambda S, g, v: M.sku_of(g)["mem"] - 570 - v["mem_used"]),
     "utilization.gpu": ("%", lambda S, g, v: v["util"]), "utilization.memory": ("%", lambda S, g, v: min(100, v["util"] // 2)),
     "clocks.sm": ("MHz", lambda S, g, v: v["clock"]), "clocks.current.sm": ("MHz", lambda S, g, v: v["clock"]),
-    "clocks.max.sm": ("MHz", lambda S, g, v: v["boost"]), "clocks.mem": ("MHz", lambda S, g, v: 1593),
+    "clocks.max.sm": ("MHz", lambda S, g, v: v["boost"]), "clocks.mem": ("MHz", lambda S, g, v: M.sku_of(g)["mem_clock"] or "[N/A]"),
     "clocks_throttle_reasons.active": ("", lambda S, g, v: "0x" + format(
         (1 if "gpu_idle" in v["reasons"] else 0) | (4 if "sw_power_cap" in v["reasons"] else 0) | (0x20 if "sw_thermal_slowdown" in v["reasons"] else 0), "016X")),
     "clocks_throttle_reasons.gpu_idle": ("", _reason("gpu_idle")), "clocks_throttle_reasons.sw_power_cap": ("", _reason("sw_power_cap")),
@@ -228,10 +245,11 @@ FIELDS = {  # field -> (unit, fn(S,g,v) -> raw value)
     "ecc.errors.uncorrected.volatile.total": ("", lambda S, g, v: g["ecc_c"]["vol_dbe"]),
     "ecc.errors.corrected.aggregate.total": ("", lambda S, g, v: g["ecc_c"]["agg_sbe"]),
     "ecc.errors.uncorrected.aggregate.total": ("", lambda S, g, v: g["ecc_c"]["agg_dbe"]),
-    "retired_pages.single_bit_ecc.count": ("", lambda S, g, v: g["retired"]["sbe"]),
-    "retired_pages.double_bit.count": ("", lambda S, g, v: g["retired"]["dbe"]),
-    "retired_pages.pending": ("", lambda S, g, v: "Yes" if g["retired"]["pending"] else "No"),
-    "mig.mode.current": ("", lambda S, g, v: g["mig_mode"]), "mig.mode.pending": ("", lambda S, g, v: g["mig_pending"] or g["mig_mode"]),
+    "retired_pages.single_bit_ecc.count": ("", lambda S, g, v: "[N/A]" if M.row_remapping(g) else g["retired"]["sbe"]),
+    "retired_pages.double_bit.count": ("", lambda S, g, v: "[N/A]" if M.row_remapping(g) else g["retired"]["dbe"]),
+    "retired_pages.pending": ("", lambda S, g, v: "[N/A]" if M.row_remapping(g) else "Yes" if g["retired"]["pending"] else "No"),
+    "mig.mode.current": ("", lambda S, g, v: mig_mode(g) if M.mig_table(g) else "[N/A]"),
+    "mig.mode.pending": ("", lambda S, g, v: mig_mode(g, True) if M.mig_table(g) else "[N/A]"),
     "pcie.link.gen.current": ("", lambda S, g, v: v["pcie_gen"]), "pcie.link.gen.max": ("", lambda S, g, v: g["pcie"]["gen_max"]),
     "pcie.link.width.current": ("", lambda S, g, v: g["pcie"]["w_cur"]), "pcie.link.width.max": ("", lambda S, g, v: g["pcie"]["w_max"]),
     "compute_mode": ("", lambda S, g, v: g.get("cm", "Default")), "display_active": ("", lambda S, g, v: "Disabled"),
@@ -295,7 +313,7 @@ def dmon(S: dict, gpus: list[dict], count: int) -> str:
     for _ in range(count):
         for g in gpus:
             v = M.view(S, g)
-            o.append(f"{g['idx']:>5}{round(v['draw']):>7}{v['temp']:>7}{'-':>7}{v['util']:>7}{min(100, v['util'] // 2):>7}{0:>7}{0:>7}{0:>7}{0:>7}{1593:>7}{v['clock']:>7}")
+            o.append(f"{g['idx']:>5}{round(v['draw']):>7}{v['temp']:>7}{'-':>7}{v['util']:>7}{min(100, v['util'] // 2):>7}{0:>7}{0:>7}{0:>7}{0:>7}{mem_clock(g):>7}{v['clock']:>7}")
     return "\n".join(o)
 
 
@@ -329,7 +347,7 @@ def topo(S: dict) -> str:
         for j, gj in enumerate(S["gpus"]):
             if i == j:
                 row.append(" X ")
-            elif fabric_ok(S):
+            elif fabric_ok(S) and min(gi["links_up"], gj["links_up"]):
                 row.append(f"NV{min(gi['links_up'], gj['links_up'])}")
             else:
                 row.append("SYS" if (i < 4) != (j < 4) else "NODE")
@@ -345,17 +363,21 @@ def nvlink_status(S: dict, gpus: list[dict]) -> str:
     live = fabric_ok(S)
     for g in gpus:
         o.append(f"GPU {g['idx']}: {M.sku_of(g)['name']} (UUID: {g['uuid']})")
-        for k in range(12):
-            o.append(f"\t Link {k}: 25 GB/s" if (k < g["links_up"] and live) else f"\t Link {k}: <inactive>")
+        s = M.sku_of(g)
+        down = g.get("links_down", [])
+        for k in range(s["nvlinks"]):
+            up = live and k not in down and k < g["links_up"] + len(down)
+            o.append(f"\t Link {k}: {s['nvlink_gbs']} GB/s" if up else f"\t Link {k}: <inactive>")
     return "\n".join(o)
 
 
 # ── MIG ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-def profile_arg(tok: str) -> int | None:
+def profile_arg(tok: str, g: dict) -> int | None:
     tok = tok.strip()
-    if tok.isdigit() and int(tok) in M.MIG_PROFILES:
+    table_ = M.mig_table(g)
+    if tok.isdigit() and int(tok) in table_:
         return int(tok)
-    for pid, (name, *_r) in M.MIG_PROFILES.items():
+    for pid, (name, *_r) in table_.items():
         if tok == name:
             return pid
     return None
@@ -369,10 +391,13 @@ def mig_cmd(S: dict, args: list[str]) -> R:
     sub = next((a for a in args if a in ("-lgip", "-lgi", "-lci", "-cgi", "-cci", "-dgi", "-dci", "-lcip")), None)
     out: list[str] = []
     for g in gpus:
+        profiles = M.mig_table(g)
+        if not profiles:
+            return fail(f"MIG is not supported on GPU {g['idx']} ({M.sku_of(g)['name']}).", 3)
         if sub == "-lgip":
             M.note(S, "mig-lgip")
             for pid in (19, 20, 15, 14, 9, 5, 0):
-                n, cs, ms, mx = M.MIG_PROFILES[pid]
+                n, cs, ms, mx = profiles[pid]
                 out.append(f"GPU {g['idx']:>2} Profile ID {pid:>2} ({n}) Instances: {mx}  slices {cs}c.{ms}m")
             continue
         if g["mig_mode"] != "Enabled":
@@ -385,14 +410,14 @@ def mig_cmd(S: dict, args: list[str]) -> R:
                     "| GPU   Name             Profile  Instance   Placement  |", "|                          ID       ID       Start:Size |",
                     "|=======================================================|"]
             for gi in g["gis"]:
-                n = M.MIG_PROFILES[gi["profile"]][0]
-                out.append(f"| {g['idx']:>3}  MIG {n:<12}{gi['profile']:>6}{gi['gi']:>9}{gi['start']:>11}:{M.MIG_PROFILES[gi['profile']][2]:<2}     |")
+                n = profiles[gi["profile"]][0]
+                out.append(f"| {g['idx']:>3}  MIG {n:<12}{gi['profile']:>6}{gi['gi']:>9}{gi['start']:>11}:{profiles[gi['profile']][2]:<2}     |")
             if not g["gis"]:
                 out.append("No GPU instances found.")
         elif sub == "-lci":
             for gi in g["gis"]:
                 for ci in gi["cis"]:
-                    out.append(f"GPU {g['idx']} GI {gi['gi']} CI {ci['ci']} {M.MIG_PROFILES[gi['profile']][0]}")
+                    out.append(f"GPU {g['idx']} GI {gi['gi']} CI {ci['ci']} {profiles[gi['profile']][0]}")
         elif sub in ("-cgi", "-cci"):
             lst = ""
             for i, a in enumerate(args):
@@ -402,16 +427,16 @@ def mig_cmd(S: dict, args: list[str]) -> R:
             if not toks:
                 return fail("Error: profile list required, e.g. nvidia-smi mig -cgi 19,19 -C")
             for t in toks:
-                pid = profile_arg(t)
+                pid = profile_arg(t, g)
                 if pid is None:
                     return fail(f"Invalid profile {t}. Run 'nvidia-smi mig -lgip' to list profiles.")
-                n, cs, ms, mx = M.MIG_PROFILES[pid]
+                n, cs, ms, mx = profiles[pid]
                 fc, fm = M.mig_free(g)
                 same = sum(1 for gi in g["gis"] if gi["profile"] == pid)
                 if cs > fc or ms > fm or same >= mx:
                     return fail(f"Unable to create a GPU instance on GPU {g['idx']:>2} using profile {pid:>2}: Insufficient Resources")
                 gid = max([gi["gi"] for gi in g["gis"]] + [0]) + 1
-                start = sum(M.MIG_PROFILES[gi["profile"]][2] for gi in g["gis"])
+                start = sum(profiles[gi["profile"]][2] for gi in g["gis"])
                 gi = {"gi": gid, "profile": pid, "start": start, "cis": []}
                 g["gis"].append(gi)
                 out.append(f"Successfully created GPU instance ID {gid:>2} on GPU {g['idx']:>2} using profile MIG {n} (ID {pid:>2})")
@@ -496,6 +521,9 @@ def setter(S: dict, args: list[str]) -> R | None:
             want = "Enabled" if nxt == "1" else "Disabled"
             for g in gpus:
                 if g["off_bus"]:
+                    continue
+                if not M.mig_table(g):
+                    out.append(f"Unable to {'enable' if want == 'Enabled' else 'disable'} MIG Mode for GPU {g['bus']}: Not Supported")
                     continue
                 if want == "Disabled" and g["gis"]:
                     return fail(f"Unable to disable MIG Mode for GPU {g['bus']}: In use by another client\nDestroy the compute and GPU instances first.\nTerminating early due to previous errors.", 19)
@@ -606,7 +634,7 @@ def nvidia_smi(S, args, stdin, env):
         return query_apps(S, gpus, qa.split("=", 1)[1], fmt)
     if qr:
         rows = []
-        for g in gpus:
+        for g in [g for g in gpus if not M.row_remapping(g)]:
             for k in range(g["retired"]["sbe"]):
                 rows.append([g["uuid"], f"0x{(0x1a000 + 37 * k + g['idx']):08x}", "Single Bit ECC"])
             for k in range(g["retired"]["dbe"]):
