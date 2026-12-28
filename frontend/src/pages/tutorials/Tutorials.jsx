@@ -247,6 +247,17 @@ export default function Tutorials() {
           <Link to="/certifications" className="btn-secondary text-sm shrink-0">Browse Certifications</Link>
         </FixitPanel>
 
+        <FixitPanel className="mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" padding="p-5">
+          <div className="flex items-start gap-3">
+            <GraduationCap size={20} className="text-accent-cyan mt-0.5 shrink-0" />
+            <div>
+              <h2 className="font-display font-semibold text-white">Interactive lessons</h2>
+              <p className="text-sm text-surface-400">Read the idea, run the commands on a live machine beside the lesson, and have each task checked.</p>
+            </div>
+          </div>
+          <Link to="/tutorials/learn" className="btn-primary text-sm shrink-0">Start learning</Link>
+        </FixitPanel>
+
         <div className="mb-8"><GpuAcademyCard /></div>
 
         {isInterest.any && !loading && (

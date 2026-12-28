@@ -155,3 +155,33 @@ class TutorialProgress(models.Model):
 
     def __str__(self):
         return f"{self.user_id} · {self.tutorial.slug}"
+
+
+class LessonEnvironment(models.Model):
+    """The commands a learner typed in one interactive lesson; the machine is rebuilt from them (lesson_runtime.py)."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_environments")
+    lesson_slug = models.CharField(max_length=80)
+    commands = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("user", "lesson_slug")]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.lesson_slug}"
+
+
+class LessonStepProgress(models.Model):
+    """One lesson step the server has verified for a learner. Kept when the lesson machine is reset."""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="lesson_steps")
+    lesson_slug = models.CharField(max_length=80)
+    step_id = models.CharField(max_length=40)
+    passed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("user", "lesson_slug", "step_id")]
+
+    def __str__(self):
+        return f"{self.user_id}:{self.lesson_slug}:{self.step_id}"

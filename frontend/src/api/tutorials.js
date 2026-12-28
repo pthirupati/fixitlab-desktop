@@ -45,4 +45,35 @@ export const tutorialApi = {
     const { data } = await api.post(`/tutorials/${slug}/progress/`, payload, { silentError: true })
     return data
   },
+
+  // Interactive lessons (signed in): the server runs the commands and decides what passed.
+  async lessons() {
+    const { data } = await api.get('/tutorials/lessons/', { silentError: true })
+    return data?.lessons || []
+  },
+
+  async lesson(slug) {
+    const { data } = await api.get(`/tutorials/lessons/${slug}/`, { silentError: true })
+    return data
+  },
+
+  async lessonRun(slug, command) {
+    const { data } = await api.post(`/tutorials/lessons/${slug}/run/`, { command }, { silentError: true })
+    return data // { output, exit_code, prompt }
+  },
+
+  async lessonCheck(slug, stepId) {
+    const { data } = await api.post(`/tutorials/lessons/${slug}/check/`, { step_id: stepId }, { silentError: true })
+    return data // { passed, detail, passed_steps, completed, step? }
+  },
+
+  async lessonQuiz(slug, stepId, choice) {
+    const { data } = await api.post(`/tutorials/lessons/${slug}/quiz/`, { step_id: stepId, choice }, { silentError: true })
+    return data // { passed, answer?, explanation?, passed_steps, completed }
+  },
+
+  async lessonReset(slug) {
+    const { data } = await api.post(`/tutorials/lessons/${slug}/reset/`, {}, { silentError: true })
+    return data // { terminal: { prompt, transcript } }
+  },
 }
