@@ -1675,6 +1675,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "CreateRoute succeeded"}
 
+    if action == "delete_route":
+        rtb = next((r for r in state.get("routeTables", []) if r.get("id") == (payload.get("rtb_id") or "")), None)
+        if not rtb:
+            return {"ok": False, "error": f"The routeTable ID '{payload.get('rtb_id')}' does not exist"}
+        dest = payload.get("dest") or ""
+        kept = [x for x in rtb.get("routes") or [] if x.get("dest") != dest or x.get("target") == "local"]
+        if len(kept) == len(rtb.get("routes") or []):
+            return {"ok": False, "error": f"InvalidRoute.NotFound: no route for {dest} in {rtb.get('id')}"}
+        rtb["routes"] = kept
+        _event(state, f"Route {dest} deleted from {rtb.get('id')}", "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": "DeleteRoute succeeded"}
+
     if action == "delete_route_table":
         rtb_id = payload.get("rtb_id") or payload.get("id")
         rtb = next((r for r in state.get("routeTables", []) if r.get("id") == rtb_id), None)

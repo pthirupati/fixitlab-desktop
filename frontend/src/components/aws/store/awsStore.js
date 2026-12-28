@@ -1187,6 +1187,24 @@ export const useAwsStore = create(
         return ok()
       },
 
+      changeInstanceType: (id, type) => {
+        const inst = get().instances.find((x) => x.id === id && x.state !== 'terminated')
+        if (!inst) return fail(resourceNotFound('ModifyInstanceAttribute', `The instance ID '${id}' does not exist`))
+        if (!getInstanceType(type)) return fail(invalidParameterValue('ModifyInstanceAttribute', `'${type}' is not a valid instance type`))
+        if (inst.type === type) return ok()
+        set((s) => ({ instances: s.instances.map((x) => (x.id === id ? { ...x, type } : x)) }))
+        get()._syncAction('modify_instance_type', { instance_id: inst.tags?.Name || inst.name || id, type })
+        return ok()
+      },
+      // For callers that wait for termination, as Terraform does.
+      completeTermination: (ids) => {
+        set((s) => ({
+          instances: s.instances.map((x) => (ids.includes(x.id)
+            ? { ...x, state: 'terminated', publicIp: '', stateTransitionAt: null, pendingTransition: null }
+            : x)),
+        }))
+      },
+
       // ---------- Key pairs ----------
       createKeyPair: ({ name, type }) => {
         const { region } = get()
@@ -1426,6 +1444,18 @@ export const useAwsStore = create(
           )),
         }))
         get()._syncAction('create_route', { rtb_id: rtbId, dest: route.dest, target: route.target })
+        return ok()
+      },
+      deleteRoute: (rtbId, dest) => {
+        const rtb = get().routeTables.find((r) => r.id === rtbId)
+        if (!rtb) return fail(invalidParameterValue('DeleteRoute', `The routeTable ID '${rtbId}' does not exist`))
+        set((s) => ({ routeTables: s.routeTables.map((r) => (r.id === rtbId ? { ...r, routes: (r.routes || []).filter((x) => x.dest !== dest) } : r)) }))
+        get()._syncAction('delete_route', { rtb_id: rtbId, dest })
+        return ok()
+      },
+      disassociateRouteTable: (rtbId, subnetId) => {
+        set((s) => ({ routeTables: s.routeTables.map((r) => (r.id === rtbId ? { ...r, associations: (r.associations || []).filter((a) => a !== subnetId) } : r)) }))
+        get()._syncAction('disassociate_route_table', { rtb_id: rtbId, subnet_id: subnetId })
         return ok()
       },
       associateRouteTable: (rtbId, subnetId) => {
