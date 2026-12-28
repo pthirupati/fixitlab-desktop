@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standalone E2E smoke for datacenter twin (no Django settings required).
+"""Standalone E2E smoke for datacenter twin (no project settings or database required).
 
 Usage:
   python3 scripts/smoke_datacenter_e2e.py
@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import sys
-import types
 import uuid
 from pathlib import Path
 
@@ -17,30 +16,14 @@ ROOT = Path(__file__).resolve().parents[1]
 BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
-_store: dict[str, str] = {}
+import django
+from django.conf import settings
 
+# Just enough Django for the engine: an in-memory cache and no database (state stays in the cache).
+settings.configure(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}, DATABASES={})
+django.setup()
 
-class _Cache:
-    def get(self, key):
-        return _store.get(key)
-
-    def set(self, key, value, timeout=None):
-        _store[key] = value
-
-    def delete(self, key):
-        _store.pop(key, None)
-
-    def clear(self):
-        _store.clear()
-
-
-django = types.ModuleType("django")
-django_core = types.ModuleType("django.core")
-django_cache_mod = types.ModuleType("django.core.cache")
-django_cache_mod.cache = _Cache()
-sys.modules["django"] = django
-sys.modules["django.core"] = django_core
-sys.modules["django.core.cache"] = django_cache_mod
+from django.core.cache import cache  # noqa: E402
 
 
 def _ok(dc, sid, action, payload=None):
@@ -55,7 +38,7 @@ def _ok(dc, sid, action, payload=None):
 def main() -> int:
     from apps.vmware_sim import datacenter_engine as dc
 
-    _store.clear()
+    cache.clear()
     sid = str(uuid.uuid4())
     print(f"Datacenter E2E smoke · session {sid[:8]}…")
 
