@@ -535,7 +535,7 @@ def _schedule(state: dict) -> None:
             _unschedulable(state, pod, msg)
             continue
         req_cpu, req_mem = pod_requests(pod)
-        from . import k8s_gpu
+        from . import k8s_gpu, k8s_hami
         for node in nodes:
             nname = M.name_of(node)
             taints = node["spec"].get("taints") or []
@@ -568,12 +568,13 @@ def _schedule(state: dict) -> None:
             if upods + 1 > apods:
                 short.append("Too many pods")
             short += k8s_gpu.shortages(state, pod, node)
+            short += k8s_hami.shortages(state, pod, node)
             if short:
                 for s in short:
                     reasons[s] = reasons.get(s, 0) + 1
                 victims_possible += 1
                 continue
-            frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node)
+            frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node) + k8s_hami.score(state, pod, node)
             feasible.append((frac, nname, node))
         if not feasible:
             parts = sorted(f"{n} {m}" for m, n in reasons.items())
@@ -585,12 +586,14 @@ def _schedule(state: dict) -> None:
                 pre.append(f"{nopre} Preemption is not helpful for scheduling")
             msg = f"0/{total} nodes are available: {', '.join(parts)}. preemption: 0/{total} nodes are available: {', '.join(pre)}."
             _unschedulable(state, pod, msg)
+            k8s_hami.unschedulable(state, pod, reasons)
             continue
         feasible.sort(key=lambda x: (x[0], x[1]))
         chosen = feasible[0][2]
         cname = M.name_of(chosen)
         pod["spec"]["nodeName"] = cname
         k8s_gpu.allocate(state, pod, chosen)
+        k8s_hami.allocate(state, pod, chosen)
         pod["status"]["conditions"] = [{"type": "PodScheduled", "status": "True"}]
         idx = int(chosen.get("_idx", 0)) + 1
         chosen["_idx"] = idx
@@ -1550,7 +1553,7 @@ def _sig(state: dict) -> str:
 
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
-    from . import k8s_gpu, k8s_kubeadm
+    from . import k8s_gpu, k8s_hami, k8s_kubeadm
     if state.get("uninitialized"):
         return
     scheduler_up = not k8s_kubeadm.component_problem(state, "kube-scheduler")
@@ -1565,6 +1568,7 @@ def reconcile(state: dict) -> None:
             _replicasets(state)
             X.workloads(state)
         k8s_gpu.sync(state)
+        k8s_hami.sync(state)
         if scheduler_up:
             _schedule(state)
         _pvc_binding(state)

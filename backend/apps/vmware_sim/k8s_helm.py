@@ -24,6 +24,7 @@ from . import k8s_api as A
 from . import k8s_ctl as C
 from . import k8s_describe as D
 from . import k8s_gpu
+from . import k8s_hami
 from . import k8s_kubectl_ext as KX
 from . import k8s_model as M
 from .k8s_model import K8sError
@@ -97,6 +98,7 @@ CHARTS: dict[str, dict] = {
     },
 }
 CHARTS["nvidia/gpu-operator"] = k8s_gpu.OPERATOR_CHART
+CHARTS.update(k8s_hami.CHARTS)
 
 FLAG_VALUE = {"-n", "--namespace", "--set", "--set-string", "-f", "--values", "--version", "--revision", "--timeout", "-o", "--output", "--repo",
               "--description", "--kube-context", "--max", "--history-max", "-l", "--selector"}
@@ -344,6 +346,10 @@ def _from_repo(ref: str, repos: dict) -> bool:
 
 
 def _chart(ref: str, state: dict, verb: str) -> str:
+    if ref.startswith("oci://"):
+        if ref not in CHARTS:
+            raise K8sError(f"Error: {verb} FAILED: {ref}: not found (this lab has no internet; only {k8s_hami.MOCK_CHART_REF} is available over OCI)")
+        return ref
     repo = ref.split("/")[0] if "/" in ref else ""
     repos = (state.get("helm") or {}).get("repos") or {}
     if "/" in ref and repo not in repos:
@@ -370,6 +376,14 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
     name, ref = pos[0], pos[1]
     ctx.note("helm-attempt", "Release", ns, name)
     chart = _chart(ref, st, verb)
+    wanted = a.get("--version")
+    if chart in k8s_hami.CHARTS:
+        if wanted and wanted.lstrip("v") != CHARTS[chart]["version"]:
+            raise K8sError(f'Error: {verb} FAILED: chart "{CHARTS[chart]["name"]}" version "{wanted}" not found')
+        k8s_hami.register_images(st)
+        st.setdefault("hami_charts", [])
+        if chart not in st["hami_charts"]:
+            st["hami_charts"].append(chart)
     if M.get(st, "Namespace", "", ns) is None:
         if a.has("--create-namespace"):
             A.create(st, {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns}}, "default")
@@ -580,7 +594,7 @@ def cmd_repo(ctx: Any, a: HArgs) -> None:
     if sub == "add":
         if len(a.pos) < 3:
             raise K8sError('Error: "helm repo add" requires 2 arguments')
-        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO):
+        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO, k8s_hami.HAMI_REPO.rstrip("/")):
             raise K8sError(f'Error: looks like "{a.pos[2]}" is not a valid chart repository or cannot be reached: Get "{a.pos[2].rstrip("/")}/index.yaml": dial tcp: lookup {(a.pos[2].split("/") + ["", "", a.pos[2]])[2]} on 10.96.0.10:53: no such host (this lab terminal has no internet; the lab repository is {REPO_URL})')
         h.setdefault("repos", {})[a.pos[1]] = a.pos[2]
         ctx.out.say(f'"{a.pos[1]}" has been added to your repositories')
@@ -605,7 +619,7 @@ def cmd_search(ctx: Any, a: HArgs) -> None:
     if not a.pos or a.pos[0] != "repo":
         raise K8sError("Error: helm search: only `helm search repo [keyword]` is available in this lab terminal")
     kw = a.pos[1] if len(a.pos) > 1 else ""
-    rows = [[ref, c["version"], c["appVersion"], c["description"]] for ref, c in CHARTS.items() if _from_repo(ref, repos) and kw in ref]
+    rows = [[ref, c["version"], c["appVersion"], c["description"]] for ref, c in CHARTS.items() if not ref.startswith("oci://") and _from_repo(ref, repos) and kw in ref]
     ctx.out.say(D.table(["NAME", "CHART VERSION", "APP VERSION", "DESCRIPTION"], rows) if rows else "No results found")
 
 
