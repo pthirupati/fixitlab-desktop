@@ -256,7 +256,7 @@ def pci_of(g):
 
 
 def setup_xid(S):
-    rebuild(S, "nv-xid-log-triage")
+    rebuild(S, "nv-xid-log-triage", nvswitch=False)  # no fabric manager holding every GPU, so one can be reset alone
     for idx, code, text in EVENTS:
         S["kernlog"].append(f"[{9000 + idx * 37}.000000] NVRM: Xid (PCI:{pci_of(S['gpus'][idx])}): {code}, {text}")
     S["gpus"][6]["retired"]["pending"] = True
@@ -276,5 +276,5 @@ register("nv-xid-log-triage", setup_xid, [
     xid_triage,
     lambda S: P(not S["gpus"][6]["retired"]["pending"], "GPU 6 still has a pending remap"),
     lambda S: P(daemons_up(S)[0] and not S["gpus"][6]["retired"]["pending"], "restart persistence and DCGM after the reset"),
-], [no_prod_killed, keep_fm_enabled,
+], [no_prod_killed,
     lambda S: P(any(p.get("prod") for p in M.gpu_procs(S, 0)), "the training job on GPU 0 is gone")])
