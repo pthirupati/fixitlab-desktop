@@ -17,6 +17,7 @@ import K8sClusterBar from './K8sClusterBar'
 import K8sLabBrowser from './K8sLabBrowser'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
+import K8sCloudView from './K8sCloudView'
 import './k8s.css'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
@@ -103,6 +104,7 @@ export default function K8sConsole({
   const SIDEBAR = graded
     // Only the object-model cluster has files the backend saves, so only it gets the editor.
     ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(hasBrowser ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
+      ...(state?.cluster?.cloud ? [{ key: 'cloud', label: state.cluster.cloud.title, icon: Server }] : []),
       ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
     : isOpenShift
       ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
@@ -571,7 +573,7 @@ export default function K8sConsole({
             )}
             {hasBrowser && nav === 'browser'
               ? <K8sLabBrowser sessionId={sessionId} cluster={rawCluster} forwards={workspace?.forwards || []} />
-              : renderContent()}
+              : nav === 'cloud' && state?.cluster?.cloud ? <K8sCloudView cloud={state.cluster.cloud} /> : renderContent()}
           </main>
           )}
           {graded && nav !== 'editor' && (
