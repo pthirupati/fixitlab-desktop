@@ -16,7 +16,7 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import sim_store
 
-from . import k8s_files, k8s_labs, k8s_world
+from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_world
 from .graded_labs import GRADED_REFUSAL
 from .k8s_v2_facades import apply_v2_action, ensure_v2
 
@@ -818,6 +818,7 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
     slug = state.get("lab_slug") or entry.get("scenario_slug") or scenario_slug
     k8s_world.project(state)
     view = k8s_world.public_view(state)
+    k8s_kubeadm.hide_unreachable(state, view)
     summary = object_summary(view)
     return {"session_id": str(session_id), "scenario_slug": slug, "cluster": view, "summary": summary, "graded": True,
             "lab_browser": "_docker" in state, "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}

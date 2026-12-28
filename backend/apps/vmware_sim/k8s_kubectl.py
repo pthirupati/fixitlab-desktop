@@ -1052,6 +1052,7 @@ def cmd_drain(ctx: Ctx, a: Args) -> None:
     else:
         ctx.out.say(f"node/{name} already cordoned")
     ctx.note("patch", "Node", "", name)
+    ctx.note("drain", "Node", "", name)
     pods = [p for p in M.objs(st, "Pod").values() if p["spec"].get("nodeName") == name]
     ds_pods, local, unmanaged, evictable = [], [], [], []
     for p in sorted(pods, key=lambda x: (M.ns_of(x), M.name_of(x))):
@@ -1897,6 +1898,9 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
     target = tokens[1].split("@")[-1]
     node = M.get(st, "Node", "", target)
     if node is None:
+        from . import k8s_kubeadm
+        node = k8s_kubeadm.machine_node(st, target)
+    if node is None:
         ctx.out.fail(f"ssh: Could not resolve hostname {target}: Name or service not known", 255)
         return
     cmd = tokens[2:]
@@ -2288,6 +2292,10 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
         return "", 0
     prog = tokens[0]
     before_sig = json.dumps(state.get("objs", {}), sort_keys=True, default=str)
+    from . import k8s_kubeadm
+    down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm") else ""
+    if down and tokens[1:2] not in (["config"], ["version"]):
+        return down, 1
     try:
         if prog in ("k", "kubectl"):
             run_kubectl(ctx, ["kubectl"] + tokens[1:])

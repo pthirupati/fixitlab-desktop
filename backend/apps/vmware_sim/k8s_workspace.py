@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_api as A
-from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_starters, k8s_world
+from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_kubeadm, k8s_starters, k8s_world
 from . import k8s_ctl as C
 from . import k8s_engine
 from . import k8s_kubectl
@@ -42,8 +42,9 @@ LIMITATIONS = [
     "AI images under models.local (model server, trainer) are simulated: no model is loaded or trained, the model's "
     "answers come from fixed rules, and GPU memory, throughput and loss are estimates from the manifest.",
     "Version-specific API changes between releases are not modelled: only the reported versions differ. "
-    "Upgrades run over `ssh <node>` (package repository, apt, `kubeadm upgrade`, kubelet restart); kubeadm init, join, reset and "
-    "etcd backup are not available.",
+    "kubeadm runs over `ssh <node>`: upgrades (package repository, apt, `kubeadm upgrade`, kubelet restart), token, join and "
+    "reset (spare-1 is a server outside the cluster), certificate renewal, the control plane's static pod manifests and etcd "
+    "snapshot/restore. Control plane processes are not real, and a single control plane node is modelled.",
     "GPU clusters have no real GPUs: devices, nvidia-smi / amd-smi readings and GPU workloads are modelled. MIG, time-slicing, "
     "DCGM metrics and GPU faults are not part of these clusters yet.",
 ]
@@ -80,6 +81,8 @@ def _new_cluster(env: str, name: str, version: str, profile: str) -> dict:
     shape = PROFILES[profile]
     if shape.get("accel"):
         k8s_gpu.add_nodes(state, shape["accel"], shape["gpu_nodes"], shape["workers"] + 1)
+    if shape["workers"]:
+        k8s_kubeadm.add_machine(state, "spare-1", 20)
     k8s_world._namespace_defaults(state)
     C.reconcile(state)
     state["_setup"] = False
@@ -219,6 +222,7 @@ def get_state(user) -> dict:
         with _bound(entry) as state:
             k8s_world.project(state)
             view = k8s_world.public_view(state)
+            k8s_kubeadm.hide_unreachable(state, view)
         clusters = [{"name": name, "context": _context_name(name), "version": c["state"].get("cluster_version") or c["profile"]["version"],
                      "profile": c["profile"]["profile"], "nodes": _node_count(c["profile"]["profile"])}
                     for name, c in entry["clusters"].items()]

@@ -532,6 +532,11 @@ export default function K8sConsole({
     <div className={simPanelRoot(embedded, 'bg-[#f5f7fb] text-slate-900')}>
       <LabChromeBar title={isOpenShift ? 'OpenShift Console' : 'Kubernetes Console'} subtitle={scenario?.title || slug} accent={accent} {...chromeProps} />
       {workspace && <K8sClusterBar workspace={workspace} busy={busy} run={run} />}
+      {state?.cluster?.api_error && (
+        <p role="alert" data-testid="k8s-api-error" className="shrink-0 px-3 py-1 text-xs font-mono bg-red-50 text-red-900 border-b border-red-200">
+          {state.cluster.api_error}
+        </p>
+      )}
       {state && !graded && inRouter && (
         <p className="shrink-0 px-3 py-1 text-xs bg-blue-50 text-blue-900 border-b border-blue-200">
           This lab has no code editor. To write and deploy your own code, open <Link to="/kubernetes" className="underline font-semibold">your own cluster</Link>.

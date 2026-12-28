@@ -131,6 +131,8 @@ def host_unit(node: dict, unit: str) -> dict:
 
 
 def _nodes(state: dict) -> None:
+    from . import k8s_kubeadm
+    no_network = k8s_kubeadm.network_problem(state)
     for node in M.objs(state, "Node").values():
         st = node.setdefault("status", {})
         kubelet = host_unit(node, "kubelet")
@@ -146,6 +148,9 @@ def _nodes(state: dict) -> None:
             ready = ("False", "KubeletNotReady", "container runtime is down")
             taints += [{"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"},
                        {"key": "node.kubernetes.io/not-ready", "effect": "NoExecute"}]
+        elif no_network:
+            ready = ("False", "KubeletNotReady", no_network)
+            taints += [{"key": "node.kubernetes.io/not-ready", "effect": "NoSchedule"}]
         else:
             ready = ("True", "KubeletReady", "kubelet is posting ready status")
         if node["spec"].get("unschedulable"):
@@ -1545,24 +1550,31 @@ def _sig(state: dict) -> str:
 
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
-    from . import k8s_gpu
+    from . import k8s_gpu, k8s_kubeadm
+    if state.get("uninitialized"):
+        return
+    scheduler_up = not k8s_kubeadm.component_problem(state, "kube-scheduler")
+    controllers_up = not k8s_kubeadm.component_problem(state, "kube-controller-manager")
     for _ in range(60):
         before = _sig(state)
         _gc(state)
         _nodes(state)
         _pvc_binding(state)
-        _deployments(state)
-        _replicasets(state)
-        X.workloads(state)
+        if controllers_up:
+            _deployments(state)
+            _replicasets(state)
+            X.workloads(state)
         k8s_gpu.sync(state)
-        _schedule(state)
+        if scheduler_up:
+            _schedule(state)
         _pvc_binding(state)
         _kubelet(state)
         _statuses(state)
         X.statuses(state)
         X.autoscalers(state)
         _endpoints(state)
-        _daemonsets(state)
+        if controllers_up:
+            _daemonsets(state)
         if _sig(state) == before:
             break
     _misc_status(state)
