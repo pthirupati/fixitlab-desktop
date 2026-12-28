@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_api as A
-from . import k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_starters, k8s_world
+from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_starters, k8s_world
 from . import k8s_ctl as C
 from . import k8s_engine
 from . import k8s_kubectl
@@ -35,8 +35,12 @@ MAX_CLUSTERS = 3
 MAX_LINE = 64 * 1024
 _NAME = re.compile(r"[a-z]([a-z0-9-]{0,28}[a-z0-9])?")
 LIMITATIONS = [
-    "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built and programs do "
-    "not run. Static web pages are served from the files you built; other code is not executed.",
+    "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built. Static web pages "
+    "are served from the files you built. A Python web server (http.server or wsgiref, standard library only) is really "
+    "run, in the sandbox that runs the coding labs, once when its pod starts and once per request; nothing it keeps in "
+    "memory survives between requests. Other code, including Node.js, is not executed.",
+    "AI images under models.local (model server, trainer) are simulated: no model is loaded or trained, the model's "
+    "answers come from fixed rules, and GPU memory, throughput and loss are estimates from the manifest.",
     "Version-specific API changes between releases are not modelled: only the reported versions differ. "
     "Upgrades run over `ssh <node>` (package repository, apt, `kubeadm upgrade`, kubelet restart); kubeadm init, join, reset and "
     "etcd backup are not available.",
@@ -72,6 +76,7 @@ def _new_cluster(env: str, name: str, version: str, profile: str) -> dict:
     state = k8s_world.new_world(seed=f"{env}:{name}", profile=spec)
     k8s_world.add_metrics_server(state)
     k8s_gpu.register_images(state)
+    k8s_aiwork.register(state)
     shape = PROFILES[profile]
     if shape.get("accel"):
         k8s_gpu.add_nodes(state, shape["accel"], shape["gpu_nodes"], shape["workers"] + 1)
@@ -108,6 +113,7 @@ def _save(user, entry: dict) -> None:
 def _bind(entry: dict, name: str) -> dict:
     """The cluster's state with the environment's shared files and image daemon attached."""
     state = entry["clusters"][name]["state"]
+    k8s_aiwork.register(state)  # clusters saved before these images existed
     state["files"] = entry["files"]
     state["_docker"] = entry["docker"]
     state["kube_context"] = _context_name(name)
@@ -299,7 +305,8 @@ def apply_action(user, action: str, payload: dict | None = None) -> dict:
         elif action == "http_request":
             with _bound(entry) as state:
                 _settle(state)
-                page = k8s_browser.request(state, str(payload.get("url") or ""), str(payload.get("method") or "GET").upper())
+                page = k8s_browser.request(state, str(payload.get("url") or ""), str(payload.get("method") or "GET").upper(),
+                                           str(payload.get("body") or ""))
             result = {"ok": True, "message": "", "page": page}
         else:
             with _bound(entry) as state:

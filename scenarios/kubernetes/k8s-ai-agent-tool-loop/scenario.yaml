@@ -1,0 +1,132 @@
+title: "Support Agent Answers 'None': Deploy, Read the Logs, Fix and Redeploy"
+slug: "k8s-ai-agent-tool-loop"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Support Agent Answers 'None': Deploy, Read the Logs, Fix and Redeploy.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1 and workers worker-1 to worker-3, CoreDNS, an NGINX ingress controller and a toolbox pod (curl, wget, nslookup) in the default namespace. The terminal runs kubectl and docker; the Code editor holds the project files under /home/lab; the Lab Browser opens what you expose.\n\nTICKET: The support agent in the default namespace is deployed from ai-agent/ (service agent, model server llm) and it never gives an answer. Fix it so that http://agent/ask?q=... answers arithmetic with its calculator tool and policy questions from its document search. Change the code in the editor, build a new image tag, push it and roll it out. The model server is owned by another team: do not change it.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "The support agent in the default namespace is deployed from ai-agent/ (service agent, model server llm) and it never gives an answer. Fix it so that http://agent/ask?q=... answers arithmetic with its calculator tool and policy questions from its document search. Change the code in the editor, build a new image tag, push it and roll it out. The model server is owned by another team: do not change it."
+objectives:
+- "Read the agent's logs while sending it questions"
+- "Point the agent at the model server that exists"
+- "Implement the tool-call loop in Python"
+- "Build, push and roll out a new image and verify it in the browser"
+hints:
+- order: 1
+  cost: 0
+  content: "Ask the agent something first, then read kubectl logs deploy/agent. There is more than one fault."
+- order: 2
+  cost: 10
+  content: "The log says which address it calls and why the call fails. Compare it with kubectl get svc."
+- order: 3
+  cost: 25
+  content: "kubectl set env deployment/agent MODEL_URL=http://llm:8000. The next answer is None: look at what the model replied in the log."
+- order: 4
+  cost: 40
+  content: "The model replied with tool_calls and no content. run_agent must run TOOLS[name](**arguments), append the reply and a message with role tool and the same tool_call_id, and call the model again."
+- order: 5
+  cost: 60
+  content: "After editing ai-agent/app.py: docker build -t registry.local:5000/agent:v2 ai-agent && docker push registry.local:5000/agent:v2, then kubectl set image deployment/agent agent=registry.local:5000/agent:v2"
+summary: "Debug a deployed tool-using agent from its logs, fix its Python, build a new image and roll it out."
+estimated_minutes: 30
+xp_reward: 260
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "agents"
+- "python"
+- "inference"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "How an agent's tool-call loop works"
+- "Passing a model address through environment variables"
+- "Edit, build, push, roll out, verify"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Support Agent Answers 'None': Deploy, Read the Logs, Fix and Redeploy"
+  description: "Debug a deployed tool-using agent from its logs, fix its Python, build a new image and roll it out."
+  background: "The support agent in the default namespace is deployed from ai-agent/ (service agent, model server llm) and it never gives an answer. Fix it so that http://agent/ask?q=... answers arithmetic with its calculator tool and policy questions from its document search. Change the code in the editor, build a new image tag, push it and roll it out. The model server is owned by another team: do not change it."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "The agent still cannot reach the model, does not run the tools it is asked for, passes model output to eval, or the model server was changed."
+solution:
+  summary: "kubectl set env deployment/agent MODEL_URL=http://llm:8000; in run_agent loop while the reply has tool_calls: run the tool, append the reply and a role=tool message, ask again; docker build and push registry.local:5000/agent:v2 ai-agent; kubectl set image deployment/agent agent=registry.local:5000/agent:v2."
+  files_changed: []
+  commands_run:
+  - "kubectl set env deployment/agent MODEL_URL=http://llm:8000; in run_agent loop while the reply has tool_calls: run the tool, append the reply and a role=tool message, ask again; docker build and push registry.local:5000/agent:v2 ai-agent; kubectl set image deployment/agent agent=registry.local:5000/agent:v2."
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "diagnose"
+    command: "# task:diagnose"
+    next_on: "task_check"
+    title: "Send a question and read the agent's logs"
+    instruction: "Open service agent in the Lab Browser and ask something, then kubectl logs deploy/agent. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Send a question and read the agent's logs"
+  - step: 2
+    task: "model"
+    command: "# task:model"
+    next_on: "task_check"
+    title: "The agent can reach the model server"
+    instruction: "The start-up log prints the model address. kubectl get svc shows the service that exists; kubectl set env deployment/agent MODEL_URL=... or edit ai-agent/k8s/agent.yaml and apply it. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The agent can reach the model server"
+  - step: 3
+    task: "calculate"
+    command: "# task:calculate"
+    next_on: "task_check"
+    title: "The agent answers arithmetic questions correctly"
+    instruction: "The model asks for a tool in tool_calls and waits for the result. run_agent has to run the tool, append a message with role tool and ask again. Then docker build, docker push a new tag and kubectl set image. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The agent answers arithmetic questions correctly"
+  - step: 4
+    task: "policy"
+    command: "# task:policy"
+    next_on: "task_check"
+    title: "The agent answers policy questions from its documents, and new sums too"
+    instruction: "Both tools are in TOOLS; handle whichever one the model asks for. curl \"http://agent/ask?q=warranty\" from the toolbox pod. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The agent answers policy questions from its documents, and new sums too"
+limitations:
+- "Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

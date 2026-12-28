@@ -1,0 +1,136 @@
+title: "Model Server Crash-Loops: CUDA Out of Memory"
+slug: "k8s-ai-serving-gpu-oom"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Model Server Crash-Loops: CUDA Out of Memory.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1 and workers worker-1 to worker-3, CoreDNS, an NGINX ingress controller and a toolbox pod (curl, wget, nslookup) in the default namespace. The terminal runs kubectl and docker; the Code editor holds the project files under /home/lab; the Lab Browser opens what you expose. Two more nodes, gpu-worker-1 and gpu-worker-2, have 8 modelled NVIDIA A100 80 GB GPUs each, with the GPU Operator installed.\n\nTICKET: The llm Deployment (large-llm-70b on NVIDIA GPUs) keeps restarting. Make it serve on http://llm:8000. The product needs that model at int8 or better, a context of 4096 tokens and a batch of 8. Each GPU node has 8 x 80 GB GPUs.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "The llm Deployment (large-llm-70b on NVIDIA GPUs) keeps restarting. Make it serve on http://llm:8000. The product needs that model at int8 or better, a context of 4096 tokens and a batch of 8. Each GPU node has 8 x 80 GB GPUs."
+objectives:
+- "Read the out-of-memory error"
+- "Work out memory from weights, precision, context and batch"
+- "Choose GPU count and quantization"
+- "Verify the model is served and see the GPU memory it uses"
+hints:
+- order: 1
+  cost: 0
+  content: "The log names how much memory one GPU would need."
+- order: 2
+  cost: 10
+  content: "large-llm-70b has 70 billion parameters: fp16 is 2 bytes each, int8 is 1. The KV cache grows with batch times context."
+- order: 3
+  cost: 25
+  content: "With TENSOR_PARALLEL unset the server splits the model across every GPU the pod is given."
+- order: 4
+  cost: 40
+  content: "Either 4 GPUs at fp16, or int8 on 2 GPUs. int4, a shorter context or a smaller batch break the product's requirements."
+- order: 5
+  cost: 60
+  content: "Edit serving/llm.yaml: QUANTIZATION int8 and nvidia.com/gpu: 2, then kubectl apply -f serving/"
+summary: "Fit a 70B model onto the GPUs without lowering the quality, context or batch the product needs."
+estimated_minutes: 25
+xp_reward: 240
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "inference"
+- "gpu"
+- "quantization"
+- "oom"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "What fills GPU memory when serving a model"
+- "How quantization and tensor parallelism change the fit"
+- "Reading nvidia-smi inside a pod"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "gpu-worker-1"
+    ip: "10.0.1.14"
+    specs: "32 vCPU / 256 GiB, 8 x A100 80 GB (modelled)"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "gpu-worker-2"
+    ip: "10.0.1.15"
+    specs: "32 vCPU / 256 GiB, 8 x A100 80 GB (modelled)"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Model Server Crash-Loops: CUDA Out of Memory"
+  description: "Fit a 70B model onto the GPUs without lowering the quality, context or batch the product needs."
+  background: "The llm Deployment (large-llm-70b on NVIDIA GPUs) keeps restarting. Make it serve on http://llm:8000. The product needs that model at int8 or better, a context of 4096 tokens and a batch of 8. Each GPU node has 8 x 80 GB GPUs."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "The server is still out of memory, or the model, quality, context or batch requirement was lowered."
+solution:
+  summary: "kubectl logs deploy/llm; set QUANTIZATION=int8 and nvidia.com/gpu: 2 in serving/llm.yaml (or 4 GPUs at fp16); kubectl apply -f serving/; kubectl exec deploy/llm -- nvidia-smi."
+  files_changed: []
+  commands_run:
+  - "kubectl logs deploy/llm; set QUANTIZATION=int8 and nvidia.com/gpu: 2 in serving/llm.yaml (or 4 GPUs at fp16); kubectl apply -f serving/; kubectl exec deploy/llm -- nvidia-smi."
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "diagnose"
+    command: "# task:diagnose"
+    next_on: "task_check"
+    title: "Read the model server's log"
+    instruction: "kubectl logs deploy/llm says how much memory each GPU would need. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Read the model server's log"
+  - step: 2
+    task: "fits"
+    command: "# task:fits"
+    next_on: "task_check"
+    title: "The llm pod runs and is Ready"
+    instruction: "Weights plus KV cache are split over the GPUs of TENSOR_PARALLEL (by default every GPU the pod is given). Ask for more GPUs in limits nvidia.com/gpu, and/or set QUANTIZATION=int8. kubectl exec deploy/llm -- nvidia-smi shows the result. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The llm pod runs and is Ready"
+  - step: 3
+    task: "serves"
+    command: "# task:serves"
+    next_on: "task_check"
+    title: "http://llm:8000 lists the 70B model"
+    instruction: "kubectl exec deploy/toolbox -- curl -s http://llm:8000/v1/models Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "http://llm:8000 lists the 70B model"
+limitations:
+- "models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

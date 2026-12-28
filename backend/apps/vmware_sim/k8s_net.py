@@ -305,6 +305,9 @@ def _built_response(state: dict, pod: dict, defn: dict, path: str, method: str) 
     pinned = next((d for d in (pod["metadata"].get("_digests") or {}).values()
                    if d in (state.get("image_content") or {})), defn["digest"])
     content = (state.get("image_content") or {}).get(pinned) or {}
+    if content.get("kind") == "code" and content.get("script"):
+        from . import k8s_apprun
+        return k8s_apprun.respond(state, pod, content, int(defn.get("listen", 0)), path, method)
     if content.get("kind") == "code":
         return _result(True, status=501, body="Not simulated: this simulator does not execute application code, so there is no "
                                               "response from your program. The image was built and the pod is scheduled from it.")
@@ -327,6 +330,9 @@ def pod_response(state: dict, pod: dict, port: int, path: str, method: str = "GE
     if int(defn.get("listen", 0)) != int(port):
         return _result(False, err=f"Failed to connect to {M.name_of(pod)} port {port} after 3 ms: Couldn't connect to server", errno=7,
                        trace=[f"{M.name_of(pod)} is not listening on {port}"])
+    if defn.get("workload") == "serve":
+        from . import k8s_aiwork
+        return k8s_aiwork.server_response(state, pod, path, method)
     built = _built_response(state, pod, defn, path, method)
     if built is not None:
         return built
@@ -414,6 +420,18 @@ def dns_ok(state: dict, src: dict | None) -> tuple[bool, str]:
 
 
 def http_request(state: dict, src: dict | None, url: str, headers: dict | None = None, insecure: bool = False) -> dict:
+    """One request from `src` through DNS, Services, NetworkPolicy and Ingress to whatever answers."""
+    address = urlparse(url if "://" in url else "http://" + url)
+    if not address.query or "_request" in state:
+        return _http_request(state, src, url, headers, insecure)
+    state["_request"] = {"query": address.query}
+    try:
+        return _http_request(state, src, url, headers, insecure)
+    finally:
+        state.pop("_request", None)
+
+
+def _http_request(state: dict, src: dict | None, url: str, headers: dict | None, insecure: bool) -> dict:
     headers = {k.lower(): v for k, v in (headers or {}).items()}
     if "://" not in url:
         url = "http://" + url

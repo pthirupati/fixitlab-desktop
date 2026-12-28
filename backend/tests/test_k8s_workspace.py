@@ -209,12 +209,24 @@ class BuildAndBrowseTests(WorkspaceTestCase):
         self.ok("kubectl patch service web -p '{\"spec\":{\"selector\":{\"app\":\"nobody\"}}}'")
         self.assertFalse(self.browse(url)["ok"])
 
-    def test_application_code_is_not_executed_and_says_so(self):
+    def test_python_application_code_is_really_run(self):
         self.ok("docker build -t registry.local:5000/api:v1 python-api && docker push registry.local:5000/api:v1 "
                 "&& kubectl apply -f python-api/k8s")
         self.assertEqual({p["status"] for p in self.pods("api")}, {"Running"})
         self.ok("kubectl port-forward deployment/api 9000:8000")
         page = self.browse("http://localhost:9000")
+        self.assertEqual(page["status"], 200, page)
+        self.assertIn("hello from the API", page["body"])
+
+    def test_node_code_is_not_executed_and_says_so(self):
+        self.act("save_manifest", name="js/Dockerfile",
+                 text='FROM node:22-alpine\nWORKDIR /app\nCOPY s.js .\nEXPOSE 8000\nCMD ["node", "s.js"]\n')
+        self.act("save_manifest", name="js/s.js", text="console.log(1)\n")
+        self.ok("docker build -t registry.local:5000/js:v1 js && docker push registry.local:5000/js:v1 "
+                "&& kubectl create deployment js --image=registry.local:5000/js:v1")
+        self.settle()
+        self.ok("kubectl port-forward deployment/js 9100:8000")
+        page = self.browse("http://localhost:9100")
         self.assertEqual(page["status"], 501)
         self.assertIn("Not simulated", page["body"])
 

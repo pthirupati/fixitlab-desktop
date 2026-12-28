@@ -133,8 +133,8 @@ export const k8sApi = {
     return k8sApi.action(sessionId, 'rename_file', { name, new_name: newName })
   },
   /** Lab Browser: one HTTP request into the simulated cluster. Resolves to { page }. */
-  browse(sessionId, url, method = 'GET') {
-    return k8sApi.action(sessionId, 'http_request', { url, method })
+  browse(sessionId, url, method = 'GET', body = '') {
+    return k8sApi.action(sessionId, 'http_request', { url, method, ...(body ? { body } : {}) })
   },
   rolloutUndo(sessionId, name, namespace, revision) {
     return k8sApi.action(sessionId, 'rollout_undo', { name, namespace, ...(revision ? { revision } : {}) })

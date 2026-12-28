@@ -111,6 +111,27 @@ def _program(argv: list[str]) -> list[str]:
     return argv
 
 
+def _app_path(workdir: str, path: str) -> str:
+    """Where a file of the image goes, relative to the program's working directory."""
+    base = workdir.rstrip("/") + "/"
+    return path[len(base):] if path.startswith(base) else path.lstrip("/")
+
+
+def _app_files(fs: dict, workdir: str, script: str) -> dict[str, str]:
+    """The script and the text files beside it in WORKDIR: what the program can import or open."""
+    base = workdir.rstrip("/") + "/"
+    found = {script: fs[script]} if base == "/" else {p: n for p, n in fs.items() if p.startswith(base) or p == script}
+    out, size = {}, 0
+    for path, node in sorted(found.items(), key=lambda item: item[0] != script):
+        text = str(node.get("content", ""))
+        rel = _app_path(workdir, path)
+        size += len(text)
+        if node.get("dir") or ".." in rel.split("/") or size > 512 * 1024 or len(out) >= 60:
+            continue
+        out[rel] = text
+    return out
+
+
 def contract_for(image: dict, digest: str) -> tuple[dict, dict]:
     """(what the kubelet model needs to know about a built image, what it answers to HTTP requests)."""
     cfg, fs, app = image.get("cfg") or {}, image.get("fs") or {}, image.get("app") or {}
@@ -138,6 +159,7 @@ def contract_for(image: dict, digest: str) -> tuple[dict, dict]:
         contract["log_start"] = f"{server}: configuration complete; ready for start up"
     elif name in _INTERPRETERS:
         args = program[1:]
+        rest = []
         script = "" if "-m" in args or "-c" in args or "-e" in args else next((a for a in args if not a.startswith("-")), "")
         exposed = cfg.get("exposed") or []
         contract.update(listen=int(exposed[0]) if exposed else 0, endpoints={"/": 200})
@@ -148,6 +170,11 @@ def contract_for(image: dict, digest: str) -> tuple[dict, dict]:
             contract["startup_error"] = {"code": 0, "log": []}  # an interpreter with no script and no terminal exits
         elif script:
             path = posixpath.normpath(posixpath.join(workdir, script))
+            if path in fs and name.startswith("python") and contract["listen"]:
+                rest = args[args.index(script) + 1:]
+                content = {"kind": "code", "files": _app_files(fs, workdir, path), "args": rest,
+                           "script": _app_path(workdir, path)}
+                contract["log_start"] = ""
             if path not in fs:
                 contract["startup_error"] = {"code": 2 if name.startswith("python") else 1, "log": [
                     f"{name}: can't open file '{path}': [Errno 2] No such file or directory" if name.startswith("python")
