@@ -101,7 +101,7 @@ SPECS = {
         "title": "shop 3.3.0 Crash-Loops and the Rollback Button Is Refused",
         "difficulty": "hard", "minutes": 25, "xp": 170, "priority": "Critical",
         "summary": "Get shop back on 3.2.0 the GitOps way (a revert in Git) and keep automated sync with prune and self-heal on.",
-        "symptom": "Release 3.3.0 crash-loops (the new payment client panics at start-up). The on-call engineer pressed Rollback in Argo CD and got 'rollback cannot be initiated when auto-sync is enabled'.",
+        "symptom": "Release 3.3.0 crash-loops (the new payment client panics at start-up). The on-call engineer pressed Rollback in Argo CD and got 'rollback cannot be initiated when auto-sync is enabled'." ' Change control applies to a rollback or deployment: raise a change in the Ticket tab and wait for CAB approval first.',
         "objectives": ["Understand why Rollback is refused while auto-sync is on", "Revert the bad release commit in Git", "Confirm shop is Healthy on 3.2.0 with automated sync still enabled"],
         "hints": [
             (0, "Open the shop application: Degraded, and the history shows an automatic sync of the 3.3.0 commit."),

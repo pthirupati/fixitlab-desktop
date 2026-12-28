@@ -178,7 +178,7 @@ SPECS = {
         "title": "Promote the Version Staging Has Proven to Production",
         "difficulty": "medium", "minutes": 20, "xp": 150, "priority": "Medium",
         "summary": "Promote checkout-api 2.5.0 from staging to prod through the prod overlay in Git, sync prod, and keep prod's own size, namespace and the shared base.",
-        "symptom": "checkout-api 2.5.0 has soaked in staging for a week. Release management asks you to promote it to prod through Git, the way every change reaches prod. Prod has its own replica count and namespace; the registry also holds a newer release candidate and a latest tag nobody tested.",
+        "symptom": "checkout-api 2.5.0 has soaked in staging for a week. Release management asks you to promote it to prod through Git, the way every change reaches prod. Prod has its own replica count and namespace; the registry also holds a newer release candidate and a latest tag nobody tested." ' Change control applies to syncing production: raise a change in the Ticket tab and wait for CAB approval first.',
         "objectives": [
             "Find out which version staging runs Healthy and pin exactly that version in the prod overlay",
             "Sync the prod application, which has no automated sync by design, and confirm it is Healthy on that version",
