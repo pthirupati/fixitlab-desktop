@@ -16,7 +16,7 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import sim_store
 
-from . import k8s_labs, k8s_world
+from . import k8s_files, k8s_labs, k8s_world
 from .graded_labs import GRADED_REFUSAL
 from .k8s_v2_facades import apply_v2_action, ensure_v2
 
@@ -707,13 +707,10 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     return entry
 
 
-def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict:
-    state = entry["state"]
-    slug = state.get("lab_slug") or entry.get("scenario_slug") or scenario_slug
-    k8s_world.project(state)
-    view = k8s_world.public_view(state)
+def object_summary(view: dict) -> dict:
+    """The overview counters for a `k8s_world.public_view`."""
     pods = view["pods"]
-    summary = {
+    return {
         "nodes_ready": sum(1 for n in view["nodes"] if n["status"] == "Ready"), "nodes_total": len(view["nodes"]),
         "pods_running": sum(1 for p in pods if p["status"] == "Running" and p.get("ready", "").split("/")[0] == p.get("ready", "").split("/")[-1]),
         "pods_pending": sum(1 for p in pods if p["phase"] == "Pending"), "pods_terminating": sum(1 for p in pods if p["phase"] == "Terminating"),
@@ -722,6 +719,14 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
         "deployments_healthy": sum(1 for d in view["deployments"] if d["readyReplicas"] == d["replicas"]),
         "deployments_total": len(view["deployments"]), "namespaces": len(view["namespaces"]),
     }
+
+
+def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict:
+    state = entry["state"]
+    slug = state.get("lab_slug") or entry.get("scenario_slug") or scenario_slug
+    k8s_world.project(state)
+    view = k8s_world.public_view(state)
+    summary = object_summary(view)
     return {"session_id": str(session_id), "scenario_slug": slug, "cluster": view, "summary": summary, "graded": True,
             "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
 
@@ -1714,17 +1719,22 @@ def run_command(session_id: str, line: str, scenario_slug: str = "", files: dict
 
 
 def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> dict:
-    from . import k8s_kubectl
+    return object_action(entry["state"], action, payload, run=lambda line: run_command(session_id, line),
+                         save=lambda: _save_session(session_id, entry))
+
+
+def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
+    """A console or editor action on an object-model cluster. `run(line)` executes a command line against it and
+    `save()` stores the result; a graded lab and the learner's own cluster differ only in those two."""
     from . import k8s_model as M
-    state = entry["state"]
     if action == "login":
         state["session"] = {"logged_in": True, "user": payload.get("user") or "admin"}
-        _save_session(session_id, entry)
+        save()
         return {"ok": True, "message": "Logged in"}
     if action in ("kubernetes_http", "k8s_http", "http_api"):
         return {"ok": False, "error": "The apiserver HTTP surface is not part of this graded lab; use kubectl."}
     if action == "kubectl":
-        res = run_command(session_id, str(payload.get("line") or ""))
+        res = run(str(payload.get("line") or ""))
         return {"ok": True, "message": "", "output": res["output"], "exit_code": res["exit_code"]}
     if action == "get_manifest":
         kind = M.resolve_kind(str(payload.get("kind") or ""))
@@ -1741,25 +1751,35 @@ def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> 
         if not md.get("annotations"):
             md.pop("annotations", None)
         return {"ok": True, "text": M.dump_yaml(pub)}
-    if action == "save_manifest":
-        name = str(payload.get("name") or "").strip().lstrip("/")
-        if not name or "/" in name or ".." in name:
-            return {"ok": False, "error": "file name must be a plain name such as api.yaml"}
-        state.setdefault("files", {})[f"/home/lab/{name}"] = str(payload.get("text") or "")
-        _save_session(session_id, entry)
-        return {"ok": True, "message": f"saved {name}"}
+    if action in ("save_manifest", "delete_file", "rename_file"):
+        files = state.setdefault("files", {})
+        name = str(payload.get("name") or "")
+        try:
+            if action == "save_manifest":
+                message = f"saved {k8s_files.write(files, name, str(payload.get('text') or ''))}"
+            elif action == "delete_file":
+                message = "deleted " + ", ".join(k8s_files.delete(files, name))
+            else:
+                message = f"renamed to {k8s_files.rename(files, name, str(payload.get('new_name') or ''))}"
+        except k8s_files.FileError as exc:
+            return {"ok": False, "error": str(exc)}
+        save()
+        return {"ok": True, "message": message}
     if action == "read_manifest":
         name = str(payload.get("name") or "")
-        text = (state.get("files") or {}).get(f"/home/lab/{name}")
+        try:
+            text = (state.get("files") or {}).get(k8s_files.resolve(name))
+        except k8s_files.FileError as exc:
+            return {"ok": False, "error": str(exc)}
         return {"ok": text is not None, "text": text or "", "error": "" if text is not None else f"{name}: no such file"}
     if action == "apply_manifest":
         text = str(payload.get("text") or "")
         nsflag = f" -n {payload['namespace']}" if payload.get("namespace") else ""
-        res = run_command(session_id, f"kubectl apply -f -{nsflag} <<EOF\n{text}\nEOF")
+        res = run(f"kubectl apply -f -{nsflag} <<__FIXITLAB_EOF__\n{text}\n__FIXITLAB_EOF__")
         return {"ok": res["exit_code"] == 0, "message": res["output"], "output": res["output"], "error": "" if res["exit_code"] == 0 else res["output"]}
     line = _line_for(action, payload)
     if line is not None:
-        res = run_command(session_id, line)
+        res = run(line)
         return {"ok": res["exit_code"] == 0, "message": res["output"], "output": res["output"], "error": "" if res["exit_code"] == 0 else res["output"]}
     return {"ok": False, "error": GRADED_REFUSAL + f" ({action} is a one-click training tool; use kubectl or the Manifest editor.)"}
 

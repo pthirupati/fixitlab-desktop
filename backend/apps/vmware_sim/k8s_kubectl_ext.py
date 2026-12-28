@@ -930,7 +930,8 @@ def get_raw(ctx: Any, path: str) -> str:
             return f"[+]ping ok\n[+]log ok\n[+]etcd ok\n[+]poststarthook/start-kube-apiserver-admission-initializer ok\n{base[1:]} check passed"
         return "ok"
     if base == "/version":
-        return json.dumps({"major": "1", "minor": "30", "gitVersion": M.SERVER_VERSION, "platform": "linux/amd64"}, indent=2)
+        version = st.get("cluster_version") or M.SERVER_VERSION
+        return json.dumps({"major": "1", "minor": version.split(".")[1], "gitVersion": version, "platform": "linux/amd64"}, indent=2)
     if base == "/api":
         return json.dumps({"kind": "APIVersions", "versions": ["v1"]})
     m = re.fullmatch(r"/api/v1/(namespaces/([\w-]+)/)?(\w+)(?:/([\w.-]+))?", base)

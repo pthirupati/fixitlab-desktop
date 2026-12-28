@@ -4,7 +4,9 @@ import LabWorkspaceEditor from '../ide/LabWorkspaceEditor'
 import { K8sKubectlTerminal, KINDS } from './K8sWorkbench'
 
 /** VS Code style editor over the lab cluster's manifest files, with kubectl underneath. */
-export default function K8sCodeEditor({ sessionId, files, namespace = 'default', refresh, showTerminal = true }) {
+export default function K8sCodeEditor({
+  sessionId, files, namespace = 'default', refresh, showTerminal = true, manageFiles = false, version,
+}) {
   const [kind, setKind] = useState('Deployment')
   const [name, setName] = useState('')
 
@@ -33,6 +35,18 @@ export default function K8sCodeEditor({ sessionId, files, namespace = 'default',
         if (res?.ok !== false) await refresh?.()
         return res
       }}
+      version={version}
+      canApply={manageFiles ? (path) => /\.(ya?ml|json)$/i.test(path) : undefined}
+      remove={manageFiles ? async (path) => {
+        const res = await k8sApi.deleteFile(sessionId, path)
+        await refresh?.()
+        return res
+      } : undefined}
+      rename={manageFiles ? async (path, next) => {
+        const res = await k8sApi.renameFile(sessionId, path, next)
+        await refresh?.()
+        return res
+      } : undefined}
       apply={async (_path, text) => {
         const res = await k8sApi.applyManifest(sessionId, text, namespace)
         await refresh?.()

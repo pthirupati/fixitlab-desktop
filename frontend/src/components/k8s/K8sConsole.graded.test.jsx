@@ -29,6 +29,7 @@ const STATE = {
 }
 
 vi.mock('../../api/k8s', () => ({
+  WORKSPACE_ID: 'workspace',
   k8sApi: {
     getState: vi.fn(async () => STATE),
     action: vi.fn(async () => ({ ok: true })),

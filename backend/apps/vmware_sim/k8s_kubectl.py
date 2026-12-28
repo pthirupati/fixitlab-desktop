@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import posixpath
 import re
 import shlex
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 from . import k8s_api as A
 from . import k8s_ctl as C
 from . import k8s_describe as D
+from . import k8s_files
 from . import k8s_model as M
 from . import k8s_net as N
 from . import k8s_kubectl_ext as KX
@@ -567,6 +569,13 @@ def cmd_logs(ctx: Ctx, a: Args) -> None:
 
 # --------------------------------------------------------------------------- apply / create / replace / delete / patch
 
+def _lab_path(name: str) -> str:
+    """Where a path typed in the terminal (whose directory is /home/lab) points."""
+    if name == "~" or name.startswith("~/"):
+        name = "/home/lab" + name[1:]
+    return posixpath.normpath(name if name.startswith("/") else f"/home/lab/{name}")
+
+
 def _read_manifest(ctx: Ctx, a: Args, flag_values: list[str]) -> list[tuple[str, dict]]:
     docs: list[tuple[str, dict]] = []
     files = ctx.state.setdefault("files", {})
@@ -579,15 +588,23 @@ def _read_manifest(ctx: Ctx, a: Args, flag_values: list[str]) -> list[tuple[str,
             continue
         if f.startswith(("http://", "https://")):
             raise K8sError(f'error: Get "{f}": dial tcp: lookup {f.split("/")[2]}: no such host (this lab terminal has no internet access)')
-        path = f if f.startswith("/") else f"/home/lab/{f.lstrip('./')}"
+        path = _lab_path(f)
         if path in files:
-            text = files[path]
+            paths = [path]
         elif f in files:
-            text = files[f]
+            paths = [f]
         else:
-            raise K8sError(f'error: the path "{f}" does not exist')
-        for d in M.load_yaml_docs(text):
-            docs.append((f, d))
+            prefix = path.rstrip("/") + "/"
+            inside = sorted(p for p in files if p.startswith(prefix))
+            if not inside:
+                raise K8sError(f'error: the path "{f}" does not exist')
+            recursive = a.has("-R", "--recursive")
+            paths = [p for p in inside if p.endswith((".yaml", ".yml", ".json")) and (recursive or "/" not in p[len(prefix):])]
+            if not paths:
+                raise K8sError(f'error: error reading [{f}]: recognized file extensions are [.json .yaml .yml]')
+        for p in paths:
+            for d in M.load_yaml_docs(files[p]):
+                docs.append((p if len(paths) > 1 else f, d))
     if not docs:
         raise K8sError("error: no objects passed to apply")
     return docs
@@ -1754,39 +1771,76 @@ def cmd_exec(ctx: Ctx, a: Args) -> None:
 
 # --------------------------------------------------------------------------- config / misc
 
+def _current_context(state: dict) -> str:
+    return state.get("kube_context") or "kubernetes-admin@lab"
+
+
 def cmd_config(ctx: Ctx, a: Args) -> None:
     sub = a.pos[0] if a.pos else ""
     st = ctx.state
     cur_ns = (st.get("context") or {}).get("namespace", "default")
+    current = _current_context(st)
+    # A graded lab has one cluster; the learner's own environment lists every cluster it holds.
+    contexts = st.get("kube_contexts") or [{"name": current, "cluster": "lab", "namespace": cur_ns, "server": "https://10.0.0.10:6443"}]
+    names = [c["name"] for c in contexts]
     if sub == "current-context":
-        ctx.out.say("kubernetes-admin@lab")
+        ctx.out.say(current)
     elif sub == "get-contexts":
         if a.get("-o", "--output") == "name":
-            ctx.out.say("kubernetes-admin@lab")
+            ctx.out.say("\n".join(names))
         else:
-            ctx.out.say(D.table(["CURRENT", "NAME", "CLUSTER", "AUTHINFO", "NAMESPACE"], [["*", "kubernetes-admin@lab", "lab", "kubernetes-admin", cur_ns if cur_ns != "default" else ""]]))
+            rows = [["*" if c["name"] == current else "", c["name"], c["cluster"], "kubernetes-admin",
+                     c["namespace"] if c["namespace"] != "default" else ""] for c in contexts]
+            ctx.out.say(D.table(["CURRENT", "NAME", "CLUSTER", "AUTHINFO", "NAMESPACE"], rows))
     elif sub == "get-clusters":
-        ctx.out.say("NAME\nlab")
+        ctx.out.say("\n".join(["NAME"] + [c["cluster"] for c in contexts]))
     elif sub == "set-context":
         ns = a.get("--namespace", "-n")
         target = a.pos[1] if len(a.pos) > 1 else ""
-        if a.has("--current") or target in ("", "--current", "kubernetes-admin@lab"):
+        if a.has("--current") or target in ("", "--current", current):
             if ns is None:
                 raise K8sError("error: --namespace is required with --current in this lab terminal")
             st.setdefault("context", {})["namespace"] = ns
-            ctx.out.say('Context "kubernetes-admin@lab" modified.')
+            ctx.out.say(f'Context "{current}" modified.')
         else:
-            raise K8sError(f'error: this lab has a single cluster: only the context kubernetes-admin@lab can be modified (use --current)')
+            raise K8sError(f"error: only the current context {current} can be modified here (use --current)")
     elif sub == "view":
-        ctx.out.say("apiVersion: v1\nclusters:\n- cluster:\n    certificate-authority-data: DATA+OMITTED\n    server: https://10.0.0.10:6443\n  name: lab\ncontexts:\n- context:\n    cluster: lab\n"
-                    f"    namespace: {cur_ns}\n    user: kubernetes-admin\n  name: kubernetes-admin@lab\ncurrent-context: kubernetes-admin@lab\nkind: Config\npreferences: {{}}\nusers:\n- name: kubernetes-admin\n  user:\n    client-certificate-data: DATA+OMITTED\n    client-key-data: DATA+OMITTED")
+        clusters = "".join(f"- cluster:\n    certificate-authority-data: DATA+OMITTED\n    server: {c.get('server', 'https://10.0.0.10:6443')}\n  name: {c['cluster']}\n" for c in contexts)
+        entries = "".join(f"- context:\n    cluster: {c['cluster']}\n    namespace: {c['namespace']}\n    user: kubernetes-admin\n  name: {c['name']}\n" for c in contexts)
+        ctx.out.say(f"apiVersion: v1\nclusters:\n{clusters}contexts:\n{entries}current-context: {current}\nkind: Config\npreferences: {{}}\n"
+                    "users:\n- name: kubernetes-admin\n  user:\n    client-certificate-data: DATA+OMITTED\n    client-key-data: DATA+OMITTED")
     elif sub == "use-context":
         name = a.pos[1] if len(a.pos) > 1 else ""
-        if name != "kubernetes-admin@lab":
+        if name not in names:
             raise K8sError(f'error: no context exists with the name: "{name}"')
-        ctx.out.say('Switched to context "kubernetes-admin@lab".')
+        if name != current:
+            st["_switch_context"] = name
+        ctx.out.say(f'Switched to context "{name}".')
     else:
         raise K8sError(f'error: unsupported "kubectl config {sub}" in this lab terminal (current-context, get-contexts, use-context, view and set-context --current --namespace are available)')
+
+
+def cmd_port_forward(ctx: Ctx, a: Args) -> None:
+    """Records the forward; the Lab Browser's http://localhost:<port> goes through it. Nothing opens on the computer."""
+    if len(a.pos) < 2:
+        raise K8sError("error: TYPE/NAME and list of ports are required for port-forward")
+    target, spec = a.pos[0], a.pos[1]
+    kind_word, _, name = target.rpartition("/")
+    kind = M.resolve_kind(kind_word or "pod")
+    if kind not in ("Pod", "Service", "Deployment"):
+        raise K8sError(f"error: cannot port-forward to {target}: use a pod, service or deployment")
+    local, sep, remote = spec.partition(":")
+    remote = remote if sep else local
+    local = local or remote
+    if not (local.isdigit() and remote.isdigit() and 0 < int(local) < 65536 and 0 < int(remote) < 65536):
+        raise K8sError(f"error: invalid port specification {spec}")
+    ns = _ns(ctx, a)
+    if M.get(ctx.state, kind, ns, name) is None:
+        raise K8sError(f'Error from server (NotFound): {M.KINDS[kind][0]} "{name}" not found')
+    forwards = ctx.state.setdefault("port_forwards", {})
+    forwards[local] = {"kind": kind, "namespace": ns, "name": name, "port": int(remote)}
+    ctx.out.say(f"Forwarding from 127.0.0.1:{local} -> {remote}\n"
+                f"(Simulated: the forward stays registered without blocking the terminal. Open http://localhost:{local} in the Lab Browser; no port is opened on your computer.)")
 
 
 def cmd_api_resources(ctx: Ctx, a: Args) -> None:
@@ -1928,17 +1982,18 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
         return
     tokens = _hoist_globals(tokens)
     cmd, rest = tokens[1], tokens[2:]
-    if cmd in NOT_AVAILABLE:
+    if cmd in NOT_AVAILABLE and not (cmd == "port-forward" and ctx.state.get("workspace")):
         ctx.out.fail("error: " + NOT_AVAILABLE[cmd])
         return
     if cmd == "version":
+        version = ctx.state.get("cluster_version") or M.SERVER_VERSION
         if "--short" in rest:
             ctx.out.fail("error: unknown flag: --short\nSee 'kubectl version --help' for usage.")
             return
         if "--client" in rest or "--client=true" in rest:
-            ctx.out.say(f"Client Version: {M.SERVER_VERSION}\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3")
+            ctx.out.say(f"Client Version: {version}\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3")
         else:
-            ctx.out.say(f"Client Version: {M.SERVER_VERSION}\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3\nServer Version: {M.SERVER_VERSION}")
+            ctx.out.say(f"Client Version: {version}\nKustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3\nServer Version: {version}")
         return
     if cmd == "cluster-info":
         ctx.out.say("Kubernetes control plane is running at https://10.0.0.10:6443\nCoreDNS is running at https://10.0.0.10:6443/api/v1/namespaces/kube-system/services/kube-dns:dns/proxy\n\n"
@@ -1954,7 +2009,7 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
         ctx.out.fail(a.error)
         return
     ctxname = a.get("--context")
-    if ctxname and ctxname != "kubernetes-admin@lab":
+    if ctxname and ctxname != _current_context(ctx.state):
         ctx.out.fail(f'error: context "{ctxname}" does not exist')
         return
     table_ = {"get": cmd_get, "describe": cmd_describe, "logs": cmd_logs, "apply": cmd_apply, "create": cmd_create, "delete": cmd_delete,
@@ -1963,6 +2018,8 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
               "api-resources": cmd_api_resources, "events": cmd_events, "top": KX.cmd_top, "explain": KX.cmd_explain,
               "autoscale": lambda c, aa: KX.cmd_autoscale(c, aa, _create_one, _join_target),
               "diff": lambda c, aa: KX.cmd_diff(c, aa, _read_manifest)}
+    if ctx.state.get("workspace"):
+        table_["port-forward"] = cmd_port_forward
     try:
         if cmd in table_:
             table_[cmd](ctx, a)
@@ -2100,8 +2157,9 @@ def _apply_filter(seg: str, text: str) -> tuple[str, int, str]:
     return "", 127, f"bash: {prog}: not available in this lab terminal (grep, head, tail, wc, sort, uniq, base64, awk, cut and tr can follow a pipe)"
 
 
-def run_line(state: dict, line: str) -> tuple[str, int]:
-    """Execute what the learner typed against the model. Mutations reconcile the controllers before returning."""
+def run_line(state: dict, line: str, switch=None) -> tuple[str, int]:
+    """Execute what the learner typed against the model. Mutations reconcile the controllers before returning.
+    `switch(state)` returns the cluster the rest of the line runs against (after `kubectl config use-context`)."""
     line = (line or "").replace("\r", "")
     stdin = ""
     first_nl = line.find("\n")
@@ -2130,6 +2188,8 @@ def run_line(state: dict, line: str) -> tuple[str, int]:
         t, rc = _run_pipeline(state, seg, stdin)
         if t:
             text_out.append(t)
+        if switch is not None:
+            state = switch(state)
     return "\n".join(text_out), rc
 
 
@@ -2196,6 +2256,9 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
         elif prog == "helm":
             from . import k8s_helm
             k8s_helm.run_helm(ctx, tokens)
+        elif prog == "docker" and "_docker" in state:
+            from . import k8s_build
+            k8s_build.run_docker(ctx, tokens[1:])
         elif prog in ("true", "false"):
             out.rc = 0 if prog == "true" else 1
         elif prog in ("ls", "cat", "pwd", "echo", "clear", "help", "vi", "vim", "nano", "less", "whoami", "hostname", "export", "alias", "unalias", "history", "set", "source", "complete", "date"):
@@ -2262,18 +2325,28 @@ def _shell_builtin(ctx: Ctx, prog: str, args: list[str], stdin: str) -> None:
                     "rollback, list, history, status, get, template, uninstall), ssh <node> <command> (systemctl, journalctl, df, du, crictl),\n"
                     "and ls / cat for the manifest files in /home/lab. Pipe output through grep, head, tail, wc, sort or uniq.\n"
                     "Edit a manifest in the Manifest editor panel, save it, then `kubectl apply -f <file>`.")
+        if "_docker" in ctx.state:
+            ctx.out.say("On your own cluster: docker build/tag/push/images to registry.local:5000, and kubectl port-forward for the Lab Browser.")
     elif prog in ("vi", "vim", "nano", "less"):
         ctx.out.fail(f"{prog}: interactive editors are not available in this lab terminal. Use the Manifest editor panel to change a file, "
                      "or kubectl patch / set / apply.", 1)
     elif prog == "ls":
-        names = sorted(p.rsplit("/", 1)[-1] for p in files if p.startswith("/home/lab/"))
-        ctx.out.say("\n".join(names))
+        for target in [x for x in args if not x.startswith("-")] or ["."]:
+            path = _lab_path(target)
+            if path in files:
+                ctx.out.say(target)
+                continue
+            names = k8s_files.list_dir(files, path)
+            if names is None:
+                ctx.out.fail(f"ls: cannot access '{target}': No such file or directory", 2)
+            else:
+                ctx.out.say("\n".join(names))
     elif prog == "cat":
         if not args:
             ctx.out.say(stdin)
             return
         for f in args:
-            path = f if f.startswith("/") else f"/home/lab/{f}"
+            path = _lab_path(f)
             if path in files:
                 ctx.out.say(files[path].rstrip("\n"))
             else:

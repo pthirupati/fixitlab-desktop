@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { k8sApi } from '../../api/k8s'
+import { Link, useInRouterContext } from 'react-router-dom'
+import { k8sApi, WORKSPACE_ID } from '../../api/k8s'
 import LabChromeBar from '../lab/LabChromeBar'
 import {
   LogIn, Layers, Server, Box, Network, FolderTree, HardDrive, Activity,
   Plus, RotateCw, Trash2, Ban, ArrowDownToLine, Unlock, KeyRound, FileCode,
-  Shield, Gauge, Package, Route, Hammer, FolderKanban, SlidersHorizontal,
+  Shield, Gauge, Package, Route, Hammer, FolderKanban, SlidersHorizontal, Globe,
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import { SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, useSimSession, SimLoginGateCard } from '../sim/shared'
@@ -12,6 +13,8 @@ import { renderK8sV2Page } from './K8sV2Panels'
 import { renderGradedPage } from './K8sGradedViews'
 import { K8sKubectlTerminal, K8sManifestEditor } from './K8sWorkbench'
 import K8sCodeEditor from './K8sCodeEditor'
+import K8sClusterBar from './K8sClusterBar'
+import K8sLabBrowser from './K8sLabBrowser'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
 import './k8s.css'
@@ -90,10 +93,15 @@ export default function K8sConsole({
   const isOpenShift = /openshift|ocp|okd/.test(`${slug} ${scenario?.technology?.slug || ''}`.toLowerCase())
   const accent = isOpenShift ? OCP_ACCENT : ACCENT
   const { state, loading, busy, run, refresh } = useSimSession(sessionId, slug, k8sApi)
+  // `graded` means the object-model cluster: graded labs and the learner's own cluster both run on it.
   const graded = !!state?.graded
+  const own = sessionId === WORKSPACE_ID
+  const workspace = state?.workspace
+  const inRouter = useInRouterContext()
   const SIDEBAR = graded
-    // Only graded labs have manifest files the backend saves, so only they get the editor.
-    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
+    // Only the object-model cluster has files the backend saves, so only it gets the editor.
+    ? [{ key: 'editor', label: 'Code editor', icon: FileCode }, ...(own ? [{ key: 'browser', label: 'Lab Browser', icon: Globe }] : []),
+      ...SIDEBAR_BASE.filter((i) => !GRADED_HIDDEN.has(i.key))]
     : isOpenShift
       ? [...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(0, 5), ...SIDEBAR_OCP, ...SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key)).slice(5)]
       : SIDEBAR_BASE.filter((i) => !GRADED_ONLY.has(i.key))
@@ -105,7 +113,7 @@ export default function K8sConsole({
   const [nsFilter, setNsFilter] = useState(null)
   const [drainTarget, setDrainTarget] = useState(null)
   const [drainFlags, setDrainFlags] = useState({ ignoreDaemonsets: false, deleteEmptydirData: false, force: false })
-  const [loggedIn, setLoggedIn] = useState(false)
+  const [loggedIn, setLoggedIn] = useState(own)
   const [loginUser, setLoginUser] = useState('')
   const [loginPass, setLoginPass] = useState('')
   const [loginError, setLoginError] = useState('')
@@ -117,7 +125,7 @@ export default function K8sConsole({
 
   const rawCluster = state?.cluster || {}
   // A graded lab lists one namespace at a time (default: the lab namespace) so the incident is not buried in system pods.
-  const labNs = rawCluster.lab_ns || ((rawCluster.namespaces || []).some((n) => n.name === 'shop') ? 'shop' : '')
+  const labNs = rawCluster.lab_ns || (own ? 'default' : '') || ((rawCluster.namespaces || []).some((n) => n.name === 'shop') ? 'shop' : '')
   const activeNs = graded ? (nsFilter ?? labNs) : ''
   const cluster = (() => {
     if (!graded || !activeNs) return rawCluster
@@ -155,7 +163,7 @@ export default function K8sConsole({
   const chromeProps = {
     onHints, onCheck, onExtend, onStop,
     onBackToTerminal: embedded ? (onToggleTerminal || undefined) : onExit,
-    hintsLabel, checkDisabled, extendDisabled,
+    hintsLabel, checkDisabled, extendDisabled, showTimer: !own,
     backLabel: simTerminalOpen ? 'Hide terminal' : 'Terminal',
   }
 
@@ -521,14 +529,21 @@ export default function K8sConsole({
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f5f7fb] text-slate-900')}>
       <LabChromeBar title={isOpenShift ? 'OpenShift Console' : 'Kubernetes Console'} subtitle={scenario?.title || slug} accent={accent} {...chromeProps} />
+      {workspace && <K8sClusterBar workspace={workspace} busy={busy} run={run} />}
+      {state && !graded && inRouter && (
+        <p className="shrink-0 px-3 py-1 text-xs bg-blue-50 text-blue-900 border-b border-blue-200">
+          This lab has no code editor. To write and deploy your own code, open <Link to="/kubernetes" className="underline font-semibold">your own cluster</Link>.
+        </p>
+      )}
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={SIDEBAR} activeKey={nav} onSelect={setNav} accent={accent}
           className="!w-[220px] !bg-[#1e2430] text-white" />
         <div className="flex-1 min-w-0 flex flex-col">
           {graded && nav === 'editor' ? (
             <div className="flex-1 min-h-0 p-2">
-              <K8sCodeEditor sessionId={sessionId} files={cluster.manifest_files || []} namespace={activeNs || 'default'}
-                refresh={refresh} showTerminal={!labTerminalShown} />
+              <K8sCodeEditor sessionId={sessionId} files={cluster.manifest_files || []}
+                namespace={own ? (activeNs === 'default' ? '' : activeNs) : (activeNs || 'default')}
+                refresh={refresh} showTerminal={!labTerminalShown} manageFiles={own} version={workspace?.files_version} />
             </div>
           ) : (
           <main className="flex-1 min-h-0 overflow-auto p-5 bg-[#f5f7fb]">
@@ -547,7 +562,9 @@ export default function K8sConsole({
             {state?.limitations?.length > 0 && graded && nav === 'overview' && (
               <p className="text-xs text-slate-500 mb-3" data-testid="k8s-limitations">{state.limitations[0]}</p>
             )}
-            {renderContent()}
+            {own && nav === 'browser'
+              ? <K8sLabBrowser sessionId={sessionId} cluster={rawCluster} forwards={workspace?.forwards || []} />
+              : renderContent()}
           </main>
           )}
           {graded && nav !== 'editor' && (

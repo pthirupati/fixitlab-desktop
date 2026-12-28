@@ -10,6 +10,7 @@ from .engine import apply_action, drop_session, get_state
 from .k8s_engine import apply_action as k8s_apply_action
 from .k8s_engine import drop_session as k8s_drop_session
 from .k8s_engine import get_state as k8s_get_state
+from . import k8s_workspace
 from .docker_engine import apply_action as docker_apply_action
 from .docker_engine import drop_session as docker_drop_session
 from .docker_engine import get_state as docker_get_state
@@ -303,6 +304,26 @@ class K8sSimReleaseView(APIView):
             return Response({"error": "Session not found"}, status=404)
         k8s_drop_session(session_id)
         return Response({"released": True})
+
+
+class K8sWorkspaceStateView(APIView):
+    """The learner's own cluster. Keyed on the signed-in user, so there is no id to guess or borrow."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        return Response(k8s_workspace.get_state(request.user))
+
+
+class K8sWorkspaceActionView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        action = str(request.data.get("action") or "")
+        result = k8s_workspace.apply_action(request.user, action, request.data.get("payload"))
+        if not result.get("ok"):
+            return Response(result, status=400)
+        return Response({**result, "state": k8s_workspace.get_state(request.user)})
 
 
 # ---------------------------------------------------------------------------

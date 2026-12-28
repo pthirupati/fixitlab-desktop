@@ -22,6 +22,7 @@ const navItems = [
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
   { path: '/workspaces', icon: FileText, label: 'Workspaces' },
   { path: '/playgrounds', icon: Terminal, label: 'Playgrounds' },
+  { path: '/kubernetes', icon: Boxes, label: 'Kubernetes' },
   { path: '/simulators', icon: Monitor, label: 'Simulators' },
   { path: '/certifications', icon: Award, label: 'Certifications' },
   { path: '/interviews', icon: Mic2, label: 'Interviews' },

@@ -826,6 +826,14 @@ def pull_check(state: dict, pod: dict, image: str) -> str | None:
     return None
 
 
+def _image_id(pod: dict, image: str, defn: dict) -> str:
+    """An image the learner built has a real digest, and the pod keeps the one it first pulled, so a push alone does
+    not change what a running pod serves."""
+    if defn.get("digest"):
+        return f"{image.rsplit(':', 1)[0]}@{pod['metadata'].setdefault('_digests', {}).setdefault(image, defn['digest'])}"
+    return f"{image.split(':')[0]}@sha256:{M.det_hash(image, 40)}"
+
+
 def _command_binary(cmd: list[str]) -> str:
     return cmd[0] if cmd else ""
 
@@ -884,6 +892,11 @@ def _app_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict
         if var not in env or env[var] == "":
             log.append(f"FATAL config: required environment variable {var} is not set")
             fail = fail or {"code": 1, "reason": "Error"}
+    # A built image whose own command cannot keep running; a pod that overrides the command is judged on its own.
+    startup = defn.get("startup_error")
+    if fail is None and startup and not c.get("command") and not c.get("args"):
+        log.extend(startup.get("log") or [])
+        fail = {"code": startup.get("code", 1), "reason": "Completed" if startup.get("code") == 0 else "Error"}
     if fail is None:
         for var, port in (defn.get("env_service") or {}).items():
             val = env.get(var, "")
@@ -1068,7 +1081,7 @@ def _eval_pod(state: dict, pod: dict) -> None:
             continue
         _, _, defn = M.lookup_image(state, c["image"])
         defn = defn or {}
-        cs["imageID"] = f"{c['image'].split(':')[0]}@sha256:{M.det_hash(c['image'], 40)}"
+        cs["imageID"] = _image_id(pod, c["image"], defn)
         healthy_path = not (c.get("startupProbe") or c.get("livenessProbe") or c.get("readinessProbe")) or True
         _event_once(state, pod, "Normal", "Pulling", f'Pulling image "{c["image"]}"', bump=False)
         _event_once(state, pod, "Normal", "Pulled", f'Successfully pulled image "{c["image"]}" in 1.2s', bump=False)
@@ -1226,7 +1239,7 @@ def _eval_inits(state: dict, pod: dict, ns: str, ip: str, restarts: int, ts_now:
             return out, True
         _, _, defn = M.lookup_image(state, c["image"])
         defn = defn or {}
-        cs["imageID"] = f"{c['image'].split(':')[0]}@sha256:{M.det_hash(c['image'], 40)}"
+        cs["imageID"] = _image_id(pod, c["image"], defn)
         env: dict[str, str] = {}
         cerr = _env_value(state, ns, c, env)
         if cerr:
@@ -1440,7 +1453,11 @@ def _misc_status(state: dict) -> None:
         if svc["spec"].get("type") == "LoadBalancer":
             st = svc.setdefault("status", {})
             if not (st.get("loadBalancer") or {}).get("ingress"):
-                st["loadBalancer"] = {"ingress": [{"ip": f"203.0.113.{50 + len([x for x in M.listing(state, 'Service') if x['spec'].get('type') == 'LoadBalancer' and M.name_of(x) < M.name_of(svc)])}"}]}
+                offset = 50 + len([x for x in M.listing(state, 'Service') if x['spec'].get('type') == 'LoadBalancer' and M.name_of(x) < M.name_of(svc)])
+                if state.get("workspace"):  # services come and go there: take the first address nobody holds
+                    used = {i.get("ip") for x in M.listing(state, "Service") for i in ((x.get("status") or {}).get("loadBalancer") or {}).get("ingress") or []}
+                    offset = next(n for n in range(50, 255) if f"203.0.113.{n}" not in used)
+                st["loadBalancer"] = {"ingress": [{"ip": f"203.0.113.{offset}"}]}
     lb = None
     for svc in M.listing(state, "Service", "ingress-nginx"):
         ing = ((svc.get("status") or {}).get("loadBalancer") or {}).get("ingress")
