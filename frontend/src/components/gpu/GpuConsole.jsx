@@ -22,6 +22,13 @@ const BANNER = [
   'No GPU is behind this lab: every figure is modelled, not measured.',
 ]
 
+const AMD_BANNER = [
+  'AMD GPU node terminal with real command grammar: amd-smi, rocm-smi, rocminfo, amdgpu-install, dkms, apt,',
+  'systemctl, journalctl, docker, kubectl, rvs, all_reduce_perf, dmesg, ps, kill, sed ...',
+  'Edit config files in the Files tab or with sed -i. Commands this lab does not model say so.',
+  'No GPU is behind this lab: every figure is modelled, not measured.',
+]
+
 function Bar({ used, total }) {
   const pct = total ? Math.min(100, Math.round((used / total) * 100)) : 0
   return (
@@ -33,7 +40,10 @@ function Bar({ used, total }) {
 
 function NodeView({ node, limitations }) {
   const d = node.driver || {}
-  const mismatch = d.library && d.kernel_module && d.library !== d.kernel_module
+  const amd = node.vendor === 'amd'
+  const mismatch = !amd && d.library && d.kernel_module && d.library !== d.kernel_module
+  const stack = [['Host', node.hostname], ['Kernel module', d.kernel_module || 'not loaded']]
+  stack.push(...(amd ? [['ROCm userspace', d.library], ['Kernel', node.kernel]] : [['Library', d.library], ['CUDA (driver max)', d.cuda]]))
   return (
     <div data-testid="gpu-node-view" className="space-y-4 text-slate-900">
       <div className="bg-amber-50 border border-amber-300 text-amber-900 rounded px-3 py-2 text-xs flex gap-2 items-start" role="note">
@@ -41,7 +51,7 @@ function NodeView({ node, limitations }) {
         <span>Modelled node: no GPU exists behind this lab. Temperatures, clocks, power and memory are computed by a deterministic model from the node state, not measured.</span>
       </div>
       <div className="grid sm:grid-cols-4 gap-3">
-        {[['Host', node.hostname], ['Kernel module', d.kernel_module || 'not loaded'], ['Library', d.library], ['CUDA (driver max)', d.cuda]].map(([k, v]) => (
+        {stack.map(([k, v]) => (
           <div key={k} className="bg-white border border-slate-200 rounded p-3">
             <div className="text-sm font-semibold break-all" style={{ color: k === 'Library' && mismatch ? '#dc2626' : '#14532d' }}>{v}</div>
             <div className="text-xs text-slate-500 mt-0.5">{k}</div>
@@ -66,7 +76,9 @@ function NodeView({ node, limitations }) {
                   {g.off_bus ? <span className="text-red-700 font-semibold">off the bus</span> : null}
                   {g.retired_pending ? <span className="text-amber-700"> retirement pending</span> : null}
                   {(g.reasons || []).filter((r) => r !== 'gpu_idle').map((r) => <span key={r} className="text-amber-700"> {r.replace(/_/g, ' ')}</span>)}
-                  <span className="text-slate-500"> MIG {g.mig} · {g.pcie} · persistence {g.persistence ? 'on' : 'off'}</span>
+                  <span className="text-slate-500">
+                    {amd ? ` partition ${g.partition} / ${g.mem_partition} · perf ${g.perf}` : ` MIG ${g.mig} · ${g.pcie} · persistence ${g.persistence ? 'on' : 'off'}`}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -154,14 +166,14 @@ export default function GpuConsole({
       return (
         <div className="mt-2">
           <GpuFiles files={files} onSave={saveFile} busy={busy} draftKey={`gpu:${sessionId}`}
-            terminal={<DockerTerminal lines={termLines} onRun={runCli} busy={false} prompt={`root@${node.hostname || 'gpu-node'}:~# `} testPrefix="gpu" placeholder="nvidia-smi" />} />
+            terminal={<DockerTerminal lines={termLines} onRun={runCli} busy={false} prompt={`root@${node.hostname || 'gpu-node'}:~# `} testPrefix="gpu" placeholder={node.vendor === 'amd' ? 'amd-smi' : 'nvidia-smi'} />} />
         </div>
       )
     }
     return (
       <div className="mt-2" style={{ height: 'max(420px, calc(100vh - 190px))' }}>
-        <DockerTerminal lines={termLines} onRun={runCli} busy={false} banner={BANNER} prompt={`root@${node.hostname || 'gpu-node'}:~# `}
-          testPrefix="gpu" placeholder="nvidia-smi" />
+        <DockerTerminal lines={termLines} onRun={runCli} busy={false} banner={node.vendor === 'amd' ? AMD_BANNER : BANNER} prompt={`root@${node.hostname || 'gpu-node'}:~# `}
+          testPrefix="gpu" placeholder={node.vendor === 'amd' ? 'amd-smi' : 'nvidia-smi'} />
       </div>
     )
   }
