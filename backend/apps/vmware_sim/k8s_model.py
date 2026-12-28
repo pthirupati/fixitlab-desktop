@@ -54,6 +54,9 @@ KINDS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "ClusterRole": ("clusterroles", "rbac.authorization.k8s.io/v1", False, ()),
     "ClusterRoleBinding": ("clusterrolebindings", "rbac.authorization.k8s.io/v1", False, ()),
     "IngressClass": ("ingressclasses", "networking.k8s.io/v1", False, ()),
+    "GatewayClass": ("gatewayclasses", "gateway.networking.k8s.io/v1", False, ("gc",)),
+    "Gateway": ("gateways", "gateway.networking.k8s.io/v1", True, ("gtw",)),
+    "HTTPRoute": ("httproutes", "gateway.networking.k8s.io/v1", True, ()),
 }
 KIND_ORDER = list(KINDS)
 PLURAL = {v[0]: k for k, v in KINDS.items()}

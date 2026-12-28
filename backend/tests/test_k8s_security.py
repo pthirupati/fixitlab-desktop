@@ -10,7 +10,7 @@ from apps.vmware_sim import k8s_engine as ke
 
 LOCMEM_CACHE = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "k8s-security"}}
 ROOT = pathlib.Path(__file__).resolve().parents[2] / "scenarios" / "kubernetes"
-SLUGS = ["k8s-psa-restricted-rollout"]
+SLUGS = ["k8s-psa-restricted-rollout", "k8s-gateway-route-not-attached"]
 FIX = {slug: yaml.safe_load((ROOT / slug / "scenario.yaml").read_text())["solution"]["commands_run"] for slug in SLUGS}
 
 

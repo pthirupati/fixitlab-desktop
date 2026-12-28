@@ -14,6 +14,7 @@ from typing import Any
 
 from . import k8s_api as A
 from . import k8s_admission
+from . import k8s_gateway
 from . import k8s_model as M
 from . import k8s_net as N
 
@@ -1531,6 +1532,7 @@ def _misc_status(state: dict) -> None:
         state.setdefault("external_dns", {})["_lb_ip"] = lb
     for ing in M.listing(state, "Ingress"):
         ing["status"] = {"loadBalancer": {"ingress": [{"ip": lb}]}} if lb and N.ingress_class_handled(state, ing) else {"loadBalancer": {}}
+    k8s_gateway.sync(state, lb)
     for q in M.listing(state, "ResourceQuota"):
         ns = M.ns_of(q)
         active = [p for p in M.listing(state, "Pod", ns) if not is_terminating(p)]
