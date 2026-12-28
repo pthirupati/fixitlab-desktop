@@ -152,6 +152,18 @@ class IdeDraftPersistenceTests(TestCase):
             time_limit=1200, max_score=100,
         )
 
+    def test_a_late_older_save_does_not_replace_newer_code(self):
+        session = LabSession.objects.create(
+            user=self.user, scenario=self.scenario,
+            status="RUNNING", provider="simulation", duration_limit=1200,
+        )
+        url = f"/api/labs/{session.id}/ide-draft/"
+        newer = self.client.put(url, {"files": {"solution.py": "new\n"}, "ts": 2000}, format="json")
+        self.assertEqual(newer.json()["draft"]["ts"], 2000)
+        late = self.client.put(url, {"files": {"solution.py": "old\n"}, "ts": 1000}, format="json")
+        self.assertTrue(late.json().get("stale"))
+        self.assertEqual(self.client.get(url).json()["draft"]["files"]["solution.py"], "new\n")
+
     def test_put_get_and_coding_spec_includes_draft(self):
         session = LabSession.objects.create(
             user=self.user, scenario=self.scenario,

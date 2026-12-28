@@ -205,7 +205,7 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
           <iframe
             ref={iframeRef}
             title="HTML preview"
-            sandbox="allow-scripts allow-modals"
+            sandbox="allow-scripts allow-modals allow-forms"
             srcDoc={srcDoc}
             className={`min-h-[180px] border-0 bg-white w-full ${frameWidth ? 'h-full shadow-lg' : 'h-full'}`}
           />

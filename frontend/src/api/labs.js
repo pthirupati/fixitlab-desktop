@@ -32,8 +32,9 @@ export const labApi = {
     return data // { draft: { files, ts } | null }
   },
 
-  async saveIdeDraft(sessionId, files) {
-    const { data } = await api.put(`/labs/${sessionId}/ide-draft/`, { files }, { silentError: true })
+  // `ts` is when this code was written; the server keeps the newest when saves arrive out of order.
+  async saveIdeDraft(sessionId, files, ts) {
+    const { data } = await api.put(`/labs/${sessionId}/ide-draft/`, { files, ts }, { silentError: true })
     return data
   },
 
