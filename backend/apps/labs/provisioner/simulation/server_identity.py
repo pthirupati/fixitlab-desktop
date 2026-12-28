@@ -30,14 +30,6 @@ EVENTS_TTL = 7200
 EVENTS_MAX = 200
 
 
-def _identity_key(session_id: str, server_id: str) -> str:
-    return f"server_identity:{session_id}:{server_id}"
-
-
-def _index_key(session_id: str) -> str:
-    return f"server_identity_index:{session_id}"
-
-
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -83,21 +75,17 @@ def _blank(
 
 
 
+def _records(session_id: str) -> dict[str, dict]:
+    """{server id: record} of this session, in the order the servers were first seen."""
+    return sim_store.load(str(session_id), "servers") or {}
+
+
 def list_servers(session_id: str) -> list[dict]:
-    ids = cache.get(_index_key(str(session_id))) or []
-    out = []
-    for sid in ids:
-        data = cache.get(_identity_key(str(session_id), sid))
-        if data:
-            out.append(json.loads(data) if isinstance(data, str) else data)
-    return out
+    return list(_records(session_id).values())
 
 
 def get_server(session_id: str, server_id: str) -> dict | None:
-    data = cache.get(_identity_key(str(session_id), server_id))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return _records(session_id).get(server_id)
 
 
 def get_primary(session_id: str) -> dict | None:
@@ -114,15 +102,14 @@ def _save(session_id: str, server: dict) -> dict:
     sid = str(session_id)
     server = copy.deepcopy(server)
     server["updated_at"] = _now_iso()
-    server_id = server["id"]
-    cache.set(_identity_key(sid, server_id), json.dumps(server, default=str), IDENTITY_TTL)
-    index = list(cache.get(_index_key(sid)) or [])
-    if server_id not in index:
-        index.append(server_id)
-        cache.set(_index_key(sid), index, IDENTITY_TTL)
+    with sim_store.lock(sid):
+        records = _records(sid)
+        records[server["id"]] = server
+        sim_store.save(sid, "servers", records)
     return server
 
 
+@sim_store.locked
 def upsert_server(session_id: str, patch: dict, *, source: str = "api", trace_id: str | None = None) -> dict:
     """Create or merge a server identity. Returns the saved record."""
     sid = str(session_id)
@@ -178,6 +165,7 @@ def upsert_server(session_id: str, patch: dict, *, source: str = "api", trace_id
     return saved
 
 
+@sim_store.locked
 def set_power(
     session_id: str, server_id: str, power: str, *, source: str = "api", trace_id: str | None = None,
 ) -> dict | None:
@@ -216,6 +204,7 @@ def set_power(
     return saved
 
 
+@sim_store.locked
 def attach_disk(
     session_id: str,
     server_id: str,
@@ -242,6 +231,7 @@ def attach_disk(
     return saved
 
 
+@sim_store.locked
 def detach_disk(
     session_id: str,
     server_id: str,
@@ -267,6 +257,7 @@ def detach_disk(
     return saved
 
 
+@sim_store.locked
 def attach_nic(
     session_id: str,
     server_id: str,
@@ -361,12 +352,11 @@ def events_for_trace(session_id: str, trace_id: str) -> list[dict]:
 
 def drop_session(session_id: str) -> None:
     sid = str(session_id)
-    for server_id in list(cache.get(_index_key(sid)) or []):
-        cache.delete(_identity_key(sid, server_id))
-    cache.delete(_index_key(sid))
+    sim_store.delete(sid, "servers")
     sim_store.delete(sid, "events")
 
 
+@sim_store.locked
 def set_gpu(
     session_id: str,
     server_id: str,
@@ -1507,4 +1497,5 @@ def seed_scenario_lab_servers(
     return upsert_server(sid, patch, source=defaults.get("source", "lab"))
 
 
+sim_store.register("servers", prefix="server_identity", ttl=IDENTITY_TTL, drop=drop_session)
 sim_store.register("events", prefix="server_identity_events", ttl=EVENTS_TTL, drop=drop_session)
