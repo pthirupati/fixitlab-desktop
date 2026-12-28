@@ -3,6 +3,14 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.0.2]
+
+Keeps the app's building blocks up to date. There are no new features.
+
+- Updated the code editor, the styling library and other interface packages.
+- Updated the minimum versions of three engine libraries, including a new major version of the Stripe client.
+- Updated the tools GitHub uses to test and build the installers.
+
 ## [1.0.1]
 
 Uses less processor time and memory.
