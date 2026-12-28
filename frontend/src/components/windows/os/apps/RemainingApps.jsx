@@ -573,9 +573,35 @@ export function PerformanceMonitor() {
   )
 }
 
+/** + - * / on decimals with the usual precedence; an expression that cannot be read shows "Error". */
+export function evaluateSum(text) {
+  const tokens = String(text).match(/\d*\.?\d+|[-+*/]/g)
+  if (!tokens || tokens.join('') !== String(text)) return 'Error'
+  let i = 0
+  const factor = () => {
+    const t = tokens[i++]
+    if (t === '-') return -factor()
+    if (t === '+') return factor()
+    return t === undefined || /^[*/]$/.test(t) ? NaN : Number(t)
+  }
+  const term = () => {
+    let value = factor()
+    while (tokens[i] === '*' || tokens[i] === '/') value = tokens[i++] === '*' ? value * factor() : value / factor()
+    return value
+  }
+  let value = term()
+  while (tokens[i] === '+' || tokens[i] === '-') value = tokens[i++] === '+' ? value + term() : value - term()
+  return i === tokens.length && Number.isFinite(value) ? String(Number(value.toPrecision(12))) : 'Error'
+}
+
 export function Calculator() {
   const [v, setV] = useState('0')
-  const press = (x) => setV((p) => x === 'C' ? '0' : x === '=' ? String(Function(`return (${p})`)()) : p === '0' ? x : p + x)
+  const press = (x) => setV((p) => {
+    if (x === 'C') return '0'
+    if (x === '=') return evaluateSum(p)
+    if (p === 'Error') return x
+    return p === '0' && /[0-9]/.test(x) ? x : p + x
+  })
   return <div className="winos-app" style={{ padding: 10, background: '#f3f3f3' }}><div style={{ textAlign: 'right', fontSize: 28, padding: 14, background: '#fff', marginBottom: 8 }}>{v}</div><div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 6 }}>{['C','/','*','-','7','8','9','+','4','5','6','.','1','2','3','=','0'].map((b) => <button key={b} className="winos-btn" style={{ height: 42, justifyContent: 'center' }} onClick={() => press(b)}>{b}</button>)}</div></div>
 }
 
