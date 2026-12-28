@@ -109,6 +109,13 @@ def _save(session_id: str, server: dict) -> dict:
     return server
 
 
+def _company_owner(hostname: str) -> str | None:
+    """A company machine is owned by the same team in every lab (the company catalogue)."""
+    from apps.itsm.company import owner_of
+
+    return owner_of(hostname) or None
+
+
 @sim_store.locked
 def upsert_server(session_id: str, patch: dict, *, source: str = "api", trace_id: str | None = None) -> dict:
     """Create or merge a server identity. Returns the saved record."""
@@ -129,6 +136,7 @@ def upsert_server(session_id: str, patch: dict, *, source: str = "api", trace_id
             primary_ip=patch.get("primary_ip") or patch.get("ip") or "10.20.30.41",
             source=source,
         )
+        server["owner"] = _company_owner(server["hostname"])
     else:
         server = copy.deepcopy(existing)
         if source and source not in server.get("sources", []):

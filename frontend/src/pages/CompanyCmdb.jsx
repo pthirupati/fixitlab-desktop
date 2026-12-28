@@ -9,6 +9,8 @@ const KINDS = [
   ['storage', 'Storage'], ['backup', 'Backup'],
 ]
 
+const STATUS_COLOUR = { up: 'text-accent-green', degraded: 'text-accent-amber' }
+
 export default function CompanyCmdb() {
   usePageTitle('Company CMDB')
   const { data, error, load } = useCompany()
@@ -68,7 +70,7 @@ export default function CompanyCmdb() {
                 <td className="p-2 text-surface-400">{row.kind.replace('_', ' ')}</td>
                 <td className="p-2 font-mono text-xs text-surface-400">{row.ip}</td>
                 <td className="p-2 text-surface-400">{row.owner}</td>
-                <td className={`p-2 ${row.status === 'up' ? 'text-accent-green' : 'text-accent-red'}`}>{row.status}</td>
+                <td className={`p-2 ${STATUS_COLOUR[row.status] || 'text-accent-red'}`}>{row.status}</td>
                 <td className="p-2 text-surface-400">{row.lab}</td>
               </tr>
             ))}
@@ -80,6 +82,8 @@ export default function CompanyCmdb() {
         <div className="glass-card p-4 space-y-2 text-sm">
           <h2 className="font-semibold text-surface-100">{ci.name}</h2>
           {ci.note && <p className="text-surface-400">{ci.note}</p>}
+          {ci.impacted_by?.length > 0 && <p className="text-surface-300">Affected by {ci.impacted_by.join(', ')}</p>}
+          {ci.serial && <p className="text-surface-400">Serial {ci.serial}</p>}
           <p><span className="text-surface-500 mr-2">Depends on</span>{links(ci.depends_on.map((id) => byId[id]).filter(Boolean))}</p>
           <p><span className="text-surface-500 mr-2">Used by</span>{links(usedBy)}</p>
         </div>

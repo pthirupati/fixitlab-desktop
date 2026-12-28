@@ -7,8 +7,7 @@ graded lab). Names and addresses follow the ones the simulators already use.
 
 from __future__ import annotations
 
-import time
-import zlib
+from django.core.cache import cache
 
 from apps.labs.models import LabSession
 
@@ -57,21 +56,33 @@ SERVER_KINDS = ("hypervisor", "vm", "k8s_node")
 
 
 # Resource kinds that can be a company CI, matched by name.
-OVERLAY_KINDS = ("hypervisor", "datastore", "vm", "k8s_node")
+OVERLAY_KINDS = ("hypervisor", "datastore", "vm", "k8s_node", "server")
+METRICS_TTL = 6 * 3600
+MAX_SAMPLES = 24
 
 
-def _status(session_id: str) -> dict:
-    """{name: "up"|"down"} from the lab's resource index. Loads existing state only."""
-    from apps.labs.provisioner.simulation import sim_store
+def _live(session_id: str) -> dict:
+    """{name: {status, ip, serial, usage...}} from the lab's resource index. Loads existing state only."""
+    from apps.labs.provisioner.simulation import sim_graph, sim_store
 
-    return {
-        r["name"]: ("up" if r["status"] == "up" else "down")
-        for r in sim_store.resources(session_id) if r["kind"] in OVERLAY_KINDS
-    }
+    out: dict[str, dict] = {}
+    for row in sim_store.resources(session_id):
+        if row["kind"] not in OVERLAY_KINDS:
+            continue
+        attrs = row["attrs"]
+        item = out.setdefault(row["name"], {"status": "up", "engines": []})
+        status = row["status"] if row["status"] in ("up", "degraded") else "down"
+        item["status"] = sim_graph.worst([item["status"], status])
+        if row["engine"] not in item["engines"]:
+            item["engines"].append(row["engine"])
+        for key in ("ip", "serial", "cpu_samples", "memory_samples", "usage_source"):
+            if attrs.get(key):
+                item.setdefault(key, attrs[key])
+    return out
 
 
 def _lab_overlay(user) -> tuple[list, dict]:
-    """The user's running labs, and {ci name: (status, lab title)} for every company CI one of them holds."""
+    """The user's running labs, and {ci name: live facts + lab title} for every company CI one of them holds."""
     from apps.labs.provisioner.simulation.server_identity import list_servers
 
     labs, seen = [], {}
@@ -83,8 +94,8 @@ def _lab_overlay(user) -> tuple[list, dict]:
         sid = str(session.id)
         title = session.scenario.title
         # Newest first, so the first lab that reports a CI wins.
-        for name, status in _status(sid).items():
-            seen.setdefault(name, (status, title))
+        for name, facts in _live(sid).items():
+            seen.setdefault(name, {**facts, "lab": title})
         labs.append({
             "session_id": sid,
             "title": title,
@@ -97,11 +108,21 @@ def _lab_overlay(user) -> tuple[list, dict]:
     return labs, seen
 
 
-def _series(name: str, metric: str, points: int = 24) -> list[int]:
-    """Sample utilisation for a simulated host: stable within a five-minute bucket, different per host."""
-    now = int(time.time() // 300)
-    base = 18 + zlib.crc32(f"{name}:{metric}".encode()) % 45
-    return [base + zlib.crc32(f"{name}:{metric}:{t}".encode()) % 14 - 7 for t in range(now - points + 1, now + 1)]
+def _series(user, name: str, metric: str, samples: list) -> list:
+    """Figures read from the simulator. An engine with its own history is shown as it is; one that only has a
+    current value builds up a history of the values seen on each load. Nothing is invented."""
+    if len(samples) != 1:
+        return list(samples)
+    key = f"company_metrics:{user.pk}:{name}:{metric}"
+    history = (cache.get(key) or [])[-(MAX_SAMPLES - 1):] + [samples[0]]
+    cache.set(key, history, METRICS_TTL)
+    return history
+
+
+def owner_of(hostname: str) -> str:
+    """The company team that owns this machine, or "" when it is not one of the company's."""
+    short = str(hostname or "").lower().split(".")[0]
+    return next((ci["owner"] for ci in CATALOGUE if ci["name"].lower().split(".")[0] == short), "")
 
 
 def _open_tickets(user) -> list[dict]:
@@ -123,14 +144,24 @@ def _open_tickets(user) -> list[dict]:
 
 
 def snapshot(user) -> dict:
+    from apps.labs.provisioner.simulation import sim_graph
+
     labs, seen = _lab_overlay(user)
     items = []
     for ci in CATALOGUE:
-        live = seen.get(ci["name"])
-        item = {**ci, "status": live[0] if live else "up", "lab": live[1] if live else ""}
-        if ci["kind"] in SERVER_KINDS:
-            up = item["status"] == "up"
-            item["cpu"] = _series(ci["name"], "cpu") if up else []
-            item["memory"] = _series(ci["name"], "memory") if up else []
+        live = seen.get(ci["name"]) or {}
+        item = {**ci, "status": live.get("status", "up"), "lab": live.get("lab", ""),
+                "serial": live.get("serial", ""), "seen_in": live.get("engines", [])}
+        item["ip"] = live.get("ip") or ci["ip"]
         items.append(item)
+
+    effective = sim_graph.propagate(items)
+    for item in items:
+        item.update(effective[item["id"]])
+        if item["kind"] in SERVER_KINDS:
+            live = seen.get(item["name"]) or {}
+            running = item["status"] != "down"
+            item["cpu"] = _series(user, item["name"], "cpu", live.get("cpu_samples") or []) if running else []
+            item["memory"] = _series(user, item["name"], "memory", live.get("memory_samples") or []) if running else []
+            item["usage_source"] = live.get("usage_source", "") if running else ""
     return {"company": COMPANY, "items": items, "labs": labs, "tickets": _open_tickets(user)}
