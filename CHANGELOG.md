@@ -3,6 +3,24 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.2.0]
+
+A Kubernetes workspace of your own, interactive lessons, and two new technologies.
+
+New
+- Kubernetes: your own clusters that keep their state, a VS Code style project editor, image build and push, NVIDIA and AMD GPU clusters, `kubeadm` upgrades and AI labs. Clusters, GPUs and models are simulated.
+- Interactive lessons with a live machine and task checks, for Linux, Git, Docker and Kubernetes.
+- Forward Deployed Engineering and Cybersecurity, each with graded labs, projects, a learning path and interview questions.
+- Datacenter AI site labs: DGX, HGX, Dell, AMD Instinct and GB300 racks.
+- NetApp and Commvault labs on the vCenter cluster.
+- DevOps, GitOps and Ansible consoles: an editor and terminal on one working copy, a delivery view, and change approval before deploys and rollbacks in four labs.
+
+Fixed
+- AWS, Azure and Google Cloud consoles: resource detail pages, working actions, and `terraform` changes and destroys reach the console.
+- The code editor previews and grades your latest code.
+- Database labs no longer mix MySQL and PostgreSQL.
+- PeopleSoft buttons that did nothing are gone.
+
 ## [1.1.0]
 
 Fixes to labs, simulators and interviews, and new company-wide tools.

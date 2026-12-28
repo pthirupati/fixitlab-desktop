@@ -387,6 +387,8 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
     if M.get(st, "Namespace", "", ns) is None:
         if a.has("--create-namespace"):
             A.create(st, {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns}}, "default")
+            from . import k8s_world
+            k8s_world.ensure_namespace(st, ns)  # its default ServiceAccount, without which no pod is admitted
         else:
             raise K8sError(f'Error: {verb} FAILED: create: failed to create: namespaces "{ns}" not found' if False else f'Error: {verb} FAILED: namespaces "{ns}" not found')
     revs = revisions(st, name, ns)

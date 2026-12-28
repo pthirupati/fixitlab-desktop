@@ -108,6 +108,9 @@ def _program(argv: list[str]) -> list[str]:
         if words[:1] == ["exec"]:
             words = words[1:]
         return words or argv
+    # Official images wrap the command in docker-entrypoint.sh, which hands an interpreter straight through.
+    if len(argv) > 1 and posixpath.basename(argv[0]) == "docker-entrypoint.sh" and posixpath.basename(argv[1]) in _INTERPRETERS:
+        return argv[1:]
     return argv
 
 
