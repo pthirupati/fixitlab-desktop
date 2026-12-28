@@ -127,7 +127,7 @@ class DellSeedTests(TestCase):
         retired = Scenario.objects.filter(technology__slug="dellemc", is_active=False)
         self.assertEqual(retired.count(), 0)
         self.assertEqual(len(composites("dellemc")), 149)
-        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 180)
+        self.assertEqual(Scenario.objects.filter(technology__slug="dellemc").count(), 183)
         guided = Scenario.objects.get(slug="dellemc-port-offline").guided_mode
         self.assertTrue(guided["authored"])
         self.assertEqual([s["task"] for s in guided["steps"]], ["ports", "rescan"])
@@ -271,10 +271,12 @@ class DellRobustnessTests(SimpleTestCase):
         acts = _all_actions()
         vals = [-5, 0, 1, 3.7, 10, 10 ** 9, 10 ** 30, "7", "abc", None, float("inf"), "", "x" * 70, "💥", ["0001"], ["FA-1D:4"]]
         names = ["0001", "0002", "0003", "0004", "SG_web_prod", "SG_db_prod", "web01", "db01", "PG_web", "PG_db", "FA-1D:4", "FA-2D:5", "RDFG-10", "MV_web01",
-                 "10:00:00:00:c9:aa:bb:02", "db_daily", "x"]
+                 "10:00:00:00:c9:aa:bb:02", "db_daily", "x",
+                 "/data/col1/backup", "mtree://dd9400-dr/data/col1/backup", "vol_orders"]
         keys = ["name", "volume_id", "volume_ids", "storage_group", "host", "port_group", "port", "initiator", "initiators", "size_gb", "count", "iops", "slo", "hours",
                 "gb", "generation", "target_sg", "status", "pct", "role", "mode", "ports", "active", "compression", "ttl_hours", "copy", "parent",
-                "mtree", "quota_gb", "volume", "node", "fan", "psu", "op", "kind", "path", "policy", "interval_h", "keep", "min_days", "max_days"]
+                "mtree", "quota_gb", "volume", "node", "fan", "psu", "op", "kind", "path", "policy", "interval_h", "keep", "min_days", "max_days",
+                "destination", "new_name", "snapshot", "backup"]
         for i in range(2500):
             payload = {k: rng.choice(vals + names) for k in rng.sample(keys, rng.randint(1, 7))}
             de.apply_action(self.sid, rng.choice(acts), payload)  # must not raise

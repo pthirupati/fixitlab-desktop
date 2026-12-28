@@ -217,6 +217,22 @@ def _fix_pspol(lab):
     lab.act("advance_time", hours=12)
 
 
+def _fix_psrestore(lab):
+    lab.act("ps_restore_snapshot", volume="vol_orders", snapshot="gold-4")
+
+
+def _fix_psclone(lab):
+    lab.act("ps_clone_volume", volume="vol_orders", new_name="vol_orders_dev")
+    lab.act("ps_add_initiator", host="ps-app02", initiator="iqn.1994-05.com.redhat:psapp02")
+    lab.act("ps_map_volume", volume="vol_orders_dev", host="ps-app02")
+
+
+def _fix_ddrepl(lab):
+    lab.act("dd_repl_add", mtree="/data/col1/backup", destination="mtree://dd9400-dr/data/col1/backup")
+    lab.act("dd_repl_initialize", mtree="/data/col1/backup")
+    lab.act("advance_time", hours=4)
+
+
 def _fix_vx(lab):
     lab.act("vx_replace_disk", node="vxrail-node-03")
     lab.act("advance_time", hours=4)
@@ -232,6 +248,9 @@ def _fix_idrac(lab):
 
 
 FIXES = {
+    "dellemc-ps-restore-corrupted-volume": _fix_psrestore,
+    "dellemc-ps-dev-thin-clone": _fix_psclone,
+    "dellemc-dd-replication-missing": _fix_ddrepl,
     "dellemc-dd-capacity-cleaning": _fix_ddclean,
     "dellemc-dd-quota-exceeded": _fix_ddquota,
     "dellemc-ps-volume-not-visible": _fix_psvis,

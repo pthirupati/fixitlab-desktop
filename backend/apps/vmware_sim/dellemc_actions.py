@@ -629,6 +629,7 @@ def apply_controls(state: dict, action: str, p: dict) -> dict | None:
         pf.ensure(state)
         pf.vx_tick(state, hours)
         pf.ps_tick(state, hours)
+        pf.dd_tick(state, hours)
         drained = 0.0
         for g in state["srdf"]:
             if g["link"] == "online" and g["state"] == "SyncInProg":

@@ -5,10 +5,12 @@ the workflows a storage/infrastructure admin actually performs, with real refusa
 free-floating table.
 
 - Data Domain: MTrees with logical/physical usage and a dedupe ratio, quotas, retention lock (governance or
-  compliance), and a garbage-collection "cleaning" cycle that is the only thing that returns deleted space. Not
-  modelled: replication contexts, Cloud Tier, DD Boost internals beyond a storage unit, Secure multi-tenancy.
+  compliance), a garbage-collection "cleaning" cycle that is the only thing that returns deleted space, and MTree
+  replication contexts to a second system (add, initialize, copy as simulated time passes, break). Not
+  modelled: collection and directory replication, throttling, recovery from the replica, Cloud Tier, DD Boost internals beyond a storage unit, Secure multi-tenancy.
 - PowerStore: volumes, hosts, host mappings (a volume is visible only when mapped to a host that has an
-  initiator), volume groups, protection policies with snapshot rules that create snapshots as simulated time passes.
+  initiator), volume groups, protection policies with snapshot rules that create snapshots as simulated time passes,
+  restore of a volume from one of its snapshots and thin clones.
   Not modelled: appliances in a cluster, metro volumes, vVols, NAS.
 - VxRail: a 4-node cluster and an LCM upgrade with prechecks (node health, vSAN resync, free capacity) and a rolling
   node-by-node upgrade driven by simulated time. Not modelled: vCenter integration, add/remove node, stretched cluster.
@@ -30,6 +32,9 @@ DD_USABLE_GB = 100000.0
 VX_NODES = ["vxrail-node-01", "vxrail-node-02", "vxrail-node-03", "vxrail-node-04"]
 VX_CURRENT, VX_BUNDLE = "8.0.300", "8.0.310"
 RESYNC_GB_PER_H = 200.0
+DD_REPL_GB_PER_H = 3000.0
+DD_REMOTE = "dd9400-dr"
+_REPL_DEST = re.compile(r"^mtree://dd9400-dr/data/col1/[A-Za-z0-9_-]{1,48}$")
 TEMP_CRIT_C = 85
 
 
@@ -61,6 +66,7 @@ def seed() -> dict[str, Any]:
             ],
             "files": [{"mtree": "/data/col1/archive", "path": "ledger-2026.tar", "logical_gb": 500.0, "locked_until_h": 24 * 25}],
             "boost_units": [{"name": "SU-Backup", "user": "ddboost", "mtree": "/data/col1/backup"}],
+            "replication": [],
             "filesys": {"status": "enabled", "boot_epoch": 1, "boot_h": -24 * 60, "boost_sessions": 14, "cache_warm_pct": 90},
         },
         "ps": {
@@ -93,6 +99,7 @@ def ensure(state: dict) -> None:
         state.setdefault(k, v)
     for k, v in seed()["idrac"].items():
         state["idrac"].setdefault(k, v)
+    state["dd"].setdefault("replication", [])
     for k, v in seed()["dd"]["filesys"].items():
         state["dd"].setdefault("filesys", {}).setdefault(k, v)
 
@@ -227,6 +234,31 @@ def _dd(state: dict, a: str, p: dict) -> dict | None:
     t = _mtree(dd, p.get("mtree") or p.get("name"))
     if not t:
         return _err(f"MTree {p.get('mtree') or p.get('name')} not found")
+    if a in ("dd_repl_add", "dd_repl_initialize", "dd_repl_break"):
+        ctx = m.find(dd["replication"], "source", t["name"])
+        if a == "dd_repl_add":
+            dest = str(p.get("destination") or "").strip()
+            if ctx:
+                return _err(f"A replication context for {t['name']} already exists; break it before adding another")
+            if not _REPL_DEST.match(dest):
+                return _err(f"The destination looks like mtree://{DD_REMOTE}/data/col1/name ({DD_REMOTE} is the only peer system)")
+            if any(c["destination"] == dest for c in dd["replication"]):
+                return _err(f"{dest} is already the destination of another context")
+            dd["replication"].append({"source": t["name"], "destination": dest, "status": "uninitialized", "remaining_gb": 0.0})
+            return _ok(f"Replication context added for {t['name']}; nothing is copied until it is initialized")
+        if not ctx:
+            return _err(f"{t['name']} has no replication context")
+        if a == "dd_repl_break":
+            dd["replication"].remove(ctx)
+            return _ok(f"Replication context for {t['name']} broken; the data already on {DD_REMOTE} stays there")
+        if ctx["status"] != "uninitialized":
+            return _err(f"The context for {t['name']} is already {ctx['status']}")
+        if dd["filesys"]["status"] != "enabled":
+            return _err("The Data Domain filesystem is disabled")
+        ctx.update(status="initializing", remaining_gb=round(t["physical_gb"], 2))
+        if ctx["remaining_gb"] <= 0:
+            ctx["status"] = "normal"
+        return _ok(f"Initialization started: {ctx['remaining_gb']:g} GB to copy (advance time to let it finish)")
     if a == "dd_set_quota":
         q = _num(p.get("quota_gb"), "quota")
         if q <= 0:
@@ -259,6 +291,9 @@ def _dd(state: dict, a: str, p: dict) -> dict | None:
             return _err("Write failed: the Data Domain filesystem is full — run cleaning after deleting expired data")
         t["logical_gb"] += gb
         t["physical_gb"] = round(t["physical_gb"] + phys, 2)
+        for ctx in dd["replication"]:
+            if ctx["source"] == t["name"] and ctx["status"] != "uninitialized":
+                ctx["remaining_gb"] = round(ctx["remaining_gb"] + phys, 2)
         dd.setdefault("write_log", []).insert(0, {"mtree": t["name"], "gb": gb, "clock_h": state["clock_h"]})
         name = p.get("path")
         if name:
@@ -374,9 +409,41 @@ def _ps(state: dict, a: str, p: dict) -> dict | None:
         state["ps"]["last_snap_h"][v["name"]] = state["clock_h"]
         return _ok(f"{v['name']} is now {'protected by ' + pol if pol else 'unprotected'}")
     if a == "ps_take_snapshot":
-        ps["snapshots"].insert(0, {"volume": v["name"], "name": f"manual-{state['clock_h']}", "created_h": state["clock_h"], "source": "manual"})
-        return _ok(f"Snapshot of {v['name']} taken")
+        snap = _ps_snapshot(ps, v, "manual", state["clock_h"], "manual")
+        return _ok(f"Snapshot {snap['name']} of {v['name']} taken")
+    if a in ("ps_restore_snapshot", "ps_clone_volume"):
+        snap = next((x for x in ps["snapshots"] if x["volume"] == v["name"] and x["name"] == p.get("snapshot")), None)
+        if a == "ps_restore_snapshot":
+            if not snap:
+                return _err(f"Snapshot {p.get('snapshot')} of {v['name']} not found")
+            if p.get("backup", True) is not False:
+                _ps_snapshot(ps, v, "backup", state["clock_h"], "restore-backup")
+            v["corrupted_at_h"] = None if snap.get("clean", True) else v.get("corrupted_at_h")
+            v["restored_from"] = snap["name"]
+            return _ok(f"{v['name']} restored from snapshot {snap['name']}; rescan the host and check the application data")
+        name = (p.get("new_name") or "").strip()
+        if not _NAME.match(name) or m.find(ps["volumes"], "name", name):
+            return _err("Clone name is invalid or already used")
+        if p.get("snapshot") and not snap:
+            return _err(f"Snapshot {p.get('snapshot')} of {v['name']} not found")
+        clean = snap.get("clean", True) if snap else v.get("corrupted_at_h") is None
+        ps["volumes"].append({"name": name, "size_gb": v["size_gb"], "used_gb": 0.0, "mapped": [], "policy": None, "group": None,
+                              "clone_of": v["name"], "corrupted_at_h": None if clean else state["clock_h"]})
+        return _ok(f"Thin clone {name} created from {snap['name'] if snap else v['name']}; map it to a host to use it")
     return None
+
+
+def _ps_snapshot(ps: dict, v: dict, prefix: str, hour: int, source: str) -> dict:
+    """Add a snapshot with a name that is unique for the volume. ``clean`` records whether the data was good then."""
+    taken = {x["name"] for x in ps["snapshots"] if x["volume"] == v["name"]}
+    name, n = f"{prefix}-{hour}", 1
+    while name in taken:
+        n += 1
+        name = f"{prefix}-{hour}-{n}"
+    bad = v.get("corrupted_at_h")
+    snap = {"volume": v["name"], "name": name, "created_h": hour, "source": source, "clean": bad is None or hour < bad}
+    ps["snapshots"].insert(0, snap)
+    return snap
 
 
 def _vx(state: dict, a: str, p: dict) -> dict | None:
@@ -433,6 +500,19 @@ def vx_tick(state: dict, hours: int) -> None:
             vx["lcm"]["log"].insert(0, {"time": m.now(), "event": "upgrade", "result": f"completed: all nodes at {vx['bundle']}"})
 
 
+def dd_tick(state: dict, hours: int) -> None:
+    """Copy outstanding replication data while simulated time passes (nothing moves with the filesystem disabled)."""
+    dd = state.get("dd")
+    if not dd or dd["filesys"]["status"] != "enabled":
+        return
+    for ctx in dd.get("replication", []):
+        if ctx["status"] == "uninitialized":
+            continue
+        ctx["remaining_gb"] = max(0.0, round(ctx["remaining_gb"] - DD_REPL_GB_PER_H * hours, 2))
+        if ctx["remaining_gb"] == 0:
+            ctx["status"] = "normal"
+
+
 def ps_tick(state: dict, hours: int) -> None:
     ps = state.get("ps")
     if not ps:
@@ -445,7 +525,7 @@ def ps_tick(state: dict, hours: int) -> None:
         t = last
         while t + pol["interval_h"] <= state["clock_h"]:
             t += pol["interval_h"]
-            ps["snapshots"].insert(0, {"volume": v["name"], "name": f"{pol['name'].lower()}-{t}", "created_h": t, "source": pol["name"]})
+            _ps_snapshot(ps, v, pol["name"].lower(), t, pol["name"])
         ps["last_snap_h"][v["name"]] = t
         mine = [s for s in ps["snapshots"] if s["volume"] == v["name"] and s["source"] == pol["name"]]
         for old in mine[pol["keep"]:]:

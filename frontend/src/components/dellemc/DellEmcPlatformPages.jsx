@@ -54,11 +54,12 @@ function DataDomain({ st, busy, ...ctx }) {
     else if (kind === 'expire') call('dd_expire_data', { mtree, gb: val }, 'Data expired')
     else if (kind === 'create') call('dd_create_mtree', { name: val2, quota_gb: val || undefined }, 'MTree created')
     else if (kind === 'lock') call('dd_enable_lock', { mtree, mode: val2 || 'governance', min_days: 30, max_days: val || 365 }, 'Retention lock set')
+    else if (kind === 'replicate') call('dd_repl_add', { mtree, destination: val2 }, 'Replication context added')
     setDlg(null)
   }
   return (
     <div className="space-y-4" data-testid="de-dd">
-      <Header title="Data Domain" note="Deleted or expired data is returned only by cleaning. A compliance retention lock cannot be relaxed. Replication and Cloud Tier are not simulated.">
+      <Header title="Data Domain" note="Deleted or expired data is returned only by cleaning. A compliance retention lock cannot be relaxed. MTree replication to dd9400-dr is modelled; Cloud Tier is not simulated.">
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => open('create', '', 0, '/data/col1/')}><Plus size={14} /> Create MTree</button>
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('dd_clean', {}, 'Cleaning finished')}>Run cleaning</button>
         <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={() => call('dd_filesys_restart', {}, 'Filesystem restarted')}>Restart filesystem</button>
@@ -82,22 +83,35 @@ function DataDomain({ st, busy, ...ctx }) {
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => open('expire', r.name, 1000))}>Expire data</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => open('quota', r.name, (r.quota_gb || r.logical_gb) + 10000))}>Set quota</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => open('lock', r.name, 365, 'governance'))}>Retention lock</button>
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => open('replicate', r.name, 0, `mtree://dd9400-dr${r.name}`))}>Add replication</button>
           </div>
         ) },
       ]} rows={dd.mtrees.map((t) => ({ ...t, id: t.name }))} searchKeys={['name']} />
+      <h3 className="font-semibold text-sm">MTree replication</h3>
+      <SimDataTable columns={[
+        { key: 'source', label: 'Source MTree' }, { key: 'destination', label: 'Destination' }, { key: 'status', label: 'Status' },
+        { key: 'remaining_gb', label: 'Left to copy', render: (r) => `${r.remaining_gb} GB` },
+        { key: 'actions', label: 'Actions', render: (r) => (
+          <div className="flex gap-1 flex-wrap">
+            {r.status === 'uninitialized' && <button type="button" className="de-btn-sm" disabled={busy} aria-label={`Initialize replication of ${r.source}`} onClick={stop(() => call('dd_repl_initialize', { mtree: r.source }, 'Initialization started'))}>Initialize</button>}
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`Break replication of ${r.source}`} onClick={stop(() => call('dd_repl_break', { mtree: r.source }, 'Context broken'))}>Break</button>
+          </div>
+        ) },
+      ]} rows={(dd.replication || []).map((c) => ({ ...c, id: c.source }))} emptyMessage="No replication contexts." />
       <h3 className="font-semibold text-sm">Files under retention</h3>
       <SimDataTable columns={[
         { key: 'mtree', label: 'MTree' }, { key: 'path', label: 'File' }, { key: 'logical_gb', label: 'Size', render: (r) => `${r.logical_gb} GB` },
         { key: 'lock', label: 'Locked until (sim. hour)', render: (r) => (r.locked_until_h == null ? '—' : `${r.locked_until_h} (now ${st.clock_h})`) },
         { key: 'actions', label: 'Actions', render: (r) => <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} aria-label={`Delete ${r.path}`} onClick={stop(() => call('dd_delete_file', { mtree: r.mtree, path: r.path }, 'File deleted'))}>Delete</button> },
       ]} rows={dd.files.map((f) => ({ ...f, id: `${f.mtree}/${f.path}` }))} searchKeys={['path']} emptyMessage="No tracked files." />
-      <SimModal shellClass="de-shell" open={!!dlg} onClose={() => setDlg(null)} title={dlg ? `${{ quota: 'Set quota', write: 'Write data', expire: 'Expire data', create: 'Create MTree', lock: 'Retention lock' }[dlg.kind]}${dlg.mtree ? ` — ${dlg.mtree}` : ''}` : ''}
+      <SimModal shellClass="de-shell" open={!!dlg} onClose={() => setDlg(null)} title={dlg ? `${{ quota: 'Set quota', write: 'Write data', expire: 'Expire data', create: 'Create MTree', lock: 'Retention lock', replicate: 'Add replication' }[dlg.kind]}${dlg.mtree ? ` — ${dlg.mtree}` : ''}` : ''}
         footer={<Footer onCancel={() => setDlg(null)} okLabel="OK" disabled={busy} onOk={submit} />}>
         {dlg?.kind === 'create' && <Field label="MTree path"><input aria-label="MTree path" className={inputCls} value={val2} onChange={(e) => setVal2(e.target.value)} /></Field>}
         {dlg?.kind === 'lock' && <Field label="Mode"><select aria-label="Lock mode" className={inputCls} value={val2} onChange={(e) => setVal2(e.target.value)}><option>governance</option><option>compliance</option></select></Field>}
-        <Field label={dlg?.kind === 'lock' ? 'Maximum retention (days)' : dlg?.kind === 'create' ? 'Quota (GB, optional)' : 'Amount (GB)'}>
+        {dlg?.kind === 'replicate' && <Field label="Destination"><input aria-label="Destination" className={inputCls} value={val2} onChange={(e) => setVal2(e.target.value)} /></Field>}
+        {dlg?.kind !== 'replicate' && <Field label={dlg?.kind === 'lock' ? 'Maximum retention (days)' : dlg?.kind === 'create' ? 'Quota (GB, optional)' : 'Amount (GB)'}>
           <input aria-label="Amount" type="number" className={inputCls} value={val} onChange={(e) => setVal(Number(e.target.value))} />
-        </Field>
+        </Field>}
       </SimModal>
     </div>
   )
@@ -113,6 +127,7 @@ function PowerStore({ st, busy, ...ctx }) {
   const [a, setA] = useState('')
   const [b, setB] = useState('')
   const [n, setN] = useState(100)
+  const [backup, setBackup] = useState(true)
   const openD = (kind, x = '', y = '', num = 100) => { setDlg({ kind, target: x }); setA(x); setB(y); setN(num) }
   const submit = () => {
     const k = dlg.kind
@@ -121,6 +136,8 @@ function PowerStore({ st, busy, ...ctx }) {
     else if (k === 'map') call('ps_map_volume', { volume: dlg.target, host: b }, 'Volume mapped')
     else if (k === 'policy') call('ps_attach_policy', { volume: dlg.target, policy: b }, 'Policy updated')
     else if (k === 'resize') call('ps_resize_volume', { volume: dlg.target, size_gb: n }, 'Volume resized')
+    else if (k === 'clone') call('ps_clone_volume', { volume: dlg.target, new_name: a, snapshot: b || undefined }, 'Thin clone created')
+    else if (k === 'restore') call('ps_restore_snapshot', { volume: dlg.target, snapshot: b, backup }, 'Volume restored')
     setDlg(null)
   }
   return (
@@ -141,6 +158,8 @@ function PowerStore({ st, busy, ...ctx }) {
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => openD('policy', r.name, ps.policies[0]?.name || ''))}>Protection</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => openD('resize', r.name, '', r.size_gb + 100))}>Expand</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => call('ps_take_snapshot', { volume: r.name }, 'Snapshot taken'))}>Snapshot</button>
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => { openD('clone', r.name, ''); setA(`${r.name}_clone`) })}>Thin clone</button>
+            <button type="button" className="de-btn-sm de-btn-outline" disabled={busy || !ps.snapshots.some((x) => x.volume === r.name)} onClick={stop(() => { setBackup(true); openD('restore', r.name, ps.snapshots.find((x) => x.volume === r.name)?.name || '') })}>Restore</button>
             <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={stop(() => call('ps_delete_volume', { volume: r.name }, 'Volume deleted'))}>Delete</button>
           </div>
         ) },
@@ -151,8 +170,20 @@ function PowerStore({ st, busy, ...ctx }) {
         { key: 'sees', label: 'Sees', render: (r) => (vis[r.name] || []).join(', ') || '—' },
         { key: 'actions', label: 'Actions', render: (r) => <button type="button" className="de-btn-sm" disabled={busy} onClick={stop(() => openD('initiator', r.name, ''))}>Add initiator</button> },
       ]} rows={ps.hosts.map((h) => ({ ...h, id: h.name }))} searchKeys={['name']} />
-      <SimModal shellClass="de-shell" open={!!dlg} onClose={() => setDlg(null)} title={dlg ? { volume: 'Create volume', initiator: `Add initiator — ${dlg.target}`, map: `Map ${dlg.target}`, policy: `Protection — ${dlg.target}`, resize: `Expand ${dlg.target}` }[dlg.kind] : ''}
+      <h3 className="font-semibold text-sm">Snapshots</h3>
+      <SimDataTable columns={[
+        { key: 'volume', label: 'Volume', sortable: true }, { key: 'name', label: 'Snapshot' },
+        { key: 'created_h', label: 'Taken (sim. hour)', render: (r) => `${r.created_h} (now ${st.clock_h})` },
+        { key: 'source', label: 'Created by' },
+      ]} rows={ps.snapshots.map((x) => ({ ...x, id: `${x.volume}/${x.name}` }))} searchKeys={['volume', 'name']} emptyMessage="No snapshots." />
+      <SimModal shellClass="de-shell" open={!!dlg} onClose={() => setDlg(null)} title={dlg ? { clone: `Thin clone of ${dlg.target}`, restore: `Restore ${dlg.target}`, volume: 'Create volume', initiator: `Add initiator — ${dlg.target}`, map: `Map ${dlg.target}`, policy: `Protection — ${dlg.target}`, resize: `Expand ${dlg.target}` }[dlg.kind] : ''}
         footer={<Footer onCancel={() => setDlg(null)} okLabel="OK" disabled={busy} onOk={submit} />}>
+        {dlg?.kind === 'clone' && <Field label="Clone name"><input aria-label="Clone name" className={inputCls} value={a} onChange={(e) => setA(e.target.value)} /></Field>}
+        {['clone', 'restore'].includes(dlg?.kind) && <Field label="Snapshot"><select aria-label="Snapshot" className={inputCls} value={b} onChange={(e) => setB(e.target.value)}>
+          {dlg.kind === 'clone' && <option value="">Current data</option>}
+          {ps.snapshots.filter((x) => x.volume === dlg.target).map((x) => <option key={x.name} value={x.name}>{x.name} (hour {x.created_h})</option>)}
+        </select></Field>}
+        {dlg?.kind === 'restore' && <label className="flex gap-2 text-sm mt-3"><input type="checkbox" checked={backup} onChange={(e) => setBackup(e.target.checked)} /> Take a backup snapshot of the current data first</label>}
         {dlg?.kind === 'volume' && <Field label="Name"><input aria-label="Volume name" className={inputCls} value={a} onChange={(e) => setA(e.target.value)} /></Field>}
         {['volume', 'resize'].includes(dlg?.kind) && <Field label="Size (GB)"><input aria-label="Size (GB)" type="number" className={inputCls} value={n} onChange={(e) => setN(Number(e.target.value))} /></Field>}
         {dlg?.kind === 'initiator' && <Field label="Initiator (IQN or WWPN)"><input aria-label="Initiator" className={inputCls} value={b} onChange={(e) => setB(e.target.value)} /></Field>}

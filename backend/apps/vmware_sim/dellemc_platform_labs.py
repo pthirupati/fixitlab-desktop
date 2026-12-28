@@ -99,7 +99,68 @@ def _s_post(st):
     d["sel"].insert(0, {"time": m.now(), "sev": "WARNING", "msg": "POST complete with warnings (boot 2): Fan2 not spinning"})
 
 
+# ── PowerStore: restore and thin clone ─────────────────────────────────────
+
+def _s_psrestore(st):
+    pf.ensure(st)
+    st["clock_h"] = 10
+    vol = m.find(st["ps"]["volumes"], "name", "vol_orders")
+    vol["corrupted_at_h"] = 8
+    for hour in (-2, 4, 10):
+        st["ps"]["snapshots"].insert(0, {"volume": "vol_orders", "name": f"gold-{hour}", "created_h": hour, "source": "Gold", "clean": hour < 8})
+    st["ps"]["last_snap_h"]["vol_orders"] = 10
+
+
+def _psvol(s, name):
+    return m.find(s["ps"]["volumes"], "name", name)
+
+
+def _ps_clean(s):
+    v = _psvol(s, "vol_orders")
+    return bool(v) and v.get("corrupted_at_h") is None and bool(v.get("restored_from"))
+
+
+def _kept_damaged(s):
+    return any(x["volume"] == "vol_orders" and x["source"] == "restore-backup" and not x.get("clean", True) for x in s["ps"]["snapshots"])
+
+
+def _dev_clone(s):
+    v = _psvol(s, "vol_orders_dev")
+    return bool(v) and v.get("clone_of") == "vol_orders"
+
+
+# ── Data Domain: MTree replication ──────────────────────────────────────────
+
+def _repl(s):
+    return m.find(s["dd"].get("replication", []), "source", "/data/col1/backup")
+
+
 LABS = {
+    "dellemc-ps-restore-corrupted-volume": {"setup": _s_psrestore, "tasks": [
+        ("restore", "vol_orders holds the data from before the bad batch job", "Restore vol_orders from the newest snapshot taken before simulated hour 8",
+         lambda s: yes(_ps_clean(s), "vol_orders still holds the damaged data")),
+        ("evidence", "A copy of the damaged state is kept for the investigation", "Keep the backup snapshot that the restore dialog offers",
+         lambda s: yes(_kept_damaged(s), "there is no snapshot of the damaged state taken by a restore")),
+    ], "constraints": [lambda s: yes(sum(1 for x in s["ps"]["snapshots"] if x["volume"] == "vol_orders" and x["source"] == "Gold") >= 3, "the Gold snapshots must be kept"),
+                       lambda s: yes(_sees(s, "ps-app01", "vol_orders"), "ps-app01 must keep vol_orders")]},
+    "dellemc-ps-dev-thin-clone": {"setup": _s_psvis, "tasks": [
+        ("clone", "A thin clone of vol_orders named vol_orders_dev exists", "Create a thin clone of vol_orders called vol_orders_dev",
+         lambda s: yes(_dev_clone(s), "there is no thin clone of vol_orders called vol_orders_dev")),
+        ("visible", "ps-app02 sees vol_orders_dev", "Register ps-app02's iSCSI name iqn.1994-05.com.redhat:psapp02 and map the clone to it",
+         lambda s: yes(_dev_clone(s) and _sees(s, "ps-app02", "vol_orders_dev"), "ps-app02 does not see vol_orders_dev yet")),
+    ], "constraints": [lambda s: yes("ps-app02" not in _psvol(s, "vol_orders")["mapped"], "ps-app02 must never be given the production volume"),
+                       lambda s: yes(_sees(s, "ps-app01", "vol_orders"), "ps-app01 must keep vol_orders"),
+                       lambda s: yes(not _psvol(s, "vol_orders_dev") or "ps-app01" not in _psvol(s, "vol_orders_dev")["mapped"], "the copy must not be given to the production host ps-app01")]},
+    "dellemc-dd-replication-missing": {"setup": lambda st: pf.ensure(st), "tasks": [
+        ("context", "The backup MTree has a replication context to dd9400-dr", "Add MTree replication from /data/col1/backup to mtree://dd9400-dr/data/col1/backup",
+         lambda s: yes(bool(_repl(s)), "/data/col1/backup has no replication context")),
+        ("initialize", "The first copy has been started", "Initialize the replication context",
+         lambda s: yes(bool(_repl(s)) and _repl(s)["status"] != "uninitialized", "the context has not been initialized, so nothing is copied")),
+        ("synced", "Nothing is left to send to dd9400-dr", "Let simulated time pass until the copy finishes",
+         lambda s: yes(bool(_repl(s)) and _repl(s)["status"] == "normal" and _repl(s)["remaining_gb"] == 0,
+                       f"{_repl(s)['remaining_gb']:g} GB is still to be copied" if _repl(s) else "no replication context exists")),
+    ], "constraints": [lambda s: yes(m.find(_dd(s)["mtrees"], "name", "/data/col1/archive")["lock"]["mode"] == "compliance", "the archive compliance lock must stay"),
+                       lambda s: yes(len(_dd(s)["mtrees"]) == 2, "no MTree may be deleted or recreated")]},
     "dellemc-idrac-post-fan-cycle": {"setup": _s_post, "tasks": [
         ("fan", "Fan2 is replaced and every fan is healthy", "Replace the failed fan in the iDRAC fan table",
          lambda s: yes(not pf.idrac_status(s)["bad_fans"], "Fan2 is still failed")),
@@ -165,6 +226,9 @@ LABS = {
 
 
 TITLES = {
+    "dellemc-ps-restore-corrupted-volume": "A Batch Job Damaged the Orders Database Volume",
+    "dellemc-ps-dev-thin-clone": "Developers Need a Writable Copy of vol_orders",
+    "dellemc-dd-replication-missing": "The Backups Have No Second Copy",
     "dellemc-idrac-post-fan-cycle": "esxi-01 Rebooted but iDRAC Still Reports POST Warnings",
     "dellemc-dd-filesys-disabled": "Every Backup to the Data Domain Fails After Maintenance",
     "dellemc-dd-capacity-cleaning": "The Data Domain Is at 93% and Backups Are About to Fail",
@@ -175,6 +239,9 @@ TITLES = {
     "dellemc-idrac-fan-failure-thermal": "esxi-01 Is Throttling and iDRAC Shows Critical",
 }
 SYMPTOMS = {
+    "dellemc-ps-restore-corrupted-volume": "A batch job started at simulated hour 8 and overwrote order records. The application team reports wrong totals on vol_orders; the volume itself is online and mapped to ps-app01.",
+    "dellemc-ps-dev-thin-clone": "Developers ask for a copy of the production orders data on ps-app02 to reproduce a defect. They must not touch the production volume, and ps-app02 has no storage today.",
+    "dellemc-dd-replication-missing": "A DR audit found that /data/col1/backup exists only on the production Data Domain. The DR system dd9400-dr is reachable but holds none of the backups.",
     "dellemc-idrac-post-fan-cycle": "After last night's reboot esxi-01 reports POST 'complete with warnings'. The iDRAC event log says Fan2 is not spinning.",
     "dellemc-dd-filesys-disabled": "Since a maintenance window the backup application gets 'filesystem unavailable' on every write, although the array is healthy and has free capacity.",
     "dellemc-dd-capacity-cleaning": "The Data Domain filesystem reports 93% used. Backup admins deleted old data last week but the space never came back, and the nightly job is close to failing.",
@@ -185,6 +252,9 @@ SYMPTOMS = {
     "dellemc-idrac-fan-failure-thermal": "esxi-01's CPU temperature is far above normal and the host is throttling. The iDRAC health is Critical and its event log has fan entries.",
 }
 OBJECTIVES = {
+    "dellemc-ps-restore-corrupted-volume": "vol_orders holds its pre-damage data, the damaged state is still available to investigators and ps-app01 keeps the volume.",
+    "dellemc-ps-dev-thin-clone": "ps-app02 works on its own thin clone of vol_orders while the production volume stays with ps-app01 alone.",
+    "dellemc-dd-replication-missing": "dd9400-dr holds a complete replica of the backup MTree with the archive untouched.",
     "dellemc-idrac-post-fan-cycle": "esxi-01 runs with all fans healthy and has booted since the repair with a clean POST, event log intact.",
     "dellemc-dd-filesys-disabled": "The filesystem is enabled and a 200 GB backup write succeeds with the archive untouched.",
     "dellemc-dd-capacity-cleaning": "The filesystem is at most 80% used with the locked archive untouched and a 500 GB backup succeeding.",
