@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import (ansible, cloud, datacenter, docker, git, kubernetes, linux_basics, linux_network, linux_services, netapp,
-               projects, security, shell_scripting, terraform)
+               networking, projects, security, shell_scripting, terraform)
 from .base import Lesson
 
 LESSONS: tuple[Lesson, ...] = (
@@ -17,6 +17,7 @@ LESSONS: tuple[Lesson, ...] = (
     *terraform.LESSONS,
     *cloud.LESSONS,
     *netapp.LESSONS,
+    *networking.LESSONS,
     *security.LESSONS,
     *datacenter.LESSONS,
     *projects.LESSONS,

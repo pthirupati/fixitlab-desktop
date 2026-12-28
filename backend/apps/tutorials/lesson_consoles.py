@@ -212,7 +212,30 @@ class ControlNodeConsole(AnsibleConsole):
     programs = None
 
 
+class NetlabConsole(Console):
+    """A small network of routers, switches and hosts; `on DEVICE COMMAND` types one line on that device's console."""
+
+    programs = ("on",)
+
+    def open(self):
+        from apps.vmware_sim import netlab_engine as engine
+        self.engine = engine
+        engine.get_state(self.sid, self.slug)
+
+    def run(self, command):
+        parts = command.split(None, 2)
+        if len(parts) < 3:
+            return "usage: on DEVICE COMMAND  (for example: on PC-A ip route)", 2
+        res = self.engine.apply_action(self.sid, "cli", {"device": parts[1], "line": parts[2]})
+        if not res.get("ok"):
+            return str(res.get("error") or "command failed"), 1
+        return str(res.get("output") or "").rstrip("\n"), 0 if res.get("accepted") else 1
+
+    def tasks(self):
+        return self.engine.lab_task_results(self.sid, self.slug)
+
+
 CONSOLES: dict[str, type[Console]] = {
     "netapp": NetAppConsole, "gcp": GcpConsole, "azure": AzureConsole, "aws": AwsConsole,
-    "terraform": TerraformConsole, "ansible": AnsibleConsole, "control-node": ControlNodeConsole,
+    "terraform": TerraformConsole, "ansible": AnsibleConsole, "control-node": ControlNodeConsole, "netlab": NetlabConsole,
 }
