@@ -680,6 +680,11 @@ def _pvc_binding(state: dict) -> None:
                            "waiting for first consumer to be created before binding" if sc.get("volumeBindingMode") == "WaitForFirstConsumer"
                            else "no persistent volumes available for this claim and no storage class is set")
             continue
+        if sc.get("provisioner") == "ebs.csi.aws.com" and state.get("cloud") and "aws-ebs-csi-driver" not in state["cloud"]["addons"]:
+            st["phase"] = "Pending"
+            A.record_event(state, pvc, "Normal", "ExternalProvisioning",
+                           "Waiting for a volume to be created either by the external provisioner 'ebs.csi.aws.com' or manually by the system administrator.")
+            continue
         if not _can_provision(state, pvc, sc):
             bad = sorted(modes - set((sc.get("parameters") or {}).get("_accessModes", "ReadWriteOnce,ReadWriteOncePod").split(",")))
             st["phase"] = "Pending"

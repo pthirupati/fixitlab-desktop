@@ -2296,11 +2296,19 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm") else ""
     if down and tokens[1:2] not in (["config"], ["version"]):
         return down, 1
+    if state.get("cloud"):
+        from . import k8s_managed
+        refusal = k8s_managed.forbidden(state, tokens)
+        if refusal:
+            return refusal, 1
     try:
         if prog in ("k", "kubectl"):
             run_kubectl(ctx, ["kubectl"] + tokens[1:])
         elif prog == "ssh":
             run_ssh(ctx, tokens)
+        elif prog in ("aws", "az", "gcloud"):
+            from . import k8s_managed
+            k8s_managed.run(ctx, tokens)
         elif prog == "helm":
             from . import k8s_helm
             k8s_helm.run_helm(ctx, tokens)

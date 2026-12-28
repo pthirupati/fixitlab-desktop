@@ -118,6 +118,9 @@ def component_problem(state: dict, component: str) -> str:
 
 def api_error(state: dict) -> str:
     """The text kubectl prints when the API server cannot answer ('' when it can)."""
+    if state.get("cloud"):
+        from . import k8s_managed
+        return k8s_managed.api_error(state)
     refused = f"The connection to the server {ENDPOINT} was refused - did you specify the right host or port?"
     if state.get("uninitialized"):
         return refused
