@@ -187,7 +187,7 @@ def _perm_setup(env):
     s = env.state
     mkdir(s, "/opt/deploy", "755", "root")
     mkfile(s, _DEPLOY, "#!/bin/bash\n# copies the release into place\n", "644")
-    mkfile(s, _SECRET, "DB_PASSWORD=example-not-a-real-password\n", "644")
+    mkfile(s, _SECRET, "DB_PASSWORD=changeme\n", "644")
     add_user(s, "intern")
 
 
