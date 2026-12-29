@@ -35,7 +35,8 @@ class SeedTutorialsTest(TestCase):
 
     def test_course_module_has_exactly_two_diagrams(self):
         call_command("seed_tutorials")
-        t = Tutorial.objects.filter(course_slug="grafana-visualization-zero-hero").order_by("module_order").first()
+        # A course whose lessons are still generated: written lessons choose their own diagrams.
+        t = Tutorial.objects.filter(course_slug="terraform-iac-zero-hero").order_by("module_order").first()
         self.assertIsNotNone(t)
         self.assertEqual(t.sections.count(), 6)
         blob = "\n".join(s.body or "" for s in t.sections.all())
@@ -44,7 +45,7 @@ class SeedTutorialsTest(TestCase):
         self.assertEqual(blob.count("flowchart"), 1)
         self.assertEqual(blob.count("sequenceDiagram"), 1)
         overview = t.sections.filter(heading="Overview").first()
-        self.assertIn("Grafana", overview.body)
+        self.assertIn("Terraform", overview.body)
 
     def test_extra_tutorial_has_sections(self):
         call_command("seed_tutorials")
