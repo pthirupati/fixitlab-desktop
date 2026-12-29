@@ -381,6 +381,25 @@ class DroppedSessionTests(Case):
 
 
 @override_settings(CACHES=LOCMEM)
+class TerraformPowerTests(Case):
+    def test_destroying_what_terraform_made_leaves_the_lab_server_running(self):
+        kinds = ("aws_instance", "azurerm_linux_virtual_machine", "google_compute_instance",
+                 "vsphere_virtual_machine", "maas_machine")
+        self.open("terraform")
+        self.act("terraform", "save_files",
+                 {"files": {"main.tf": "".join(f'resource "{kind}" "tfdemo" {{\n}}\n' for kind in kinds)}})
+        self.act("terraform", "terraform_init")
+        self.act("terraform", "terraform_plan")
+        shell = self.shell()
+        shell.run("true")
+        self.act("terraform", "terraform_apply")
+        self.assertNotIn("powered off", shell.run("uptime"))
+        self.act("terraform", "terraform_destroy")
+        self.assertNotIn("powered off", shell.run("uptime"))
+        self.assertNotIn("powered off", self.shell().run("uptime"))
+
+
+@override_settings(CACHES=LOCMEM)
 class ClusterNodeBootTests(EnvironmentCase):
     def restarts(self) -> int:
         return sum(c["restartCount"] for p in self.open("k8s")["cluster"]["pods"] if p["node"] == "node2"

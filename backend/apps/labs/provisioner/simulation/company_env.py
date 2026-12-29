@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import time
 import zlib
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 from . import sim_store
 from .sim_graph import MACHINE_KINDS, short_name
@@ -373,12 +375,27 @@ sim_store.register(MACHINE_EVENTS, prefix="sim_machine_events")
 
 # ── the one machine behind the lab's terminal ────────────────────────────
 
+_elsewhere: ContextVar[bool] = ContextVar("sim_elsewhere", default=False)
+
+
+@contextmanager
+def another_machine():
+    """What is done inside is to machines the lab's terminal does not run on (Terraform removing what it made)."""
+    token = _elsewhere.set(True)
+    try:
+        yield
+    finally:
+        _elsewhere.reset(token)
+
+
 def lab_machine(session_id, *refs) -> bool:
     """Whether any of ``refs`` (host name, address, instance id) is the machine the lab's terminal runs on. The older
     console-to-terminal bridges act only for that machine; every other machine is served by the machine events.
     A session with no server of its own (a console alone) has nothing to mistake it for."""
     from .server_identity import get_primary
 
+    if _elsewhere.get():
+        return False
     primary = get_primary(str(session_id)) or {}
     tags = primary.get("tags") or {}
     if tags.get("role") != "primary":
