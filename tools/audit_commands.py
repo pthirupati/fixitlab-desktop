@@ -73,12 +73,12 @@ SKIP = re.compile(r"^(sudo\s+)?(vim?|nano|view|visudo|vipw|exit|logout|reboot|sh
                   r"(crontab|kubectl\s+edit|systemctl\s+(--full\s+)?edit)\b.*-?e?|edquota|less|more|man)(\s|$)")
 # What the terminal says when it does not understand what was typed.
 NOT_UNDERSTOOD = re.compile(
-    r"command not found|not recognized as|unknown (command|subcommand|shorthand|flag|option)|invalid (choice|option|command)|"
-    r"unrecognized (command|subcommand|option|arguments?)|illegal option|unsupported (command|option|flag|subcommand)|"
-    r"not (yet )?(supported|implemented|simulated|modelled|modeled|available) (in|by) (this|the) (lab|simulator|simulation|"
-    r"terminal|sandbox)|is not (yet )?(supported|modelled|modeled|simulated)|is not a \w+ command|is not a docker command|"
-    r"no such (command|subcommand)|syntax error|: OK \(|\(simulated\)|command completed \(lab\)|package \(lab\)|"
-    r"Traceback \(most recent call last\)|^Invalid command '",
+    r"command not found|not recognized as|unknown (command|subcommand|shorthand|flag|option|predicate|resource type)|"
+    r"invalid (choice|option|command)|unrecognized (command|subcommand|option|arguments?)|illegal option|is unknown, try|"
+    r"unsupported (command|option|flag|subcommand|object)|is not (yet )?(supported|implemented|simulated|modelled|modeled)|"
+    r"(not|are not) (yet )?(supported|implemented|simulated|modelled|modeled|available) (in|by) (this|the) |"
+    r"is not a \w+ command|is not a docker command|no such (command|subcommand)|syntax error|: OK \(|\(simulated\)|"
+    r"command completed \(lab\)|package \(lab\)|Traceback \(most recent call last\)|^Invalid command '",
     re.IGNORECASE | re.MULTILINE)
 
 _FENCE = re.compile(r"```[\w-]*\n(.*?)\n\s*```", re.S)
