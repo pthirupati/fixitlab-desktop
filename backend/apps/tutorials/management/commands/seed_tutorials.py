@@ -935,7 +935,7 @@ class Command(BaseCommand):
                 if written:
                     rows = [{"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections]
                 else:
-                    rows = apply_enrichment(spec["slug"], spec.get("topic", ""), spec.get("title", ""), [
+                    rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
                         {
                             "heading": heading,
                             "body": enrich_body(spec.get("topic", ""), spec.get("title", ""), body,

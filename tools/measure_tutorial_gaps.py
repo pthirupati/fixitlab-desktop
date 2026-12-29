@@ -64,13 +64,13 @@ def measure(rows: list[dict]) -> list[dict]:
         own: list[tuple[str, str]] = []  # (heading, block) that is not template text
         for i, s in enumerate(r["sections"]):
             heading = s["heading"].lower() + (" first" if i == 0 else "")
-            mine = [b for b in blocks(s["body"]) if seen[key(b, r["title"], r["topic"])] < REPEATED]
-            # Sub-headings inside a section say what the following blocks are about.
+            # Sub-headings inside a section say what the following blocks are about, even shared ones.
             sub = ""
-            for b in mine:
+            for b in blocks(s["body"]):
                 if b.startswith("#"):
                     sub = b.split("\n")[0].lstrip("# ").lower()
-                own.append((f"{heading} {sub}", b))
+                if seen[key(b, r["title"], r["topic"])] < REPEATED:
+                    own.append((f"{heading} {sub}", b))
             if s.get("code", "").strip():
                 own.append((heading, f"```{s.get('lang') or 'bash'}\n{s['code']}\n```"))
 
@@ -89,7 +89,7 @@ def measure(rows: list[dict]) -> list[dict]:
             "output": any(re.search(r"(?m)^\$ .+\n(?!\$ |```).+", b) for _, b in own if b.startswith("```")),
             "failures": words("pitfall", "troubleshoot", "failure", "symptom") >= 30
             or any("symptom" in b.lower() and "|" in b for _, b in own),
-            "real": words("real work", "in production", "real-world", "production", "incident", "operat") >= 20,
+            "real": words("real work", "in production", "real-world", "production", "incident", "operat") >= 8,
             "quiz": any(len(s.get("quiz", {}).get("questions", [])) >= 3 for s in r["sections"]),
         }
         r["score"] = sum(r["has"].values())

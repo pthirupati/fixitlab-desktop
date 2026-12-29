@@ -6,8 +6,10 @@ saved read progress does not move); short guides get extra sections ahead of the
 """
 from __future__ import annotations
 
-from ..quiz_bank import PASS_SCORE, build_module_quiz
-from ..track_tutorials import SIMULATOR_NOTE, shell_block, table
+from functools import lru_cache
+
+from ..quiz_bank import PASS_SCORE
+from ..track_tutorials import SIMULATOR_NOTE, question, shell_block, table
 from . import ai_infrastructure, gpu_course, gpu_operations, platform_guides
 from .entry import Entry
 
@@ -15,18 +17,7 @@ ENTRIES: dict[str, Entry] = {**ai_infrastructure.ENTRIES, **gpu_course.ENTRIES, 
                              **platform_guides.ENTRIES}
 
 
-def simulator_outputs(entry: Entry) -> list[tuple[str, str, int]]:
-    """(command, output, exit code) of the entry's commands on the named lesson's simulated machine."""
-    if not entry.machine:
-        return []
-    from ..lesson_runtime import LessonEnv
-    from ..lessons import get_lesson
-
-    env = LessonEnv(get_lesson(entry.machine))
-    return [(command, *env.run(command)) for command in entry.run]
-
-
-def _blocks(entry: Entry) -> dict[str, str]:
+def _blocks(slug: str, entry: Entry) -> dict[str, str]:
     """Markdown for each part of a lesson, keyed by the part it belongs to."""
     parts = {"explain": "### How it works\n\n" + entry.explain.strip()}
     if entry.diagram:
@@ -34,7 +25,7 @@ def _blocks(entry: Entry) -> dict[str, str]:
     example = ["### Worked example", "", entry.example.strip()]
     if entry.commands:
         example += ["", "#### On your own system", "", "```bash", entry.commands.strip(), "```"]
-    printed = simulator_outputs(entry)
+    printed = simulator_outputs(slug)
     if printed:
         example += ["", "#### Run it in the simulator", "", SIMULATOR_NOTE]
         for command, output, _ in printed:
@@ -45,31 +36,40 @@ def _blocks(entry: Entry) -> dict[str, str]:
     return parts
 
 
-def _quiz(entry: Entry, topic: str, title: str, rows: list) -> dict:
-    """The written questions first, topped up to five from the lesson's own text."""
-    own = []
-    for question, right, wrong, why in entry.quiz:
-        options = list(wrong)
-        answer = sum(map(ord, question)) % (len(options) + 1)
-        options.insert(answer, right)
-        own.append({"question": question, "options": options, "answer": answer, "explanation": why})
-    more = build_module_quiz(topic, title, [tuple(r[:4]) for r in rows], count=5)["questions"]
-    asked = {q["question"] for q in own}
-    questions = (own + [q for q in more if q["question"] not in asked])[:5]
-    return {"title": f"{title}: module quiz", "pass_score": PASS_SCORE, "questions": questions}
+def _quiz(entry: Entry, title: str) -> dict:
+    """The written questions, then one on each of the entry's failures until there are five."""
+    questions = [question(prompt, right, wrong, why) for prompt, right, wrong, why in entry.quiz]
+    failures = list(entry.failures)
+    for i, (symptom, check, fix) in enumerate(failures):
+        others = [f for _, _, f in failures[i + 1:] + failures[:i]]
+        questions.append(question(f"{symptom}. What is the right fix?", fix, others, f"Check first: {check}."))
+    return {"title": f"{title}: module quiz", "pass_score": PASS_SCORE, "questions": questions[:5]}
+
+
+@lru_cache(maxsize=None)
+def simulator_outputs(slug: str) -> tuple:
+    """(command, output, exit code) of an entry's commands on the named lesson's simulated machine."""
+    entry = ENTRIES[slug]
+    if not entry.machine:
+        return ()
+    from ..lesson_runtime import LessonEnv
+    from ..lessons import get_lesson
+
+    env = LessonEnv(get_lesson(entry.machine))
+    return tuple((command, *env.run(command)) for command in entry.run)
 
 
 # Part -> the words that mark the section of a six-part course module it belongs in.
 _HOMES = (("explain", ("overview",)), ("example", ("walkthrough",)), ("failures", ("pitfall",)), ("real", ("takeaway",)))
 
 
-def apply(slug: str, topic: str, title: str, sections: list[dict]) -> list[dict]:
+def apply(slug: str, title: str, sections: list[dict]) -> list[dict]:
     """``sections`` are dicts with heading, body, code, code_language, code_caption."""
     entry = ENTRIES.get(slug)
     if entry is None:
         return sections
     sections = [dict(s) for s in sections]
-    parts = _blocks(entry)
+    parts = _blocks(slug, entry)
     homes = {part: next((s for s in sections if any(w in s["heading"].lower() for w in words)), None)
              for part, words in _HOMES}
     if all(homes.values()):
@@ -84,6 +84,5 @@ def apply(slug: str, topic: str, title: str, sections: list[dict]) -> list[dict]
         sections = sections[: len(sections) - len(last)] + added + last
     assess = next((s for s in sections if "assess" in s["heading"].lower() or "quiz" in s["heading"].lower()), None)
     if assess is not None and entry.quiz:
-        rows = [(s["heading"], s["body"], s["code"], s["code_language"]) for s in sections]
-        assess["quiz_json"] = _quiz(entry, topic, title, rows)
+        assess["quiz_json"] = _quiz(entry, title)
     return sections

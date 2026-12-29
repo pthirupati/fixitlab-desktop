@@ -13,7 +13,7 @@ import logging
 import re
 from functools import lru_cache
 
-from .quiz_bank import PASS_SCORE, build_module_quiz
+from .quiz_bank import PASS_SCORE
 
 logger = logging.getLogger(__name__)
 
@@ -110,17 +110,37 @@ def _walkthrough(lesson, steps) -> str:
     return "\n".join(lines)
 
 
-def _quiz(lesson, topic: str, title: str, sections) -> dict:
-    """The lesson's own question first, then questions built from the written text."""
+def question(prompt: str, right: str, others, why: str) -> dict:
+    """A multiple choice question; where the right answer sits depends only on the wording."""
+    options = [o for o in dict.fromkeys(others) if o != right][:3]
+    answer = sum(map(ord, prompt + right)) % (len(options) + 1)
+    options.insert(answer, right)
+    return {"question": prompt, "options": options, "answer": answer, "explanation": why}
+
+
+def _rotate(rows: list, at: int) -> list:
+    return rows[at:] + rows[:at]
+
+
+def _quiz(lesson, title: str) -> dict:
+    """The lesson's own question first, then questions on its failures, parts and terms."""
     ask = next(s for s in lesson.steps if s.kind == "quiz")
-    own = {"question": ask.question, "options": list(ask.options), "answer": ask.answer,
-           "explanation": ask.explanation}
-    more = build_module_quiz(topic, title, sections, count=5)["questions"]
-    questions = [own, *[q for q in more if q["question"] != own["question"]]][:5]
-    return {"title": f"{title}: check your understanding", "pass_score": PASS_SCORE, "questions": questions}
+    questions = [{"question": ask.question, "options": list(ask.options), "answer": ask.answer,
+                  "explanation": ask.explanation}]
+    failures, parts, words = list(lesson.failures), list(lesson.parts), list(lesson.words)
+    for i, (symptom, check, fix) in enumerate(failures[:2]):
+        questions.append(question(f"{symptom}. What is the right fix?", fix,
+                                  [f for _, _, f in _rotate(failures, i + 1)], f"Check first: {check}. Then: {fix}."))
+    for i, (part, does, _) in enumerate(parts[:1]):
+        questions.append(question(f"What does this part do: {part}?", does,
+                                  [d for _, d, _ in _rotate(parts, i + 1)], f"{part}: {does}."))
+    for i, (term, meaning) in enumerate(words):
+        questions.append(question(f"Which term means: {meaning}?", term,
+                                  [t for t, _ in _rotate(words, i + 1)], f"{term}: {meaning}."))
+    return {"title": f"{title}: check your understanding", "pass_score": PASS_SCORE, "questions": questions[:5]}
 
 
-def _sections(lesson, topic: str, title: str) -> list[dict]:
+def _sections(lesson, title: str) -> list[dict]:
     steps = [s for s in lesson.steps if s.kind in ("run", "task")]
     overview = "\n\n".join([
         lesson.summary,
@@ -152,8 +172,7 @@ def _sections(lesson, topic: str, title: str) -> list[dict]:
         {"heading": "Practice & assess", "body": practice},
         {"heading": "Key takeaways", "body": f"### In real work\n\n{lesson.real_world}"},
     ]
-    text = [(s["heading"], s["body"], "", "") for s in out]
-    out[4]["quiz_json"] = _quiz(lesson, topic, title, text)
+    out[4]["quiz_json"] = _quiz(lesson, title)
     return out
 
 
@@ -186,7 +205,7 @@ def _built() -> tuple:
             "seo_title": title[:200],
             "seo_description": lesson.summary[:320],
             "seo_keywords": f"{topic.lower()}, {level}, tutorial",
-            "sections": _sections(lesson, topic, title),
+            "sections": _sections(lesson, title),
         })
     return tuple(specs)
 

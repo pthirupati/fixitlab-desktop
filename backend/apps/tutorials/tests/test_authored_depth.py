@@ -34,8 +34,8 @@ class AuthoredDepthTest(TestCase):
 
     def test_every_simulator_command_succeeds(self):
         failed = [f"{slug}: {command!r} exit {code}: {output[:200]}"
-                  for slug, entry in ENTRIES.items()
-                  for command, output, code in simulator_outputs(entry) if code != 0]
+                  for slug in ENTRIES
+                  for command, output, code in simulator_outputs(slug) if code != 0]
         self.assertEqual(failed, [], "\n".join(failed))
 
     def test_every_technology_has_a_written_track(self):
