@@ -418,5 +418,7 @@ def enrich_body(topic: str, title: str, body: str, heading: str = "", is_first: 
         )
 
     if additions:
-        return body.rstrip() + f"\n\n{ENRICHMENT_HEADER}\n\n" + "\n\n".join(additions)
+        # A lone note needs no heading of its own.
+        heading_line = "" if all(a.startswith("> [!") for a in additions) else f"{ENRICHMENT_HEADER}\n\n"
+        return body.rstrip() + f"\n\n{heading_line}" + "\n\n".join(additions)
     return body
