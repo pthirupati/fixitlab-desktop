@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from . import (ansible, cloud, databases, datacenter, development, docker, enterprise, git, gpu, hardware, kubernetes,
                linux_basics, linux_network, linux_services, netapp, networking, observability, operations, projects, security,
-               shell_scripting, terraform)
+               shell_scripting, terraform, tracks_b)
 from .base import Lesson
 
 LESSONS: tuple[Lesson, ...] = (
@@ -29,6 +29,7 @@ LESSONS: tuple[Lesson, ...] = (
     *observability.LESSONS,
     *enterprise.LESSONS,
     *operations.LESSONS,
+    *tracks_b.LESSONS,
 )
 _BY_SLUG = {lesson.slug: lesson for lesson in LESSONS}
 

@@ -5,6 +5,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from apps.labs.provisioner.simulation.py_labs import can_run_python
 from apps.tutorials import lesson_runtime as runtime
 from apps.tutorials.lessons import LESSONS, get_lesson
 from apps.tutorials.lessons.base import QUIZ, RUN, TASK
@@ -51,6 +52,8 @@ class LessonContentTests(TestCase):
             for step in lesson.steps:
                 if step.kind not in (RUN, TASK):
                     continue
+                if any(c.startswith("python3 ") for c in step.commands) and not can_run_python():
+                    continue  # this machine has no sandbox for learner code; test_tracks_b runs these where it has
                 outputs = [(command, *env.run(command)) for command in step.commands]
                 with self.subTest(lesson=lesson.slug, step=step.id):
                     for command, output, _code in outputs:

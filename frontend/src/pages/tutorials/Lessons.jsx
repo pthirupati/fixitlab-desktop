@@ -8,7 +8,9 @@ import TechIcon from '../../components/tutorials/design/TechIcon'
 import ProgressRing from '../../components/tutorials/design/ProgressRing'
 import { accentVars } from '../../components/tutorials/design/techTheme'
 
-/** Index of the interactive lessons, grouped by technology in the order the server sends them. */
+const LEVELS = ['beginner', 'intermediate', 'advanced', 'production']
+
+/** Index of the interactive lessons: one track per technology, in the order to take them. */
 export default function Lessons() {
   const [lessons, setLessons] = useState(null)
   const [error, setError] = useState(false)
@@ -28,6 +30,8 @@ export default function Lessons() {
     if (!group) groups.push((group = { tech: lesson.tech, lessons: [] }))
     group.lessons.push(lesson)
   }
+  // Array.sort is stable, so lessons of the same level keep the order the server sends them.
+  for (const group of groups) group.lessons.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level))
 
   return (
     <div className="tutorial-page max-w-6xl mx-auto px-4 sm:px-6 py-10">
@@ -53,8 +57,8 @@ export default function Lessons() {
             <span className="td-chip-icon"><TechIcon topic={group.tech} size={16} /></span>
             {group.tech}
           </h2>
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {group.lessons.map((lesson) => (
+          <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label={`${group.tech} track`}>
+            {group.lessons.map((lesson, index) => (
               <li key={lesson.slug}>
                 <Link to={`/tutorials/learn/${lesson.slug}`} className="td-panel td-panel-link flex h-full items-start gap-3">
                   <ProgressRing pct={lesson.steps_total ? (lesson.steps_passed / lesson.steps_total) * 100 : 0} size={46} label="verified" />
@@ -65,6 +69,7 @@ export default function Lessons() {
                     </h3>
                     <p className="text-sm text-surface-400 mt-1">{lesson.summary}</p>
                     <p className="text-xs text-surface-500 mt-2 flex flex-wrap items-center gap-3">
+                      <span>Step {index + 1}</span>
                       <span className="capitalize">{lesson.level}</span>
                       <span className="inline-flex items-center gap-1"><Clock size={12} /> {lesson.minutes} min</span>
                       <span>{lesson.steps_passed} of {lesson.steps_total} steps verified</span>
@@ -73,7 +78,7 @@ export default function Lessons() {
                 </Link>
               </li>
             ))}
-          </ul>
+          </ol>
         </section>
       ))}
     </div>
