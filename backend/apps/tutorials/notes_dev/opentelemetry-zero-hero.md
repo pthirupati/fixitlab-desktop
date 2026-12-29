@@ -103,6 +103,11 @@ $ opentelemetry-bootstrap -a install
 $ OTEL_SERVICE_NAME=checkout OTEL_TRACES_EXPORTER=console opentelemetry-instrument python app.py
 ```
 
+```bash
+$ curl -s http://localhost:8080/checkout
+{"status":"ok"}
+```
+
 Each handled request then prints a span as JSON with a `name`, `context.trace_id`, `parent_id`, times and attributes. A manual span around a business step:
 
 ```python
@@ -266,6 +271,9 @@ Tail sampling needs all spans of one trace at the same Collector.
 ```bash
 $ export OTEL_TRACES_SAMPLER=parentbased_traceidratio
 $ export OTEL_TRACES_SAMPLER_ARG=0.1
+$ env | grep OTEL_TRACES_SAMPLER
+OTEL_TRACES_SAMPLER=parentbased_traceidratio
+OTEL_TRACES_SAMPLER_ARG=0.1
 ```
 
 Keeps about 10% of new traces and respects the caller's choice. A tail policy in the contrib Collector:
@@ -355,7 +363,12 @@ Adding trace context to Python logs without code changes:
 $ OTEL_PYTHON_LOG_CORRELATION=true opentelemetry-instrument python app.py
 ```
 
-Log lines then include the trace and span IDs of the request being handled.
+```bash
+$ grep -c 'trace_id=' app.log
+42
+```
+
+Log lines then include the trace and span IDs of the request being handled (the count depends on your traffic).
 == flow
 ```mermaid
 sequenceDiagram
