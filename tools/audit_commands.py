@@ -121,6 +121,26 @@ def clean(command: str) -> str:
     return command.replace("…", "").strip()
 
 
+USAGE = re.compile(r"\[-|\w\|\w+\|\w|\.\.\.")                  # "summary|list|info", "[-r|-s]": the syntax, not a command
+PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|reports?)\b")
+
+
+def pieces(command: str) -> list[str]:
+    """A walkthrough line such as "kubectl get x -n y; fix the ConfigMap (name)" as the commands in it."""
+    command = command.strip()
+    if "\n" in command or "'" in command or '"' in command or "$(" in command or "<<" in command:
+        return [] if USAGE.search(command) and "\n" not in command else [command]
+    command = re.split(r"\s->|\s→|\.\s+(?=[A-Z])|\s+(?:shows|lists|names|stops at|then|until|and then)\s", command)[0]
+    out = []
+    for part in re.split(r"(?<!\\);", command) if ";" in command else [command]:
+        part = re.sub(r"\s+\([^()]*\)\s*\.?$", "", part.strip()).rstrip(",")
+        if part.endswith(".") and not part.endswith(" ."):
+            part = part[:-1]
+        if part and is_command(part) and not USAGE.search(part) and not PROSE.search(part):
+            out.append(part)
+    return out
+
+
 def from_text(text: str, split_commands) -> list[str]:
     found = []
     text = str(text or "")
@@ -171,9 +191,22 @@ def lab_commands(data: dict, split_commands) -> list[str]:
     out = []
     for command in found:
         command = clean(command)
-        if command not in skip and not command.startswith("#"):
-            out.append(command)
-    return list(dict.fromkeys(out))
+        if command in skip or command.startswith("#"):
+            continue
+        # A step command that is neither a shell line nor a device line stays as written: the page offers it to type.
+        out += [command] if DEVICE_LINE.match(command) or not is_command(command) else pieces(command)
+    return [c for c in dict.fromkeys(out) if c not in skip]
+
+
+def device_lines(data: dict, names: list[str], commands: list[str]) -> list[tuple[str, str, str]]:
+    """(text, device, line) of the console lines of a network lab, in the order of the walkthrough, repeats included."""
+    def parse(line):
+        found = DEVICE_LINE.match(line.strip())
+        return (line.strip(), *found.groups()) if found and found[1] in names else None
+
+    written = [p for p in map(parse, map(str, (data.get("solution") or {}).get("commands_run") or [])) if p]
+    known = {p[0] for p in written}
+    return written + [p for p in map(parse, commands) if p and p[0] not in known]
 
 
 # The consoles with a command line of their own: console -> (action, payload key)
@@ -238,13 +271,15 @@ def audit(runner, scenario, data) -> dict:
             runner.terminal(sid, ["echo wake"])
         network = str(data.get("graded_family") or "").startswith("netlab") or data.get("simulation_type") == "netlab"
         devices = Devices(runner, sid) if network or any(DEVICE_LINE.match(c) for c in lines) else None
-        for line in [c for c in lines if DEVICE_LINE.match(c)]:
-            device, command = DEVICE_LINE.match(line).groups()
-            result["commands"] += 1
-            refused = devices.refusal(device, command)
-            if refused:
-                result["failures"][line] = refused
-        lines = [c for c in lines if not DEVICE_LINE.match(c)]
+        if devices and devices.names:
+            typed = device_lines(data, devices.names, lines)
+            for text, device, command in typed:
+                result["commands"] += 1
+                refused = devices.refusal(device, command)
+                if refused:
+                    result["failures"][text] = refused
+            taken = {t[0] for t in typed}
+            lines = [c for c in lines if c not in taken]
         result["skipped"] = [c for c in lines if SKIP.match(c)]
         lines = [c for c in lines if not SKIP.match(c)]
         last = [c for c in lines if INTERACTIVE.match(c)]
@@ -256,6 +291,8 @@ def audit(runner, scenario, data) -> dict:
                 text = practice.printed(output, line)
                 result["commands"] += 1
                 text = LOG_LINE.sub("", text)
+                if "\n" in line:                                     # the echo of a here-document is not an answer
+                    text = "\n".join(t for t in text.split("\n") if not t.startswith("> "))
                 bad = NOT_UNDERSTOOD.search(text)
                 if bad and devices and devices.accepts(line):
                     bad = None
