@@ -1441,6 +1441,9 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
             o.w(text)
             o.w("")
             o.w("Apply complete! Resources: 0 added, 0 changed, 0 destroyed.")
+            if not destroy:
+                for warning in pl.run_checks(pl.root):
+                    o.w(warning)
             tfw["last_plan_ok"] = True
             return 0
         if refresh_only:

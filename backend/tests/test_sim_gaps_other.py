@@ -216,7 +216,7 @@ class AzureLockAndNameTests(TestCase):
         self.assertIn("keep", self.az("az lock list")["stdout"])
         res = self.az("az group delete --name rg-temp --yes")
         self.assertFalse(res["ok"])
-        self.assertIn("ScopeLocked", res["stderr"] or res.get("error", ""))
+        self.assertIn("ScopeLocked", res["error"])
         self.assertTrue(self.az("az lock delete --name keep --resource-group rg-temp")["ok"])
         self.assertTrue(self.az("az group delete --name rg-temp --yes")["ok"])
 
