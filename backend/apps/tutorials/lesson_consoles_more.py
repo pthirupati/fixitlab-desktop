@@ -518,7 +518,12 @@ class CicdConsole(_FileConsole):
         if w[:2] == ["argocd", "app"] and len(w) == 4 and w[2] in ("diff", "sync"):
             res = self.act(f"argo_{w[2]}", name=w[3])
             self.before_shell()
-            return _answer(res, str(res.get("diff") or ""))
+            if w[2] == "sync":
+                return _answer(res)
+            app = (self.data().get("argo") or {}).get("apps", {}).get(w[3]) or {}
+            changed = [f"===== {r.get('kind')}/{r.get('name')} =====\n{r['diff']}"
+                       for r in (app.get("status") or {}).get("resources") or [] if r.get("diff")]
+            return _answer(res, "\n".join(changed) or "no differences")
         if w[:3] == ["kubectl", "rollout", "restart"] and len(w) >= 4:
             name = w[3].split("/")[-1]
             namespace = w[w.index("-n") + 1] if "-n" in w[:-1] else "default"

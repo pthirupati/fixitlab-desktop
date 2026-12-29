@@ -183,7 +183,7 @@ JAVA_ADVANCED = lesson(
     diagram="flowchart LR\n  static[\"static CACHE\"] -->|keeps| obj[\"1 MB entries\"]\n  gc[\"GC\"] -. cannot free .-> obj --> oom[\"OutOfMemoryError\"]",
     parts=[("static field", "lives as long as the class", "entries never released"), ("GC log", "evidence", "guessing"), ("eviction", "bounds size", "unbounded growth")],
     failures=[("Long pauses", "Full GC lines", "find what stays"), ("Raising -Xmx helps briefly", "it is a leak", "fix references"), ("No evidence after crash", "no dump", "HeapDumpOnOutOfMemoryError")],
-    real="Use a cache library with size and time limits and export its size as a metric.",
+    real="Use a thread-safe cache library with size and time limits and export its size as a metric; LinkedHashMap alone is not thread safe.",
     setup=_setup(gc__log=_GC, SessionCache__java=_CACHE_SRC), cwd=_APP,
     steps=[
         run("gc", "Read the GC log", "How much does each full collection free?", ["grep 'Pause Full' gc.log"], [r"grep\s+.*gc\.log"], how="Almost nothing, and rising."),
@@ -414,7 +414,9 @@ NODE_PRODUCTION = lesson(
 )
 
 # --------------------------------------------------------------------------- React
-_HOST_JSX = """function HostCard(props) {
+_HOST_JSX = """import { useState } from 'react';
+
+function HostCard(props) {
   return <div>{props.name}: unknown</div>;
 }
 
@@ -449,7 +451,9 @@ REACT_BEGINNER = lesson(
     ask=("Which can a component change itself?", "Its state", ["Its props", "Its parent's variables", "The function name"], "Props belong to the parent."),
 )
 
-_LIST_JSX = """function Report({ rows, onSelect }) {
+_LIST_JSX = """import { memo, useMemo, useState } from 'react';
+
+function Report({ rows, onSelect }) {
   const [filter, setFilter] = useState('');
   const sorted = [...rows].sort((a, b) => b.cost - a.cost);
   return <Table rows={sorted.filter(r => r.name.includes(filter))} onSelect={onSelect} />;
@@ -478,7 +482,11 @@ REACT_ADVANCED = lesson(
              has(_file("Report.jsx"), r"useMemo\(\(\) => \[\.\.\.rows\]\.sort\(.*\), \[rows\]\);", why="const sorted = useMemo(() => [...rows].sort(...), [rows]);"),
              ["sed -i 's/const sorted = .*/const sorted = useMemo(() => [...rows].sort((a, b) => b.cost - a.cost), [rows]);/' Report.jsx"], ["useMemo(() => value, [deps])"]),
         run("why", "Check the copy", "Confirm the input is copied first.", ["grep -n 'sort' Report.jsx"], [r"grep\s+.*sort"], how="[...rows] keeps props unchanged."),
-        task("table", "Skip unchanged rows", "Wrap Table in memo so it redraws only when its props change.",
+        task("filtered", "Keep the list stable", "A new array on every render defeats memo. Put the filtered list in useMemo, depending on sorted and filter.",
+             has(_file("Report.jsx"), r"const shown = useMemo\(\(\) => sorted\.filter\(.*\), \[sorted, filter\]\);", r"rows=\{shown\}", why="const shown = useMemo(() => sorted.filter(...), [sorted, filter]); and pass rows={shown}."),
+             ["sed -i 's/  return <Table rows={sorted.filter(r => r.name.includes(filter))}/  const shown = useMemo(() => sorted.filter(r => r.name.includes(filter)), [sorted, filter]);\\n  return <Table rows={shown}/' Report.jsx"],
+             ["useMemo(() => sorted.filter(...), [sorted, filter])"]),
+        task("table", "Skip unchanged rows", "Wrap Table in memo so it redraws only when its props change. The parent must also pass the same onSelect function each time.",
              has(_file("Report.jsx"), r"const Table = memo\(function Table\(", why="const Table = memo(function Table(...) {...});"),
              ["sed -i 's/^function Table(/const Table = memo(function Table(/' Report.jsx", "sed -i '/^const Table/,$ s/^}$/});/' Report.jsx"],
              ["memo(function Table(...) { ... })"]),

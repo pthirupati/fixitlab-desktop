@@ -407,7 +407,7 @@ PSFT_ADVANCED = lesson(
     steps=[
         cat("psappsrv.cfg", "One instance, minimum and maximum.", "Read the configuration"),
         task("min", "Keep two running", "Set Min Instances=3.", has(f"{_PS}/psappsrv.cfg", r"^Min Instances=3$", why="Set Min Instances=3."),
-             ["sed -i 's/^Min Instances=1/Min Instances=3/' psappsrv.cfg"], ["Three, so spawning rules can apply."]),
+             ["sed -i 's/^Min Instances=1/Min Instances=3/' psappsrv.cfg"], ["More than one, so a long request does not block everyone."]),
         task("max", "Allow growth", "Set Max Instances=8.", has(f"{_PS}/psappsrv.cfg", r"^Max Instances=8$", why="Set Max Instances=8."),
              ["sed -i 's/^Max Instances=1/Max Instances=8/' psappsrv.cfg"], ["Above the minimum."]),
         run("check", "Review the section", "Read it back.", ["grep -A 2 PSAPPSRV psappsrv.cfg"], [r"grep\s+.*PSAPPSRV"], how="Then the domain must be restarted to load it."),

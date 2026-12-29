@@ -262,7 +262,7 @@ PG_PRODUCTION = lesson(
                       "The running setting is not 5 minutes yet: ALTER SYSTEM, then pg_reload_conf()."),
              [P("ALTER SYSTEM SET idle_in_transaction_session_timeout = '5min'"), P("SELECT pg_reload_conf()")],
              ["ALTER SYSTEM SET name = 'value'", "SELECT pg_reload_conf()"]),
-        run("check", "Verify", "Read the live value.", [P("SHOW idle_in_transaction_session_timeout")], [_PG + "SHOW"], how="5min."),
+        run("check", "Verify", "Read the live value.", [P("SHOW idle_in_transaction_session_timeout")], [_PG + "SHOW"], how="300000ms, which is 5 minutes."),
     ],
     ask=("What most often stops vacuum from removing dead rows?", "A long-open transaction",
          ["Too many indexes", "A full buffer cache", "Using UTF8"], "Rows still visible to an old snapshot cannot be removed."),
