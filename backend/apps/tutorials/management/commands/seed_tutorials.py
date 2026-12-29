@@ -15,6 +15,7 @@ from django.db import transaction
 
 from apps.tutorials.completeness import default_linked_lab_slug, enrich_body
 from apps.tutorials.deep_dives import with_deep_dive
+from apps.tutorials.enrichments import apply as apply_enrichment
 from apps.tutorials.models import Tutorial, TutorialSection
 
 
@@ -906,6 +907,11 @@ class Command(BaseCommand):
         specs.extend(new_course_specs())
         quizzes = add_notes(specs)
         specs = _filter_specs(specs)
+        from apps.tutorials.track_tutorials import build_track_specs
+
+        tracks = build_track_specs()
+        specs.extend(_normalize_playground(tracks))
+        self.stdout.write(f"  + built {len(tracks)} tutorials from the lesson tracks")
         stale = Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).count()
         if stale:
             Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).delete()
@@ -914,7 +920,9 @@ class Command(BaseCommand):
             # One short transaction each: the app stays usable while content updates.
             with transaction.atomic():
                 authored = spec.pop("sections", [])
-                sections = _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
+                # Track tutorials arrive complete (dicts); the older specs are rows still to be enriched.
+                written = bool(authored) and isinstance(authored[0], dict)
+                sections = authored if written else _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:
@@ -929,25 +937,22 @@ class Command(BaseCommand):
                 )
                 # Replace sections wholesale so editing content here re-syncs cleanly.
                 obj.sections.all().delete()
-                TutorialSection.objects.bulk_create(
-                    [
-                        TutorialSection(
-                            tutorial=obj,
-                            order=i,
-                            heading=heading,
-                            body=enrich_body(
-                                spec.get("topic", ""),
-                                spec.get("title", ""),
-                                body,
-                                heading=heading,
-                                is_first=(i == 0),
-                            ),
-                            code=code,
-                            code_language=code_language or "bash",
-                            code_caption=code_caption,
-                        )
+                if written:
+                    rows = [{"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections]
+                else:
+                    rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
+                        {
+                            "heading": heading,
+                            "body": enrich_body(spec.get("topic", ""), spec.get("title", ""), body,
+                                                heading=heading, is_first=(i == 0)),
+                            "code": code,
+                            "code_language": code_language or "bash",
+                            "code_caption": code_caption,
+                        }
                         for i, (heading, body, code, code_language, code_caption) in enumerate(sections)
-                    ]
+                    ])
+                TutorialSection.objects.bulk_create(
+                    [TutorialSection(tutorial=obj, order=i, **row) for i, row in enumerate(rows)]
                 )
                 # Restore sections key for idempotent re-runs within one process.
                 spec["sections"] = authored
