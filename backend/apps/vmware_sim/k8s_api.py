@@ -513,6 +513,9 @@ def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple
         raise K8sError(f'Error from server (Forbidden): error when creating "{filename or "STDIN"}": nodes is forbidden: a Node object is '
                        "created by its kubelet when it registers, not through the API")
     ns, name = M.ns_of(o), (o["metadata"].get("name") or "")
+    if kind == "DeviceConfig" and not state.get("amd_operator_crds"):
+        raise K8sError(f'error: resource mapping not found for name: "{name}" namespace: "" from "{filename or "STDIN"}": '
+                       'no matches for kind "DeviceConfig" in version "amd.com/v1alpha1"\nensure CRDs are installed first')
     if M.namespaced(kind) and M.get(state, "Namespace", "", ns) is None:
         raise K8sError(f'Error from server (NotFound): error when creating "{filename or "STDIN"}": namespaces "{ns}" not found')
     if M.get(state, kind, ns, name) is not None:
@@ -520,9 +523,6 @@ def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple
         group = M.GROUP.get(kind, "")
         raise K8sError(f'Error from server (AlreadyExists): error when creating "{filename or "STDIN"}": '
                        f'{plural}{"." + group if group else ""} "{name}" already exists')
-    if kind == "DeviceConfig" and not state.get("amd_operator_crds"):
-        raise K8sError(f'error: resource mapping not found for name: "{name}" namespace: "" from "{filename or "STDIN"}": '
-                       'no matches for kind "DeviceConfig" in version "amd.com/v1alpha1"\nensure CRDs are installed first')
     validate(state, o, None, True, filename)
     _new_meta(state, o)
     _admit(state, o)

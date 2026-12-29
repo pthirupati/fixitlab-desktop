@@ -1553,14 +1553,14 @@ def cmd_wait(ctx: Ctx, a: Args) -> None:
 
 def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, int]:
     st = ctx.state
+    debug = KD.ephemeral(pod, cname)
+    if debug is not None and not C.is_terminating(pod):  # ephemeral containers have no entry in containerStatuses
+        return KD.debug_exec(ctx, pod, debug, argv)
     cs = next((c for c in (pod.get("status") or {}).get("containerStatuses") or [] if c["name"] == cname), None)
     if cs is None or "running" not in (cs.get("state") or {}) or C.is_terminating(pod):
         if cs is not None and (cs.get("state") or {}).get("waiting", {}).get("reason") in ("ContainerCreating", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError"):
             return f'error: unable to upgrade connection: container not found ("{cname}")', 1
         return f'error: unable to upgrade connection: container not found ("{cname}")', 1
-    debug = KD.ephemeral(pod, cname)
-    if debug is not None:
-        return KD.debug_exec(ctx, pod, debug, argv)
     c = next(x for x in pod["spec"]["containers"] if x["name"] == cname)
     _, _, defn = M.lookup_image(st, c["image"])
     defn = defn or {}

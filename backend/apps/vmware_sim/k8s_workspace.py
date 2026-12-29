@@ -37,8 +37,9 @@ _NAME = re.compile(r"[a-z]([a-z0-9-]{0,28}[a-z0-9])?")
 LIMITATIONS = [
     "Simulated cluster (kubeadm style): there is no container runtime, so images are not really built. Static web pages "
     "are served from the files you built. A Python web server (http.server or wsgiref, standard library only) is really "
-    "run, in the sandbox that runs the coding labs, once when its pod starts and once per request; nothing it keeps in "
-    "memory survives between requests. Other code, including Node.js, is not executed.",
+    "run, in the sandbox that runs the coding labs, once when its pod starts and once per request; so is a Node.js web "
+    "server (built-in modules only, no npm packages). Nothing a program keeps in memory survives between requests. Other "
+    "code is not executed.",
     "AI images under models.local (model server, trainer) are simulated: no model is loaded or trained, the model's "
     "answers come from fixed rules, and GPU memory, throughput and loss are estimates from the manifest.",
     "Version-specific API changes between releases are not modelled: only the reported versions differ. "

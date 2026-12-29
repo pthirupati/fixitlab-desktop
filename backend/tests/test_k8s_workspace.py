@@ -218,17 +218,19 @@ class BuildAndBrowseTests(WorkspaceTestCase):
         self.assertEqual(page["status"], 200, page)
         self.assertIn("hello from the API", page["body"])
 
-    def test_node_code_is_not_executed_and_says_so(self):
+    def test_node_application_code_is_really_run(self):
         self.act("save_manifest", name="js/Dockerfile",
                  text='FROM node:22-alpine\nWORKDIR /app\nCOPY s.js .\nEXPOSE 8000\nCMD ["node", "s.js"]\n')
-        self.act("save_manifest", name="js/s.js", text="console.log(1)\n")
+        self.act("save_manifest", name="js/s.js",
+                 text="const http = require('http');\n"
+                      "http.createServer((req, res) => res.end('sum ' + (2 + 3))).listen(8000);\n")
         self.ok("docker build -t registry.local:5000/js:v1 js && docker push registry.local:5000/js:v1 "
                 "&& kubectl create deployment js --image=registry.local:5000/js:v1")
         self.settle()
         self.ok("kubectl port-forward deployment/js 9100:8000")
         page = self.browse("http://localhost:9100")
-        self.assertEqual(page["status"], 501)
-        self.assertIn("Not simulated", page["body"])
+        self.assertEqual(page["status"], 200, page)
+        self.assertIn("sum 5", page["body"])
 
     def test_a_missing_script_crashes_the_pod_with_the_interpreter_message(self):
         self.act("save_manifest", name="python-api/Dockerfile",

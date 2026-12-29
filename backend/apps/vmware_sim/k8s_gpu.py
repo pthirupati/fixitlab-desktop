@@ -247,13 +247,23 @@ def _owned_daemonset(state: dict, config: dict, name: str, image: str, selector:
              ns)
 
 
+def _drop_daemonset(state: dict, key: str) -> None:
+    """Remove a DaemonSet and its pods together: the controller loop stops before a later pass could collect the pods."""
+    ds = M.objs(state, "DaemonSet").pop(key, None)
+    if ds is None:
+        return
+    for pod_key, pod in list(M.objs(state, "Pod").items()):
+        if any(r.get("uid") == ds["metadata"]["uid"] for r in pod["metadata"].get("ownerReferences") or []):
+            del M.objs(state, "Pod")[pod_key]
+
+
 def _device_configs(state: dict, operator_running: bool) -> None:
     configs = M.listing(state, "DeviceConfig")
     owners = {c["metadata"]["uid"] for c in configs}
     for key, ds in list(M.objs(state, "DaemonSet").items()):
         ref = next(iter(ds["metadata"].get("ownerReferences") or []), {})
         if ref.get("kind") == "DeviceConfig" and ref.get("uid") not in owners:
-            del M.objs(state, "DaemonSet")[key]
+            _drop_daemonset(state, key)
     if not operator_running:
         return
     for config in configs:
@@ -264,7 +274,7 @@ def _device_configs(state: dict, operator_running: bool) -> None:
         if plugin.get("enableNodeLabeller", True):
             _owned_daemonset(state, config, f"{M.name_of(config)}-node-labeller", "docker.io/rocm/k8s-node-labeller:latest", selector)
         else:
-            M.objs(state, "DaemonSet").pop(M.key("DaemonSet", M.ns_of(config), f"{M.name_of(config)}-node-labeller"), None)
+            _drop_daemonset(state, M.key("DaemonSet", M.ns_of(config), f"{M.name_of(config)}-node-labeller"))
         matched = [n for n in M.listing(state, "Node") if M.sel_match(selector, M.labels_of(n))]
         ready = [n for n in matched if _ready_on(state, M.name_of(n), _PLUGIN["amd"])]
         config["status"] = {"devicePlugin": {"nodesMatchingSelectorNumber": len(matched), "availableNumber": len(ready)}}
