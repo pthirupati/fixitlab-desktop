@@ -172,9 +172,10 @@ class ProjectMonitoringConsole(_Shared, MonitoringConsole):
         self.engine._save_session(self.sid, entry)  # noqa: SLF001
 
     def targets(self) -> dict:
-        """{instance: health}, as the Targets page shows it now."""
-        body = self.act("prometheus_http", path="/api/v1/targets").get("body") or {}
-        return {t["labels"].get("instance"): t["health"] for t in (body.get("data") or {}).get("activeTargets") or []}
+        """{instance: health}, as the Targets page shows it now: the page first applies what the other consoles of
+        this environment report as down, which the bare HTTP API does not."""
+        found = (self.engine.get_state(self.sid)["prometheus"] or {}).get("targets") or []
+        return {t.get("instance") or (t.get("labels") or {}).get("instance"): t.get("health") for t in found}
 
     def run(self, command):
         if _words(command)[1:] == ["targets"]:
