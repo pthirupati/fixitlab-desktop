@@ -99,9 +99,15 @@ python tools/release/make_pack.py --id core-scenarios --version 2026.12.3 --titl
 # upload the zip to a GitHub Release, paste the printed JSON into "packs" in site/manifest.src.json
 make site-manifest      # signs the source file; commit site/manifest.json, Vercel redeploys, apps notice within 30 minutes
 ```
-New app version: bump `desktop-app/package.json` and `FIXITLAB_APP_VERSION`, tag the release, then update
-`app.version` and `app.downloads` in `site/manifest.src.json` and run `make site-manifest` (after the release is
-published: installer checksums are read from its `SHA256SUMS.txt`).
+New app version: bump `desktop-app/package.json` and `FIXITLAB_APP_VERSION`, add its `CHANGELOG.md` heading and tag
+the release. After it is published (installer checksums are read from its `SHA256SUMS.txt`):
+```
+python3 tools/release/add_release.py 1.5.0 --notes "What is new"   # sets "app", keeps the previous one in "versions"
+make site-manifest
+```
+`app` is the latest release; old apps only read that. `versions` lists the earlier ones, which the update screen offers
+to anyone older than them. Do not edit `app.version` by hand: the test suite fails when a release in the changelog is
+missing from the list. To withdraw a release, remove it from the list and from that test's expectation.
 
 ## Data and privacy
 

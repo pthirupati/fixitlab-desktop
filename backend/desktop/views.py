@@ -215,10 +215,19 @@ class ConnectivityView(_LoopbackOnly):
 
 
 class AppDownloadView(_LoopbackOnly):
-    """POST: download + SHA-256-verify the installer for the newer app version."""
+    """POST: download + SHA-256-verify an installer for a newer app version. No body means the latest;
+    {"version": "1.6.0"} picks an earlier release that is still newer than this one."""
 
     def post(self, request):
-        return _job_response(jobs.start("app-download", updater.download_app))
+        data = request.data if isinstance(request.data, dict) else {}
+        version = str(data.get("version") or "")
+        if version and not updater.is_newer(version, getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")):
+            return Response({"error": "FixItLab only updates to a newer version."}, status=status.HTTP_400_BAD_REQUEST)
+        job = jobs.start("app-download", updater.download_app, version, tag=version)
+        if job.tag != version:
+            return Response({"error": "Another version is downloading. Cancel that download first."},
+                            status=status.HTTP_409_CONFLICT)
+        return _job_response(job)
 
 
 class OpenInstallerView(_LoopbackOnly):

@@ -231,10 +231,55 @@ def _allowed_url(u) -> bool:
     return ".." not in low and "%2e" not in low and "\\" not in low
 
 
+def _release_entries(manifest: dict, current: str) -> list[dict]:
+    """The signed releases that may be installed over `current`, newest first. `app` is the latest;
+    `versions` lists earlier releases. Never a downgrade, never anything above `app` (a release the
+    publisher withdrew), and nothing below a required minimum version."""
+    app = manifest.get("app") if isinstance(manifest.get("app"), dict) else {}
+    latest = str(app.get("version", ""))
+    if not latest or not is_newer(latest, current):
+        return []
+    minimum = str(manifest.get("min_app_version", "0"))
+    older = manifest.get("versions") if isinstance(manifest.get("versions"), list) else []
+    found = {latest: app}
+    for entry in older:
+        version = str(entry.get("version", "")) if isinstance(entry, dict) else ""
+        if (_VER_RE.match(version) and version not in found and is_newer(version, current)
+                and is_newer(latest, version) and not is_newer(minimum, version)):
+            found[version] = entry
+    return [found[v] for v in sorted(found, key=parse_version, reverse=True)]
+
+
+def release_entry(manifest: dict, version: str, current: str) -> dict | None:
+    return next((e for e in _release_entries(manifest, current) if str(e.get("version")) == version), None)
+
+
+def _download_url(entry: dict, key: str) -> str:
+    downloads = entry.get("downloads") if isinstance(entry.get("downloads"), dict) else {}
+    url = downloads.get(key, "")
+    return url if _allowed_url(url) else ""
+
+
+def _installable(entry: dict, key: str) -> bool:
+    """Whether this computer can really download and verify this release."""
+    url = _download_url(entry, key)
+    name = url.rsplit("/", 1)[-1]
+    return bool(_INSTALLER_NAME.match(name) and str(entry.get("version", "")) in name and _expected_sha256(entry, key))
+
+
+def releases(manifest: dict, current: str) -> list[dict]:
+    """What the update screen offers. The latest is always listed; an earlier one only with a usable installer."""
+    latest = str((manifest.get("app") or {}).get("version", "")) if isinstance(manifest.get("app"), dict) else ""
+    key = platform_key()
+    return [{"version": str(e.get("version")), "notes": str(e.get("notes", ""))[:1000],
+             "download_url": _download_url(e, key), "latest": str(e.get("version")) == latest}
+            for e in _release_entries(manifest, current)
+            if str(e.get("version")) == latest or _installable(e, key)]
+
+
 def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) -> dict:
     app = manifest.get("app") if isinstance(manifest.get("app"), dict) else {}
     key = platform_key()
-    downloads = app.get("downloads") if isinstance(app.get("downloads"), dict) else {}
     latest = str(app.get("version", ""))
     min_ver = str(manifest.get("min_app_version", "0"))
     packs = []
@@ -260,8 +305,9 @@ def evaluate(manifest: dict, current_app_version: str, installed_packs: dict) ->
             "update_available": bool(latest) and is_newer(latest, current_app_version),
             "required": is_newer(min_ver, current_app_version),
             "notes": str(app.get("notes", ""))[:1000],
-            "download_url": downloads.get(key, "") if _allowed_url(downloads.get(key, "")) else "",
+            "download_url": _download_url(app, key),
             "platform": key,
+            "releases": releases(manifest, current_app_version),
         },
         "packs": packs,
     }
@@ -288,11 +334,14 @@ def check(force: bool = False, url: str | None = None) -> dict:
     except UpdateError as exc:
         offline = str(exc).startswith("offline")
         prev = state.get("result") or {}
+        if prev and state.get("manifest"):  # computed again for the version running now
+            prev = {**prev, **evaluate(state["manifest"], current, cfg["packs"])}
         return {
             **prev, "online": not offline, "error": "" if offline else str(exc), "offline": offline,
             "cached": bool(prev), "checked_at": state.get("checked_at"),
             "app": prev.get("app") or {"current": current, "latest": "", "update_available": False,
-                                       "required": False, "notes": "", "download_url": "", "platform": platform_key()},
+                                       "required": False, "notes": "", "download_url": "", "platform": platform_key(),
+                                       "releases": []},
             "packs": prev.get("packs") or [],
         }
 
@@ -488,22 +537,34 @@ def _mark_downloaded(path: Path, source_url: str) -> None:
         logger.warning("could not mark the download: %s", exc.__class__.__name__)
 
 
-def download_app(job: Job) -> None:
+def download_app(job: Job, version: str = "") -> None:
+    """Download the latest release, or the earlier (still newer) one the learner chose."""
     current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
     job.update(0, "Checking the update service…")
     manifest = fetch_manifest()
     res = evaluate(manifest, current, config_store.load()["packs"])["app"]
-    url = res["download_url"]
-    if not res["update_available"] or not url:
-        raise UpdateError("There is no newer app version to download")
+    latest, key = res["latest"], res["platform"]
+    chosen = bool(version) and version != latest
+    if not chosen:
+        version, entry, url = latest, manifest.get("app") or {}, res["download_url"]
+        if not res["update_available"] or not url:
+            raise UpdateError("There is no newer app version to download")
+    else:
+        if not is_newer(version, current):
+            raise UpdateError("FixItLab only updates to a newer version. Older versions are not installed, "
+                              "because they may not be able to read your data.")
+        entry = release_entry(manifest, version, current)
+        url = _download_url(entry, key) if entry else ""
+        if not url:
+            raise UpdateError(f"Version {version} is not offered for this computer. Check for updates again.")
     _require_https(url)
     name = url.rsplit("/", 1)[-1]
     if not _INSTALLER_NAME.match(name):
         raise UpdateError("Unexpected installer file name")
-    if res["latest"] not in name:
+    if version not in name:
         # Stops an altered list from offering an old installer under a new version number.
         raise UpdateError("The installer file does not match the advertised version")
-    expected = _expected_sha256(manifest.get("app") or {}, res["platform"])
+    expected = _expected_sha256(entry, key)
     if not expected:
         raise UpdateError("The update has no published checksum, so it was not downloaded")
     dest = downloads_dir() / name
@@ -534,10 +595,11 @@ def download_app(job: Job) -> None:
         raise _interrupted(exc, part) from exc
     older = owned_installers()
     _remember_installer(name)
-    (downloads_dir() / "last.json").write_text(json.dumps({"file": name, "version": res["latest"], "sha256": expected}))
+    (downloads_dir() / "last.json").write_text(json.dumps(
+        {"file": name, "version": version, "sha256": expected, "chosen": chosen}))
     for old in older - {name}:  # keep only the newest installer this app downloaded
         (downloads_dir() / old).unlink(missing_ok=True)
-    job.finish(f"Version {res['latest']} downloaded and verified")
+    job.finish(f"Version {version} downloaded and verified")
 
 
 _PART_NAME = re.compile(r"^.+\.[0-9a-f]{12}\.part$")
@@ -594,6 +656,18 @@ def downloaded_version() -> str:
     return version
 
 
+def pinned_download() -> str:
+    """The downloaded version when the learner picked it over the latest. Automatic updates leave it alone."""
+    version = downloaded_version()
+    if not version:
+        return ""
+    try:
+        chosen = json.loads((downloads_dir() / "last.json").read_text()).get("chosen")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return version if chosen is True else ""
+
+
 def open_installer() -> str:
     """Open the verified installer with the OS (Windows runs it, macOS mounts the .dmg)."""
     import subprocess
@@ -605,6 +679,9 @@ def open_installer() -> str:
     path = (downloads_dir() / str(info.get("file", ""))).resolve()
     if downloads_dir().resolve() not in path.parents or not path.is_file() or not _INSTALLER_NAME.match(path.name):
         raise UpdateError("The downloaded installer is missing")
+    current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
+    if info.get("version") and not is_newer(str(info["version"]), current):
+        raise UpdateError("The downloaded installer is not newer than this version, so it was not opened.")
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 512), b""):

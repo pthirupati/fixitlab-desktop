@@ -33,6 +33,7 @@ class Job:
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
     cancel_requested: bool = False
+    tag: str = ""               # what is being fetched, when a kind can have more than one target
 
     def checkpoint(self) -> None:
         """Called between chunks of a download: stops the job here if the learner cancelled it."""
@@ -61,14 +62,14 @@ class Job:
             return asdict(self)
 
 
-def start(kind: str, target, *args, **kwargs) -> Job:
+def start(kind: str, target, *args, tag: str = "", **kwargs) -> Job:
     """Run `target(job, *args, **kwargs)` in a daemon thread. Returns the running
     job for `kind` if one already exists instead of starting a second."""
     with _lock:
         for j in _jobs.values():
             if j.kind == kind and j.state == "running":
                 return j
-        job = Job(id=uuid.uuid4().hex[:12], kind=kind)
+        job = Job(id=uuid.uuid4().hex[:12], kind=kind, tag=tag)
         _jobs[job.id] = job
         if len(_jobs) > _MAX_KEPT:
             for jid in sorted(_jobs, key=lambda k: _jobs[k].started_at)[: len(_jobs) - _MAX_KEPT]:
