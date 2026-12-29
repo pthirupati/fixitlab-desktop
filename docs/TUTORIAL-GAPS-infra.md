@@ -2,25 +2,25 @@
 
 Written by `tools/measure_tutorial_gaps.py` from the generated website data. Template text (the same block in 5 or more tutorials) is ignored. A tutorial is **thin** when it has fewer than 6 of the 8 kinds of material, or under 350 words of its own. The checks show presence, not quality.
 
-Tutorials in scope: 427. Thin: 373.
-Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. New tutorials: 109.
+Tutorials in scope: 469. Thin: 407.
+Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. New tutorials: 151.
 
 ## By technology
 
 | Technology | Tutorials | Thin | Levels covered | Concept and why | Architecture | Diagram | Worked example | Commands with output | Troubleshooting | Real-world use | Quiz |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| GPU | 25 | 9 | beginner, intermediate, advanced, expert, enterprise | 25/25 | 25/25 | 21/25 | 25/25 | 18/25 | 25/25 | 25/25 | 25/25 |
-| AMD GPU | 4 | 1 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| AI Infrastructure | 14 | 13 | beginner, intermediate, advanced, expert, enterprise | 13/14 | 4/14 | 4/14 | 14/14 | 4/14 | 5/14 | 5/14 | 14/14 |
+| GPU | 33 | 9 | beginner, intermediate, advanced, expert, enterprise | 33/33 | 33/33 | 29/33 | 33/33 | 24/33 | 33/33 | 33/33 | 33/33 |
+| AMD GPU | 7 | 4 | beginner, intermediate, advanced, enterprise | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 |
+| AI Infrastructure | 15 | 14 | beginner, intermediate, advanced, expert, enterprise | 14/15 | 5/15 | 5/15 | 15/15 | 5/15 | 6/15 | 6/15 | 15/15 |
 | AI Engineering | 10 | 10 | beginner, intermediate, advanced, expert, enterprise | 0/10 | 0/10 | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 10/10 |
 | AI & Agents | 3 | 3 | beginner | 3/3 | 2/3 | 3/3 | 0/3 | 0/3 | 0/3 | 0/3 | 3/3 |
 | AI/ML | 4 | 4 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Kubernetes | 34 | 29 | beginner, intermediate, advanced, expert, enterprise | 25/34 | 12/34 | 9/34 | 29/34 | 8/34 | 9/34 | 9/34 | 34/34 |
-| Docker | 19 | 17 | beginner, intermediate, advanced, expert, enterprise | 19/19 | 7/19 | 9/19 | 15/19 | 9/19 | 5/19 | 6/19 | 19/19 |
+| Kubernetes | 44 | 39 | beginner, intermediate, advanced, expert, enterprise | 35/44 | 22/44 | 19/44 | 39/44 | 18/44 | 19/44 | 18/44 | 44/44 |
+| Docker | 27 | 25 | beginner, intermediate, advanced, expert, enterprise | 27/27 | 15/27 | 17/27 | 23/27 | 17/27 | 13/27 | 13/27 | 27/27 |
 | Containerd | 10 | 10 | beginner, intermediate, advanced, expert, enterprise | 4/10 | 0/10 | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 10/10 |
 | Podman | 10 | 10 | beginner, intermediate, advanced, expert, enterprise | 5/10 | 0/10 | 0/10 | 10/10 | 0/10 | 0/10 | 0/10 | 10/10 |
-| Linux | 40 | 28 | beginner, intermediate, advanced, expert, enterprise | 30/40 | 15/40 | 15/40 | 35/40 | 15/40 | 15/40 | 15/40 | 40/40 |
-| RHEL Linux | 14 | 14 | beginner, intermediate, advanced, expert, enterprise | 6/14 | 4/14 | 4/14 | 14/14 | 4/14 | 4/14 | 4/14 | 14/14 |
+| Linux | 47 | 35 | beginner, intermediate, advanced, expert, enterprise | 37/47 | 22/47 | 22/47 | 42/47 | 22/47 | 22/47 | 22/47 | 47/47 |
+| RHEL Linux | 19 | 19 | beginner, intermediate, advanced, expert, enterprise | 11/19 | 9/19 | 9/19 | 19/19 | 9/19 | 9/19 | 9/19 | 19/19 |
 | Bash | 18 | 18 | beginner, intermediate, advanced, expert, enterprise | 7/18 | 4/18 | 4/18 | 14/18 | 8/18 | 5/18 | 4/18 | 18/18 |
 | Windows | 14 | 14 | beginner, intermediate, advanced, expert, enterprise | 6/14 | 4/14 | 4/14 | 14/14 | 4/14 | 4/14 | 4/14 | 14/14 |
 | VMware | 14 | 14 | beginner, intermediate, advanced, expert, enterprise | 7/14 | 4/14 | 4/14 | 14/14 | 4/14 | 4/14 | 4/14 | 14/14 |
@@ -52,12 +52,12 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | ai-infrastructure-engineering | `ai-infra-multi-gpu-clusters` | advanced | 644 (395) | y | y | y | y | - | y | y | y | ok |
 | ai-infrastructure-engineering | `ai-infra-vllm-triton` | expert | 616 (373) | y | y | y | y | - | y | y | y | ok |
 | ai-infrastructure-engineering | `ai-infra-datacenter-design` | enterprise | 709 (430) | y | y | y | y | - | y | y | y | ok |
-| gpu-datacenter-operations | `gpu-dc-nvidia-drivers` | beginner | 755 (506) | y | y | - | y | y | y | y | y | ok |
+| gpu-datacenter-operations | `gpu-dc-nvidia-drivers` | beginner | 755 (506) | y | y | - | y | - | y | y | y | ok |
 | gpu-datacenter-operations | `gpu-dc-thermal-throttling` | intermediate | 747 (511) | y | y | - | y | - | y | y | y | ok |
 | gpu-datacenter-operations | `gpu-dc-monitoring` | advanced | 747 (523) | y | y | y | y | y | y | y | y | ok |
 | gpu-datacenter-operations | `gpu-dc-incident-response` | expert | 747 (536) | y | y | y | y | y | y | y | y | ok |
 | gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m01-gpu-architecture-overview` | beginner | 447 (30) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m02-nvidia-drivers-and-cuda-toolkit` | beginner | 370 (32) | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m02-nvidia-drivers-and-cuda-toolkit` | beginner | 370 (32) | y | y | y | y | - | y | y | y | ok |
 | gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m03-nvidia-smi-and-monitoring` | intermediate | 328 (30) | y | y | y | y | y | y | y | y | thin |
 | gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m04-container-gpu-passthrough` | intermediate | 303 (30) | y | y | y | y | y | y | y | y | thin |
 | gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m05-kubernetes-gpu-scheduling` | advanced | 303 (30) | y | y | y | y | y | y | y | y | thin |
@@ -69,15 +69,27 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | guides-gpu | `gpu-nvidia-zero-to-hero` | beginner | 718 (499) | y | y | y | y | y | y | y | y | ok |
 | guides-gpu | `nvidia-amd-gpu-troubleshooting` | beginner | 451 (245) | y | y | y | y | y | y | y | y | ok |
 | nvidia-gpu-track | `track-nvidia-gpu-node-architecture` | beginner | 406 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-read-the-vital-signs` | beginner | 461 (new) | y | y | y | y | y | y | y | y | ok |
 | nvidia-gpu-track | `track-nvidia-hardware-inventory` | intermediate | 325 (new) | y | y | y | y | y | y | y | y | thin |
+| nvidia-gpu-track | `track-nvidia-mig-partition` | intermediate | 452 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-free-a-held-gpu` | intermediate | 359 (new) | y | y | y | y | y | y | y | y | ok |
 | nvidia-gpu-track | `track-nvidia-driver-qualification` | advanced | 273 (new) | y | y | y | y | y | y | y | y | thin |
+| nvidia-gpu-track | `track-nvidia-kernel-update-broke-driver` | advanced | 389 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-xid-triage` | advanced | 448 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-degraded-pcie-link` | advanced | 376 (new) | y | y | y | y | y | y | y | y | ok |
 | nvidia-gpu-track | `track-nvidia-node-maintenance-window` | enterprise | 434 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-driver-upgrade` | enterprise | 411 (new) | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-fabric-manager-failure` | enterprise | 386 (new) | y | y | y | y | y | y | y | y | ok |
 | amd-gpu-track | `track-amd-rocm-node-architecture` | beginner | 390 (new) | y | y | y | y | y | y | y | y | ok |
 | amd-gpu-track | `track-amd-hardware-inventory` | intermediate | 270 (new) | y | y | y | y | y | y | y | y | thin |
+| amd-gpu-track | `track-amd-read-the-vital-signs` | intermediate | 307 (new) | y | y | y | y | y | y | y | y | thin |
 | amd-gpu-track | `track-amd-partitioning-power` | advanced | 366 (new) | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-ecc-bad-pages` | advanced | 319 (new) | y | y | y | y | y | y | y | y | thin |
 | amd-gpu-track | `track-amd-node-maintenance` | enterprise | 363 (new) | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-kernel-update-broke-driver` | enterprise | 306 (new) | y | y | y | y | y | y | y | y | thin |
 | ai-infrastructure-track | `track-ai-infrastructure-architecture` | beginner | 301 (new) | y | y | y | y | y | y | y | y | thin |
 | ai-infrastructure-track | `track-ai-infra-capacity-inventory` | intermediate | 347 (new) | y | y | y | y | y | y | y | y | thin |
+| ai-infrastructure-track | `track-ai-infra-slow-collectives` | intermediate | 295 (new) | y | y | y | y | y | y | y | y | thin |
 | ai-infrastructure-track | `track-ai-infra-gpu-containers` | advanced | 370 (new) | y | y | y | y | y | y | y | y | ok |
 | ai-infrastructure-track | `track-ai-infra-fleet-report` | enterprise | 349 (new) | y | y | y | y | y | y | y | y | thin |
 | ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m01-gpu-fundamentals:-nvidia-and-amd` | beginner | 133 (147) | y | - | - | y | - | - | - | y | thin |
@@ -137,10 +149,20 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | kubernetes-production-zero-to-hero | `k8s-prod-security` | advanced | 699 (495) | y | y | y | y | - | y | y | y | ok |
 | kubernetes-production-zero-to-hero | `k8s-prod-gpu-scheduling` | expert | 661 (494) | y | y | y | y | y | y | y | y | ok |
 | kubernetes-track | `track-kubernetes-pods-self-healing` | beginner | 342 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-configmaps-and-secrets` | beginner | 251 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-service-endpoints` | beginner | 260 (new) | y | y | y | y | y | y | y | y | thin |
 | kubernetes-track | `track-kubernetes-services` | intermediate | 346 (new) | y | y | y | y | y | y | y | y | thin |
 | kubernetes-track | `track-kubernetes-failed-rollout` | intermediate | 375 (new) | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-resources-and-quota` | intermediate | 255 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-rollout-recovery` | intermediate | 252 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-persistent-storage` | intermediate | 261 (new) | y | y | y | y | y | y | y | y | thin |
 | kubernetes-track | `track-kubernetes-rbac-least-privilege` | advanced | 291 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-autoscaling` | advanced | 234 (new) | y | y | y | y | y | y | - | y | thin |
+| kubernetes-track | `track-kubernetes-node-not-ready` | advanced | 265 (new) | y | y | y | y | y | y | y | y | thin |
 | kubernetes-track | `track-kubernetes-node-disk-pressure` | enterprise | 295 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-drain-with-disruption-budget` | enterprise | 244 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-etcd-snapshot` | enterprise | 257 (new) | y | y | y | y | y | y | y | y | thin |
+| kubernetes-track | `track-kubernetes-helm-rollback` | enterprise | 254 (new) | y | y | y | y | y | y | y | y | thin |
 | docker-containers-zero-hero | `docker-containers-zero-hero-m01-images-layers-and-registries` | beginner | 204 (204) | y | - | - | y | - | - | - | y | thin |
 | docker-containers-zero-hero | `docker-containers-zero-hero-m02-running-containers-and-port-mapping` | beginner | 166 (166) | y | - | - | y | - | - | - | y | thin |
 | docker-containers-zero-hero | `docker-containers-zero-hero-m03-volumes-and-bind-mounts` | intermediate | 330 (330) | y | - | - | y | - | - | - | y | thin |
@@ -153,9 +175,17 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | docker-containers-zero-hero | `docker-containers-zero-hero-m10-production-orchestration-handoff-to-kube` | enterprise | 166 (166) | y | - | - | y | - | - | - | y | thin |
 | docker-track | `track-docker-container-lifecycle` | beginner | 340 (new) | y | y | y | y | y | y | y | y | thin |
 | docker-track | `track-docker-images` | beginner | 324 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-publish-ports` | beginner | 329 (new) | y | y | y | y | y | y | y | y | thin |
 | docker-track | `track-docker-crashed-containers` | intermediate | 364 (new) | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-network-isolation` | intermediate | 317 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-volume-ownership` | intermediate | 293 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-memory-limits` | intermediate | 297 (new) | y | y | y | y | y | y | y | y | thin |
 | docker-track | `track-docker-least-privilege` | advanced | 286 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-runtime-architecture` | advanced | 256 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-log-rotation` | advanced | 288 (new) | y | y | y | y | y | y | y | y | thin |
 | docker-track | `track-docker-volume-migration` | enterprise | 318 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-rollback-release` | enterprise | 277 (new) | y | y | y | y | y | y | y | y | thin |
+| docker-track | `track-docker-restart-policies` | enterprise | 286 (new) | y | y | y | y | y | y | - | y | thin |
 | guides-docker | `docker-getting-started` | beginner | 287 (287) | y | - | y | - | y | - | - | y | thin |
 | guides-docker | `docker-images-and-dockerfiles` | beginner | 1108 (1108) | y | y | y | - | y | - | - | y | thin |
 | guides-docker | `docker-containers-volumes-networks` | beginner | 971 (971) | y | - | y | - | y | - | - | y | thin |
@@ -218,8 +248,15 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | linux-track | `track-linux-cron` | intermediate | 329 (new) | y | y | y | y | y | y | y | y | thin |
 | linux-track | `track-linux-firewalld` | intermediate | 341 (new) | y | y | y | y | y | y | y | y | thin |
 | linux-track | `track-linux-network-dns` | intermediate | 357 (new) | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-inode-exhaustion` | intermediate | 283 (new) | y | y | y | y | y | y | y | y | thin |
+| linux-track | `track-linux-unit-dependencies` | intermediate | 263 (new) | y | y | y | y | y | y | y | y | thin |
 | linux-track | `track-linux-lvm-extend` | advanced | 398 (new) | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-cpu-limits` | advanced | 266 (new) | y | y | y | y | y | y | y | y | thin |
+| linux-track | `track-linux-ssh-key-troubleshooting` | advanced | 274 (new) | y | y | y | y | y | y | y | y | thin |
+| linux-track | `track-linux-sshd-hardening` | advanced | 270 (new) | y | y | y | y | y | y | y | y | thin |
 | linux-track | `track-linux-production-handover` | enterprise | 336 (new) | y | y | y | y | y | y | y | y | thin |
+| linux-track | `track-linux-incident-response-host` | enterprise | 280 (new) | y | y | y | y | y | y | y | y | thin |
+| linux-track | `track-linux-internal-ca-trust` | enterprise | 264 (new) | y | y | y | y | y | y | y | y | thin |
 | rhel-linux-zero-hero | `rhel-linux-zero-hero-m01-rhel-subscription-and-repositories` | beginner | 0 (0) | - | - | - | y | - | - | - | y | thin |
 | rhel-linux-zero-hero | `rhel-linux-zero-hero-m02-package-management-with-dnf` | beginner | 0 (0) | - | - | - | y | - | - | - | y | thin |
 | rhel-linux-zero-hero | `rhel-linux-zero-hero-m03-systemd-targets-and-services` | intermediate | 252 (252) | y | - | - | y | - | - | - | y | thin |
@@ -232,8 +269,13 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | rhel-linux-zero-hero | `rhel-linux-zero-hero-m10-enterprise-rhel-operations` | enterprise | 51 (51) | - | - | - | y | - | - | - | y | thin |
 | rhel-track | `track-rhel-packages-and-services` | beginner | 314 (new) | y | y | y | y | y | y | y | y | thin |
 | rhel-track | `track-rhel-selinux-web-content` | intermediate | 329 (new) | y | y | y | y | y | y | y | y | thin |
-| rhel-track | `track-rhel-custom-port-firewall` | advanced | 304 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-time-synchronisation` | intermediate | 264 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-custom-port-firewall` | advanced | 310 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-grow-logical-volumes` | advanced | 267 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-move-ssh-port` | advanced | 263 (new) | y | y | y | y | y | y | y | y | thin |
 | rhel-track | `track-rhel-security-patch-window` | enterprise | 334 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-security-advisory-restart` | enterprise | 244 (new) | y | y | y | y | y | y | y | y | thin |
+| rhel-track | `track-rhel-firewalld-source-zones` | enterprise | 266 (new) | y | y | y | y | y | y | y | y | thin |
 | bash-shell-zero-hero | `bash-shell-zero-hero-m01-shell-syntax-quoting-and-expansion` | beginner | 41 (41) | - | - | - | y | - | - | - | y | thin |
 | bash-shell-zero-hero | `bash-shell-zero-hero-m02-variables-arrays-and-parameter-expansion` | beginner | 41 (41) | - | - | - | y | - | - | - | y | thin |
 | bash-shell-zero-hero | `bash-shell-zero-hero-m03-conditionals-tests-and-exit-codes` | intermediate | 41 (41) | - | - | - | y | - | - | - | y | thin |
@@ -251,7 +293,7 @@ Before this change: 318 tutorials, 317 thin. Existing tutorials improved: 37. Ne
 | shell-scripting-track | `track-shell-loops-and-backups` | beginner | 321 (new) | y | y | y | y | y | y | y | y | thin |
 | shell-scripting-track | `track-shell-exit-status` | intermediate | 303 (new) | y | y | y | y | y | y | y | y | thin |
 | shell-scripting-track | `track-shell-robust-report-script` | advanced | 323 (new) | y | y | y | y | y | y | y | y | thin |
-| shell-scripting-track | `track-shell-scheduled-backup` | enterprise | 337 (new) | y | y | y | y | y | y | y | y | thin |
+| shell-scripting-track | `track-shell-scheduled-backup` | enterprise | 335 (new) | y | y | y | y | y | y | y | y | thin |
 | windows-server-zero-hero | `windows-server-zero-hero-m01-server-manager-and-roles` | beginner | 30 (30) | - | - | - | y | - | - | - | y | thin |
 | windows-server-zero-hero | `windows-server-zero-hero-m02-active-directory-and-group-policy` | beginner | 150 (150) | - | - | - | y | - | - | - | y | thin |
 | windows-server-zero-hero | `windows-server-zero-hero-m03-dns-and-dhcp-on-windows` | intermediate | 273 (273) | y | - | - | y | - | - | - | y | thin |
