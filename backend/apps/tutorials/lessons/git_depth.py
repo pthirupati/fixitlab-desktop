@@ -366,7 +366,7 @@ GIT_REJECTED = lesson(
      see("new", "See what is new", "Fetch and list the commits you are missing.", ["git fetch", "git log --oneline main..origin/main"],
          how="A colleague added escalation contacts."),
      task("rebase", "Put your commit on top", "Pull with rebase.", _rebased, ["git pull --rebase", "git log --oneline"], ["git pull --rebase"]),
-     task("push", "Push", "Send the result to the server.", _shared, ["git push"], ["A plain git push now succeeds."])),
+     task("publish", "Push", "Send the result to the server.", _shared, ["git push"], ["A plain git push now succeeds."])),
     ("Why was the push rejected?", ["Wrong password", "The server had commits your branch did not", "The files are too large", "No tag"], 1,
      "Git refuses to drop commits."),
     setup=_rejected_setup, cwd=_OPS)

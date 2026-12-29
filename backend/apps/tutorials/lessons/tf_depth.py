@@ -465,7 +465,7 @@ TF_LOST = lesson(
      "Plan shows changes after import | code and reality differ | fix the code before applying"],
     "First look for an earlier version of the state (a versioned bucket or a backup file): restoring it beats importing.",
     (see("alarm", "Read the alarming plan", "List state and plan.", ["terraform state list", "terraform plan"],
-         how="State is empty and Terraform wants to add three resources that are already in use."),
+         how="There is no state at all, and Terraform wants to add three resources that are already in use.", ok_codes=(0, 1)),
      see("account", "List what really exists", "Read the account.",
          ["aws s3api list-buckets", "aws logs describe-log-groups", "aws sqs list-queues"], how="These names are the import IDs."),
      task("blocks", "Write import blocks", "Write imports.tf adopting the bucket, the log group and the queue.",

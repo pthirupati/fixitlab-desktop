@@ -94,3 +94,26 @@ class IamDeleteTests(_Shell):
 
     def test_a_user_with_access_keys_cannot_be_deleted(self):
         self.assertIn("DeleteConflict", self.sh("aws iam delete-user --user-name support-temp", 254))
+
+
+class ControlNodeTests(_Shell):
+    lesson = "ansible-debug-a-failing-play"
+
+    def test_sed_edits_a_project_file_like_sed(self):
+        self.sh("sed -i 's/hosts: webserver$/hosts: webservers/' time.yml")
+        self.assertIn("hosts: webservers\n", self.sh("cat time.yml") + "\n")
+        self.sh("sed -i 's/x/y/' missing.yml", 2)
+
+    def test_an_ad_hoc_module_may_be_named_in_full(self):
+        self.assertIn("web01", self.sh("ansible web01 -m ansible.builtin.command -a 'hostname'"))
+
+
+class VaultFileTests(_Shell):
+    lesson = "ansible-vault-secrets"
+
+    def test_a_wholly_encrypted_vars_file_is_read_with_the_password(self):
+        self.sh("ansible-vault encrypt secrets.yml --vault-password-file .vault_pass")
+        output, code = self.env.run("ansible-playbook payment.yml")
+        self.assertNotEqual(code, 0, output)
+        self.assertIn("no vault secrets", output)
+        self.sh("ansible-playbook payment.yml --vault-password-file .vault_pass")

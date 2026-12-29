@@ -198,6 +198,7 @@ _SECRET_PLAY = """---
         mode: "0600"
       no_log: true
 """
+# SIMULATED-CREDENTIAL: a made-up value for the vault lesson
 _TOKEN = "demo-value-not-a-real-token"
 _fleet("ans-vault", {"payment.yml": _SECRET_PLAY, "secrets.yml": f"payment_token: {_TOKEN}\n", ".vault_pass": "lesson-only-passphrase\n"})
 
@@ -295,9 +296,9 @@ _TAGGED = """---
   hosts: webservers
   become: true
   tasks:
-    - name: Install nginx
+    - name: Install the firewall service
       ansible.builtin.dnf:
-        name: nginx
+        name: firewalld
         state: present
       tags: [packages]
     - name: Publish the maintenance page
@@ -314,13 +315,19 @@ _TAGGED = """---
       ansible.builtin.reboot:
       tags: [reboot]
 """
-_fleet("ans-tags", {"release.yml": _TAGGED})
+def _web_installed(w, fleet):
+    for name in _HOSTS:
+        fleet[name]["packages"]["nginx"] = "1.24.0"
+        fleet[name]["dirs"].append("/usr/share/nginx/html")
+
+
+_fleet("ans-tags", {"release.yml": _TAGGED}, _web_installed)
 
 
 def _content_only(state):
     for host in _HOSTS:
         node = state["nodes"][host]
-        if "OK" not in _conf(state, host, "/usr/share/nginx/html/status.html") or node["reboots"] or "nginx" in node["packages"]:
+        if "OK" not in _conf(state, host, "/usr/share/nginx/html/status.html") or node["reboots"] or "firewalld" in node["packages"]:
             return False
     return True
 

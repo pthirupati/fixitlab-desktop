@@ -477,6 +477,11 @@ class Run:
         for ext in ("", ".yml", ".yaml"):
             text = self.files.get(path + ext)
             if text is not None:
+                if text.startswith("$ANSIBLE_VAULT"):  # a whole file encrypted with `ansible-vault encrypt`
+                    try:
+                        text = awx_vault.decrypt(text, self.templar.secrets)
+                    except VaultError as exc:
+                        raise PlayError(str(exc), None, path) from exc
                 data = parse_yaml(text, path + ext)
                 if data is None:
                     return {}
