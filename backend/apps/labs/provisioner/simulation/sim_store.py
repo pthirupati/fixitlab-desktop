@@ -222,6 +222,16 @@ def load(env_id, engine: str):
     return data
 
 
+def load_or_remember(env_id, engine: str, default):
+    """``load``, keeping ``default`` in the cache when nothing is saved, so asking again costs no query."""
+    found = load(env_id, engine)
+    if found is None:
+        spec = _engines[engine]
+        cache.add(spec.key(env_id), json.dumps(default), spec.ttl)
+        return default
+    return found
+
+
 def save(env_id, engine: str, data, *, user=None) -> None:
     spec = _engines[engine]
     key = spec.key(env_id)
@@ -347,12 +357,13 @@ def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> 
                    if i in old and old[i]["status"] != r["status"]]
         changes += [("resource.added", r, "") for i, r in new.items() if i not in old]
         changes += [("resource.removed", r, r["status"]) for i, r in old.items() if i not in new]
+        from .company_env import note_changes
+
+        note_changes(env_id, spec.name, old, new)  # also sees a reboot or a resize, which change no status
         if not changes:
             return
-        from .company_env import note_changes
         from .server_identity import new_trace_id, publish_event
 
-        note_changes(env_id, spec.name, old, new)
         trace_id = new_trace_id()  # one change to the engine, one trace
         for kind, row, previous in changes[:MAX_EVENTS_PER_SAVE]:
             publish_event(env_id, kind, {

@@ -558,6 +558,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             vm["power_state"] = "stopping"
             vm["_transition"] = {"target": "stopped", "started_ts": _now()}
         elif op == "restart":
+            vm["boots"] = vm.get("boots", 0) + 1
             vm["power_state"] = "starting"
             vm["_transition"] = {"target": "running", "started_ts": _now()}
         try:

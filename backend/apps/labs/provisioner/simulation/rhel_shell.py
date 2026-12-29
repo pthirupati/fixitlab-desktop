@@ -11,7 +11,7 @@ import shlex
 import time
 from typing import Callable
 
-from . import company_env
+from . import company_env, guest_platform
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -209,6 +209,11 @@ class RHELShell:
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
+                dropped = guest_platform.follow(self)
+                if dropped:
+                    self.state.last_exit_code = 255
+                    return dropped
+                guest_platform.refresh_uptime(self.state)
                 self._run_line_hooks()
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
@@ -5888,6 +5893,9 @@ class RHELShell:
                 pass
         engine = getattr(self, "_engine", None)
         remote = engine.state.clone_for_host(host_key) if engine else self.state.clone_for_host(host_key)
+        home = self.state.__dict__.get("_peer_of") or self.state
+        remote._peer_of = home
+        remote.boot_time = home.__dict__.get("_first_boot_time", home.boot_time)  # its own boots, not this server's
         if isinstance(peer_manifest, dict) and peer_manifest:
             try:
                 remote.apply_image_manifest(peer_manifest)
@@ -5902,6 +5910,8 @@ class RHELShell:
         remote.set_prompt_user(user if user in remote.users else "root")
         self.state = remote
         self.state.hostname = host_key
+        guest_platform.follow(self)  # what its platform did to it: reboots, size
+        guest_platform.refresh_uptime(self.state)
         return (
             f"Warning: Permanently added '{host}' (ED25519) to the list of known hosts.\r\n"
             f"Last login: {time.strftime('%a %b %d %H:%M:%S %Y')} from 10.0.0.5"
@@ -7053,4 +7063,8 @@ class RHELShell:
         return "Powering off."
 
     def _cmd_exit(self, p: list[str]) -> str:
-        return "logout"
+        home = self.state.__dict__.get("_peer_of")
+        if home is None:
+            return "logout"
+        left, self.state = self.state.hostname, home
+        return f"logout\nConnection to {left} closed."

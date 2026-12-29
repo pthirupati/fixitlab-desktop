@@ -345,6 +345,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             inst["power_state"] = "Shutdown"
             op = "stop"
         else:
+            inst["boots"] = inst.get("boots", 0) + 1
             inst["status"] = "REBOOT"
             inst["power_state"] = "Running"
             inst["_transition"] = {

@@ -1228,6 +1228,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                     op == "stop" and inst.get("state") in ("stopping", "stopped")):
                 touched.append(inst.get("id"))
                 continue
+            if op == "reboot" and inst.get("state") == "running":
+                inst["boots"] = inst.get("boots", 0) + 1
             inst["state"] = interim
             inst["statusChecks"] = "initializing" if op in ("start", "reboot") else "-"
             inst["_transition"] = {"state": final, "at": _now() + delay, "op": op}

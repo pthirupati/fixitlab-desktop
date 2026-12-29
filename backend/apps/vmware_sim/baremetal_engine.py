@@ -1379,6 +1379,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                               "Restore BMC connectivity first (ipmi_power_on).")}
         if verb == "cycle":
             # Power cycle: off, POST, PXE re-request, back on.
+            m["boots"] = m.get("boots", 0) + 1
             m["power"] = "on"
             _log(m, "IPMI chassis power cycle — resetting host")
             _log(m, "POST: memory + CPU check passed")

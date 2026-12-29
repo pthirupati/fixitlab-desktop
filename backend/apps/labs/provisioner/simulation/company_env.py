@@ -10,12 +10,16 @@ technology asks here and never reads that engine's state itself. Three rules kee
 """
 from __future__ import annotations
 
+import time
 import zlib
 
 from . import sim_store
 from .sim_graph import MACHINE_KINDS, short_name
 
 LEDGER = "outages"
+# What the platforms did to their machines, in order: the guest of a machine (the terminal) applies it.
+MACHINE_EVENTS = "machine_events"
+MAX_MACHINE_EVENTS = 300
 # Engines whose "down" means the machine itself is gone. A Kubernetes node that is NotReady still answers ssh (that is
 # how it is repaired), and a backup client or scrape target that is down says nothing about the machine.
 POWER_ENGINES = ("vmware", "datacenter", "dcgpu", "aws", "azure", "gcp", "openstack", "baremetal")
@@ -45,6 +49,8 @@ def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, 
     ``old`` and ``new`` are {resource id: row} before and after one save."""
     if engine not in POWER_ENGINES:
         return
+    old, new = _by_machine(old), _by_machine(new)
+    _note_machine_events(env_id, engine, old, new)
     ledger = _ledger(env_id)
     before = dict(ledger)
     for ident in set(old) | set(new):
@@ -60,6 +66,60 @@ def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, 
             ledger.pop(ident, None)
     if ledger != before:
         sim_store.save(env_id, LEDGER, ledger)
+
+
+def _by_machine(rows: dict[str, dict]) -> dict[str, dict]:
+    """The rows keyed by the engine's own id of the machine where it has one, so a rename is not a delete."""
+    return {f"{r['engine']}:{r['kind']}:{r['attrs']['uid']}" if r["attrs"].get("uid") else i: r
+            for i, r in rows.items()}
+
+
+def _note_machine_events(env_id, engine: str, old: dict, new: dict) -> None:
+    found = []
+    for key in list(old) + [k for k in new if k not in old]:
+        was, now = old.get(key), new.get(key)
+        if (now or was)["kind"] not in _POWER_KINDS or was is None:
+            continue
+        a, b = was["attrs"], (now or was)["attrs"]
+        base = {"engine": engine, "name": was["name"], "uid": str(a.get("uid") or ""), "ip": str(a.get("ip") or "")}
+        if now is None:
+            found.append({**base, "op": "off", "removed": True})
+            continue
+        if now["status"] == "down" and was["status"] != "down":
+            found.append({**base, "op": "off", "suspended": bool(b.get("suspended"))})
+        # A new boot: the platform restarted it, or it runs again after being off (resuming from suspend is not one).
+        if now["status"] != "down" and ((b.get("boots") or 0) > (a.get("boots") or 0)
+                                        or (was["status"] == "down" and not a.get("suspended"))):
+            found.append({**base, "op": "boot"})
+        elif now["status"] != "down" and was["status"] == "down":
+            found.append({**base, "op": "resume"})
+        if (a.get("cpu"), a.get("mem_mb")) != (b.get("cpu"), b.get("mem_mb")) and b.get("cpu") and b.get("mem_mb"):
+            found.append({**base, "op": "hardware", "cpu": b["cpu"], "mem_mb": b["mem_mb"]})
+        if a.get("ip") and b.get("ip") and a["ip"] != b["ip"]:
+            found.append({**base, "op": "ip", "new_ip": str(b["ip"])})
+        had, has = dict(a.get("disks") or []), dict(b.get("disks") or [])
+        found += [{**base, "op": "disk_add", "disk": d, "size_gb": has[d]} for d in has if d not in had]
+        found += [{**base, "op": "disk_remove", "disk": d} for d in had if d not in has]
+        for snap in [s for s in b.get("snapshots") or [] if s not in (a.get("snapshots") or [])]:
+            found.append({**base, "op": "snapshot", "snapshot": snap})
+        if (b.get("reverts") or 0) > (a.get("reverts") or 0):
+            found.append({**base, "op": "revert", "snapshot": b.get("reverted_to")})
+    if not found:
+        return
+    log = sim_store.load(str(env_id), MACHINE_EVENTS) or {"seq": 0, "events": []}
+    for event in found:
+        log["seq"] += 1
+        log["events"].append({**event, "seq": log["seq"], "at": time.time()})
+    log["events"] = log["events"][-MAX_MACHINE_EVENTS:]
+    sim_store.save(env_id, MACHINE_EVENTS, log)
+
+
+def machine_events(env_id, after: int = 0) -> list[dict]:
+    if not env_id:
+        return []
+    sim_store._load_engines()
+    log = sim_store.load_or_remember(str(env_id), MACHINE_EVENTS, {"seq": 0, "events": []})
+    return [e for e in log["events"] if e["seq"] > after]
 
 
 def forget_engine(env_id, engine: str) -> None:
@@ -277,3 +337,4 @@ def _openstack_blocks(state: dict, ip: str) -> str:
 
 
 sim_store.register(LEDGER, prefix="sim_outages")
+sim_store.register(MACHINE_EVENTS, prefix="sim_machine_events")

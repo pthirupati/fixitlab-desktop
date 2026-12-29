@@ -757,6 +757,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             inst["status"] = "STOPPING"
             inst["_transition"] = {"target": "TERMINATED", "started_ts": _now()}
         elif op == "reset":
+            inst["boots"] = inst.get("boots", 0) + 1
             inst["status"] = "PROVISIONING"
             inst["_transition"] = {"target": "RUNNING", "started_ts": _now()}
         try:

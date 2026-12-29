@@ -1295,6 +1295,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         elif mode == "on":
             srv["power_state"] = "on"
         else:  # reset / cycle
+            srv["boots"] = srv.get("boots", 0) + 1
             srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         srv["bmc"].setdefault("sel", []).insert(0, {"time": _now_iso(), "message": f"Power {mode} issued via Redfish"})
@@ -1311,6 +1312,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv = _find_server(state, asset_id)
         if not srv:
             return {"ok": False, "error": f"Asset {asset_id} not found"}
+        srv["boots"] = srv.get("boots", 0) + 1
         srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
         _recompute_facility(state)
