@@ -13,6 +13,8 @@ import ipaddress
 import re
 from typing import Any
 
+from . import company_env
+
 
 _IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 
@@ -148,6 +150,11 @@ def resolve_icmp_target(
     if host in iface_addrs or any(host == a.split("/")[0] for a in iface_addrs):
         return host.split("/")[0], None
 
+    gone = company_env.outage(session_id, host) or company_env.outage(session_id, str(host_ips.get(host) or ""))
+    if gone:
+        tip = gone.get("ip") or host
+        return None, f"From {tip} icmp_seq=1 Destination Host Unreachable"
+
     inventory: list[dict] = []
     if session_id:
         try:
@@ -194,6 +201,11 @@ def resolve_icmp_target(
     if match is not None:
         return _gate_inventory_peer(match, host=host, local_platform=local_platform)
 
+    named = None if _IPV4.match(host) else company_env.dns_lookup(session_id, host)
+    if named:  # a name the environment's DNS server holds
+        match = _find_inventory_match(named, inventory)
+        return _gate_inventory_peer(match, host=host, local_platform=local_platform) if match else (named, None)
+
     if _IPV4.match(host):
         # Same L2/L3 underlay as a local iface + known gateway (.1/.254) only.
         if _ip_on_local_subnets(host, iface_addrs):
@@ -205,31 +217,6 @@ def resolve_icmp_target(
     return None, f"ping: {host}: Name or service not known"
 
 
-def _closed_security_groups(session_id: str, ip: str) -> str:
-    """The names of the EC2 security groups of the instance at ``ip`` when none of them lets SSH in, else "".
-
-    Only for the practice AWS console: a graded lab's world is judged by its own checks."""
-    from . import sim_store
-
-    try:
-        state = (sim_store.load(str(session_id), "aws") or {}).get("state") or {}
-    except KeyError:  # the AWS engine was never imported in this process: there is no console state
-        return ""
-    if state.get("graded"):
-        return ""
-    instance = next((i for i in state.get("instances") or []
-                     if ip and i.get("privateIp") == ip and i.get("state") != "terminated"), None)
-    ids = (instance or {}).get("securityGroups") or []
-    groups = [g for g in state.get("securityGroups") or [] if g.get("id") in ids]
-    for group in groups:
-        for rule in group.get("inbound") or []:
-            if str(rule.get("protocol", "")).upper() not in ("TCP", "ALL", "-1"):
-                continue
-            if str(rule.get("protocol", "")).upper() != "TCP" or int(rule.get("from") or 0) <= 22 <= int(rule.get("to") or 0):
-                return ""
-    return ", ".join(str(g.get("name") or g.get("id")) for g in groups)
-
-
 def ssh_peer_allowed(
     *,
     host: str,
@@ -239,6 +226,9 @@ def ssh_peer_allowed(
     """Return (server_row, error). error set when SSH must be refused."""
     if not session_id:
         return None, None
+    gone = company_env.outage(session_id, host)
+    if gone:
+        return gone, f"ssh: connect to host {host} port 22: No route to host\n({gone['reason']})"
     try:
         from .server_identity import list_servers
         servers = list_servers(session_id) or []
@@ -260,9 +250,8 @@ def ssh_peer_allowed(
     if local_platform and not _same_l3_family(local_platform, plat):
         return match, f"ssh: connect to host {host} port 22: No route to host"
 
-    closed = _closed_security_groups(session_id, str(match.get("primary_ip") or "")) if plat == "aws" else ""
+    closed = company_env.ssh_firewall(session_id, str(match.get("primary_ip") or "")) if plat in _CLOUD_PLATFORMS else ""
     if closed:
-        return match, (f"ssh: connect to host {host} port 22: Connection timed out\n"
-                       f"(no inbound rule for TCP 22 in security group {closed})")
+        return match, f"ssh: connect to host {host} port 22: Connection timed out\n({closed})"
 
     return match, None

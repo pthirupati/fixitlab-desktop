@@ -5,6 +5,7 @@ import re
 import shlex
 from typing import Optional
 
+from . import company_env
 from .lw_core import CmdOut, UsageErr, ap, fail, lx, node, ok, parse_opts
 
 # --------------------------------------------------------------------------- firewalld
@@ -588,7 +589,8 @@ def resolve(state, name: str) -> tuple[Optional[str], str]:
                 return rec[cand], ""
             if cand + "." in rec:
                 return rec[cand + "."], ""
-        return None, "NXDOMAIN"
+        ip = company_env.dns_lookup(getattr(state, "session_id", None), name)  # the domain's zones
+        return (ip, "") if ip else (None, "NXDOMAIN")
     return None, "timeout"
 
 

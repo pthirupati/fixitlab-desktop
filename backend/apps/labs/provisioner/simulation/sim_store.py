@@ -64,6 +64,7 @@ ENGINE_MODULES = (
     "apps.vmware_sim.vyos_views",
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
+    "apps.labs.provisioner.simulation.company_env",
 )
 MAX_EVENTS_PER_SAVE = 20
 LOCK_WAIT_SECONDS = 10
@@ -241,6 +242,11 @@ def save(env_id, engine: str, data, *, user=None) -> None:
 
 def delete(env_id, engine: str) -> None:
     spec = _engines[engine]
+    if spec.resources:
+        from . import company_env
+
+        if engine in company_env.POWER_ENGINES:
+            company_env.forget_engine(env_id, engine)
     cache.delete(spec.key(env_id))
     cache.delete(spec.mark(env_id))
     env = _uuid(env_id)
@@ -343,8 +349,10 @@ def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> 
         changes += [("resource.removed", r, r["status"]) for i, r in old.items() if i not in new]
         if not changes:
             return
+        from .company_env import note_changes
         from .server_identity import new_trace_id, publish_event
 
+        note_changes(env_id, spec.name, old, new)
         trace_id = new_trace_id()  # one change to the engine, one trace
         for kind, row, previous in changes[:MAX_EVENTS_PER_SAVE]:
             publish_event(env_id, kind, {

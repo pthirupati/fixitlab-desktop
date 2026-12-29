@@ -14,7 +14,7 @@ import time
 from typing import Any
 
 
-from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_store
 
 from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_multi, k8s_world
 from .graded_labs import GRADED_REFUSAL
@@ -741,8 +741,42 @@ def _sync_vm_nodes(session_id: str, state: dict) -> bool:
     return changed
 
 
+def _follow_outages(session_id: str, state: dict) -> bool:
+    """A node whose machine went down in another console of this environment (powered off in vCenter or a cloud, or
+    its server failed on the data center floor) stops reporting, and returns with the machine. Only what this did is
+    ever undone, so a fault the lab planted stays. Returns True when something changed."""
+    graded = bool(state.get("graded"))
+    if graded:
+        from . import k8s_api, k8s_ctl, k8s_model as M
+        nodes = [(M.name_of(n), n) for n in M.listing(state, "Node")]
+    else:
+        nodes = [(n["name"], n) for n in state.get("nodes") or []]
+    changed = False
+    for name, node in nodes:
+        down = company_env.node_outage(session_id, name) is not None
+        if graded:
+            host = node.setdefault("_host", {"units": {"kubelet": {"active": True}, "containerd": {"active": True}}})
+            if down and not host.get("powered_off"):
+                host["powered_off"] = host["env_off"] = changed = True
+            elif not down and host.pop("env_off", False):
+                host.pop("powered_off", None)
+                changed = True
+        elif down and node.get("status") == "Ready":
+            node.update(status="NotReady", env_off=True)
+            changed = True
+        elif not down and node.pop("env_off", False):
+            node["status"] = "Ready"
+            changed = True
+    if changed and graded:
+        k8s_api.tick(state)
+        k8s_ctl.reconcile(state)
+        k8s_world.project(state)
+    return changed
+
+
 def _refresh_hardware(session_id: str, entry: dict) -> None:
-    if entry["state"].get("graded") and _sync_vm_nodes(session_id, entry["state"]):
+    changed = bool(entry["state"].get("graded")) and _sync_vm_nodes(session_id, entry["state"])
+    if _follow_outages(session_id, entry["state"]) or changed:
         _save_session(str(session_id), entry)
 
 
@@ -835,6 +869,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         _mirror_graded_nodes(session_id, view["cluster"]["nodes"])
         return view
     ensure_v2(entry["state"])
+    _refresh_hardware(session_id, entry)
     # Advance graceful termination / node drain on read so the cluster reflects
     # wall-clock time even when no action has been taken since a drain started.
     _tick(entry["state"])
@@ -1075,6 +1110,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return _graded_action(str(session_id), entry, action, payload)
     # Advance graceful termination / drain before handling the action so the
     # decision is made against the up-to-date cluster state.
+    _refresh_hardware(session_id, entry)
     _tick(state)
     events = state.setdefault("events", [])
 

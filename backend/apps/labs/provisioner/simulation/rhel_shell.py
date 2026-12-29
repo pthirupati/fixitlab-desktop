@@ -11,6 +11,7 @@ import shlex
 import time
 from typing import Callable
 
+from . import company_env
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -1773,6 +1774,9 @@ class RHELShell:
         target = args[0] if args else self.state.current_user
         u = self.state.users.get(target)
         if not u:
+            account = company_env.directory_user(getattr(self.state, "session_id", None), target)
+            if account:
+                return company_env.id_output(account, p[1:])
             self.state.last_exit_code = 1
             return f"id: '{target}': no such user"
         # Supplementary groups: any group whose member list includes this uid.
@@ -3705,6 +3709,11 @@ class RHELShell:
                 uid = fields[2] if len(fields) > 2 else ""
                 if name == key or uid == key:
                     matched.append(ln)
+        if database == "passwd":
+            sid = getattr(self.state, "session_id", None)
+            matched += [company_env.passwd_line(a) for a in
+                        (company_env.directory_user(sid, k) for k in keys
+                         if not any(ln.split(":", 1)[0] == k for ln in matched)) if a]
         if not matched:
             self.state.last_exit_code = 2
             return ""
@@ -5753,7 +5762,13 @@ class RHELShell:
         user = self.state.current_user
         host = target
         if "@" in target:
-            user, host = target.split("@", 1)
+            user, host = target.rsplit("@", 1)
+
+        refused = "" if user in self.state.users else company_env.login_refusal(
+            getattr(self.state, "session_id", None), user)
+        if refused:
+            self.state.last_exit_code = 255
+            return f"{user}@{host}: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).\n({refused})"
 
         # Platform isolation + power / Deployed gates from ServerIdentity.
         sid = getattr(self.state, "session_id", None)
@@ -6742,7 +6757,7 @@ class RHELShell:
             "google.com": "142.250.72.14",
             "github.com": "140.82.121.4",
         }
-        return known.get(name)
+        return known.get(name) or company_env.dns_lookup(getattr(self.state, "session_id", None), name)
 
     def _cmd_dig(self, p: list[str]) -> str:
         args = [a for a in p[1:] if not a.startswith("-") and not a.startswith("@")]
