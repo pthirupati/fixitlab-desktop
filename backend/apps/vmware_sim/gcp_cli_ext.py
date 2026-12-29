@@ -154,6 +154,8 @@ def _compute(state, sid, apply, args, opts):
         return _res(apply(sid, "set_scheduling", p))
     if sub == "ssh":
         vm = rest[0] if rest else ""
+        if opts.get("command") == "true":  # the flag was given without its value
+            return _fail("argument --command: expected one argument")
         r = apply(sid, "ssh_exec", {"instance_name": vm, "command": opts.get("command", ""), "via_iap": bool(opts.get("tunnel_through_iap"))})
         if r.get("ok"):
             return {"ok": r.get("rc", 0) == 0, "rc": r.get("rc", 0), "stdout": r.get("stdout", ""), "stderr": "" if r.get("rc", 0) == 0 else r.get("stdout", "")}
@@ -222,6 +224,12 @@ def _armor(state, sid, apply, rest, opts):
     if verb == "list":
         p = _by(state.get("armor_policies"), pol)
         return _table(["PRIORITY", "ACTION", "MATCH"], [[r["priority"], r["action"], r["match"]] for r in p["rules"]]) if p else _fail("Security policy not found")
+    if verb == "describe":
+        p = _by(state.get("armor_policies"), pol)
+        rule = next((r for r in (p or {}).get("rules", []) if str(r["priority"]) == str(pr)), None)
+        if rule is None:
+            return _fail("Security policy rule not found" if pr else "argument PRIORITY: Must be specified.")
+        return _dump(rule, opts)
     if verb == "create":
         return _res(apply(sid, "armor_add_rule", {"policy": pol, "priority": pr, "action": opts.get("action") or "deny(403)",
                                                   "src_ranges": opts.get("src_ip_ranges"), "description": opts.get("description")}))

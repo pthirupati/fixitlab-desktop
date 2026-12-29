@@ -83,11 +83,11 @@ def _split(line: str) -> list[str]:
             out.append(line[start:m.start()])
             start = m.end()
     out.append(line[start:])
-    return [c.strip() for c in out if c.strip()]
+    return [re.sub(r"(?<=[\w'])\.$", "", c.strip()) for c in out if c.strip()]  # the sentence's full stop
 
 
 # A written-down "command" that goes on in English describes a step, it is not something to type.
-_DESCRIBES = re.compile(r" (as a plain|without [a-z]|returns \d{3}|shows only)")
+_DESCRIBES = re.compile(r" (as a plain|without |with no |returns \d{3}|shows only)")
 
 
 def from_text(text: str) -> list[str]:

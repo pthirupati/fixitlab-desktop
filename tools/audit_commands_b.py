@@ -49,7 +49,7 @@ LEAVE = ("\x03", "exit")
 def unknown(command: str, output: str) -> bool:
     if command.split()[0] in ("python", "python3", "pytest"):  # a traceback is the program's own, often the symptom
         output = output.replace("Traceback (most recent call last)", "")
-    if command.split()[0] in ("cat", "grep", "sed", "tail", "head", "journalctl", "awk", "find", "ls"):
+    if command.split()[0] in ("cat", "grep", "sed", "tail", "head", "journalctl", "systemctl", "awk", "find", "ls"):
         # their output is the lab's own files and logs, which may quote any of the phrases
         return bool(re.search(r"^(\S+: )?(command not found|invalid option|unrecognized option|unknown option)|: command not found",
                               output, re.M))
