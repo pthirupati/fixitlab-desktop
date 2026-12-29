@@ -1179,6 +1179,11 @@ def _register_gpu(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
                     "    -pm, -pl, -c, -e, -am            Admin mode toggles\n"
                     "    --lock-gpu-clocks / --gpu-reset Admin clock / reset\n"
                 )
+            # A GPU that has failed on the data center floor is gone from the driver until the part is replaced.
+            from .datacenter_bridge import failed_parts
+            if "gpu" in failed_parts(engine.shell.state.session_id, engine.shell.state.hostname):
+                return ("Unable to determine the device handle for GPU0000:3B:00.0: Unknown Error\n"
+                        "No devices were found")
             if "-L" in parts or "--list-gpus" in low:
                 if not healthy:
                     return "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver."

@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from apps.labs.provisioner.simulation import sim_adapters, sim_graph, sim_store
 
 from . import monitoring_graded
 from .monitoring_labs import LABS
@@ -99,7 +99,11 @@ def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
         return []  # scenario: this metric returns no data
 
     if metric == "up":
-        down = set(broken.get("targets_down") or [])
+        dependency = broken.get("dependency_down") or []
+        down = set(broken.get("targets_down") or []) | {d["instance"] for d in dependency}
+        for d in dependency:
+            if d["instance"] not in _JOBS.get(d["job"], ()):
+                emit({"job": d["job"], "instance": d["instance"]}, 0)
         for job, instances in _JOBS.items():
             for inst in instances:
                 val = 0 if inst in down else 1
@@ -1085,10 +1089,53 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
         pass
 
 
+def _follow_dependencies(state: dict, session_id: str) -> bool:
+    """Scrape targets on a machine that another console of this lab reports down go DOWN, and come back when it does.
+
+    Only targets this function took down are ever brought up again, so a fault the lab planted stays. Returns True
+    when something changed."""
+    rows = [r for r in sim_store.resources(session_id) if r["engine"] != "monitoring"]
+    effective = sim_graph.propagate(rows)
+    down: dict[str, str] = {}
+    for row in rows:
+        if row["kind"] not in sim_graph.MACHINE_KINDS or row["status"] != "down":
+            continue
+        causes = effective[row["id"]]["impacted_by"]
+        why = f"context deadline exceeded: {row['engine']} reports {row['name']} down"
+        if causes:
+            why += f" (caused by {', '.join(causes)})"
+        for ref in (sim_graph.short_name(row["name"]), str(row["attrs"].get("ip") or "")):
+            if ref:
+                down[ref] = why
+    changed, followed = False, []
+    for target in (state.get("prometheus") or {}).get("targets") or []:
+        labels = target.get("labels") or {}
+        instance = str(target.get("instance") or labels.get("instance") or "")
+        address = instance.split(":")[0]
+        why = next((down[ref] for ref in (sim_graph.short_name(labels.get("host") or ""), sim_graph.short_name(address))
+                    if ref and ref in down), "")
+        if why and (target.get("health") != "down" or target.get("followed")):
+            if target.get("lastError") != why:
+                target.update(health="down", followed=True, lastError=why, last_error=why)
+                changed = True
+            followed.append({"job": target.get("job") or labels.get("job") or "node", "instance": instance})
+        elif not why and target.pop("followed", False):
+            target.update(health="up", lastError="", last_error="")
+            changed = True
+    broken = state.setdefault("broken", {})
+    if followed != (broken.get("dependency_down") or []):
+        broken["dependency_down"] = followed
+        changed = True
+    return changed
+
+
 def _merge_hardware(state: dict, session_id: str) -> None:
     """Scrape targets for the physical servers of this lab's data center, up or down as the floor has them."""
     rows = []
-    for engine_name, adapter in (("datacenter", sim_adapters.datacenter), ("dcgpu", sim_adapters.dcgpu)):
+    from .gpu_engine import _resources as gpu_resources
+
+    for engine_name, adapter in (("datacenter", sim_adapters.datacenter), ("dcgpu", sim_adapters.dcgpu),
+                                 ("gpu", gpu_resources)):
         try:
             data = sim_store.load(session_id, engine_name)
         except KeyError:  # that engine was never imported in this process: there is no state of it
@@ -1119,6 +1166,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     keys_before = set(entry["state"].keys())
     targets_before = len((entry["state"].get("prometheus") or {}).get("targets") or [])
     ensure_v2(entry["state"])
+    followed = _follow_dependencies(entry["state"], str(session_id))
     targets_after = len((entry["state"].get("prometheus") or {}).get("targets") or [])
     # Alert states are derived from each rule's own expr, not stored. Evaluate on
     # the *persisted* state (not the deepcopy below) so `active_since` accumulates
@@ -1130,13 +1178,14 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     rules_after = json.dumps([[r.get("state"), r.get("active_since")]
                               for r in (entry["state"].get("prometheus") or {}).get("alerting_rules") or []],
                              sort_keys=True)
-    if (set(entry["state"].keys()) != keys_before or targets_after != targets_before
+    if (followed or set(entry["state"].keys()) != keys_before or targets_after != targets_before
             or rules_after != rules_before):
         _save_session(str(session_id), entry)
     state = copy.deepcopy(entry["state"])
     _merge_lab_hosts(state, session_id)
     _merge_bridge_workloads(state, session_id)
     _merge_hardware(state, session_id)
+    _follow_dependencies(state, str(session_id))  # the targets merged just now, too
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_monitoring_targets
         sync_monitoring_targets(session_id, (state.get("prometheus") or {}).get("targets") or [])

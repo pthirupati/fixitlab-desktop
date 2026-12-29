@@ -205,6 +205,31 @@ def resolve_icmp_target(
     return None, f"ping: {host}: Name or service not known"
 
 
+def _closed_security_groups(session_id: str, ip: str) -> str:
+    """The names of the EC2 security groups of the instance at ``ip`` when none of them lets SSH in, else "".
+
+    Only for the practice AWS console: a graded lab's world is judged by its own checks."""
+    from . import sim_store
+
+    try:
+        state = (sim_store.load(str(session_id), "aws") or {}).get("state") or {}
+    except KeyError:  # the AWS engine was never imported in this process: there is no console state
+        return ""
+    if state.get("graded"):
+        return ""
+    instance = next((i for i in state.get("instances") or []
+                     if ip and i.get("privateIp") == ip and i.get("state") != "terminated"), None)
+    ids = (instance or {}).get("securityGroups") or []
+    groups = [g for g in state.get("securityGroups") or [] if g.get("id") in ids]
+    for group in groups:
+        for rule in group.get("inbound") or []:
+            if str(rule.get("protocol", "")).upper() not in ("TCP", "ALL", "-1"):
+                continue
+            if str(rule.get("protocol", "")).upper() != "TCP" or int(rule.get("from") or 0) <= 22 <= int(rule.get("to") or 0):
+                return ""
+    return ", ".join(str(g.get("name") or g.get("id")) for g in groups)
+
+
 def ssh_peer_allowed(
     *,
     host: str,
@@ -234,5 +259,10 @@ def ssh_peer_allowed(
 
     if local_platform and not _same_l3_family(local_platform, plat):
         return match, f"ssh: connect to host {host} port 22: No route to host"
+
+    closed = _closed_security_groups(session_id, str(match.get("primary_ip") or "")) if plat == "aws" else ""
+    if closed:
+        return match, (f"ssh: connect to host {host} port 22: Connection timed out\n"
+                       f"(no inbound rule for TCP 22 in security group {closed})")
 
     return match, None

@@ -106,10 +106,9 @@ _KERNEL_LINES = {
 }
 
 
-def kernel_lines(session_id: str, hostname: str = "") -> list[str]:
-    """Kernel messages for the parts that are failed right now on the data center floor, for `dmesg` in this
-    lab's terminal. Read from the floor's state, so replacing the part removes the message. The server is the one
-    with the terminal's host name, or else the one the lab is working on."""
+def failed_parts(session_id: str, hostname: str = "") -> list[str]:
+    """The parts failed right now on this lab's server on the data center floor. The server is the one with the
+    terminal's host name, or else the one the lab is working on."""
     if not session_id:
         return []
     from . import sim_store
@@ -125,5 +124,11 @@ def kernel_lines(session_id: str, hostname: str = "") -> list[str]:
         (s for s in servers if s.get("id") == broken), None)
     if not server:
         return []
-    failed = [k for k, v in (server.get("components") or {}).items() if v == "failed" and k in _KERNEL_LINES]
-    return [f"[ 1042.{i:06d}] {_KERNEL_LINES[part]}" for i, part in enumerate(sorted(failed))]
+    return sorted(k for k, v in (server.get("components") or {}).items() if v == "failed")
+
+
+def kernel_lines(session_id: str, hostname: str = "") -> list[str]:
+    """Kernel messages for the failed parts, for `dmesg` in this lab's terminal. Read from the floor's state, so
+    replacing the part removes the message."""
+    failed = [part for part in failed_parts(session_id, hostname) if part in _KERNEL_LINES]
+    return [f"[ 1042.{i:06d}] {_KERNEL_LINES[part]}" for i, part in enumerate(failed)]
