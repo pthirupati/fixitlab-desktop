@@ -17,6 +17,7 @@ language model, and the code is honest about that.
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from dataclasses import dataclass, field
@@ -301,6 +302,19 @@ def evaluate_prompt(prompt: str, success: dict | None) -> PromptCheck:
     return PromptCheck(passed=passed, score=score, matched=matched, missing=missing)
 
 
+def _copies_the_exercise(prompt: str, exercise: dict) -> bool:
+    """True when the submission is the exercise's own wording with little or nothing of the learner's added."""
+    said = re.findall(r"[a-z0-9]+", (prompt or "").lower())
+    for field_ in ("goal", "title", "starter"):
+        given = re.findall(r"[a-z0-9]+", str(exercise.get(field_) or "").lower())
+        if len(given) < 5:
+            continue
+        kept = sum(block.size for block in difflib.SequenceMatcher(None, given, said, autojunk=False).get_matching_blocks())
+        if kept >= 0.85 * len(given) and len(said) - kept < 8:
+            return True
+    return False
+
+
 def evaluate_course(prompt_config: dict, submissions: dict) -> dict:
     """Re-check every exercise's submitted prompt; return an authoritative verdict.
 
@@ -316,6 +330,8 @@ def evaluate_course(prompt_config: dict, submissions: dict) -> dict:
         ex_id = ex.get("id", "")
         prompt = (submissions or {}).get(ex_id, "")
         check = evaluate_prompt(prompt, ex.get("success"))
+        if check.passed and _copies_the_exercise(prompt, ex):
+            check = PromptCheck(passed=False, score=0, missing=["is your own prompt, not the exercise text copied back"])
         if check.passed:
             passed_count += 1
         results.append({

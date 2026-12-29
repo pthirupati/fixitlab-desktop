@@ -35,15 +35,62 @@ def can_run_python() -> bool:
     return bool(getattr(settings, "LEARNER_CODE_SANDBOX", False)) and learner_sandbox.available()
 
 # --------------------------------------------------------------------------- stand-in packages
+# The hosts this lab world serves over HTTP. Anything else does not resolve: the sandbox has no network.
+ENDPOINTS = {"inventory.local": {"/health": (200, '{"status": "ok"}')}}
+
 _REQUESTS = '''
+import json as _json
+from urllib.parse import urlsplit as _urlsplit
+_ENDPOINTS = ''' + repr(ENDPOINTS) + '''
+class RequestException(IOError): pass
+class ConnectionError(RequestException): pass
+class HTTPError(RequestException):
+    def __init__(self, *args, response=None):
+        super().__init__(*args)
+        self.response = response
+class Timeout(RequestException): pass
+class exceptions:
+    RequestException, ConnectionError, HTTPError, Timeout = RequestException, ConnectionError, HTTPError, Timeout
 class Response:
-    status_code = 200
-    ok = True
-    text = '{"status": "ok"}'
-    def json(self): return {"status": "ok"}
-    def raise_for_status(self): pass
-def get(url, *a, **k): return Response()
-post = put = delete = get
+    def __init__(self, url, status, text):
+        self.url, self.status_code, self.text, self.ok = url, status, text, status < 400
+        self.content, self.headers = text.encode(), {}
+    def json(self): return _json.loads(self.text)
+    def raise_for_status(self):
+        if not self.ok:
+            raise HTTPError("%d Client Error: for url: %s" % (self.status_code, self.url), response=self)
+def request(method, url, *a, **k):
+    parts = _urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise RequestException("Invalid URL %r: No scheme or host supplied" % url)
+    host, path = parts.hostname, parts.path or "/"
+    if host in ("localhost", "127.0.0.1"):
+        raise ConnectionError("requests to a server running inside this lab is not supported; use curl in the terminal")
+    if host not in _ENDPOINTS:
+        raise ConnectionError("Failed to resolve %r: Name or service not known (url: %s)" % (host, url))
+    if parts.port not in (None, 80) or parts.scheme != "http":
+        raise ConnectionError("Connection to %s refused (url: %s)" % (host, url))
+    if path not in _ENDPOINTS[host]:
+        return Response(url, 404, "Not Found")
+    if method.upper() not in ("GET", "HEAD"):
+        return Response(url, 405, "Method Not Allowed")
+    return Response(url, *_ENDPOINTS[host][path])
+def get(url, *a, **k): return request("GET", url)
+def head(url, *a, **k): return request("HEAD", url)
+def post(url, *a, **k): return request("POST", url)
+def put(url, *a, **k): return request("PUT", url)
+def patch(url, *a, **k): return request("PATCH", url)
+def delete(url, *a, **k): return request("DELETE", url)
+class Session:
+    def __init__(self): self.headers = {}
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def close(self): pass
+    def request(self, method, url, *a, **k): return request(method, url)
+    def get(self, url, *a, **k): return request("GET", url)
+    def post(self, url, *a, **k): return request("POST", url)
+    def put(self, url, *a, **k): return request("PUT", url)
+    def delete(self, url, *a, **k): return request("DELETE", url)
 '''
 
 _FLASK = '''
@@ -566,7 +613,29 @@ def _request(state, path: str, method: str):
     return [500, "Internal Server Error", err or "the application did not answer"]
 
 
+def _curl_endpoint(args: list[str]):
+    """A host this lab world serves answers curl the same way it answers the learner's program."""
+    for arg in args:
+        url = arg if "://" in arg else f"http://{arg}"
+        match = re.match(r"(https?)://([^/:?#]+)(?::(\d+))?([^?#]*)", url)
+        if not match or match[2] not in ENDPOINTS:
+            continue
+        if match[1] != "http" or match[3] not in (None, "80"):
+            return fail(f"curl: (7) Failed to connect to {match[2]}: Connection refused", 7)
+        status, body = ENDPOINTS[match[2]].get(match[4] or "/", (404, "Not Found"))
+        if "%{http_code}" in " ".join(args):
+            return ok(str(status))
+        if status >= 400 and any(a.startswith("-") and not a.startswith("--") and "f" in a for a in args):
+            return fail(f"curl: (22) The requested URL returned error: {status}", 22)
+        head = f"HTTP/1.1 {status}\n\n" if "-i" in args or "-I" in args else ""
+        return ok(head + ("" if "-I" in args else body))
+    return None
+
+
 def cmd_curl(shell, args: list[str]):
+    served = _curl_endpoint(args)
+    if served is not None:
+        return served
     url = next((a for a in args if re.match(r"(https?://)?(localhost|127\.0\.0\.1):5000", a)), None)
     if url is None:
         return None

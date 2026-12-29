@@ -17,4 +17,10 @@ describe('composePageSource', () => {
     expect(js).toBe('')
     expect(source.trim().endsWith('const HARNESS = true')).toBe(true)
   })
+
+  it('drops CSS comments too: a commented-out rule styles nothing', () => {
+    const source = composePageSource({ 'styles.css': 'p {} /* .card { display: grid } */ /* open' }, 'solution.js')
+    // eslint-disable-next-line no-new-func
+    expect(new Function(`${source}\nreturn PAGE_CSS`)()).toBe('p {}  ')
+  })
 })

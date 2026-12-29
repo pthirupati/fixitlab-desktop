@@ -1632,23 +1632,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": f"Added recording rule {name}", "rule": rule}
 
     if action == "mark_fix_applied":
-        # The Linux/terminal fix step (rewriting the broken config + FIXED-OK)
-        # is what actually grades the lab. The UI may call this so panels redraw
-        # healthy AFTER the learner reports they fixed the config — purely visual.
-        state["fix_applied"] = True
-        broken["targets_down"] = []
-        broken["no_data_metrics"] = []
-        broken["high_cardinality_metric"] = None
-        broken["panels_no_data"] = []
-        broken["alert_misrouted"] = False
-        for d in state["grafana"]["datasources"]:
-            d["status"] = "ok"
-            d["message"] = "Data source is working"
-        for t in state["prometheus"]["targets"]:
-            t["health"] = "up"
-            t.pop("last_error", None)
-        _save_session(str(session_id), entry)
-        return {"ok": True, "message": "Environment refreshed to healthy state"}
+        # It used to turn every datasource and target healthy on request. Nothing was repaired, so it is refused.
+        return {"ok": False, "error": "Marking a fix as applied is not supported: it repairs nothing. "
+                                      "Change the data source, scrape target or rule that is broken."}
 
     ensure_v2(state)
     v2 = apply_v2_action(state, action, payload)
@@ -1671,7 +1657,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 # cardinality back to normal). A freshly-seeded scenario always carries an
 # unresolved fault, so validation returns (False, reason) until the specific
 # repair action (add_datasource / reload_config / delete_scrape_target /
-# update_panel / mark_fix_applied, etc.) clears it — never before.
+# update_panel, etc.) clears it — never before.
 # ---------------------------------------------------------------------------
 
 def lab_task_results(session_id: str, scenario_slug: str = "") -> list[dict] | None:
@@ -1705,12 +1691,6 @@ def validate_monitoring_lab(session_id: str, scenario_slug: str = "") -> tuple[b
     broken = state.get("broken") or {}
     slug = (scenario_slug or entry.get("scenario_slug") or "").lower()
 
-    # If the learner explicitly reported the config fixed (UI "mark fix
-    # applied" after rewriting prometheus.yml / grafana provisioning + FIXED-OK
-    # in the terminal), honor it: mark_fix_applied clears every broken flag and
-    # brings datasources/targets back healthy, so the checks below all pass.
-    fix_applied = bool(state.get("fix_applied"))
-
     # 1) Datasource health — a datasource-misconfig scenario fails until the
     #    Prometheus datasource is reachable again (or a replacement was added).
     ds_scenario = any(k in slug for k in ("datasource", "no-data", "nodata"))
@@ -1728,45 +1708,45 @@ def validate_monitoring_lab(session_id: str, scenario_slug: str = "") -> tuple[b
         k in slug for k in ("target-down", "exporter-down", "node-exporter", "scrape-fail",
                              "blackbox", "probe")
     )
-    if target_scenario and down_targets and not fix_applied:
+    if target_scenario and down_targets:
         names = ", ".join(sorted(t.get("instance") or t.get("labels", {}).get("instance", "?")
                                  for t in down_targets))
         return False, f"Scrape target(s) still DOWN: {names}"
 
     # 3) High-cardinality / TSDB pressure must be relieved.
     if any(k in slug for k in ("cardinality", "high-card", "label-explosion")):
-        if broken.get("high_cardinality_metric") and not fix_applied:
+        if broken.get("high_cardinality_metric"):
             return False, "High cardinality still present — drop the unbounded label"
-        if int(prom.get("tsdb", {}).get("head_series", 0)) > 800_000 and not fix_applied:
+        if int(prom.get("tsdb", {}).get("head_series", 0)) > 800_000:
             return False, "TSDB head series still elevated — reduce cardinality"
 
     # 4) Alert misrouting / broken contact point must be resolved.
     if any(k in slug for k in ("alert", "flap", "contact-point", "routing", "silence")):
-        if broken.get("alert_misrouted") and not fix_applied:
+        if broken.get("alert_misrouted"):
             return False, "Alert routing still misconfigured — fix the contact point / route"
         cps = graf.get("contact_points", [])
-        if any(not c.get("configured") for c in cps) and not fix_applied:
+        if any(not c.get("configured") for c in cps):
             unconf = next(c for c in cps if not c.get("configured"))
             return False, f"Contact point '{unconf.get('name')}' is not configured"
 
     # 5) Recording rule must evaluate cleanly.
     if "recording" in slug:
         bad_rr = [r for r in prom.get("recording_rules", []) if r.get("health") not in ("ok", None)]
-        if bad_rr and not fix_applied:
+        if bad_rr:
             return False, f"Recording rule {bad_rr[0].get('name')} still failing to evaluate"
 
     # 6) remote_write / federation reachability.
     if "remote-write" in slug or "remote_write" in slug:
         bad_rw = [w for w in prom.get("remote_write", []) if w.get("health") == "down"]
-        if bad_rw and not fix_applied:
+        if bad_rw:
             return False, "remote_write endpoint still unreachable"
     if "federation" in slug or "federate" in slug:
         fed = prom.get("federation") or {}
-        if fed.get("enabled") and not fed.get("match") and not fix_applied:
+        if fed.get("enabled") and not fed.get("match"):
             return False, "Federation scrape still misconfigured (match[] empty)"
 
     # 7) Fail-closed backstop: for a scenario we didn't specifically key on, the
-    #    generic broken summary must have been cleared (via mark_fix_applied) or
+    #    generic broken summary must have been cleared or
     #    the primary health signals must be clean. This prevents a fresh, never-
     #    touched session (which always carries a fault summary + broken state)
     #    from auto-passing.
@@ -1784,11 +1764,11 @@ def validate_monitoring_lab(session_id: str, scenario_slug: str = "") -> tuple[b
             or bool(broken.get("alert_misrouted"))
             or not prom_ds_ok
         )
-        if not fix_applied and has_signal_fault:
+        if has_signal_fault:
             return False, broken.get("summary") or "Monitoring stack still has an unresolved fault"
-        if not fix_applied and broken.get("summary"):
-            # A summary with no clearable signal → require the explicit fix marker.
-            return False, "Apply your fix in the console before checking"
+        if broken.get("summary"):
+            # A described fault with nothing to repair it by: fail rather than take the learner's word.
+            return False, "This older lab has no repair this console can check, so it cannot be completed here"
 
     return True, "Monitoring stack healthy — validation passed"
 

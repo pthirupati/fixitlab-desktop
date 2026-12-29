@@ -6,12 +6,13 @@ listed in docs/REALISM-APPS.md.
 import json
 import uuid
 
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from apps.labs.provisioner.simulation.py_labs import can_run_python
 from apps.labs.provisioner.simulation.sim_persistence import restore_engine, snapshot_engine
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
-from apps.vmware_sim import datascience_engine, monitoring_engine, peoplesoft_engine
+from apps.vmware_sim import awx_engine, datascience_engine, monitoring_engine, peoplesoft_engine
+from apps.vmware_sim.aiml_v2_facades import apply_v2_action, seed_v2
 
 
 class TerminalCase(TestCase):
@@ -215,3 +216,97 @@ class PipelineProbes(TestCase):
         self.assertNotEqual(out["rc"], 0, out)
         self.assertIn("ERROR collecting src/app.py", out["output"])
         self.assertIn("publish: skipped", out["output"])
+
+
+class PackageStandInProbes(TerminalCase):
+    """The `requests` package of the Python labs answers only for hosts the lab world serves."""
+    slug, kind = "sim-python-pip-missing", "python"
+
+    def setUp(self):
+        super().setUp()
+        if not can_run_python():
+            self.skipTest("no sandbox for running learner Python on this machine")
+
+    def test_requests_resolves_only_what_exists_and_agrees_with_curl(self):
+        from apps.labs.provisioner.simulation.py_labs import run_python
+
+        script = (
+            "import requests\n"
+            "print(requests.get('http://inventory.local/health').json()['status'])\n"
+            "print(requests.get('http://inventory.local/nope').status_code)\n"
+            "for url in ('http://no-such-host.example/', 'http://inventory.local:8443/', 'http://localhost:5000/'):\n"
+            "    try:\n        requests.get(url)\n        print('answered', url)\n"
+            "    except requests.exceptions.ConnectionError:\n        print('refused')\n"
+        )
+        rc, out, err, _ = run_python({}, script, {"requests"})
+        self.assertEqual((rc, out.split()), (0, ["ok", "404", "refused", "refused", "refused"]), err)
+        self.assertIn('"status": "ok"', self.run_line("curl -s http://inventory.local/health"))
+
+
+class PageSourceProbes(TestCase):
+    def test_a_rule_or_element_inside_a_comment_does_not_count(self):
+        from apps.labs.code_exec import compose_user_code_from_files
+
+        source = compose_user_code_from_files(
+            {"index.html": "<p>x</p><!-- <main></main> -->", "styles.css": "p{}/* .card{display:grid} */ /* open",
+             "solution.js": ""}, "solution.js")
+        self.assertNotIn("<main>", source)
+        self.assertNotIn("grid", source)
+        self.assertNotIn("open", source)
+
+
+class AwxConsoleProbes(TestCase):
+    def setUp(self):
+        self.sid = str(uuid.uuid4())
+        awx_engine.get_state(self.sid, "ans-awx-notification-on-failure")
+        self.act("login")
+
+    def act(self, action, **payload):
+        return awx_engine.apply_action(self.sid, action, payload)
+
+    def view(self):
+        return awx_engine.get_state(self.sid, "ans-awx-notification-on-failure")["inventory"]
+
+    def test_a_schedule_runs_when_its_time_comes(self):
+        template = self.view()["job_templates"][0]["name"]
+        jobs = len(self.view().get("jobs") or [])
+        self.assertTrue(self.act("create_schedule", name="nightly", template=template)["ok"])
+        self.assertTrue(self.act("clock_advance", hours=48)["ok"])
+        self.assertGreater(len(self.view().get("jobs") or []), jobs)
+        self.assertFalse(self.act("create_schedule", name="bad", template="no such template")["ok"])
+
+    def test_nothing_is_cancelled_or_toggled_that_does_not_exist(self):
+        self.assertFalse(self.act("cancel_job", job_id=987654)["ok"])
+        self.assertFalse(self.act("toggle_schedule", schedule_id=987654)["ok"])
+        self.assertFalse(self.act("attach_credential")["ok"])
+
+
+class MlRegistryProbes(TestCase):
+    def test_a_run_or_experiment_that_does_not_exist_is_refused(self):
+        state = seed_v2()
+        self.assertFalse(apply_v2_action(state, "log_run", {"experiment_id": "nope"})["ok"])
+        self.assertFalse(apply_v2_action(state, "register_model", {"name": "m", "run_id": "run_nope"})["ok"])
+
+
+class PromptLabProbes(SimpleTestCase):
+    def test_pasting_the_exercise_back_is_not_a_prompt(self):
+        from pathlib import Path
+
+        import yaml
+
+        from apps.labs.prompt_eval import evaluate_course
+
+        passed, total = [], 0
+        for yml in sorted((Path(__file__).resolve().parents[2] / "scenarios").glob("*/*/scenario.yaml")):
+            data = yaml.safe_load(yml.read_text(encoding="utf-8")) or {}
+            config = (data.get("coding_spec") or {}).get("prompt_config") or {}
+            exercises = config.get("exercises") or []
+            if not exercises:
+                continue
+            total += 1
+            for field, suffix in (("goal", ""), ("goal", " please do this now"), ("title", ""), ("starter", "")):
+                got = evaluate_course(config, {e["id"]: e.get(field, "") + suffix for e in exercises})
+                if got["all_passed"]:
+                    passed.append((data["slug"], field + suffix))
+        self.assertGreater(total, 100)
+        self.assertEqual(passed, [])

@@ -428,6 +428,8 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
 
     if action == "log_run":
         exp_id = payload.get("experiment_id") or ((state.get("experiments") or [{}])[0].get("id"))
+        if payload.get("experiment_id") and not any(e.get("id") == exp_id for e in state.get("experiments") or []):
+            return {"ok": False, "error": f"Experiment '{exp_id}' not found"}
         params = payload.get("params") or {"lr": "2e-5", "epochs": 3}
         metrics = payload.get("metrics")
         if not isinstance(metrics, dict):
@@ -455,6 +457,8 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
     if action == "register_model":
         name = (payload.get("name") or f"model-{_hex(4)}").strip()
         run_id = payload.get("run_id") or ""
+        if run_id and not any(r.get("id") == run_id for r in state.get("ml_runs") or []):
+            return {"ok": False, "error": f"Run '{run_id}' not found"}
         existing = next((m for m in state.get("model_registry") or [] if m.get("name") == name), None)
         if existing:
             if (
