@@ -448,6 +448,9 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
             </button>
           </div>
         </div>
+        <p className="text-xs text-[#9CA3AF]">
+          Simulated: no model is trained. Run metrics are computed from the parameters by a formula, and the runs already listed are example history.
+        </p>
         <SimDataTable variant="dark" columns={[
           { key: 'name', label: 'Name', sortable: true },
           { key: 'runs', label: 'Runs' },

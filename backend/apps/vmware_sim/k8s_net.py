@@ -331,7 +331,7 @@ def pod_response(state: dict, pod: dict, port: int, path: str, method: str = "GE
     if int(defn.get("listen", 0)) != int(port):
         return _result(False, err=f"Failed to connect to {M.name_of(pod)} port {port} after 3 ms: Couldn't connect to server", errno=7,
                        trace=[f"{M.name_of(pod)} is not listening on {port}"])
-    if defn.get("workload") == "serve":
+    if defn.get("workload") in ("serve", "registry", "vectordb", "collector"):
         from . import k8s_aiwork
         return k8s_aiwork.server_response(state, pod, path, method)
     built = _built_response(state, pod, defn, path, method)

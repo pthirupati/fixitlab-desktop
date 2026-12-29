@@ -598,7 +598,8 @@ def project(state: dict) -> None:
 def public_view(state: dict) -> dict:
     """What the console receives: the projection and presentation fields, never the object store or the image catalogue."""
     hidden = {"objs", "registry", "k_events", "files", "audit", "baseline", "seed", "seq", "external_dns", "context", "_setup", "clock", "lowwater", "facts", "load", "external_hosts", "public_dns", "upstreams_ok", "shell_env",
-              "image_content", "cloud", "peers", "home_context", "active_context", "hami_charts", "machines", "join_tokens", "etcd", "kubeadm", "uninitialized", "cni_required", "certs", "certs_restarting", "vm_nodes", "_shell_sync", "port_forwards", "kube_context", "kube_contexts", "workspace", "_switch_context", "_docker", "published", "_request"}
+              "image_content", "cloud", "peers", "home_context", "active_context", "hami_charts", "machines", "join_tokens", "etcd", "kubeadm", "uninitialized", "cni_required", "certs", "certs_restarting", "vm_nodes", "_shell_sync", "port_forwards", "kube_context", "kube_contexts", "workspace", "_switch_context", "_docker", "published", "_request",
+              "model_store", "datasets", "amd_operator_crds", "model_registry", "vector_store", "traces", "span_seq", "hub_token", "_probe", "_depth", "_trace_sink"}
     out = {k: copy.deepcopy(v) for k, v in state.items() if k not in hidden}
     if state.get("cloud"):
         from . import k8s_managed

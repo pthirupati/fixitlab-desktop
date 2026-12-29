@@ -1,0 +1,132 @@
+title: "Model Gateway: One Endpoint, Two Models, No Open Door"
+slug: "k8s-ai-model-gateway"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "hard"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Model Gateway: One Endpoint, Two Models, No Open Door.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: gateway (gateway/app.py) must expose POST /v1/chat/completions in front of llm-chat (tiny-llm-1b) and llm-code (code-llm-1b), routed by the model field of the request. Callers send 'Authorization: Bearer <key>' with the key in Secret gateway-key (key 'key'); everything else gets 401 and unknown models 404. Today it accepts anyone and sends every request to one server.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "gateway (gateway/app.py) must expose POST /v1/chat/completions in front of llm-chat (tiny-llm-1b) and llm-code (code-llm-1b), routed by the model field of the request. Callers send 'Authorization: Bearer <key>' with the key in Secret gateway-key (key 'key'); everything else gets 401 and unknown models 404. Today it accepts anyone and sends every request to one server."
+objectives:
+- "Put an authenticated gateway in front of two model servers"
+- "Route by model name"
+- "Refuse unknown callers and unknown models"
+hints:
+- order: 1
+  cost: 0
+  content: "Send a request without a key and see that it is accepted."
+- order: 2
+  cost: 10
+  content: "The handler reads the body but never looks at the Authorization header or the model."
+- order: 3
+  cost: 25
+  content: "Compare the header with \"Bearer \" + API_KEY and return 401; give the Deployment GATEWAY_KEY from the Secret."
+- order: 4
+  cost: 40
+  content: "model = json.loads(raw)[\"model\"]; return 404 when it is not in ROUTES."
+- order: 5
+  cost: 60
+  content: "Build a new tag, set image and env (valueFrom secretKeyRef gateway-key/key) in gateway/k8s/gateway.yaml, then apply."
+summary: "Put an authenticated gateway in front of two model servers."
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "api"
+- "security"
+- "python"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Put an authenticated gateway in front of two model servers"
+- "Route by model name"
+- "Refuse unknown callers and unknown models"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Model Gateway: One Endpoint, Two Models, No Open Door"
+  description: "Put an authenticated gateway in front of two model servers."
+  background: "gateway (gateway/app.py) must expose POST /v1/chat/completions in front of llm-chat (tiny-llm-1b) and llm-code (code-llm-1b), routed by the model field of the request. Callers send 'Authorization: Bearer <key>' with the key in Secret gateway-key (key 'key'); everything else gets 401 and unknown models 404. Today it accepts anyone and sends every request to one server."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: Send a request and read the gateway's log; Only callers with the key get through, and the key comes from the Secret; Each model is answered by its own server; An unknown model is refused with 404."
+solution:
+  summary: "Check the bearer key from Secret gateway-key, route by the request's model to ROUTES, answer 401 and 404 otherwise."
+  files_changed: []
+  commands_run:
+  - "docker build/push gateway:v2"
+  - "kubectl apply -f gateway/k8s/gateway.yaml"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "diagnose"
+    command: "# task:diagnose"
+    next_on: "task_check"
+    title: "Send a request and read the gateway's log"
+    instruction: "kubectl logs deploy/gateway. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Send a request and read the gateway's log"
+  - step: 2
+    task: "auth"
+    command: "# task:auth"
+    next_on: "task_check"
+    title: "Only callers with the key get through, and the key comes from the Secret"
+    instruction: "Compare self.headers.get(\"Authorization\"); give the Deployment GATEWAY_KEY with valueFrom.secretKeyRef. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Only callers with the key get through, and the key comes from the Secret"
+  - step: 3
+    task: "routes"
+    command: "# task:routes"
+    next_on: "task_check"
+    title: "Each model is answered by its own server"
+    instruction: "Choose ROUTES[model] from the request body. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Each model is answered by its own server"
+  - step: 4
+    task: "unknown"
+    command: "# task:unknown"
+    next_on: "task_check"
+    title: "An unknown model is refused with 404"
+    instruction: "Check the name before forwarding. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "An unknown model is refused with 404"
+limitations:
+- "Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

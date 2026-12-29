@@ -1,0 +1,124 @@
+title: "Debug a Distroless Pod: No Shell, No tar, Wrong Port"
+slug: "k8s-debug-distroless"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Debug a Distroless Pod: No Shell, No tar, Wrong Port.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: Nothing answers on Service ledger in shop, although the pod is Running. The image is distroless: kubectl exec has no shell to run. Find the port the process really listens on, fix the Service, and attach a copy of its /app/ledger.conf (save it as ledger.conf in your files). The vendor's workload must not be changed.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "Nothing answers on Service ledger in shop, although the pod is Running. The image is distroless: kubectl exec has no shell to run. Find the port the process really listens on, fix the Service, and attach a copy of its /app/ledger.conf (save it as ledger.conf in your files). The vendor's workload must not be changed."
+objectives:
+- "Debug a container that has no shell with kubectl debug"
+- "Read another container's files and ports"
+- "Copy files out when tar is missing"
+hints:
+- order: 1
+  cost: 0
+  content: "kubectl exec has nothing to run in a distroless image."
+- order: 2
+  cost: 10
+  content: "kubectl debug adds an ephemeral container; --target shares the process namespace."
+- order: 3
+  cost: 25
+  content: "netstat -tln in the debug container shows the listening port."
+- order: 4
+  cost: 40
+  content: "The Service's targetPort does not match it."
+- order: 5
+  cost: 60
+  content: "kubectl cp needs tar: copy from the debug container with -c dbg and the path /proc/1/root/app/ledger.conf."
+summary: "Debug a container that has no shell with kubectl debug."
+estimated_minutes: 30
+xp_reward: 240
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "debugging"
+- "distroless"
+- "kubectl"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Debug a container that has no shell with kubectl debug"
+- "Read another container's files and ports"
+- "Copy files out when tar is missing"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Debug a Distroless Pod: No Shell, No tar, Wrong Port"
+  description: "Debug a container that has no shell with kubectl debug."
+  background: "Nothing answers on Service ledger in shop, although the pod is Running. The image is distroless: kubectl exec has no shell to run. Find the port the process really listens on, fix the Service, and attach a copy of its /app/ledger.conf (save it as ledger.conf in your files). The vendor's workload must not be changed."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: Look inside the pod with an ephemeral container; Service ledger reaches the pod; ledger.conf is in your files."
+solution:
+  summary: "Attach a debug container targeting ledger, fix the Service's targetPort to 9090 and copy the config through /proc/1/root."
+  files_changed: []
+  commands_run:
+  - "kubectl -n shop debug -it ledger-0 --image=busybox --target=ledger -c dbg -- netstat -tln"
+  - "kubectl -n shop patch service ledger -p '{\"spec\":{\"ports\":[{\"port\":80,\"targetPort\":9090}]}}'"
+  - "kubectl -n shop cp ledger-0:/proc/1/root/app/ledger.conf ./ledger.conf -c dbg"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "debug"
+    command: "# task:debug"
+    next_on: "task_check"
+    title: "Look inside the pod with an ephemeral container"
+    instruction: "kubectl -n shop debug -it ledger-0 --image=busybox --target=ledger -c dbg -- netstat -tln. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Look inside the pod with an ephemeral container"
+  - step: 2
+    task: "service"
+    command: "# task:service"
+    next_on: "task_check"
+    title: "Service ledger reaches the pod"
+    instruction: "Set targetPort to the port netstat shows (edit ledger.yaml or kubectl patch). Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Service ledger reaches the pod"
+  - step: 3
+    task: "collect"
+    command: "# task:collect"
+    next_on: "task_check"
+    title: "ledger.conf is in your files"
+    instruction: "kubectl cp fails on the distroless container (no tar). The debug container has it: copy from ledger-0:/proc/1/root/app/ledger.conf with -c dbg. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "ledger.conf is in your files"
+limitations:
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

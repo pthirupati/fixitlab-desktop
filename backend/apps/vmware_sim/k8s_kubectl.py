@@ -21,6 +21,7 @@ from . import k8s_files
 from . import k8s_model as M
 from . import k8s_net as N
 from . import k8s_kubectl_ext as KX
+from . import k8s_kubectl_debug as KD
 from .k8s_model import K8sError
 
 VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "--field-selector", "--sort-by", "-c", "--container", "--tail",
@@ -30,7 +31,7 @@ VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "--fie
                "--revision", "--to-revision", "--for", "--as", "--labels", "--restart", "--env", "-e", "--limits", "--requests", "--name",
                "--protocol", "--pod-selector", "--current-replicas", "--context", "--request-timeout", "--cascade", "--as-group", "--kubeconfig",
                "-i_", "--limit-bytes", "--selector-overrides", "--overrides", "--command_", "--output-watch-events", "--cluster", "-v", "--v",
-               "-L", "--label-columns", "--from", "--schedule", "--rule", "--class", "--min-available", "--max-unavailable", "--min", "--max",
+               "--target", "--copy-to", "--set-image", "-L", "--label-columns", "--from", "--schedule", "--rule", "--class", "--min-available", "--max-unavailable", "--min", "--max",
                "--cpu-percent", "--hard", "--from-env-file", "--cert", "--key", "--namespaced", "--api-group", "--image-pull-policy", "--raw",
                "--field-manager", "--template", "--output-watch", "-s", "--server", "--user_", "--pod-selector", "--chunk-size", "--output-version",
                "-k", "--kustomize", "--tcp", "--node-port", "--external-name", "--from-env-file_", "--max-log-requests", "--types", "--for_"}
@@ -48,7 +49,6 @@ NOT_AVAILABLE = {"edit": "kubectl edit needs an interactive editor, which this l
                  "port-forward": "kubectl port-forward opens a local tunnel, which this lab terminal cannot provide. Test connectivity with "
                                  "`kubectl exec <pod> -- curl ...` instead.",
                  "proxy": "kubectl proxy is not available in this lab terminal.",
-                 "cp": "kubectl cp is not available in this lab terminal.",
                  "attach": "kubectl attach is not available in this lab terminal; use `kubectl logs` and `kubectl exec`.",
                  "kustomize": "kustomize is not available in this lab terminal.",
                  "certificate": "kubectl certificate is not available in this lab terminal.",
@@ -1553,6 +1553,9 @@ def cmd_wait(ctx: Ctx, a: Args) -> None:
 
 def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, int]:
     st = ctx.state
+    debug = KD.ephemeral(pod, cname)
+    if debug is not None and not C.is_terminating(pod):  # ephemeral containers have no entry in containerStatuses
+        return KD.debug_exec(ctx, pod, debug, argv)
     cs = next((c for c in (pod.get("status") or {}).get("containerStatuses") or [] if c["name"] == cname), None)
     if cs is None or "running" not in (cs.get("state") or {}) or C.is_terminating(pod):
         if cs is not None and (cs.get("state") or {}).get("waiting", {}).get("reason") in ("ContainerCreating", "ImagePullBackOff", "ErrImagePull", "CreateContainerConfigError"):
@@ -1638,7 +1641,7 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
         if not url:
             return (f"curl: try 'curl --help' or 'curl --manual' for more information" if prog == "curl" else "wget: missing URL"), (2 if prog == "curl" else 1)
         st["_request"] = {"query": url.partition("?")[2], "body": data, "method": method or "GET", "log": True,
-                          "content_type": headers.get("Content-Type", "")}
+                          "content_type": headers.get("Content-Type", ""), "headers": headers}
         try:
             res = N.http_request(st, pod, url, headers, insecure)
         finally:
@@ -1690,7 +1693,7 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
             return env.get(args[0], ""), (0 if args[0] in env else 1)
         return "\n".join(f"{k}={v}" for k, v in env.items()), 0
     if prog == "cat":
-        files = C.mounted_files(st, pod, c)
+        files = KD.container_files(st, pod, c)
         outs = []
         for path in args:
             if path in files and not path.endswith("/"):
@@ -1699,7 +1702,7 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
                 return f"cat: can't open '{path}': No such file or directory\ncommand terminated with exit code 1", 1
         return "\n".join(outs), 0
     if prog == "ls":
-        files = C.mounted_files(st, pod, c)
+        files = KD.container_files(st, pod, c)
         d = (args[-1] if args and not args[-1].startswith("-") else "/").rstrip("/") or "/"
         names = sorted({p[len(d) + 1:].split("/")[0] for p in files if p.startswith(d + "/") and p[len(d) + 1:]})
         if not names:
@@ -1780,7 +1783,7 @@ def cmd_exec(ctx: Ctx, a: Args) -> None:
     pod = next((p for p in pods if C.pod_ready(p)), pods[0])
     ctrs = pod["spec"]["containers"]
     cname = a.get("-c", "--container") or ctrs[0]["name"]
-    if cname not in {c["name"] for c in ctrs}:
+    if cname not in {c["name"] for c in ctrs} and KD.ephemeral(pod, cname) is None:
         raise K8sError(f'Error from server (BadRequest): container {cname} is not valid for pod {M.name_of(pod)}')
     if len(ctrs) > 1 and not a.get("-c", "--container"):
         ctx.out.say(f'Defaulted container "{cname}" out of: {", ".join(c["name"] for c in ctrs)}')
@@ -2078,7 +2081,9 @@ def run_kubectl(ctx: Ctx, tokens: list[str]) -> None:
         elif cmd == "uncordon":
             cmd_cordon(ctx, a, False)
         elif cmd == "debug":
-            ctx.out.fail("error: kubectl debug is not available in this lab terminal. Reach a node's host with `ssh <node> <command>`.")
+            KD.cmd_debug(ctx, a)
+        elif cmd == "cp":
+            KD.cmd_cp(ctx, a)
         else:
             near = [c for c in ("get", "describe", "logs", "apply", "create", "delete", "patch", "scale", "set", "rollout", "expose", "run", "exec", "config", "top", "taint", "drain", "label", "annotate", "wait", "auth", "events", "autoscale", "diff", "explain", "cordon", "uncordon", "replace")
                     if c.startswith(cmd[:2]) or cmd.startswith(c[:3])]

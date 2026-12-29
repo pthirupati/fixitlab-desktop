@@ -25,12 +25,20 @@ NVIDIA_REPO = "https://helm.ngc.nvidia.com/nvidia"
 OPERATOR_VERSION = "v26.7.3"
 NVIDIA_DRIVER = "550.54.15"
 PRESENT_LABEL = "feature.node.kubernetes.io/pci-10de.present"
+AMD_LABEL = "feature.node.kubernetes.io/amd-gpu"
+AMD_REPO = "https://rocm.github.io/gpu-operator"
+AMD_OPERATOR_VERSION = "v1.4.0"
 TOOLS = ("nvidia-smi", "amd-smi", "rocm-smi", "rocminfo")
 NOTE = "[simulated] This lab has no GPU hardware: the values above are modelled, not measured."
 
 _OPERATOR = ("nvcr.io", "nvidia/gpu-operator")
 _DRIVER = ("nvcr.io", "nvidia/driver")
 _TOOLKIT = ("nvcr.io", "nvidia/k8s/container-toolkit")
+_GFD = ("nvcr.io", "nvidia/gpu-feature-discovery")
+_AMD_OPERATOR = ("docker.io", "rocm/gpu-operator")
+_LABELLER = ("docker.io", "rocm/k8s-node-labeller")
+_GFD_KEYS = ("nvidia.com/gpu.present", "nvidia.com/gpu.product", "nvidia.com/gpu.count", "nvidia.com/gpu.memory", "nvidia.com/gpu.family")
+_LABELLER_KEYS = ("amd.com/gpu.product-name", "amd.com/gpu.family", "amd.com/gpu.vram")
 _PLUGIN = {"nvidia": ("nvcr.io", "nvidia/k8s-device-plugin"), "amd": ("docker.io", "rocm/k8s-device-plugin")}
 
 
@@ -58,6 +66,9 @@ def register_images(state: dict) -> None:
     image(f"nvcr.io/nvidia/gpu-operator:{OPERATOR_VERSION}", ["gpu-operator"], log_start="starting manager")
     image(f"nvcr.io/nvidia/driver:{NVIDIA_DRIVER}-ubuntu22.04", ["nvidia-driver", "init"], log_start="Loading NVIDIA driver kernel modules...")
     image("nvcr.io/nvidia/k8s/container-toolkit:v1.18.0", ["nvidia-toolkit"], log_start="Setting up runtime")
+    image("nvcr.io/nvidia/gpu-feature-discovery:v0.18.0", ["gpu-feature-discovery"], log_start="Writing labels to the node")
+    image(f"docker.io/rocm/gpu-operator:{AMD_OPERATOR_VERSION}", ["manager"], log_start="starting manager")
+    image("docker.io/rocm/k8s-node-labeller:latest", ["./k8s-node-labeller"], log_start="Labelling node")
     image("nvcr.io/nvidia/k8s-device-plugin:v0.18.0", ["nvidia-device-plugin"], log_start="Starting to serve 'nvidia.com/gpu'")
     W.add_image(state, "docker.io/rocm/k8s-device-plugin:latest",
                 W.imgdef(0, entrypoint=["./k8s-device-plugin"], binaries=["./k8s-device-plugin"], log_start="Starting device plugin manager"))
@@ -156,11 +167,11 @@ def waiting_for_driver(state: dict, pod: dict, node: dict) -> str:
     if not gpu or gpu["vendor"] != "nvidia":
         return ""
     images = _images(pod)
-    if not images & {_TOOLKIT, _PLUGIN["nvidia"]}:
+    if not images & {_TOOLKIT, _PLUGIN["nvidia"], _GFD}:
         return ""
     if not driver_loaded(state, node):
         return "driver-validation"
-    if _PLUGIN["nvidia"] in images and not _ready_on(state, M.name_of(node), _TOOLKIT):
+    if images & {_PLUGIN["nvidia"], _GFD} and not _ready_on(state, M.name_of(node), _TOOLKIT):
         return "toolkit-validation"
     return ""
 
@@ -171,11 +182,16 @@ def sync(state: dict) -> None:
     if not nodes:
         return
     from . import k8s_ctl as C
-    operator = any(C.pod_ready(p) and _OPERATOR in _images(p) for p in M.objs(state, "Pod").values())
+    running = set().union(*(_images(p) for p in M.objs(state, "Pod").values() if C.pod_ready(p)))
+    _device_configs(state, _AMD_OPERATOR in running)
     for node in nodes:
         vendor = node["_host"]["gpu"]["vendor"]
-        if operator and vendor == "nvidia":
-            node["metadata"]["labels"][PRESENT_LABEL] = "true"
+        labels = node["metadata"]["labels"]
+        if _OPERATOR in running and vendor == "nvidia":
+            labels[PRESENT_LABEL] = "true"
+        if _AMD_OPERATOR in running and vendor == "amd":
+            labels[AMD_LABEL] = "true"
+        _feature_labels(state, node, labels)
         resource = VENDORS[vendor]
         status = node["status"]
         healthy = _ready_on(state, M.name_of(node), _PLUGIN[vendor]) and driver_loaded(state, node)
@@ -186,6 +202,82 @@ def sync(state: dict) -> None:
             status["capacity"][resource] = status["allocatable"][resource] = "0"
         for pod in _live(state, M.name_of(node)):
             allocate(state, pod, node)
+
+
+def _feature_labels(state: dict, node: dict, labels: dict) -> None:
+    """GPU Feature Discovery (NVIDIA) and the node labeller (AMD): the labels exist while their pod runs on the node."""
+    gpu = node["_host"]["gpu"]
+    present = [g for g in gpu["record"]["gpus"] if g.get("present", True)]
+    keys = _GFD_KEYS if gpu["vendor"] == "nvidia" else _LABELLER_KEYS
+    agent = _GFD if gpu["vendor"] == "nvidia" else _LABELLER
+    if not present or not _ready_on(state, M.name_of(node), agent) or not driver_loaded(state, node):
+        for key in keys:
+            labels.pop(key, None)
+        return
+    if gpu["vendor"] == "nvidia":
+        spec = GM.SKUS[present[0]["sku"]]
+        values = ("true", spec["name"].replace(" ", "-"), str(len(present)), str(spec["mem"]), spec["arch"].lower().replace(" ", "-"))
+    else:
+        spec = amd_node.sku(gpu["record"])
+        values = (spec["name"].replace("AMD ", "").replace(" ", "_"), "AI", f"{spec['mem_gb']}G")
+    labels.update(zip(keys, values))
+
+
+# --------------------------------------------------------------------------- the AMD GPU Operator's DeviceConfig
+
+def _owned_daemonset(state: dict, config: dict, name: str, image: str, selector: dict) -> None:
+    from . import k8s_api as A
+    ns = M.ns_of(config)
+    found = M.get(state, "DaemonSet", ns, name)
+    if found is not None:
+        spec = found["spec"]["template"]["spec"]
+        if spec.get("nodeSelector") != selector:
+            spec["nodeSelector"] = dict(selector)
+            for pod in list(M.listing(state, "Pod", ns)):
+                if M.labels_of(pod).get("app") == name:
+                    M.objs(state, "Pod").pop(M.key("Pod", ns, M.name_of(pod)), None)
+        return
+    A.create(state, {"apiVersion": "apps/v1", "kind": "DaemonSet",
+                     "metadata": {"name": name, "namespace": ns, "ownerReferences": [
+                         {"apiVersion": "amd.com/v1alpha1", "kind": "DeviceConfig", "name": M.name_of(config),
+                          "uid": config["metadata"]["uid"], "controller": True}]},
+                     "spec": {"selector": {"matchLabels": {"app": name}},
+                              "template": {"metadata": {"labels": {"app": name}},
+                                           "spec": {"nodeSelector": dict(selector), "containers": [{"name": "main", "image": image}]}}}},
+             ns)
+
+
+def _drop_daemonset(state: dict, key: str) -> None:
+    """Remove a DaemonSet and its pods together: the controller loop stops before a later pass could collect the pods."""
+    ds = M.objs(state, "DaemonSet").pop(key, None)
+    if ds is None:
+        return
+    for pod_key, pod in list(M.objs(state, "Pod").items()):
+        if any(r.get("uid") == ds["metadata"]["uid"] for r in pod["metadata"].get("ownerReferences") or []):
+            del M.objs(state, "Pod")[pod_key]
+
+
+def _device_configs(state: dict, operator_running: bool) -> None:
+    configs = M.listing(state, "DeviceConfig")
+    owners = {c["metadata"]["uid"] for c in configs}
+    for key, ds in list(M.objs(state, "DaemonSet").items()):
+        ref = next(iter(ds["metadata"].get("ownerReferences") or []), {})
+        if ref.get("kind") == "DeviceConfig" and ref.get("uid") not in owners:
+            _drop_daemonset(state, key)
+    if not operator_running:
+        return
+    for config in configs:
+        spec = config.get("spec") or {}
+        selector = spec.get("selector") or {AMD_LABEL: "true"}
+        plugin = spec.get("devicePlugin") or {}
+        _owned_daemonset(state, config, f"{M.name_of(config)}-device-plugin", "docker.io/rocm/k8s-device-plugin:latest", selector)
+        if plugin.get("enableNodeLabeller", True):
+            _owned_daemonset(state, config, f"{M.name_of(config)}-node-labeller", "docker.io/rocm/k8s-node-labeller:latest", selector)
+        else:
+            _drop_daemonset(state, M.key("DaemonSet", M.ns_of(config), f"{M.name_of(config)}-node-labeller"))
+        matched = [n for n in M.listing(state, "Node") if M.sel_match(selector, M.labels_of(n))]
+        ready = [n for n in matched if _ready_on(state, M.name_of(n), _PLUGIN["amd"])]
+        config["status"] = {"devicePlugin": {"nodesMatchingSelectorNumber": len(matched), "availableNumber": len(ready)}}
 
 
 # --------------------------------------------------------------------------- tools
@@ -336,13 +428,40 @@ spec:
 OPERATOR_CHART = {
     "name": "gpu-operator", "version": OPERATOR_VERSION, "appVersion": OPERATOR_VERSION, "repo": NVIDIA_REPO,
     "description": "NVIDIA GPU Operator (simulated: driver, container toolkit and device plugin only)",
-    "values": {"driver": {"enabled": True}, "toolkit": {"enabled": True}, "devicePlugin": {"enabled": True}},
+    "values": {"driver": {"enabled": True}, "toolkit": {"enabled": True}, "devicePlugin": {"enabled": True}, "gfd": {"enabled": True}},
     "templates": {
         "operator.yaml": _OPERATOR_TPL,
         "driver.yaml": _operand("nvidia-driver-daemonset", f"nvcr.io/nvidia/driver:{NVIDIA_DRIVER}-ubuntu22.04", "driver"),
         "toolkit.yaml": _operand("nvidia-container-toolkit-daemonset", "nvcr.io/nvidia/k8s/container-toolkit:v1.18.0", "toolkit", "driver-validation"),
         "device-plugin.yaml": _operand("nvidia-device-plugin-daemonset", "nvcr.io/nvidia/k8s-device-plugin:v0.18.0", "devicePlugin", "toolkit-validation"),
+        "gfd.yaml": _operand("gpu-feature-discovery", "nvcr.io/nvidia/gpu-feature-discovery:v0.18.0", "gfd", "toolkit-validation"),
     },
+}
+
+_AMD_OPERATOR_TPL = f"""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{{{ .Release.Name }}}}-controller-manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: amd-gpu-operator
+  template:
+    metadata:
+      labels:
+        app: amd-gpu-operator
+    spec:
+      containers:
+      - name: manager
+        image: docker.io/rocm/gpu-operator:{AMD_OPERATOR_VERSION}
+"""
+
+AMD_OPERATOR_CHART = {
+    "name": "gpu-operator-charts", "version": AMD_OPERATOR_VERSION, "appVersion": AMD_OPERATOR_VERSION, "repo": AMD_REPO,
+    "description": "AMD GPU Operator (simulated: controller, DeviceConfig, device plugin and node labeller)",
+    "values": {},
+    "templates": {"operator.yaml": _AMD_OPERATOR_TPL},
 }
 
 _NVIDIA_README = f"""# NVIDIA GPUs (simulated)

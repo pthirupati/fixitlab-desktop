@@ -336,8 +336,14 @@ def _quota_check(state: dict, ns: str, pod: dict) -> str | None:
             "limits.memory": sum(pod_limits(p)[1] for p in active),
         }
         want = {"pods": 1, "requests.cpu": cpu, "requests.memory": mem, "limits.cpu": lcpu, "limits.memory": lmem}
+        from . import k8s_gpu
+        for res in hard:  # extended resources such as requests.nvidia.com/gpu
+            name = res.removeprefix("requests.")
+            if res.startswith("requests.") and "/" in name:
+                want[res] = k8s_gpu.pod_requests(pod).get(name, 0)
+                used[res] = sum(k8s_gpu.pod_requests(p).get(name, 0) for p in active)
         for res, limit in hard.items():
-            if res not in used:
+            if res not in used or ("/" in res and not want[res]):
                 continue
             conv = M.parse_cpu if res.endswith("cpu") else (M.parse_mem if res.endswith("memory") else int)
             lim = conv(limit)
@@ -1542,6 +1548,12 @@ def _misc_status(state: dict) -> None:
                 "requests.memory": M.fmt_mem(sum(pod_requests(p)[1] for p in active)) or "0",
                 "limits.cpu": M.fmt_cpu(sum(pod_limits(p)[0] for p in active)), "limits.memory": M.fmt_mem(sum(pod_limits(p)[1] for p in active)) or "0"}
         hard = q["spec"].get("hard") or {}
+        from . import k8s_gpu
+        for k in hard:
+            name = k.removeprefix("requests.")
+            if k.startswith("requests.") and "/" in name:
+                used[k] = str(sum(k8s_gpu.pod_requests(p).get(name, 0) for p in active
+                                  if (p.get("status") or {}).get("phase") not in ("Succeeded", "Failed")))
         q["status"] = {"hard": dict(hard), "used": {k: used[k] for k in hard if k in used}}
 
 

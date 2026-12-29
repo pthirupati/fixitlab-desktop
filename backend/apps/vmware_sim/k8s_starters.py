@@ -6,7 +6,8 @@ _README = """# Your project folder (/home/lab)
 
 The editor, the terminal, `docker build` and `kubectl apply` all read these files.
 This is a simulated cluster: images are not really built. Static pages are served from your files, and a Python web
-server (http.server, standard library only) is really run in a sandbox, one request at a time. Node.js is not run.
+server (http.server, standard library only) is really run in a sandbox, one request at a time, and so is a Node.js
+server that uses the http, url, querystring and fs modules (there is no npm registry).
 
 Static website, start to finish (type these in the terminal):
 

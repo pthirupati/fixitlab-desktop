@@ -13,6 +13,7 @@ import re
 import time
 from typing import Any
 
+from . import k8s_admission
 from . import k8s_model as M
 from .k8s_model import K8sError
 
@@ -116,7 +117,8 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
         md.pop("namespace", None)
     o.setdefault("apiVersion", M.KINDS[kind][1])
     o.setdefault("spec", {}) if kind not in ("ConfigMap", "Secret", "ServiceAccount", "Role", "ClusterRole",
-                                              "RoleBinding", "ClusterRoleBinding", "StorageClass") else None
+                                              "RoleBinding", "ClusterRoleBinding", "StorageClass",
+                                              "ValidatingWebhookConfiguration") else None
     spec = o.get("spec") or {}
     if kind == "Deployment":
         spec.setdefault("replicas", 1)
@@ -216,6 +218,23 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
         raise inv("metadata.name", f'Invalid value: "{name}": a lowercase RFC 1123 subdomain must consist of lower case '
                                    "alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character")
     spec = o.get("spec") or {}
+    if kind == "VerticalPodAutoscaler":
+        ref = spec.get("targetRef") or {}
+        if not ref.get("kind") or not ref.get("name"):
+            raise inv("spec.targetRef", "Required value")
+        mode = (spec.get("updatePolicy") or {}).get("updateMode", "Auto")
+        if mode not in ("Off", "Initial", "Recreate", "Auto"):
+            raise inv("spec.updatePolicy.updateMode", f'Unsupported value: "{mode}": supported values: "Auto", "Initial", "Off", "Recreate"')
+    if kind == "ValidatingAdmissionPolicy":
+        if not spec.get("validations"):
+            raise inv("spec.validations", "Required value: validations or auditAnnotations must be specified")
+        for i, rule in enumerate(spec["validations"]):
+            try:
+                k8s_admission.parse_cel(rule.get("expression", ""))
+            except k8s_admission.CELError as exc:
+                raise inv(f"spec.validations[{i}].expression", f'Invalid value: "{rule.get("expression", "")}": {exc}') from None
+    if kind == "ValidatingAdmissionPolicyBinding" and not spec.get("policyName"):
+        raise inv("spec.policyName", "Required value")
     if kind in ("Deployment", "DaemonSet"):
         tpl = spec.get("template") or {}
         tspec = tpl.get("spec") or {}
@@ -494,6 +513,9 @@ def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple
         raise K8sError(f'Error from server (Forbidden): error when creating "{filename or "STDIN"}": nodes is forbidden: a Node object is '
                        "created by its kubelet when it registers, not through the API")
     ns, name = M.ns_of(o), (o["metadata"].get("name") or "")
+    if kind == "DeviceConfig" and not state.get("amd_operator_crds"):
+        raise K8sError(f'error: resource mapping not found for name: "{name}" namespace: "" from "{filename or "STDIN"}": '
+                       'no matches for kind "DeviceConfig" in version "amd.com/v1alpha1"\nensure CRDs are installed first')
     if M.namespaced(kind) and M.get(state, "Namespace", "", ns) is None:
         raise K8sError(f'Error from server (NotFound): error when creating "{filename or "STDIN"}": namespaces "{ns}" not found')
     if M.get(state, kind, ns, name) is not None:
@@ -504,6 +526,8 @@ def create(state: dict, raw: dict, default_ns: str, filename: str = "") -> tuple
     validate(state, o, None, True, filename)
     _new_meta(state, o)
     _admit(state, o)
+    if kind != "Pod":  # pods are reviewed inside admit_pod, which controllers use as well
+        _review(state, o, "CREATE", filename)
     M.objs(state, kind)[M.key(kind, ns, name)] = o
     return "created", o
 
@@ -523,6 +547,14 @@ def _admit(state: dict, o: dict) -> None:
         o.setdefault("secrets", [])
     if o["kind"] == "Service" and not (o.get("spec") or {}).get("clusterIP"):
         o["spec"]["clusterIP"] = _alloc_ip(state)
+
+
+def _review(state: dict, o: dict, operation: str, filename: str) -> None:
+    """ValidatingAdmissionPolicies and validating webhooks."""
+    refused = k8s_admission.review(state, o, operation)
+    if refused:
+        verb = "creating" if operation == "CREATE" else "applying patch to"
+        raise K8sError(f'Error from server: error when {verb} "{filename or "STDIN"}": {refused}')
 
 
 def _alloc_ip(state: dict) -> str:
@@ -582,6 +614,7 @@ def _commit(state: dict, live: dict, merged: dict, filename: str = "", apply: bo
     validate(state, merged, live, False, filename)
     if _strip_volatile(merged) == _strip_volatile(live):
         return "unchanged", live
+    _review(state, merged, "UPDATE", filename)
     merged["metadata"]["resourceVersion"] = str(1000 + M.next_seq(state))
     if merged.get("spec") != live.get("spec"):
         merged["metadata"]["generation"] = int(live["metadata"].get("generation", 1)) + 1

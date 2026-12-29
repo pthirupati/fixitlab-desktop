@@ -1,0 +1,134 @@
+title: "Bad Model in Production: Roll Back Through the Registry"
+slug: "k8s-ai-model-registry"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Bad Model in Production: Roll Back Through the Registry.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: Answers got worse after last night's release. llm serves models:/support-assistant@production from the model registry (service model-registry, port 5000). The release gate is accuracy 0.85 or better and a passing safety suite. Move production to a version that passes, make llm serve it, and archive the version that should never have shipped. The registry API: GET /api/models/<name>, POST /api/models/<name>/aliases {\"alias\", \"version\"}, POST /api/models/<name>/versions/<n>/stage {\"stage\"}.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled. The registry is a small model of an MLflow-style registry: versions, stages, aliases and metrics. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "Answers got worse after last night's release. llm serves models:/support-assistant@production from the model registry (service model-registry, port 5000). The release gate is accuracy 0.85 or better and a passing safety suite. Move production to a version that passes, make llm serve it, and archive the version that should never have shipped. The registry API: GET /api/models/<name>, POST /api/models/<name>/aliases {\"alias\", \"version\"}, POST /api/models/<name>/versions/<n>/stage {\"stage\"}."
+objectives:
+- "Roll back a bad model through a model registry"
+- "Read version metrics against a release gate"
+- "Restart a server so it resolves an alias again"
+hints:
+- order: 1
+  cost: 0
+  content: "Ask the registry about the model from the toolbox pod."
+- order: 2
+  cost: 10
+  content: "Compare each version's accuracy and safety_suite with the gate, and see where the alias points."
+- order: 3
+  cost: 25
+  content: "Move the alias with POST /api/models/support-assistant/aliases."
+- order: 4
+  cost: 40
+  content: "A running server keeps the version it started with: kubectl rollout restart deployment/llm."
+- order: 5
+  cost: 60
+  content: "Finally set version 3 to Archived with POST /api/models/support-assistant/versions/3/stage."
+summary: "Roll back a bad model through a model registry."
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "mlops"
+- "registry"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Roll back a bad model through a model registry"
+- "Read version metrics against a release gate"
+- "Restart a server so it resolves an alias again"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Bad Model in Production: Roll Back Through the Registry"
+  description: "Roll back a bad model through a model registry."
+  background: "Answers got worse after last night's release. llm serves models:/support-assistant@production from the model registry (service model-registry, port 5000). The release gate is accuracy 0.85 or better and a passing safety suite. Move production to a version that passes, make llm serve it, and archive the version that should never have shipped. The registry API: GET /api/models/<name>, POST /api/models/<name>/aliases {\"alias\", \"version\"}, POST /api/models/<name>/versions/<n>/stage {\"stage\"}."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: Read the model's versions and their metrics; The production alias points at a version that passes the gate; llm serves that version; The failed version is archived."
+solution:
+  summary: "Point the production alias at version 2, rollout restart llm and set version 3 to Archived."
+  files_changed: []
+  commands_run:
+  - "curl http://model-registry:5000/api/models/support-assistant"
+  - "curl -X POST .../aliases -d '{\"alias\":\"production\",\"version\":2}'"
+  - "kubectl rollout restart deployment/llm"
+  - "curl -X POST .../versions/3/stage -d '{\"stage\":\"Archived\"}'"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "inspect"
+    command: "# task:inspect"
+    next_on: "task_check"
+    title: "Read the model's versions and their metrics"
+    instruction: "kubectl exec deploy/toolbox -- curl -s http://model-registry:5000/api/models/support-assistant. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Read the model's versions and their metrics"
+  - step: 2
+    task: "alias"
+    command: "# task:alias"
+    next_on: "task_check"
+    title: "The production alias points at a version that passes the gate"
+    instruction: "curl -X POST .../aliases -d '{\"alias\": \"production\", \"version\": 2}'. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The production alias points at a version that passes the gate"
+  - step: 3
+    task: "served"
+    command: "# task:served"
+    next_on: "task_check"
+    title: "llm serves that version"
+    instruction: "A server resolves the alias when it starts: kubectl rollout restart deployment/llm, then GET /v1/models. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "llm serves that version"
+  - step: 4
+    task: "archived"
+    command: "# task:archived"
+    next_on: "task_check"
+    title: "The failed version is archived"
+    instruction: "POST /versions/3/stage with {\"stage\": \"Archived\"}. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The failed version is archived"
+limitations:
+- "models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled."
+- "The registry is a small model of an MLflow-style registry: versions, stages, aliases and metrics."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

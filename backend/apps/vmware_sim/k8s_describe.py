@@ -191,6 +191,12 @@ def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: b
             tgt = (((o["spec"].get("metrics") or [{}])[0].get("resource") or {}).get("target") or {}).get("averageUtilization", 80)
             R.append([M.name_of(o), f'{ref.get("kind")}/{ref.get("name")}', f'{str(util) + "%" if util is not None else "<unknown>"}/{tgt}%',
                       str(o["spec"].get("minReplicas", 1)), str(o["spec"].get("maxReplicas", 1)), str((o.get("status") or {}).get("currentReplicas", 0)), ag(o)])
+    elif kind == "VerticalPodAutoscaler":
+        H = ["NAME", "MODE", "CPU", "MEM", "PROVIDED", "AGE"]
+        for o in items:
+            found = (((o.get("status") or {}).get("recommendation") or {}).get("containerRecommendations") or [{}])[0].get("target") or {}
+            R.append([M.name_of(o), (o["spec"].get("updatePolicy") or {}).get("updateMode", "Auto"), found.get("cpu", ""),
+                      found.get("memory", ""), "True" if found else "False", ag(o)])
     elif kind == "LimitRange":
         H = ["NAME", "CREATED AT"]
         R = [[M.name_of(o), o["metadata"].get("creationTimestamp", "")] for o in items]
@@ -546,6 +552,11 @@ def describe_pod(state: dict, p: dict) -> str:
     statuses = {c["name"]: c for c in st.get("containerStatuses") or []}
     for c in spec.get("containers") or []:
         L += _container_block(c, statuses.get(c["name"]), spec)
+    if spec.get("ephemeralContainers"):
+        L.append("Ephemeral Containers:")
+        for c in spec["ephemeralContainers"]:
+            L += [f"  {c['name']}:", f"    Image:            {c['image']}",
+                  f"    Target Container: {c.get('targetContainerName') or '<none>'}"]
     L.append("Conditions:")
     L.append("  Type                        Status")
     for c in st.get("conditions") or [{"type": "PodScheduled", "status": "False"}]:
@@ -1011,7 +1022,27 @@ def describe_generic(state: dict, o: dict) -> str:
     return "\n".join(L)
 
 
-DESCRIBERS = {"DaemonSet": describe_daemonset, "StatefulSet": describe_statefulset, "Job": describe_job, "CronJob": describe_cronjob, "HorizontalPodAutoscaler": describe_hpa,
+def describe_vpa(state: dict, o: dict) -> str:
+    spec = o["spec"]
+    ref = spec.get("targetRef") or {}
+    L = [_kv("Name", M.name_of(o)), _kv("Namespace", M.ns_of(o)), _kv("Labels", _labels(o)), "Spec:",
+         f"  Target Ref:  {ref.get('kind')}/{ref.get('name')}",
+         f"  Update Mode: {(spec.get('updatePolicy') or {}).get('updateMode', 'Auto')}", "Status:",
+         "  Recommendation:"]
+    found = ((o.get("status") or {}).get("recommendation") or {}).get("containerRecommendations") or []
+    if not found:
+        L.append("    <none> (the recommender needs a target workload and metrics-server)")
+    for r in found:
+        L.append(f"    Container Name:  {r['containerName']}")
+        for title, key in (("Lower Bound", "lowerBound"), ("Target", "target"), ("Uncapped Target", "uncappedTarget"),
+                           ("Upper Bound", "upperBound")):
+            L.append(f"    {title}:")
+            L += [f"      {res}:  {value}" for res, value in r[key].items()]
+    L.append(_events_block(state, o))
+    return "\n".join(L)
+
+
+DESCRIBERS = {"VerticalPodAutoscaler": describe_vpa, "DaemonSet": describe_daemonset, "StatefulSet": describe_statefulset, "Job": describe_job, "CronJob": describe_cronjob, "HorizontalPodAutoscaler": describe_hpa,
               "LimitRange": describe_limitrange, "Pod": describe_pod, "Deployment": describe_deployment, "ReplicaSet": describe_replicaset, "Service": describe_service,
               "Node": describe_node, "PersistentVolumeClaim": describe_pvc, "Ingress": describe_ingress, "NetworkPolicy": describe_netpol,
               "PodDisruptionBudget": describe_pdb}

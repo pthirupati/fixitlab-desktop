@@ -57,6 +57,11 @@ KINDS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "GatewayClass": ("gatewayclasses", "gateway.networking.k8s.io/v1", False, ("gc",)),
     "Gateway": ("gateways", "gateway.networking.k8s.io/v1", True, ("gtw",)),
     "HTTPRoute": ("httproutes", "gateway.networking.k8s.io/v1", True, ()),
+    "ValidatingAdmissionPolicy": ("validatingadmissionpolicies", "admissionregistration.k8s.io/v1", False, ()),
+    "ValidatingAdmissionPolicyBinding": ("validatingadmissionpolicybindings", "admissionregistration.k8s.io/v1", False, ()),
+    "ValidatingWebhookConfiguration": ("validatingwebhookconfigurations", "admissionregistration.k8s.io/v1", False, ()),
+    "VerticalPodAutoscaler": ("verticalpodautoscalers", "autoscaling.k8s.io/v1", True, ("vpa",)),
+    "DeviceConfig": ("deviceconfigs", "amd.com/v1alpha1", True, ()),
 }
 KIND_ORDER = list(KINDS)
 PLURAL = {v[0]: k for k, v in KINDS.items()}
