@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { accentRgb, techFor } from './design/techTheme'
+import './design/tutorialDesign.css'
 
 const currentTheme = () => (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark')
 
@@ -20,6 +21,15 @@ function themeVariables(theme, topic) {
 }
 
 /** Render Mermaid diagrams client-side (offline after bundle load). */
+/** A wide chart scrolls sideways instead of shrinking its labels below about 12px. */
+function keepReadable(host) {
+  const drawing = host.querySelector('svg')
+  const natural = parseFloat(drawing?.style.maxWidth)
+  if (!natural || !host.clientWidth || natural * 0.75 <= host.clientWidth) return
+  drawing.style.minWidth = `${Math.round(natural * 0.75)}px`
+  host.tabIndex = 0 // so the keyboard can scroll it
+}
+
 export default function TutorialMermaid({ chart, topic }) {
   const id = useId().replace(/:/g, '')
   const hostRef = useRef(null)
@@ -48,6 +58,7 @@ export default function TutorialMermaid({ chart, topic }) {
         const { svg } = await mermaid.render(`mmd-${id}-${theme}`, chart.trim())
         if (!cancelled && hostRef.current) {
           hostRef.current.innerHTML = svg
+          keepReadable(hostRef.current)
           setError('')
         }
       } catch (e) {
