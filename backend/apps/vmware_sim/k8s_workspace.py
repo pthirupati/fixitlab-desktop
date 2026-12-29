@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from apps.labs.provisioner.simulation import sim_store
 
 from . import k8s_api as A
+from . import k8s_identity
 from . import k8s_aiwork, k8s_browser, k8s_build, k8s_files, k8s_gpu, k8s_kubeadm, k8s_starters, k8s_world
 from . import k8s_ctl as C
 from . import k8s_engine
@@ -207,6 +208,9 @@ def _run(entry: dict, line: str) -> dict:
 def run_line(user, line: str) -> dict:
     with sim_store.lock(env_id(user)):
         entry = _load(user)
+        refusal = k8s_identity.refusal(user, entry, str(line or ""))
+        if refusal:
+            return {"ok": False, "output": refusal, "exit_code": 1}
         result = _run(entry, str(line or ""))
         _save(user, entry)
         return result
@@ -230,6 +234,7 @@ def get_state(user) -> dict:
         forwards = entry["clusters"][entry["current"]]["state"].get("port_forwards") or {}
         return {
             "session_id": env, "scenario_slug": "", "graded": True, "cluster": view,
+            "identity": k8s_identity.who(user, entry),
             "summary": k8s_engine.object_summary(view), "limitations": LIMITATIONS,
             "workspace": {
                 "current": entry["current"], "clusters": clusters, "max_clusters": MAX_CLUSTERS,
@@ -291,6 +296,14 @@ def apply_action(user, action: str, payload: dict | None = None) -> dict:
             _save(user, _new_entry(env))
             return {"ok": True, "message": "Workspace reset: new cluster and the starter files."}
         entry = _load(user)
+        if action in ("sign_in", "sign_out"):
+            result = k8s_identity.sign(user, entry, action, payload)
+            _save(user, entry)
+            return result
+        refusal = k8s_identity.refusal(user, entry, str(payload.get("line") or "") if action == "kubectl" else None,
+                                       action)
+        if refusal:
+            return {"ok": False, "error": refusal}
         if action in ("create_cluster", "use_cluster", "delete_cluster", "reset_cluster"):
             result = _cluster_action(user, entry, action, payload)
         elif action == "kubectl":

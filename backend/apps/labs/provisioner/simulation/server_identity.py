@@ -96,7 +96,8 @@ def get_primary(session_id: str) -> dict | None:
     for s in servers:
         if s.get("tags", {}).get("role") == "primary":
             return s
-    return next((s for s in servers if s.get("tags", {}).get("role") != "cloud-vm"), None)
+    # Nor is a machine a console or Terraform made: the lab does not run on it, so its power is not the terminal's.
+    return next((s for s in servers if s.get("tags", {}).get("role") not in ("cloud-vm", "terraform")), None)
 
 
 def _save(session_id: str, server: dict) -> dict:

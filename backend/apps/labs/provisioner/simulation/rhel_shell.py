@@ -6145,6 +6145,13 @@ class RHELShell:
                                 break
                     except Exception:
                         pass
+        if not host_key and sid:  # a machine of the company that only another console holds
+            from .company_machines import ssh_target
+            host_key, ip, refused = ssh_target(sid, host)
+            if refused:
+                return refused
+            if host_key:
+                self._host_names = {**getattr(self, "_host_names", {}), host_key: {"ip": ip}}
         if not host_key:
             return f"ssh: connect to host {host} port 22: Connection refused"
         # Re-check power for peers already in host maps (AWS stop mid-lab).

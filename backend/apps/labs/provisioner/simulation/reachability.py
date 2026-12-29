@@ -142,6 +142,18 @@ def resolve_icmp_target(
     host = (host or "").strip()
     if not host:
         return None, "Usage: ping destination"
+    ip, error = _resolve(host, host_ips, host_names, iface_addrs, session_id, local_platform)
+    if error == "connect: Network is unreachable" and not local_platform:
+        # The company's own network reaches the machines its consoles hold, as `ssh` does.
+        from .company_machines import ssh_target
+
+        name, address, _ = ssh_target(session_id, host)
+        if name and address:
+            return address, None
+    return ip, error
+
+
+def _resolve(host, host_ips, host_names, iface_addrs, session_id, local_platform):
 
     if host in ("localhost", "127.0.0.1", "::1"):
         return "127.0.0.1", None
@@ -251,6 +263,10 @@ def ssh_peer_allowed(
         return match, f"ssh: connect to host {host} port 22: No route to host"
 
     closed = company_env.ssh_firewall(session_id, str(match.get("primary_ip") or "")) if plat in _CLOUD_PLATFORMS else ""
+    if not closed:
+        from apps.vmware_sim.company_net import firewall_block
+
+        closed = firewall_block(session_id, str(match.get("hostname") or ""), "SSH")
     if closed:
         return match, f"ssh: connect to host {host} port 22: Connection timed out\n({closed})"
 

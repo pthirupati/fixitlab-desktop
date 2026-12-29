@@ -135,10 +135,10 @@ def _activity(session_id: str, lab: str) -> list[dict]:
 
 def _lab_overlay(user) -> tuple[list, dict]:
     """The user's running labs, and {short ci name: live facts + lab title} for every company CI one of them holds."""
-    from apps.labs.provisioner.simulation import sim_store
+    from apps.labs.provisioner.simulation import company_machines, sim_store
     from apps.labs.provisioner.simulation.server_identity import list_servers
 
-    labs, seen = [], {}
+    labs, seen, machines = [], {}, {}
     sessions = (
         LabSession.objects.filter(user=user, status__in=["PROVISIONING", "RUNNING"])
         .select_related("scenario").order_by("-started_at")[:5]
@@ -150,6 +150,12 @@ def _lab_overlay(user) -> tuple[list, dict]:
         # Newest first, so the first lab that reports a CI wins.
         for name, facts in _live(rows).items():
             seen.setdefault(name, {**facts, "lab": title})
+        for machine in company_machines.machines(sid).values():
+            if machine["platforms"]:
+                known = machines.setdefault(machine["name"], {
+                    "name": machine["name"], "ip": machine["ip"], "status": machine["status"],
+                    "platforms": machine["platforms"], "lab": title,
+                    "aliases": sorted(n for n in machine["names"] if n.split(".")[0] != machine["name"])})
         labs.append({
             "findings": _findings(rows, sid, title),
             "protection": _protection(rows, sid, title),
@@ -162,7 +168,7 @@ def _lab_overlay(user) -> tuple[list, dict]:
                 for s in list_servers(sid)
             ],
         })
-    return labs, seen
+    return labs, seen, machines
 
 
 def _series(user, name: str, metric: str, samples: list) -> list:
@@ -205,7 +211,7 @@ def _open_tickets(user) -> list[dict]:
 def snapshot(user) -> dict:
     from apps.labs.provisioner.simulation import sim_graph
 
-    labs, seen = _lab_overlay(user)
+    labs, seen, machines = _lab_overlay(user)
     items = []
     for ci in CATALOGUE:
         live = seen.get(sim_graph.short_name(ci["name"])) or {}
@@ -229,4 +235,5 @@ def snapshot(user) -> dict:
     activity = sorted((e for lab in labs for e in lab.pop("activity")), key=lambda e: e["at"], reverse=True)
     return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "protection": protection,
             "tickets": _open_tickets(user),
-            "activity": activity[:MAX_ACTIVITY]}
+            "activity": activity[:MAX_ACTIVITY],
+            "machines": sorted(machines.values(), key=lambda m: m["name"])}

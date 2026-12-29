@@ -16,6 +16,8 @@ from typing import Any
 
 from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_store
 
+from . import k8s_hostboot
+
 from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_multi, k8s_world
 from .graded_labs import GRADED_REFUSAL
 from .k8s_v2_facades import apply_v2_action, ensure_v2
@@ -776,6 +778,7 @@ def _follow_outages(session_id: str, state: dict) -> bool:
 
 def _refresh_hardware(session_id: str, entry: dict) -> None:
     changed = bool(entry["state"].get("graded")) and _sync_vm_nodes(session_id, entry["state"])
+    changed = k8s_hostboot.follow(session_id, entry["state"]) or changed
     if _follow_outages(session_id, entry["state"]) or changed:
         _save_session(str(session_id), entry)
 

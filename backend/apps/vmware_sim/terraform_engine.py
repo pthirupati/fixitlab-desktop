@@ -7,6 +7,7 @@ import shlex
 import time
 from typing import Any
 
+from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_store
 
@@ -1696,6 +1697,7 @@ def _mirror_apply_to_clouds(session_id: str, resources: list[dict]) -> dict[str,
     return {k: v for k, v in links.items() if v}
 
 
+@company_env.another_machine()
 def _mirror_destroy_to_clouds(session_id: str, resources: list[dict]) -> dict[str, bool]:
     """Terraform destroy → terminate/delete mirrored AWS/Azure/GCP/VMware/MAAS/LXD resources."""
     links = _cloud_links_from_resources(resources)

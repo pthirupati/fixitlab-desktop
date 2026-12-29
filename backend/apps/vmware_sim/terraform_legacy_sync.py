@@ -8,6 +8,8 @@ console refusal (for example a bucket that still holds objects) is returned to T
 
 from __future__ import annotations
 
+from apps.labs.provisioner.simulation import company_env
+
 _VM_TYPES = ("azurerm_linux_virtual_machine", "azurerm_windows_virtual_machine", "azurerm_virtual_machine")
 _INSTANCE_TYPES = ("aws_instance", "google_compute_instance", *_VM_TYPES)
 # Dependencies first: a resource group exists before what is in it, and is removed after it.
@@ -62,6 +64,7 @@ def _remove_extra(session_id: str, entry: dict) -> str:
     return "" if "not found" in error.lower() or "does not exist" in error.lower() else error
 
 
+@company_env.another_machine()
 def destroy(session_id: str, entries: dict[str, dict]) -> dict[str, str]:
     """Remove the non-instance resources in `entries` ({address: state entry}). Returns {address: refusal}."""
     failures = {}

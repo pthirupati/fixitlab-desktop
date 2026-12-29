@@ -392,6 +392,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to the Azure portal first"}
 
+    from . import cloud_netsnap
+    done = cloud_netsnap.handle("azure", state, action, payload)
+    if done is not None:
+        if done.get("ok"):
+            _event(state, done["message"], "info")
+            _save(session_id, entry)
+        return done
+
     # The portal's Cloud Shell: the same CLI in every session (az_cli stays the graded-lab action).
     if action == "cloud_shell":
         return run_command(session_id, payload.get("command") or "")

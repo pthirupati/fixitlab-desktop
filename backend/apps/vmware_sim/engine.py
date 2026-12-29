@@ -1090,6 +1090,7 @@ def _resources(entry: dict) -> list[dict]:
                    "uid": vm.get("id"), "boots": vm.get("boots") or 0, "suspended": vm.get("power") == "suspended",
                    "cpu": vm.get("cpu"), "mem_mb": vm.get("memory_mb"), "reverts": vm.get("reverts") or 0,
                    "reverted_to": vm.get("reverted_to_id"), "snapshots": [s.get("id") for s in vm.get("snapshots") or []],
+                   **({"link": False} if vm.get("network_disconnected") else {}),
                    **({"disks": disks} if disks is not None else {}), **(_usage(vm) if on else {})},
         ))
     return out

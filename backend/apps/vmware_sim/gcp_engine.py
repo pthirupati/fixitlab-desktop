@@ -448,6 +448,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to the Google Cloud Console first"}
 
+    from . import cloud_netsnap
+    done = cloud_netsnap.handle("gcp", state, action, payload)
+    if done is not None:
+        if done.get("ok"):
+            _event(state, done["message"], "success")
+            _save(session_id, entry)
+        return done
+
     extra = gcp_actions.apply(state, action, payload)
     if extra is not None:
         if extra.get("ok") and action not in ("ssh_exec", "connectivity_test") and action not in _PROBE_ACTIONS:

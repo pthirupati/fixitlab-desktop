@@ -6,6 +6,7 @@ import { Button, Badge, Tabs, IDCopy, Breadcrumb, EmptyState } from '../../ui/pr
 import MetricChart from '../../ui/MetricChart'
 import ConnectModal from './ConnectModal'
 import RunCommand from '../lab/RunCommand'
+import InstanceNetworkActions from './InstanceNetworkActions'
 import { getInstanceType, getAmi } from '../../lib/instanceTypes'
 import { publicDns, privateDns } from '../../lib/ids'
 import { BASE } from '../../layout/serviceNav'
@@ -208,6 +209,8 @@ ${terraformImport}`}</pre>
               </table>
             </div>
           )}
+
+          {tab === 'storage' && <InstanceNetworkActions instanceId={instance.id} />}
 
           {tab === 'status' && (
             <div className="aws-card">

@@ -278,7 +278,7 @@ def _runtime_resets(state, shell) -> None:
                 lw_net.nm_apply(state, nm)
             except Exception:  # noqa: BLE001 - a broken profile must not abort the boot
                 pass
-    if hasattr(state, "network_ifs"):
+    if hasattr(state, "network_ifs") and n["addrs"]:  # no record of addresses: the adapters keep theirs
         for dev, info in state.network_ifs.items():
             if isinstance(info, dict):
                 info["addrs"] = list(n["addrs"].get(dev, []))

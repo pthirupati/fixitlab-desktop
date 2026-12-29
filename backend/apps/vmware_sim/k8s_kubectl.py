@@ -18,6 +18,7 @@ from . import k8s_api as A
 from . import k8s_ctl as C
 from . import k8s_describe as D
 from . import k8s_files
+from . import k8s_hostboot
 from . import k8s_model as M
 from . import k8s_net as N
 from . import k8s_kubectl_ext as KX
@@ -1996,7 +1997,7 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
         ctx.out.say("\n".join(lines))
         return
     if prog in ("df", "uptime", "hostname", "uname"):
-        ctx.out.say({"hostname": target, "uptime": " 09:12:01 up 41 days,  3:02,  0 users,  load average: 0.31, 0.28, 0.25",
+        ctx.out.say({"hostname": target, "uptime": k8s_hostboot.uptime_line(node),
                      "uname": "Linux", "df": "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        99G   31G   68G  32% /"}[prog])
         return
     ctx.out.fail(f"bash: {prog}: command not available over this lab ssh session (systemctl, journalctl, df, uptime, hostname are available)", 127)

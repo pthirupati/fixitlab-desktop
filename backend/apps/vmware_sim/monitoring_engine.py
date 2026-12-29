@@ -31,6 +31,7 @@ from typing import Any
 from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_graph, sim_store
 
 from . import monitoring_graded
+from . import company_net
 from .monitoring_labs import LABS
 from .monitoring_v2_facades import apply_v2_action, ensure_v2
 
@@ -1156,10 +1157,11 @@ def _follow_dependencies(state: dict, session_id: str) -> bool:
     effective = sim_graph.propagate(rows)
     down: dict[str, str] = {}
     for row in rows:
-        if row["kind"] not in sim_graph.MACHINE_KINDS or row["status"] != "down":
+        unplugged = (row["attrs"] or {}).get("link") is False
+        if row["kind"] not in sim_graph.MACHINE_KINDS or (row["status"] != "down" and not unplugged):
             continue
         causes = effective[row["id"]]["impacted_by"]
-        why = f"context deadline exceeded: {row['engine']} reports {row['name']} down"
+        why = f"context deadline exceeded: {row['engine']} reports {row['name']} {'off the network' if unplugged else 'down'}"
         if causes:
             why += f" (caused by {', '.join(causes)})"
         for ref in (sim_graph.short_name(row["name"]), str(row["attrs"].get("ip") or "")):
@@ -1249,6 +1251,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         sync_monitoring_targets(session_id, (state.get("prometheus") or {}).get("targets") or [])
     except Exception:
         pass
+    company_net.merge_probes(state, str(session_id))  # after the sync: a probe is not a machine
     graf = state["grafana"]
     prom = state["prometheus"]
     broken = state["broken"]
