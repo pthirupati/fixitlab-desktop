@@ -252,6 +252,20 @@ class Devices:
         return any(not self.refusal(name, line) for name in self.names)
 
 
+def server_shell_takes(runner, sid, data, line: str) -> bool:
+    """The data-center site labs type in the "server shell" of an asset; the walkthrough names the asset."""
+    from tests.labsim.harness import console_url
+    written = " ".join(str(c) for c in (data.get("solution") or {}).get("commands_run") or [])
+    for asset in dict.fromkeys(re.findall(r"site_shell asset=([\w.-]+)", written)):
+        url = console_url("datacenter", sid)
+        runner.client.call("get", url)
+        code, body = runner.client.call("post", url + "action/", {"action": "site_shell", "payload": {"asset": asset, "command": line}})
+        said = str(body.get("output") or body.get("message") or "")
+        if code == 200 and body.get("ok") is not False and not NOT_UNDERSTOOD.search(said):
+            return True
+    return False
+
+
 def audit(runner, scenario, data) -> dict:
     from apps.labs.shown_solution import split_commands
     from tests.labsim import practice
@@ -298,7 +312,8 @@ def audit(runner, scenario, data) -> dict:
                 bad = NOT_UNDERSTOOD.search(text)
                 if bad and devices and devices.accepts(line):
                     bad = None
-                if bad and console_refusal(runner, sid, practice.console_for(scenario, data), line) == "":
+                if bad and (console_refusal(runner, sid, practice.console_for(scenario, data), line) == ""
+                            or server_shell_takes(runner, sid, data, line)):
                     result["console_only"].append(line)
                     bad = None
                 if bad:
