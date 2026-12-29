@@ -9,7 +9,8 @@ from apps.tutorials.lessons.base import RUN, TASK
 
 LEVELS = ("beginner", "intermediate", "advanced", "production")
 TRACKS = ("Databases", "MySQL", "PostgreSQL", "SQLite", "Data science", "Prometheus", "Grafana", "OpenTelemetry", "Service mesh",
-          "Ansible", "DevOps", "DevSecOps", "GitOps", "Git")
+          "Ansible", "DevOps", "DevSecOps", "GitOps", "Git",
+          "Python", "Java", "JavaScript", "Node.js", "React", "HTML", "Prompt engineering")
 
 
 @override_settings(LEARNER_CODE_SANDBOX=True, LEARNER_CODE_WASM=True)

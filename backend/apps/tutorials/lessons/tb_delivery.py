@@ -207,7 +207,7 @@ DSO_BEGINNER = lesson(
     failures=[("Already committed", "git log", "rotate the secret; ignoring does not erase history"), ("Still shown as untracked", "pattern does not match", "check the name"),
               ("Readable by all", "ls -l", "chmod 600")],
     real="Turn on secret scanning on the server as well, so a mistake is blocked at push.",
-    setup=files(_APP, _env="DB_PASSWORD=S3cret-demo-only\n", app__py="import os\n"), cwd=_APP,
+    setup=files(_APP, __env="DB_PASSWORD=S3cret-demo-only\n", app__py="import os\n"), cwd=_APP,
     steps=[
         run("look", "Look", "What would be committed?", ["ls -la", "cat .env"], [r"ls\b", r"cat\s+\.env"], how="A password in a plain file."),
         task("ignore", "Ignore it", "Add .env to .gitignore.", has(f"{_APP}/.gitignore", r"^\.env$", why=".gitignore needs a line .env"), ["echo .env > .gitignore"], ["One line."]),

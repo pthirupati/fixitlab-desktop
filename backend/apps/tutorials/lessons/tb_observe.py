@@ -193,6 +193,13 @@ OTEL_ROLLOUT = lesson(
 )
 
 # --------------------------------------------------------------------------- Service mesh
+def _has_sidecar(deployment: str, namespace: str):
+    def check(env):
+        output, _ = env.consoles["mesh"].run(f"kubectl get pods -n {namespace}")
+        rows = [line.split() for line in output.splitlines() if line.startswith(deployment)]
+        return bool(rows) and all(r[1] == "2/2" for r in rows), f"{deployment} has no sidecar yet."
+    return check
+
 MESH_SIDECAR = lesson(
     "mesh-sidecar-injection", "Service mesh", "beginner", "The sidecar is the mesh",
     "Find why pods are outside the mesh and bring them in.",
@@ -235,7 +242,7 @@ MESH_MTLS = lesson(
     steps=[
         run("policies", "List policies", "Which objects apply?", ["kubectl get peerauthentication -A", "kubectl get pods -n shop"],
             [r"kubectl\s+get\s+peerauthentication", r"kubectl\s+get\s+pods"], how="A selector policy for payments; report-runner has no sidecar."),
-        task("inject", "Prepare the caller first", "Restart report-runner so it gets a sidecar.", engine_task("mesh", "runner_ok"),
+        task("inject", "Prepare the caller first", "Restart report-runner so it gets a sidecar.", _has_sidecar("report-runner", "shop"),
              ["kubectl rollout restart deployment/report-runner -n shop"], ["Do this before tightening."]),
         task("strict", "Remove the exception", "Delete the payments-migration policy.", all_tasks("mesh"),
              ["kubectl delete peerauthentication payments-migration -n shop"], ["kubectl delete peerauthentication NAME -n shop"]),
