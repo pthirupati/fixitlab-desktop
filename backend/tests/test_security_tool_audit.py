@@ -91,7 +91,8 @@ class NmapToolAuditTests(TestCase):
 
     def lines(self, data):
         typed = [s for s in spans(data)]
-        typed += [str(c).split(" reports ")[0] for c in (data.get("solution") or {}).get("commands_run") or []]
+        for c in (data.get("solution") or {}).get("commands_run") or []:
+            typed += [part.strip() for part in str(c).split(" reports ")[0].split(";")]
         return [t.strip() for t in dict.fromkeys(typed)
                 if re.match(r"^(sudo )?(nmap|ping|traceroute|nc|curl|dig|cat|ndiff|grep|ls) ", t.strip()) and "<" not in t and "..." not in t]
 
@@ -111,7 +112,8 @@ class NmapToolAuditTests(TestCase):
         sid = str(uuid.uuid4())
         nmap_engine.get_state(sid, "nmap-target-file-exclusions")
         send = lambda line: nmap_engine.apply_action(sid, "scan", {"command": line})  # noqa: E731
-        self.assertIn("10.10.10.71", send("cat targets.txt")["shell_output"])
+        first = send("cat targets.txt")
+        self.assertIn("10.10.10.71", first.get("shell_output", ""), first)
         self.assertIn("0% packet loss", send("ping -c 2 10.10.10.71")["shell_output"])
         self.assertIn("2 packets transmitted", send("ping -c 2 srv71.lab.local")["shell_output"])
         self.assertIn("succeeded", send("nc -zv 10.10.10.72 2375")["shell_output"])
@@ -159,6 +161,7 @@ class SocSearchAuditTests(TestCase):
                 continue
             sid = str(uuid.uuid4())
             soc_engine.get_state(sid, data["slug"])
+            soc_engine.apply_action(sid, "login", {})
             words = " ".join(str(h.get("content")) for h in data.get("hints") or [])
             for query in dict.fromkeys(re.findall(r"\b(?:src_ip|dst_ip|host|user|source|action)=[\w.\\$-]*\w", words)):
                 res = soc_engine.apply_action(sid, "search_logs", {"query": query})

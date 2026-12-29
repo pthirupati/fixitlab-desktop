@@ -413,8 +413,10 @@ def _subject_digest(ref: str) -> str:
 def cosign(ctx: Ctx, argv: list[str], env: dict):
     args = argv[1:]
     sub = args[0] if args else ""
-    ref = args[-1]
+    ref = args[-1] if args else ""
     dig = _subject_digest(ref)
+    if not args:
+        return 1, "usage: cosign sign|attest|verify|verify-attestation [flags] <image@digest>"
     if sub == "sign":
         if not dig:
             return 1, "Error: signing a tag is refused in this lab: sign by digest (image@sha256:...)"
