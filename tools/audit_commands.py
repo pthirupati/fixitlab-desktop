@@ -79,7 +79,7 @@ NOT_UNDERSTOOD = re.compile(
     r"invalid (choice|option|command)|unrecognized (command|subcommand|option|arguments?)|illegal option|is unknown, try|"
     r"unsupported (command|option|flag|subcommand|object)|is not (yet )?(supported|implemented|simulated|modelled|modeled)|"
     r"(not|are not) (yet )?(supported|implemented|simulated|modelled|modeled|available) (in|by) (this|the) |"
-    r"is not a \w+ command|is not a docker command|no such (command|subcommand)|syntax error|: OK \(|\(simulated\)|"
+    r"is not a \w+ command|is not a docker command|no such (command|subcommand)|syntax error|: OK \(|"
     r"command completed \(lab\)|package \(lab\)|Traceback \(most recent call last\)|^Invalid command '",
     re.IGNORECASE | re.MULTILINE)
 
