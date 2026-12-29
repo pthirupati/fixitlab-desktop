@@ -239,6 +239,8 @@ def _reset_sysctl(state) -> None:
 
 def _runtime_resets(state, shell) -> None:
     _reset_sysctl(state)
+    # firewalld comes up from its permanent configuration: rules added at runtime only are lost
+    state.firewall.runtime = copy.deepcopy(state.firewall.permanent)
     from . import lw_net, lw_rhel
     f = lw_net.fw(state)
     f["run"] = {z: {**v, "services": list(v["services"]), "ports": list(v["ports"]), "rich": list(v["rich"]), "sources": list(v["sources"])}

@@ -5,7 +5,7 @@ from django.test import override_settings
 
 from apps.itsm import company
 from apps.labs.models import LabSession
-from apps.labs.provisioner.simulation import company_env
+from apps.labs.provisioner.simulation import company_env, sim_store
 from apps.labs.provisioner.simulation.server_identity import upsert_server
 
 from .test_interconnect import EnvironmentCase
@@ -33,6 +33,7 @@ class OneMachineTests(GuestCase):
         shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')
         self.assertIn("34G", shell.run("lsblk"), volume)
         self.act("aws", "detach_volume", {"volume_id": "vol-new2"})
+        shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')
         self.assertNotIn("34G", shell.run("lsblk"))
 
     def test_a_volume_attached_to_a_second_server_is_on_that_server(self):
@@ -45,12 +46,12 @@ class OneMachineTests(GuestCase):
 
 @override_settings(CACHES=LOCMEM)
 class AccountTests(EnvironmentCase):
-    def user(self, **kw):
+    def make_user(self, **kw):
         self.open("windows")
         self.act("windows", "create_ad_user", {"name": "ravi", **kw})
 
     def test_a_disabled_directory_account_is_refused_by_every_console(self):
-        self.user()
+        self.make_user()
         for console in ("commvault", "openstack", "azure", "awx"):
             self.open(console)
         self.act("commvault", "login", {"user": "ravi"})
@@ -62,7 +63,7 @@ class AccountTests(EnvironmentCase):
                 self.assertIn("disabled", self.refused(console, "login", {"user": "ravi"}))
 
     def test_a_read_only_group_member_can_look_but_not_change(self):
-        self.user(groups=["Domain Users", "Auditors"])
+        self.make_user(groups=["Domain Users", "Auditors"])
         self.open("commvault")
         self.act("commvault", "login", {"user": "ravi"})
         self.assertIn("read-only", self.refused("commvault", "run_backup", {"client": "web01"}))
@@ -108,8 +109,9 @@ class CloudBackupTests(EnvironmentCase):
         item = {"engine": "gcp", "kind": "bucket", "name": "ops-archive-77"}
         point = self.act("commvault", "cloud_backup", item)["recovery_point"]
         held = {(p["name"], p["how"]) for p in company.snapshot(self.user)["protection"] if p["protected"]}
-        self.assertIn(("ops-archive-77", "Commvault"), held, [p for p in company.snapshot(self.user)["protection"]
-                                                             if p["engine"] == "gcp"])
+        self.assertIn(("ops-archive-77", "Commvault"), held,
+                      [p for p in company.snapshot(self.user)["protection"] if "ops" in p["name"]]
+                      + [r for r in sim_store.resources(self.sid) if r["kind"] == "recovery_copy"])
         self.act("gcp", "delete_bucket", {"name": "ops-archive-77"})
         self.act("commvault", "cloud_restore", {"recovery_point": point})
         self.assertIn("ops-archive-77", [b["name"] for b in self.open("gcp")["state"]["buckets"]])
