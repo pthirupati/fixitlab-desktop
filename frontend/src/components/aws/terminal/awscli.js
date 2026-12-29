@@ -1167,6 +1167,10 @@ function runCommand(service, command, rest, flags, region, store) {
     }
   }
 
+  // A Kubernetes lab's EKS cluster lives on the server with that lab: this shell has no copy of it to answer from.
+  if (service === 'eks' && store.managedK8s) {
+    return "\nThis lab's EKS cluster is not available in CloudShell. Run `aws eks ...` in the lab terminal, or use the EKS pages of this console."
+  }
   const extra = serviceCommand(service, command, rest, flags, region, store)
   if (extra !== null) return extra
 

@@ -34,12 +34,53 @@ function TreeRow({ depth = 0, label, status, active, onClick, onContextMenu, bad
   )
 }
 
+/* Hosts of the i-th cluster of a datacenter (the engine uses the same rule). */
+function clusterHosts(cluster, i, dcHosts, listed) {
+  return dcHosts.filter(h => (cluster?.hosts || []).includes(h.id) || (i === 0 && !listed.has(h.id)))
+}
+
 function DcClusterTree({
   dc, depth, hosts, vms, filterLabel, selectedNode, setSelectedNode, setActiveTab,
   onVmContextMenu, onHostContextMenu, onDcContextMenu, exp, setExp,
 }) {
-  const dcHosts = hosts.filter(h => (h.datacenter_id || 'dc-prod') === dc.id && filterLabel(h.name))
-  const cluster = dc.clusters?.[0]
+  const allDcHosts = hosts.filter(h => (h.datacenter_id || 'dc-prod') === dc.id)
+  const clusters = dc.clusters || []
+  const listed = new Set(clusters.flatMap(c => c.hosts || []))
+  // The first cluster keeps the datacenter's id as its key and takes the hosts no cluster lists.
+  const groups = (clusters.length ? clusters : [null]).map((cluster, i) => ({
+    cluster,
+    key: i === 0 ? dc.id : `${dc.id}-${cluster.id || cluster.name}`,
+    select: i === 0 ? { type: 'cluster', id: dc.id } : { type: 'cluster', id: dc.id, clusterId: cluster.id || cluster.name },
+    hosts: clusterHosts(cluster, i, allDcHosts, listed).filter(h => filterLabel(h.name)),
+  }))
+
+  const hostNode = (host) => (
+    <div key={host.id}>
+      <TreeRow
+        depth={depth + 2}
+        label={host.name}
+        status={host.status}
+        active={selectedNode.type === 'host' && selectedNode.id === host.id}
+        badge={host.maintenance ? 'M' : null}
+        hasChildren
+        expanded={exp.hosts[host.id]}
+        onToggle={() => setExp(p => ({ ...p, hosts: { ...p.hosts, [host.id]: !p.hosts[host.id] } }))}
+        onClick={() => { setSelectedNode({ type: 'host', id: host.id }); setActiveTab('summary') }}
+        onContextMenu={onHostContextMenu ? (e => { e.preventDefault(); onHostContextMenu(e, host) }) : undefined}
+      />
+      {exp.hosts[host.id] && vms.filter(v => v.host_id === host.id && filterLabel(v.name)).map(vm => (
+        <TreeRow
+          key={vm.id}
+          depth={depth + 3}
+          label={vm.name}
+          status={vm.power}
+          active={selectedNode.type === 'vm' && selectedNode.id === vm.id}
+          onClick={() => { setSelectedNode({ type: 'vm', id: vm.id }); setActiveTab('summary') }}
+          onContextMenu={e => { e.preventDefault(); onVmContextMenu(e, vm) }}
+        />
+      ))}
+    </div>
+  )
 
   return (
     <>
@@ -54,46 +95,22 @@ function DcClusterTree({
         onContextMenu={onDcContextMenu ? (e => { e.preventDefault(); onDcContextMenu(e, dc) }) : undefined}
         active={selectedNode.type === 'datacenter' && selectedNode.id === dc.id}
       />
-      {exp[`dc-${dc.id}`] && (
-        <>
-          <TreeRow
-            depth={depth + 1}
-            label={cluster?.name || 'Cluster-01'}
-            hasChildren
-            expanded={exp[`cluster-${dc.id}`]}
-            onToggle={() => setExp(p => ({ ...p, [`cluster-${dc.id}`]: !p[`cluster-${dc.id}`] }))}
-            active={selectedNode.type === 'cluster' && selectedNode.id === dc.id}
-            onClick={() => { setSelectedNode({ type: 'cluster', id: dc.id }); setActiveTab('summary'); setExp(p => ({ ...p, [`cluster-${dc.id}`]: true })) }}
-          />
-          {exp[`cluster-${dc.id}`] && dcHosts.map(host => (
-            <div key={host.id}>
-              <TreeRow
-                depth={depth + 2}
-                label={host.name}
-                status={host.status}
-                active={selectedNode.type === 'host' && selectedNode.id === host.id}
-                badge={host.maintenance ? 'M' : null}
-                hasChildren
-                expanded={exp.hosts[host.id]}
-                onToggle={() => setExp(p => ({ ...p, hosts: { ...p.hosts, [host.id]: !p.hosts[host.id] } }))}
-                onClick={() => { setSelectedNode({ type: 'host', id: host.id }); setActiveTab('summary') }}
-                onContextMenu={onHostContextMenu ? (e => { e.preventDefault(); onHostContextMenu(e, host) }) : undefined}
-              />
-              {exp.hosts[host.id] && vms.filter(v => v.host_id === host.id && filterLabel(v.name)).map(vm => (
-                <TreeRow
-                  key={vm.id}
-                  depth={depth + 3}
-                  label={vm.name}
-                  status={vm.power}
-                  active={selectedNode.type === 'vm' && selectedNode.id === vm.id}
-                  onClick={() => { setSelectedNode({ type: 'vm', id: vm.id }); setActiveTab('summary') }}
-                  onContextMenu={e => { e.preventDefault(); onVmContextMenu(e, vm) }}
-                />
-              ))}
-            </div>
-          ))}
-        </>
-      )}
+      {exp[`dc-${dc.id}`] && groups.map(({ cluster, key, select, hosts: members }) => (
+        <div key={key}>
+          {cluster ? (
+            <TreeRow
+              depth={depth + 1}
+              label={cluster.name || 'Cluster-01'}
+              hasChildren
+              expanded={exp[`cluster-${key}`]}
+              onToggle={() => setExp(p => ({ ...p, [`cluster-${key}`]: !p[`cluster-${key}`] }))}
+              active={selectedNode.type === 'cluster' && selectedNode.id === dc.id && selectedNode.clusterId === select.clusterId}
+              onClick={() => { setSelectedNode(select); setActiveTab('summary'); setExp(p => ({ ...p, [`cluster-${key}`]: true })) }}
+            />
+          ) : null}
+          {(!cluster || exp[`cluster-${key}`]) && members.map(hostNode)}
+        </div>
+      ))}
     </>
   )
 }

@@ -24,6 +24,7 @@ from typing import Any
 
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from . import k8s_managed_console
 from .aws_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -962,6 +963,11 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         _save(session_id, entry)
     slug = entry.get("scenario_slug") or scenario_slug
     state = copy.deepcopy(entry["state"])
+    # A Kubernetes lab's EKS cluster lives in that lab's state: show it here in place of this account's sample records.
+    managed = k8s_managed_console.view(session_id, "eks", slug)
+    if managed:
+        state["genericResources"] = {**(state.get("genericResources") or {}), "eks": {"clusters": [], "node-groups": []}}
+        state["goal"] = {}
     lab = None
     if state.get("graded"):
         from . import aws_lab_ops, aws_labs
@@ -975,7 +981,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
             (i for i in (state.get("instances") or []) if (i.get("state") or "") != "terminated"),
             None,
         )
-        if primary:
+        if primary and not managed:
             sync_aws_instance(str(session_id), primary, instance_types=INSTANCE_TYPES)
     except Exception:
         pass
@@ -987,6 +993,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         "events": state.get("events", []),
         "graded": bool(state.get("graded")),
         "lab": lab,
+        "managed_k8s": managed,
     }
 
 
@@ -1015,6 +1022,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if not entry:
         return {"ok": False, "error": "AWS session not found"}
     state = entry["state"]
+    if action == "managed_k8s":
+        return k8s_managed_console.action(session_id, "eks", payload)
+    if action in ("create_eks_cluster", "scale_eks", "create_eks_node_group") and k8s_managed_console.view(session_id, "eks"):
+        return {"ok": False, "error": "This lab's EKS cluster is managed on the EKS page or with `aws eks` in the lab terminal"}
     # Fold any due lifecycle transitions in before mutating.
     _advance_lifecycle(state)
     region = state.get("region", "us-east-1")

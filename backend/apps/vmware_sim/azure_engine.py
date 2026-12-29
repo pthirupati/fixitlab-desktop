@@ -20,6 +20,7 @@ from typing import Any
 
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from . import k8s_managed_console
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -302,10 +303,14 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         from . import azure_labs, azure_ops
         state["lab"] = azure_labs.LABS.lab_block(entry["state"], state.get("lab_slug") or "")
         state["views"] = azure_ops.views(entry["state"])
+    # A Kubernetes lab's AKS cluster lives in that lab's state: show it here in place of this subscription's sample records.
+    managed = k8s_managed_console.view(session_id, "aks", entry.get("scenario_slug") or scenario_slug)
+    if managed:
+        state["aks_clusters"], state["goal"] = [], {}
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_azure_vm
         primary = state["vms"][0] if state.get("vms") else None
-        if primary:
+        if primary and not managed:
             sync_azure_vm(session_id, primary, vm_sizes=VM_SIZES)
     except Exception:
         pass
@@ -315,6 +320,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         "state": state,
         "goal": state.get("goal", {}),
         "events": state.get("events", []),
+        "managed_k8s": managed,
     }
 
 
@@ -387,6 +393,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     # The portal's Cloud Shell: the same CLI in every session (az_cli stays the graded-lab action).
     if action == "cloud_shell":
         return run_command(session_id, payload.get("command") or "")
+    if action == "managed_k8s":
+        return k8s_managed_console.action(session_id, "aks", payload)
+    if action in ("create_aks_cluster", "scale_aks_node_pool") and k8s_managed_console.view(session_id, "aks"):
+        return {"ok": False, "error": "This lab's AKS cluster is managed on the Kubernetes services page or with `az aks` in the lab terminal"}
 
     if state.get("graded"):
         if action == "az_cli":
@@ -1406,6 +1416,9 @@ def run_command(session_id: str, command: str) -> dict:
     import shlex
 
     raw = (command or "").strip()
+    managed = k8s_managed_console.shell(session_id, "aks", raw)
+    if managed is not None:
+        return managed
     if not raw:
         return _az_error("the following arguments are required: _command_package. " + _AZ_HINT)
 

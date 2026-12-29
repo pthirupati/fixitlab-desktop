@@ -322,11 +322,11 @@ export function CreateClusterModal({ datacenters = [], onClose, onAction }) {
 }
 
 /* ─── Add Host ───────────────────────────────────────────────────────── */
-export function AddHostModal({ datacenters = [], onClose, onAction }) {
+export function AddHostModal({ datacenters = [], cluster = null, onClose, onAction }) {
   const [name, setName] = useState('')
   const [ip, setIp] = useState('')
   const [memGb, setMemGb] = useState('128')
-  const [dcId, setDcId] = useState(datacenters[0]?.id || 'dc-prod')
+  const [dcId, setDcId] = useState(cluster?.datacenter_id || datacenters[0]?.id || 'dc-prod')
   const { acting, error, run } = useSubmit(onAction, onClose)
 
   return (
@@ -334,7 +334,7 @@ export function AddHostModal({ datacenters = [], onClose, onAction }) {
       footer={<>
         <button type="button" onClick={onClose} className="vm-btn">Cancel</button>
         <button type="button" disabled={acting || !name.trim()} className="vm-btn vm-btn-blue"
-          onClick={() => run('add_host', { name: name.trim(), ip: ip.trim() || undefined, memory_gb: parseInt(memGb) || 128, datacenter_id: dcId })}>
+          onClick={() => run('add_host', { name: name.trim(), ip: ip.trim() || undefined, memory_gb: parseInt(memGb) || 128, datacenter_id: dcId, cluster_id: cluster && cluster.datacenter_id === dcId ? cluster.id : undefined })}>
           {acting ? 'Adding…' : 'Add host'}
         </button>
       </>}>
