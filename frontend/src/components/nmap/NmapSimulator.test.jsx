@@ -76,6 +76,17 @@ describe('Nmap console', () => {
     expect(screen.getByTestId('nmap-command').value).toContain('-sU')
   })
 
+  it('shows the text a shell line answers with', async () => {
+    nmapApi.scan.mockResolvedValue({ ok: true, scan: null, shell_output: '10.10.10.71\n10.10.10.72', command: 'cat targets.txt' })
+    await open()
+    const input = screen.getByTestId('nmap-command')
+    fireEvent.change(input, { target: { value: 'cat targets.txt' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    const out = await screen.findByTestId('nmap-shell-output')
+    expect(out.textContent).toContain('$ cat targets.txt')
+    expect(out.textContent).toContain('10.10.10.72')
+  })
+
   it('shows the engine\'s refusal instead of a result when a command is rejected', async () => {
     nmapApi.scan.mockResolvedValue({ ok: false, error: 'nmap option -sX (Xmas scans) is not supported by this lab environment.' })
     await open()

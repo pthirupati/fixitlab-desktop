@@ -14,6 +14,7 @@ import xml.etree.ElementTree as ET
 from xml.sax.saxutils import escape, quoteattr
 
 from . import nmap_model as nm
+from . import nmap_tools
 
 # ---------------------------------------------------------------------------
 # NSE scripts (each reads facts the lab planted on the port / host; None means "nothing to report")
@@ -618,11 +619,12 @@ def ndiff(old_text: str, new_text: str) -> str:
 # ---------------------------------------------------------------------------
 
 SHELL_CMDS = ("cat", "ls", "grep", "wc", "ndiff", "head", "tail", "sort", "uniq")
+NET_CMDS = nmap_tools.NAMES  # answered from the host model; only at the start of a line
 
 
 def is_shell(raw: str) -> bool:
     toks = (raw or "").strip().split(None, 1)
-    return bool(toks) and toks[0] in SHELL_CMDS
+    return bool(toks) and toks[0] in SHELL_CMDS + NET_CMDS
 
 
 def has_pipe(raw: str) -> bool:
@@ -704,7 +706,7 @@ def _filter(cmd: str, text: str, files: dict) -> str:
     raise nm.NmapError(f"{name}: unsupported in a pipe")
 
 
-def run_shell(raw: str, files: dict, initial: str | None = None) -> str:
+def run_shell(raw: str, files: dict, initial: str | None = None, state: dict | None = None) -> str:
     """Run one shell line made only of the supported commands. Raises NmapError with a shell-like message."""
     import shlex
     parts = split_pipe(raw)
@@ -712,7 +714,9 @@ def run_shell(raw: str, files: dict, initial: str | None = None) -> str:
     for i, part in enumerate(parts):
         t = shlex.split(part)
         name = t[0] if t else ""
-        if name == "ls":
+        if name in NET_CMDS and i == 0 and initial is None and state is not None:
+            text = nmap_tools.run(state, t)
+        elif name == "ls":
             text = "\n".join(sorted(files)) if files else ""
         elif name == "ndiff":
             if len(t) != 3:
@@ -735,7 +739,7 @@ def run_shell(raw: str, files: dict, initial: str | None = None) -> str:
         elif name in SHELL_CMDS:
             text = _filter(part, text, files)
         else:
-            raise nm.NmapError(f"{name or part}: command not found. This console runs nmap, cat, ls, grep, wc, head, tail, sort, uniq and ndiff only.")
+            raise nm.NmapError(f"{name or part}: command not found. This console runs nmap, ping, traceroute, nc, curl, dig, host, cat, ls, grep, wc, head, tail, sort, uniq and ndiff only.")
     return text or ""
 
 

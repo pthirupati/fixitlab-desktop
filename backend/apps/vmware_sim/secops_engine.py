@@ -18,7 +18,7 @@ import time
 
 from apps.labs.provisioner.simulation import sim_store
 
-from . import graded_labs
+from . import graded_labs, secops_shell
 from .secops_labs import LABS, META
 
 SESSION_TTL = 7200
@@ -108,6 +108,7 @@ def run_command(state: dict, line: str) -> tuple[int, str]:
     files = state["files"]
     if name == "help":
         rows = ["Console commands for this lab:"] + [f"  {k:<14} {v[1]}" for k, v in sorted(cmds.items())]
+        rows += [f"  {k:<14} {v}" for k, v in secops_shell.HELP if k not in cmds]
         rows += ["  ls             list the project files", "  cat <file>     print a file",
                  "  reset <file>   restore a file to its starting content", "  clear          clear the console"]
         return 0, "\n".join(rows)
@@ -129,6 +130,8 @@ def run_command(state: dict, line: str) -> tuple[int, str]:
         except Exception as exc:  # noqa: BLE001 - a bug in a console model must not take the session down
             return 70, f"{name}: internal error ({exc.__class__.__name__}): {exc}"
         return rc, out
+    if name in secops_shell.COMMANDS:  # after the lab's own, so a lab command of the same name wins
+        return secops_shell.COMMANDS[name](state, args)
     return 127, f"{name}: command not found. Type help for the commands this lab provides."
 
 
