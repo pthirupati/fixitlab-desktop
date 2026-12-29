@@ -18,7 +18,19 @@ from . import gpu_shell as sh
 from .gpu_fleet.amd import node as amd_node
 
 SESSION_TTL = 7200
-sim_store.register("gpu", prefix="gpu_session", ttl=SESSION_TTL)
+
+
+def _resources(entry: dict) -> list[dict]:
+    """The GPU server for the shared resource index: degraded when the driver is gone or a GPU is off the bus."""
+    node = node_summary(entry["state"])
+    faults = [f"GPU {g['idx']} off the bus" for g in node["gpus"] if g["off_bus"]]
+    if not node["driver"]["kernel_module"]:
+        faults.append("GPU driver not loaded")
+    return [sim_store.resource("gpu", "server", node["hostname"], "degraded" if faults else "up",
+                               attrs={"failed": ", ".join(faults)})]
+
+
+sim_store.register("gpu", prefix="gpu_session", ttl=SESSION_TTL, resources=_resources)
 EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/")
 MAX_FILE = 40000
 
