@@ -879,6 +879,20 @@ def _apply_preset(state: dict, slug: str) -> None:
 
 
 # ── Lifecycle advancement on wall-clock (called from get_state) ───────────────
+def _release_terminated(state: dict, inst: dict) -> None:
+    """What EC2 does when an instance is gone: the root volume is deleted, data volumes and addresses are freed."""
+    iid = inst.get("id")
+    state["volumes"] = [v for v in state.get("volumes", [])
+                        if not (v.get("attachedTo") == iid and v.get("id") == inst.get("rootVolume")
+                                and v.get("deleteOnTermination", True))]
+    for vol in state["volumes"]:
+        if vol.get("attachedTo") == iid:
+            vol.update({"state": "available", "attachedTo": None, "device": None})
+    for eip in state.get("elasticIps", []):
+        if eip.get("instanceId") == iid:
+            eip.update({"associationId": None, "instanceId": None})
+
+
 def _advance_lifecycle(state: dict) -> bool:
     """Advance pending->running, stopping->stopped, etc. based on elapsed wall time.
 
@@ -902,6 +916,7 @@ def _advance_lifecycle(state: dict) -> bool:
                 inst["statusChecks"] = "-"
                 if target_state == "terminated":
                     inst["publicIp"] = ""
+                    _release_terminated(state, inst)
             if state.get("graded"):
                 from . import aws_lab_ops
                 aws_lab_ops.after_transition(inst, pending.get("op"), target_state)
@@ -1220,6 +1235,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             inst = _find_instance(state, ident)
             if not inst:
                 return {"ok": False, "error": f"The instance ID '{ident}' does not exist"}
+            if op != "terminate" and inst.get("state") in ("shutting-down", "terminated"):
+                return {"ok": False, "error": f"IncorrectInstanceState: instance {inst.get('id')} has been terminated"}
             if op == "start" and inst.get("state") not in ("stopped", "pending", "running"):
                 return {"ok": False, "error": f"IncorrectInstanceState: instance {inst.get('id')} is not in a state from which it can be started"}
             # Like EC2, start/stop are idempotent: repeating one while it is under way (or already done) changes

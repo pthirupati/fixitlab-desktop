@@ -4468,12 +4468,74 @@ def _handle_nmcli(engine: "UnifiedSimulationEngine", parts: list[str], line: str
     return f"Error: argument '{obj}' not understood. Try passing --help instead."
 
 
+_TF_DIR = "/root/terraform"
+
+
+def _sync_terraform_files(shell: RHELShell, te, sid: str) -> None:
+    """The terminal and the Terraform console edit the same files: what either side changed reaches the other."""
+    st = shell.state
+    files = {k: v for k, v in (((te._load(sid) or {}).get("state") or {}).get("files") or {}).items()  # noqa: SLF001
+             if k.endswith(".tf") and "/" not in k}
+    seen = st.__dict__.get("tf_synced")
+    disk = {p[len(_TF_DIR) + 1:]: st.read_file(p) or "" for p in list(st.vfs)
+            if p.startswith(_TF_DIR + "/") and p.endswith(".tf") and "/" not in p[len(_TF_DIR) + 1:]}
+    if seen is not None:
+        edited = {k: v for k, v in disk.items() if v != seen.get(k)}
+        removed = [k for k in seen if k not in disk]
+        if edited:
+            te.apply_action(sid, "save_files", {"files": edited})
+            files.update(edited)
+        for name in removed:
+            if te.apply_action(sid, "delete_file", {"path": name}).get("ok"):
+                files.pop(name, None)
+    st._mkdir(_TF_DIR)  # noqa: SLF001
+    for name, content in files.items():
+        if st.read_file(f"{_TF_DIR}/{name}") != content:
+            st.write_file(f"{_TF_DIR}/{name}", content)
+    st.__dict__["tf_synced"] = files
+
+
+def _terraform_inspect(te, sid: str, words: list[str]) -> tuple[str, int] | None:
+    """`terraform state list|show`, `show` and `output` for the modelled state file."""
+    tf = (((te._load(sid) or {}).get("state") or {}).get("terraform")) or {}  # noqa: SLF001
+    resources = (tf.get("state_file") or {}).get("resources") or {}
+
+    def block(addr: str) -> str:
+        entry = resources[addr]
+        rows = "\n".join(f'    {k} = {json.dumps(v)}' for k, v in sorted((entry.get("attributes") or {}).items()))
+        kind, _, name = addr.partition(".")
+        return f'# {addr}:\nresource "{kind}" "{name}" {{\n{rows}\n}}'
+
+    if words[:2] == ["state", "list"]:
+        return "\n".join(sorted(resources)), 0
+    if words[:2] == ["state", "show"]:
+        addr = words[2] if len(words) > 2 else ""
+        if addr not in resources:
+            return (f"No instance found for the given address!\n\nThis command requires that the address references one specific "
+                    f"instance."), 1
+        return block(addr), 0
+    if words[:1] == ["show"]:
+        return ("\n\n".join(block(a) for a in sorted(resources)) or "No state."), 0
+    if words[:1] == ["output"]:
+        outputs = tf.get("outputs") or {}
+        if not outputs:
+            return "Warning: No outputs found", 0
+        return "\n".join(f"{k} = {json.dumps(v.get('value') if isinstance(v, dict) and 'value' in v else v)}"
+                         for k, v in sorted(outputs.items())), 0
+    return None
+
+
 def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
     """Bridge terminal terraform/aws commands to terraform_engine Redis state."""
 
     def handler(parts: list[str], line: str) -> str | None:
         low = line.strip().lower()
         is_tf = low.split()[:1] == ["terraform"]
+        sid = getattr(shell.state, "session_id", "") or ""
+        if sid and hasattr(shell.state, "vfs") and (is_tf or ".tf" in low or shell.state.cwd == _TF_DIR):
+            from apps.vmware_sim import terraform_engine as te
+            te._ensure(sid, engine.scenario_slug or "")  # noqa: SLF001
+            _sync_terraform_files(shell, te, sid)
         if not (is_tf or low.startswith("aws ")):
             return None
         from .aws_cli import run as aws_run
@@ -4494,6 +4556,10 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
             shell.state.last_exit_code = int(res.get("rc", 0 if res.get("ok") else 1))
             return res.get("output") or res.get("error") or ""
 
+        inspected = _terraform_inspect(te, sid, line.split()[1:])
+        if inspected is not None:
+            shell.state.last_exit_code = inspected[1]
+            return CmdOut(inspected[0], inspected[1])
         if low.startswith("terraform init"):
             res = te.apply_action(sid, "terraform_init")
         elif "force-unlock" in low:
@@ -4508,9 +4574,12 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
             res = te.apply_action(sid, "terraform_validate")
         else:
             verb = parts[1] if len(parts) > 1 else ""
-            usage = "Usage: terraform [global options] <subcommand> [args]\n\nMain commands: init, validate, plan, apply, destroy, force-unlock"
+            usage = "Usage: terraform [global options] <subcommand> [args]\n\nMain commands: init, validate, plan, apply, destroy, show, state list, state show, output, force-unlock"
             if verb in ("", "-help", "--help"):
                 return usage
+            if verb in ("fmt", "import", "state", "workspace", "taint", "untaint", "refresh", "providers", "graph", "console", "test",
+                        "login", "logout", "get", "version", "force-unlock", "metadata"):
+                return CmdOut(f'fixitlab: "terraform {" ".join(parts[1:3])}" is not supported in this simulator.\n\n{usage}', 1)
             return CmdOut(f'Terraform has no command named "{verb}".\n\n{usage}', 1)
 
         if not res.get("ok"):
