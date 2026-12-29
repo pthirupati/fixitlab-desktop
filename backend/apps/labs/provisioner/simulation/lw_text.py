@@ -268,7 +268,7 @@ def _num(s: str) -> float:
 
 def cmd_sort(shell, args: list[str]) -> CmdOut:
     try:
-        o, operands = parse_opts("sort", args, "nrhfubVk:t:o:sMgc", ["numeric-sort", "reverse", "human-numeric-sort",
+        o, operands = parse_opts("sort", args, "nrhfubVk:t:o:sMgcz", ["zero-terminated", "numeric-sort", "reverse", "human-numeric-sort",
                                                                      "ignore-case", "unique", "key=", "field-separator=",
                                                                      "output=", "stable", "version-sort", "check"])
     except UsageErr as e:
@@ -277,6 +277,9 @@ def cmd_sort(shell, args: list[str]) -> CmdOut:
     keys = [v for k, v in o["_all"] if k in ("k", "key")]
     inputs, errs = read_inputs(shell, "sort", operands)
     lines = [ln for _n, ls in inputs for ln in ls]
+    nul = bool(o.get("z") or o.get("zero-terminated"))          # records end in NUL, as find -print0 writes them
+    if nul:
+        lines = [r for r in "\n".join(lines).split("\0") if r]
     glob_flags = {c for c in "nrhfbVM" if o.get(c)} | ({"n"} if o.get("numeric-sort") else set()) | (
         {"r"} if o.get("reverse") else set()) | ({"h"} if o.get("human-numeric-sort") else set()) | (
         {"f"} if o.get("ignore-case") else set())
@@ -326,7 +329,7 @@ def cmd_sort(shell, args: list[str]) -> CmdOut:
                 seen.add(k)
                 uniq.append(ln)
         res = uniq
-    text = "\n".join(res)
+    text = "".join(r + "\0" for r in res) if nul else "\n".join(res)
     out_path = o.get("o") or o.get("output")
     if out_path:
         shell.state.write_file(out_path, text + "\n" if text else "")
