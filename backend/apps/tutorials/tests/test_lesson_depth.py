@@ -3,10 +3,10 @@
 from django.test import SimpleTestCase
 
 from apps.tutorials import lesson_runtime as runtime
-from apps.tutorials.lessons import get_lesson, gpu_depth
+from apps.tutorials.lessons import engine_depth, get_lesson, gpu_depth
 from apps.tutorials.lessons.base import RUN, TASK
 
-DEEPER = (gpu_depth,)
+DEEPER = (gpu_depth, engine_depth)
 
 _SLO = "/root/slo.txt"
 _REL = "/root/release.txt"
