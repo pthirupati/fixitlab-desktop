@@ -6,9 +6,11 @@ from unittest import mock
 from django.core.cache import cache
 from django.test import SimpleTestCase
 
+from tests.test_docker_labs import SLUGS as DOCKER_SLUGS
+
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 from apps.vmware_sim import (azure_engine, commvault_engine, datacenter_engine, dellemc_engine, docker_engine,
-                             engine as vmware_engine, gcp_engine, netapp_engine, netlab_engine, windows_engine)
+                             engine as vmware_engine, gcp_engine, k8s_engine, netapp_engine, netlab_engine, windows_engine)
 
 
 class _Probe(SimpleTestCase):
@@ -174,7 +176,7 @@ class NetworkLab(_Probe):
         self.engine.get_state(self.sid, "net-static-route-typo")
         self.cli("R1", "enable", "configure terminal", "interface gi0/0", "shutdown", "end")
         self.assertIn("administratively down", self.cli("R1", "show ip interface brief"))
-        self.assertNotIn("10.0.12.0/", self.cli("R1", "show ip route"))
+        self.assertNotIn("GigabitEthernet0/0", self.cli("R1", "show ip route"))
         self.cli("R1", "reload", "")
         self.assertNotIn("administratively down", self.cli("R1", "enable", "show ip interface brief"))
 
@@ -186,7 +188,7 @@ class Docker(_Probe):
         return self.act("cli", line=line)
 
     def test_graded_lab_engine_shows_consequences(self):
-        self.engine.get_state(self.sid, "docker-exited-container")
+        self.engine.get_state(self.sid, DOCKER_SLUGS[0])
         self.cli("docker run -d --name probe -p 18080:80 -v probedata:/data nginx")
         self.assertIn("in use", self.cli("docker volume rm probedata")["output"])
         self.cli("docker stop probe")
@@ -196,8 +198,31 @@ class Docker(_Probe):
         self.assertNotIn("probe", self.cli("docker ps -a --format '{{.Names}}'")["output"].split())
 
 
+class Kubernetes(_Probe):
+    engine = k8s_engine
+
+    def kubectl(self, line):
+        return k8s_engine.run_command(self.sid, line)["output"]
+
+    def test_graded_cluster_shows_consequences(self):
+        self.engine.get_state(self.sid, "k8s-crashloop-bad-command")
+        self.kubectl("kubectl create deployment probe --image=nginx --replicas=2")
+        self.kubectl("kubectl expose deployment probe --port=80")
+        self.assertIn("2/2", self.kubectl("kubectl get deployment probe"))
+        self.assertEqual(self.kubectl("kubectl get endpoints probe").count(":80"), 2)
+        self.kubectl("kubectl delete pod -l app=probe")
+        self.assertIn("2/2", self.kubectl("kubectl get deployment probe"))
+        self.kubectl("kubectl scale deployment probe --replicas=0")
+        self.assertNotIn(":80", self.kubectl("kubectl get endpoints probe"))
+        self.kubectl("kubectl delete deployment probe")
+        self.assertNotIn("probe-", self.kubectl("kubectl get pods"))
+
+
 class VMware(_Probe):
     engine = vmware_engine
+
+    def state(self):
+        return self.engine.get_state(self.sid)["inventory"]
 
     def test_delete_vm_frees_the_datastore_and_the_guest_is_gone(self):
         self.open()

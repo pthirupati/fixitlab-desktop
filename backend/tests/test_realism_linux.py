@@ -181,3 +181,15 @@ class Reload(Probe):
         self.sh = restore_engine(snapshot_engine(self.engine)).shell
         for view, expected in zip(views, before):
             self.assertEqual(clean(self.run_(view)), expected, view)
+
+
+class MountedDiskSize(Probe):
+    def test_df_shows_the_size_of_the_disk_that_was_formatted(self):
+        from apps.labs.provisioner.simulation.rhel_os import SimBlockDevice
+        self.sh.state.block_devices["/dev/sdq"] = SimBlockDevice("/dev/sdq", "20G", "disk", present=True)
+        self.run_("mkfs.xfs /dev/sdq")
+        self.run_("mkdir -p /data")
+        self.run_("mount /dev/sdq /data")
+        self.assertIn("20G", self.run_("lsblk /dev/sdq"))
+        row = self.run_("df -h /data").splitlines()[-1]
+        self.assertEqual(row.split()[1], "20G", row)

@@ -50,7 +50,8 @@ def devices(state) -> dict:
         out.setdefault(n, {"fstype": fst, "size_kb": 1_048_576, "uuid": uid, "label": ""})
     for st_dev in getattr(state, "block_devices", {}).values():
         if getattr(st_dev, "present", True) and st_dev.name not in out:
-            out[st_dev.name] = {"fstype": st_dev.fstype, "size_kb": 0, "uuid": st_dev.uuid, "label": ""}
+            out[st_dev.name] = {"fstype": st_dev.fstype, "size_kb": state.lvm._size_to_kb(st_dev.size), "uuid": st_dev.uuid,  # noqa: SLF001
+                                "label": ""}
     return out
 
 
