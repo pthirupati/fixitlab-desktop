@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from .base import Lesson, quiz, run, task
+from .track_kit import after
 from .util import text_of
 
 
@@ -110,7 +111,8 @@ CRASH = Lesson(
             [r"docker\s+logs\s+api", r"docker\s+logs\s+cache"], how="api says connection refused; cache says it ran out of memory."),
         run("inspect", "Confirm the details", "Inspect the cache container.", ["docker inspect cache"], [r"docker\s+inspect\s+cache"],
             how="State shows Running false and ExitCode 137."),
-        task("name", "Record the root cause", "Write the name of the container that was killed for memory into /root/diagnosis.txt.", _cause_named,
+        task("name", "Record the root cause", "Write the name of the container that was killed for memory into /root/diagnosis.txt.",
+             after(_cause_named, (r"docker\s+(?:logs|inspect)\s+cache", "docker logs or docker inspect on the stopped containers")),
              ["echo cache > /root/diagnosis.txt"], ["Which log mentioned memory?"]),
         task("recover", "Recover in the right order", "Start the dependency, then the service that needs it.", _both_up,
              ["docker start cache", "docker start api"], ["docker start NAME", "cache before api."]),
