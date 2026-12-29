@@ -102,7 +102,7 @@ class CloudGuestTests(GuestCase):
         self.act(console, "login", {"user": "admin"})
 
     def test_aws_reboot_stop_start_and_resize(self):
-        instance = next(i for i in self.open("aws")["instances"] if i["state"] == "running")
+        instance = next(i for i in self.open("aws")["state"]["instances"] if i["state"] == "running")
         ident = {"instance_id": instance["id"]}
         shell = self.login(instance["name"])
         self.act("aws", "reboot_instance", ident)
@@ -120,7 +120,7 @@ class CloudGuestTests(GuestCase):
         self.assert_same_boot(shell, boot)
 
     def test_azure_restart_stop_start_resize_and_disks(self):
-        name = self.open("azure")["vms"][0]["name"]
+        name = self.open("azure")["state"]["vms"][0]["name"]
         self.login_to("azure")
         shell = self.login(name)
         self.act("azure", "vm_action", {"vm_name": name, "op": "restart"})
@@ -140,7 +140,7 @@ class CloudGuestTests(GuestCase):
         self.assert_off(shell)
 
     def test_gcp_reset_stop_start_and_disks(self):
-        name = self.open("gcp")["instances"][0]["name"]
+        name = self.open("gcp")["state"]["instances"][0]["name"]
         self.login_to("gcp")
         shell = self.login(name)
         self.act("gcp", "reset_instance", {"instance_name": name})
@@ -155,7 +155,7 @@ class CloudGuestTests(GuestCase):
         self.assertEqual(shell.run("lsblk"), before)
 
     def test_openstack_reboot_and_stop_start(self):
-        name = self.open("openstack")["instances"][0]["name"]
+        name = self.open("openstack")["state"]["instances"][0]["name"]
         self.login_to("openstack")
         shell = self.login(name)
         self.act("openstack", "reboot_instance", {"name": name})

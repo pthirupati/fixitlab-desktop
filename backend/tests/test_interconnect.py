@@ -114,7 +114,7 @@ class DomainTests(EnvironmentCase):
         self.open("windows")
         shell = self.shell()
         self.assertIn("NXDOMAIN", shell.run("nslookup billing.lab.local"))
-        self.act("windows", "dns_create_record",
+        self.act("windows", "dns_add_record",
                  {"name": "billing", "type": "A", "data": "10.20.30.77", "zone": "lab.local"})
         self.assertIn("10.20.30.77", shell.run("nslookup billing.lab.local"))
         self.assertIn("10.20.30.77", str(shell.run("ping -c 1 billing.lab.local")))
@@ -122,7 +122,7 @@ class DomainTests(EnvironmentCase):
 
 class CloudFirewallTests(EnvironmentCase):
     def test_removing_the_ssh_rule_of_a_security_group_closes_the_terminal_out(self):
-        vm = self.open("azure")["vms"][0]
+        vm = self.open("azure")["state"]["vms"][0]
         self.assertEqual(company_env.ssh_firewall(self.sid, vm["private_ip"]), "")
         self.act("azure", "login", {"user": "admin"})
         self.act("azure", "remove_nsg_rule", {"nsg_name": vm["nsg"], "name": "AllowSSH"})
