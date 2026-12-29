@@ -243,6 +243,9 @@ def iam_create_user(c):
 
 
 def iam_delete_user(c):
+    name = c.one("user-name", True)
+    if _find(c, "iamUsers", name, "user").get("accessKeys"):
+        raise _api_error("DeleteConflict", c.operation, "Cannot delete entity, must delete access keys first.")
     c.act("delete_iam_user", {"name": c.one("user-name", True)}, "NoSuchEntity")
 
 
@@ -703,6 +706,34 @@ def s3_objects(c):
     return {"Contents": rows, "KeyCount": len(rows)} if rows else {"KeyCount": 0}
 
 
+def s3_object_versions(c):
+    bucket = _bucket(c, c.one("bucket", True))
+    prefix = c.one("prefix", default="")
+    current = bucket.get("objects") or []
+    rows = [(o, True) for o in current if o["key"].startswith(prefix)]
+    live = {o["key"] for o in current}
+    seen: set = set()
+    for o in reversed(bucket.get("noncurrent") or []):
+        if o["key"].startswith(prefix):
+            rows.append((o, o["key"] not in live and o["key"] not in seen))
+            seen.add(o["key"])
+    out = {}
+    versions = [{"Key": o["key"], "VersionId": o.get("versionId") or "null", "IsLatest": latest, "Size": o.get("size"),
+                 "LastModified": o.get("modified")} for o, latest in rows if not o.get("marker")]
+    markers = [{"Key": o["key"], "VersionId": o["versionId"], "IsLatest": latest, "LastModified": o.get("modified")}
+               for o, latest in rows if o.get("marker")]
+    if versions:
+        out["Versions"] = versions
+    if markers:
+        out["DeleteMarkers"] = markers
+    return out
+
+
+def s3_delete_object(c):
+    _bucket(c, c.one("bucket", True))
+    c.act("delete_object", {"bucket": c.one("bucket"), "key": c.one("key", True), "version_id": c.one("version-id")}, "NoSuchVersion")
+
+
 def s3_head_bucket(c):
     _bucket(c, c.one("bucket", True))
 
@@ -952,7 +983,7 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("ec2", "delete-vpc"): _simple("delete_vpc", lambda c: {"vpc_id": c.one("vpc-id", True)}, "DependencyViolation"),
     ("ec2", "create-subnet"): _create("create_subnet", "subnets", lambda c: {"vpc_id": c.one("vpc-id", True), "cidr": c.one("cidr-block", True), "az": c.one("availability-zone")}, "Subnet", "SubnetId"),
     ("ec2", "delete-subnet"): _simple("delete_subnet", lambda c: {"subnet_id": c.one("subnet-id", True)}, "DependencyViolation"),
-    ("ec2", "create-volume"): _create("create_volume", "volumes", lambda c: {"az": c.one("availability-zone", True), "size": c.one("size", default="8"), "volume_type": c.one("volume-type"), "encrypted": "encrypted" in c.params}, None, "VolumeId"),
+    ("ec2", "create-volume"): _create("create_volume", "volumes", lambda c: {"az": c.one("availability-zone", True), "size": c.one("size", default="" if c.one("snapshot-id") else "8"), "volume_type": c.one("volume-type"), "encrypted": "encrypted" in c.params, "snapshot_id": c.one("snapshot-id")}, None, "VolumeId"),
     ("ec2", "attach-volume"): _simple("attach_volume", lambda c: {"volume_id": c.one("volume-id", True), "instance_id": c.one("instance-id", True), "device": c.one("device", True)}),
     ("ec2", "detach-volume"): _simple("detach_volume", lambda c: {"volume_id": c.one("volume-id", True)}),
     ("ec2", "delete-volume"): _simple("delete_volume", lambda c: {"volume_id": c.one("volume-id", True)}, "VolumeInUse"),
@@ -980,6 +1011,7 @@ OPERATIONS: dict[tuple[str, str], object] = {
 
     ("s3api", "list-buckets"): lambda c: {"Buckets": [{"Name": b["name"], "CreationDate": b["created"]} for b in c.rows("s3Buckets", False)], "Owner": {"ID": c.account}},
     ("s3api", "create-bucket"): s3_create_bucket, ("s3api", "head-bucket"): s3_head_bucket,
+    ("s3api", "list-object-versions"): s3_object_versions, ("s3api", "delete-object"): s3_delete_object,
     ("s3api", "list-objects-v2"): s3_objects, ("s3api", "list-objects"): s3_objects,
     ("s3api", "delete-bucket"): lambda c: (_bucket(c, c.one("bucket", True)), c.act("delete_bucket", {"name": c.one("bucket")}, "BucketNotEmpty"))[0] and None,
     ("s3api", "put-bucket-versioning"): s3_put_versioning, ("s3api", "get-bucket-versioning"): s3_get_versioning,

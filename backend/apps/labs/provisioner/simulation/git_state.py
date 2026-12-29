@@ -21,6 +21,9 @@ def _full_hash(seed: str) -> str:
     return hashlib.sha1(seed.encode()).hexdigest()
 
 
+_HISTORY = ("pending", "reflog", "objects", "upstream", "tracking", "tracking_log")
+
+
 class GitRepo:
     """A single repository. Tracked snapshots are {path: content} per commit."""
 
@@ -40,6 +43,12 @@ class GitRepo:
         self.pushed_counts: dict[str, int] = {}
         self.merge_conflict: bool = False
         self.conflict_files: list[str] = []
+        self.pending: dict = {}  # a merge, revert, cherry-pick or rebase stopped on conflicts
+        self.reflog: list[list[str]] = []  # [hash, "action: message"], oldest first
+        self.objects: dict[str, dict] = {}  # every commit ever seen, so a dropped one can be recovered
+        self.upstream: dict[str, list[dict]] | None = None  # the server's branches, when a lab models them
+        self.tracking: dict[str, list[dict]] = {}  # origin/<branch> as last fetched
+        self.tracking_log: dict[str, list[list[str]]] = {}
 
     # ── serialization ──
     def to_dict(self) -> dict:
@@ -56,6 +65,7 @@ class GitRepo:
             "pushed_counts": self.pushed_counts,
             "merge_conflict": self.merge_conflict,
             "conflict_files": self.conflict_files,
+            **{name: getattr(self, name) for name in _HISTORY},
         }
 
     @classmethod
@@ -72,6 +82,9 @@ class GitRepo:
         repo.pushed_counts = d.get("pushed_counts", {})
         repo.merge_conflict = d.get("merge_conflict", False)
         repo.conflict_files = d.get("conflict_files", [])
+        for name in _HISTORY:
+            if name in d:
+                setattr(repo, name, d[name])
         return repo
 
     # ── helpers ──
