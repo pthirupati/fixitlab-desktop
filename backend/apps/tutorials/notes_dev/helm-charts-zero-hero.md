@@ -33,7 +33,7 @@ Wrong namespace; add `-n` or `-A`.
 
 A release is stuck pending after an interrupted run. Check history and roll back.
 == real
-Pipelines use `helm upgrade --install --atomic --wait` so a failed upgrade reverts itself.
+Pipelines use `helm upgrade --install --atomic --wait` so a failed upgrade reverts itself. Helm 4 renames `--atomic` to `--rollback-on-failure`.
 == quiz
 ? What is a release?
 + An installed instance of a chart

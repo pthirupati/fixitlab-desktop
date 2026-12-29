@@ -487,7 +487,11 @@ flowchart LR
 == example
 ```bash
 $ cat /etc/keepalived/keepalived.conf
-vrrp_script chk_nginx { script "/usr/bin/pgrep nginx"  interval 2  weight -30 }
+vrrp_script chk_nginx {
+  script "/usr/bin/pgrep nginx"
+  interval 2
+  weight -30
+}
 vrrp_instance VI_1 {
   state MASTER
   interface eth0
