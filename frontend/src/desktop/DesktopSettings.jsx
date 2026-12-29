@@ -48,6 +48,9 @@ export default function DesktopSettings() {
       const [s, c, u, cat] = await Promise.all([desktopApi.status(), desktopApi.getSetup(), desktopApi.updates(), desktopApi.catalog()])
       if (!alive.current) return
       setStatus(s); setCfg(c); setUpd(u); setCatalog(cat)
+      // A download finished or still running from before is picked up, never started again.
+      if (u?.download_job) followDownload(u.download_job)
+      else if (u?.downloaded && u.downloaded === u.app?.latest) setDl({ state: 'done', percent: 100 })
     } catch (e) { if (alive.current) setLoadError(errMsg(e)); toast.error(errMsg(e)) }
   }, [])
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false } }, [load])
@@ -65,14 +68,25 @@ export default function DesktopSettings() {
     check()
   }, [wantsCheck]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const followDownload = async (j) => {
+    try {
+      setDl(j)
+      const done = await waitForJob(j.id, (x) => alive.current && setDl(x))
+      if (!alive.current) return
+      if (done.state === 'cancelled') { setDl(null); toast('Download cancelled') } else { setDl(done); toast.success('Update downloaded and verified') }
+    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
+  }
   const downloadApp = async () => {
     setDl({ state: 'running', percent: 0, message: 'Starting…' })
     try {
-      const j = await desktopApi.downloadApp()
-      const done = await waitForJob(j.id, (x) => alive.current && setDl(x))
-      if (alive.current) setDl(done)
-      toast.success('Update downloaded and verified')
+      await followDownload(await desktopApi.downloadApp())
     } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
+  }
+  const cancel = async (id) => {
+    try { await desktopApi.cancelJob(id) } catch (e) { toast.error(errMsg(e)) }
+  }
+  const setAutoUpdate = async (on) => {
+    try { await desktopApi.saveSetup({ auto_update: on }); setUpd((u) => ({ ...u, auto_update: on })) } catch (e) { toast.error(errMsg(e)) }
   }
   const openInstaller = async () => {
     try {
@@ -85,8 +99,8 @@ export default function DesktopSettings() {
     setInstalling(id); setJob(null)
     try {
       const j = await desktopApi.installPack(id)
-      await waitForJob(j.id, (s) => alive.current && setJob(s))
-      toast.success('Content updated')
+      const done = await waitForJob(j.id, (s) => alive.current && setJob(s))
+      if (done.state === 'cancelled') toast('Download cancelled'); else toast.success('Content updated')
       await load()
     } catch (e) { toast.error(errMsg(e)) } finally { if (alive.current) { setInstalling(''); setJob(null) } }
   }
@@ -155,11 +169,18 @@ export default function DesktopSettings() {
               {dl?.state === 'done' && <button className="btn-primary text-sm" onClick={openInstaller}>Install {app.latest}</button>}
             </div>
             {app.update_available && app.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{app.notes}</p>}
-            {dl?.state === 'running' && <div className="mt-3"><ProgressBar percent={dl.percent ?? 0} label={dl.message} /></div>}
+            {dl?.state === 'running' && <div className="mt-3"><ProgressBar percent={dl.percent ?? 0} label={dl.message} />
+              {dl.id && <button className="btn-secondary text-sm mt-2" onClick={() => cancel(dl.id)}>Cancel download</button>}</div>}
             {dl?.state === 'error' && <p role="alert" className="text-xs text-red-300 mt-2 mb-0">{dl.error} <button className="underline" onClick={downloadApp}>Retry</button></p>}
             {dl?.state === 'done' && <p className="text-xs text-emerald-300 mt-2 mb-0">Downloaded and verified. {upd.in_place ? 'Choose Install: FixItLab updates itself and restarts.' : 'Choose Install to open the installer, close FixItLab and follow its steps.'} Your progress is kept.</p>}
             {app.update_available && dl?.state !== 'done' && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The download is checked against the signed update list before it is installed.' : 'You are offline. Reconnect to download this update.'}</p>}
           </div>
+        )}
+        {upd && (
+          <label className="flex items-start gap-2 text-sm text-surface-300 mb-1">
+            <input type="checkbox" checked={!!upd.auto_update} onChange={(e) => setAutoUpdate(e.target.checked)} />
+            <span>Update automatically: new versions download in the background and {upd.in_place ? 'install the next time FixItLab starts' : 'wait here for you to open the installer'}.</span>
+          </label>
         )}
         {packs.length > 0 && <h3 className="text-sm font-semibold text-white mt-4 mb-2">Scenario &amp; content packs</h3>}
         {packs.map((p) => (
@@ -175,7 +196,8 @@ export default function DesktopSettings() {
                 ? <button className="btn-primary text-sm" disabled={!!installing} onClick={() => installPack(p.id)}>{installing === p.id ? 'Installing…' : p.installed ? 'Update' : 'Install'}</button>
                 : <Pill ok>Up to date</Pill>}
             </div>
-            {installing === p.id && <div className="mt-3"><ProgressBar percent={job?.percent ?? 0} label={job?.message} /></div>}
+            {installing === p.id && <div className="mt-3"><ProgressBar percent={job?.percent ?? 0} label={job?.message} />
+              {job?.id && job.percent < 72 && <button className="btn-secondary text-sm mt-2" onClick={() => cancel(job.id)}>Cancel download</button>}</div>}
             {p.notes && <p className="text-xs text-surface-400 mt-2 mb-0">{p.notes}</p>}
           </div>
         ))}

@@ -42,7 +42,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from django.conf import settings
 
 from . import config_store
-from .jobs import Job
+from .jobs import Cancelled, Job
 from .update_keys import TRUSTED_PUBLIC_KEYS_B64
 
 logger = logging.getLogger(__name__)
@@ -369,6 +369,7 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
         req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
         with _open(req, 60) as resp, open(archive, "wb") as out:
             while True:
+                job.checkpoint()
                 chunk = resp.read(1024 * 256)
                 if not chunk:
                     break
@@ -511,6 +512,7 @@ def download_app(job: Job) -> None:
             if total > MAX_INSTALLER_BYTES:
                 raise UpdateError("The installer is larger than expected; download refused")
             while True:
+                job.checkpoint()
                 chunk = resp.read(1024 * 512)
                 if not chunk:
                     break
@@ -525,7 +527,7 @@ def download_app(job: Job) -> None:
             raise UpdateError("The download failed its checksum check and was deleted. Please try again.")
         _mark_downloaded(part, url)
         os.replace(part, dest)
-    except UpdateError:
+    except (UpdateError, Cancelled):
         part.unlink(missing_ok=True)
         raise
     except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
@@ -538,6 +540,20 @@ def download_app(job: Job) -> None:
         if old.name != name:
             old.unlink(missing_ok=True)
     job.finish(f"Version {res['latest']} downloaded and verified")
+
+
+def downloaded_version() -> str:
+    """The newer version whose installer is already on disk, so it is not downloaded twice after a restart.
+    Cheap: the checksum is verified again when it is installed."""
+    try:
+        info = json.loads((downloads_dir() / "last.json").read_text())
+        name, version = str(info.get("file", "")), str(info.get("version", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+    current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
+    if not _INSTALLER_NAME.match(name) or not is_newer(version, current) or not (downloads_dir() / name).is_file():
+        return ""
+    return version
 
 
 def open_installer() -> str:

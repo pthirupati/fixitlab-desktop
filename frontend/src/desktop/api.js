@@ -24,6 +24,7 @@ export const desktopApi = {
   allDownloads: () => http.get('/downloads/', { params: { scope: 'all' }, timeout: 30000 }).then((r) => r.data),
   removeFromAllDownloads: (ids) => http.post('/downloads/', { ids, scope: 'all' }, { timeout: 90000 }).then((r) => r.data),
   job: (id) => http.get(`/jobs/${id}/`).then((r) => r.data),
+  cancelJob: (id) => http.post(`/jobs/${id}/cancel/`).then((r) => r.data),
   updates: () => http.get('/updates/', { timeout: 20000 }).then((r) => r.data),
   checkUpdates: () => http.post('/updates/', null, { timeout: 30000 }).then((r) => r.data),
   installPack: (id) => http.post('/updates/install-pack/', { id }).then((r) => r.data),
@@ -67,7 +68,7 @@ export async function waitForJob(id, onProgress, { intervalMs = 700, signal } = 
     if (signal?.aborted) throw new Error('cancelled')
     const job = await desktopApi.job(id)
     onProgress?.(job)
-    if (job.state === 'done') return job
+    if (job.state === 'done' || job.state === 'cancelled') return job
     if (job.state === 'error') throw new Error(job.error || 'Failed')
     await new Promise((r) => setTimeout(r, intervalMs))
   }

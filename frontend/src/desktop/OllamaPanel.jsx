@@ -100,6 +100,9 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
           label={job?.message || (busy === 'install' ? 'Installing Ollama…' : busy === 'pull' ? 'Downloading model…' : 'Working…')}
         />
       )}
+      {busy === 'pull' && job?.id && (
+        <button className="btn-secondary text-sm" onClick={() => desktopApi.cancelJob(job.id).catch((e) => setError(errMsg(e)))}>Cancel download</button>
+      )}
       {error && <p role="alert" className="text-sm text-amber-300 m-0">{error}</p>}
     </div>
   )
