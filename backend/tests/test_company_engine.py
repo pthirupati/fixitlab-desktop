@@ -3,7 +3,7 @@
 from django.test import override_settings
 
 from apps.itsm import company
-from apps.labs.provisioner.simulation import datacenter_bridge, server_identity, sim_store
+from apps.labs.provisioner.simulation import datacenter_bridge, reachability, server_identity, sim_store
 from apps.vmware_sim import aws_engine as aws
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import monitoring_engine as monitoring
@@ -74,3 +74,21 @@ class GuestShutdownTests(SimStoreTestCase):
 
 def aws_state(sid):
     return sim_store.load(sid, "aws")["state"]
+
+
+@override_settings(CACHES=LOCMEM)
+class SecurityGroupTests(SimStoreTestCase):
+    def test_ssh_to_an_instance_follows_its_security_group(self):
+        sid = str(self._session().id)
+        aws.get_state(sid)
+        instance = next(i for i in aws_state(sid)["instances"] if i["name"] == "db-server-01")
+        server_identity.sync_aws_instance(sid, instance, instance_types=aws.INSTANCE_TYPES)
+
+        def attempt():
+            return reachability.ssh_peer_allowed(host=instance["privateIp"], session_id=sid, local_platform="aws")[1]
+
+        self.assertIn("Connection timed out", attempt())
+        self.assertTrue(aws.apply_action(sid, "add_sg_rule", {
+            "group_id": "sg-0a1b2c3db000002", "protocol": "TCP", "from_port": 22, "to_port": 22,
+            "source": "172.31.0.0/16"})["ok"])
+        self.assertIsNone(attempt())
