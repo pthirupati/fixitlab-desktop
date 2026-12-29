@@ -30,7 +30,7 @@ TECH_META = {
         "order": 13,
         "price": 499,
     },
-    "gpu": {"slug": "gpu", "name": "GPU & NVIDIA", "icon": "cpu", "color": "green", "order": 15},
+    "gpu": {"slug": "gpu", "name": "NVIDIA GPU & CUDA", "icon": "cpu", "color": "green", "order": 15},
     "amd": {"slug": "amd", "name": "AMD GPU & ROCm", "icon": "cpu", "color": "red", "order": 16},
     "python": {"slug": "python", "name": "Python Development", "icon": "code", "color": "yellow", "order": 16},
     "java": {"slug": "java", "name": "Java Development", "icon": "code", "color": "orange", "order": 17},

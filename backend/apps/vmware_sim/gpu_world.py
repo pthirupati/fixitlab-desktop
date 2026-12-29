@@ -16,6 +16,9 @@ from . import gpu_ext  # noqa: F401  (registers commands)
 from . import gpu_nvidia  # noqa: F401  (registers commands)
 from .gpu_fleet.amd import cli as amd_cli
 from .gpu_fleet.amd import host as amd_host  # noqa: F401  (registers the AMD host commands)
+from . import gpu_depth_nvidia  # noqa: F401,E402  (wraps apt, dpkg and reboot, so after the modules above)
+from . import gpu_depth_amd  # noqa: F401,E402
+from . import gpu_hostos  # noqa: F401,E402  (outermost: ordinary package, unit and log commands)
 
 amd_cli.guard_nvidia_tools()
 
@@ -90,6 +93,7 @@ def base_world(slug: str, *, sku: str = "a100-80", gpus: int = 8, hostname: str 
         ops.start_service(S, n)
     S["journal"] = {}
     S["env"] = {}
+    gpu_hostos.seed_logs(S)
     return S
 
 

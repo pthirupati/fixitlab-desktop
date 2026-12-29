@@ -34,12 +34,7 @@ const SRC = path.resolve(HERE, '..')
  * Routes with no in-app link, on purpose. Each is entered from OUTSIDE the SPA,
  * so "0 inbound links" is the correct state rather than evidence of rot.
  */
-const DEEP_LINK_ONLY = {
-  '/simulators':
-    'Retired Lab Consoles page kept for bookmarks and printed links; the nav no longer '
-    + 'advertises it (every card redirected to /technologies/:slug). '
-    + 'Intentionally unlinked — new entry is Technologies.',
-}
+const DEEP_LINK_ONLY = {}
 
 /** Longest leading static prefix: '/interviews/round/:id/report' -> '/interviews/round'. */
 function staticPrefix(route) {

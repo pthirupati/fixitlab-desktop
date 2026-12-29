@@ -31,7 +31,7 @@ TARGETS = {
     "ai-infra": ("AI Infrastructure Engineering", 195),
     "kubernetes": ("Kubernetes", 97),
     "baremetal": ("Bare Metal & IPMI", 150),
-    "gpu": ("GPU & NVIDIA", 172),
+    "gpu": ("NVIDIA GPU & CUDA", 172),
     "java": ("Java Development", 150),
     "javascript": ("JavaScript Development", 150),
     "python": ("Python Development", 111),

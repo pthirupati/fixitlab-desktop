@@ -18,7 +18,7 @@ CATALOG = (
     "AI Infrastructure Engineering", "AI / ML / LLM & Agents", "Ansible Automation", "AWS Cloud", "Microsoft Azure",
     "Bare Metal & IPMI", "Commvault Backup & Recovery", "Data Science & Analytics", "Database Administration",
     "Physical Data Center (DCIM)", "Dell EMC Unisphere / PowerMax", "DevOps", "DevSecOps Supply Chain", "Docker & Containers",
-    "Google Cloud Platform", "GitOps", "GPU & NVIDIA", "Grafana Observability", "HTML & Web Servers", "Java Development",
+    "Google Cloud Platform", "GitOps", "NVIDIA GPU & CUDA", "Grafana Observability", "HTML & Web Servers", "Java Development",
     "JavaScript Development", "Kubernetes", "Linux Administration", "MySQL", "NetApp ONTAP Storage", "Networking",
     "Nmap Network Scanning", "Node.js Development", "OpenStack", "OpenTelemetry", "Oracle PeopleSoft", "PostgreSQL",
     "Prometheus Monitoring", "Prompt Engineering & AI Mastery", "Python Development", "React Development", "RHEL Linux",

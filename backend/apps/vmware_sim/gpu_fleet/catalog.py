@@ -3,21 +3,26 @@
 Sources:
   MIG    https://docs.nvidia.com/datacenter/tesla/mig-user-guide/latest/supported-mig-profiles.html (names, slices, counts
          for A100, H100, H200 and B300) and .../supported-gpus.html (no MIG on V100 or L40S).
-         NOT CONFIRMED: the numeric profile IDs on H100, H200 and B300. The only `mig -lgip` sample in the guide is from
-         an A100 (19, 20, 15, 14, 9, 5, 0); the same numbering is assumed for the newer parts.
+         Numeric profile IDs (19, 20, 15, 14, 9, 5, 0) are the same on all of them, checked 2026-12-29 against
+         `nvidia-smi mig -lgip` listings: H100 80GB and B300 in Scaleway's GPU docs source (github.com/scaleway/docs-content,
+         pages/gpu/how-to/use-nvidia-mig-technology.mdx) and H200 in github.com/NVIDIA/mig-parted issue 120.
   NVLink https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/ (A100 12 x 25 GB/s, H100 18 links),
          https://docs.nvidia.com/health-validation/reference/checks/nvlink (H100 26.562 GB/s), L40S: nvidia.com/en-us/data-center/l40s
          https://docs.nvidia.com/reference-architectures/nvl72-ai-factory/components (18 links per GPU in a GB300 NVL72)
   H200   https://www.nvidia.com/en-us/data-center/h200/ and the HGX reference architecture (141 GB, 700 W SXM). The
          143771 MiB total and 3201 MHz memory clock are what `nvidia-smi` prints in outputs users have posted publicly
          (GitHub NVIDIA/cuda-samples issue 311, NVIDIA developer forums); no SXM datasheet states them.
-  B300   https://docs.nvidia.com/reference-architectures/hgx-ai-factory/components (288 GB HBM3e)
+  B300   https://docs.nvidia.com/reference-architectures/hgx-ai-factory/components (288 GB HBM3e). The GB300 MiB total
+         is not confirmed (the nominal 288 x 1024 is used).
   PCI    https://github.com/pciutils/pciids pci.ids: 10de:2330 H100 SXM5, 2335 H200 SXM, 3182 "GB110 [B300 SXM6 AC]",
          31c2 "GB110 [GB300]", 1af1 "GA100 [A100 NVSwitch]", 22a3 "GH100 [H100 NVSwitch]"
   MEM CLK V100 PCIe brief PB-08744-001 (877), A100 80GB PCIe brief (1512), L40S brief (9001); A100 SXM (1593) and H100 SXM
          (2619) from nvidia-smi output posted on NVIDIA's forums and GitHub, not from a datasheet
   Row remapping  https://docs.nvidia.com/deploy/a100-gpu-mem-error-mgmt/row-remapping.html (Ampere and later)
-  NVSwitch       HGX A100: 6, HGX H100/H200: 4 (NVIDIA developer blog). The count and PCI name on HGX B300 are not confirmed.
+  NVSwitch       HGX A100: 6, HGX H100/H200: 4 (NVIDIA developer blog). PCI names of the A100 and H100 switches are in
+                 pci.ids (rechecked 2026-12-29). pci.ids has no B300 NVSwitch entry: its name and count stay unconfirmed.
+  Reset (AMD)    https://rocm.docs.amd.com/projects/amdsmi/en/latest/conceptual/gpu-reset-behavior.html: `amd-smi reset
+                 --gpureset` gives no per-GPU containment guarantee inside an XGMI hive. This model resets one card and says so.
   MI300X https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/data-sheets/amd-instinct-mi300x-data-sheet.pdf
          https://rocm.docs.amd.com/projects/amdsmi/en/latest/conceptual/partition.html
   MI325X https://www.amd.com/en/products/accelerators/instinct/mi300/mi325x.html (256 GB HBM3E, 1000 W)
@@ -52,8 +57,9 @@ NVIDIA = {
     "h200-141": dict(name="NVIDIA H200", mem=143771, pl_def=700, pl_min=200, pl_max=700, boost=1980, idle_w=75,
                      arch="Hopper", cc="9.0", slow_temp=87, shut_temp=92, hbm="HBM3e", pci_name="GH100 [H200 SXM 141GB]",
                      nvlinks=18, nvlink_gbs="26.562", mem_clock=3201, mig=MIG_141GB, nvswitch=_H100_SWITCH),
-    # 288 GB is confirmed; the exact MiB, the power figures and the clocks are modelled (see the module notes).
-    "b300-288": dict(name="NVIDIA B300", mem=288 * 1024, pl_def=1100, pl_min=400, pl_max=1100, boost=2000, idle_w=140,
+    # 275040 MiB is what a DGX B300 reports (GPU feature discovery label in github.com/NVIDIA/k8s-device-plugin issue 1682,
+    # user-posted). The power figures and the clocks are modelled (see the module notes).
+    "b300-288": dict(name="NVIDIA B300", mem=275040, pl_def=1100, pl_min=400, pl_max=1100, boost=2000, idle_w=140,
                      arch="Blackwell Ultra", cc="10.3", slow_temp=87, shut_temp=92, hbm="HBM3e",
                      pci_name="GB110 [B300 SXM6 AC]", nvlinks=18, nvlink_gbs="50", mem_clock=None, mig=MIG_288GB, nvswitch=None),
     "gb300-288": dict(name="NVIDIA GB300", mem=288 * 1024, pl_def=1400, pl_min=400, pl_max=1400, boost=2000, idle_w=160,

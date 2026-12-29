@@ -93,7 +93,9 @@ def _change(S: dict, node: dict, sub: str, rest: list[str]) -> sh.R:
                 g["ue"] = 0
                 S["kernlog"].append(f"[ 1204.000000] amdgpu {g['bdf']}: amdgpu: GPU reset succeeded (simulated)")
                 M.note(S, "amd-reset", g["idx"])
-            return sh.ok("\n".join(f"GPU: {g['idx']}\n    RESET: Successfully reset GPU" for g in cards))
+            note = ("\nNOTE (lab): only the selected card is reset in this model. AMD's documentation says not to assume per-GPU containment "
+                    "inside an XGMI hive: on real hardware drain every GPU workload before a reset.") if len(N.present(node)) > 1 else ""
+            return sh.ok("\n".join(f"GPU: {g['idx']}\n    RESET: Successfully reset GPU" for g in cards) + note)
         if rest in (["-o"], ["--power-cap"]):
             for g in cards:
                 g["power_cap"] = N.sku(node)["tbp_w"]
@@ -199,7 +201,9 @@ def c_amd_smi(S, args, stdin, env):
         text = "LINK TYPE (modelled)\n      " + " ".join(f"GPU{g['idx']:<2}" for g in cards) + "\n" + "\n".join(
             f"GPU{a['idx']}  " + " ".join(f"{'SELF' if a is b else 'XGMI':<5}" for b in cards) for a in cards)
     elif sub == "firmware" and not rest:
-        text = _blocks(node, lambda g, p: ["FW_LIST: not modelled"])
+        bundles = (node.get("fw") or {}).get("bundle", {})
+        text = _blocks(node, lambda g, p: ["FW_LIST:", "    FW_ID: PLDM_BUNDLE", f"    FW_VERSION: {bundles[g['bdf']]}  (lab version string)"]
+                       if g["bdf"] in bundles else ["FW_LIST: not modelled"])
     elif sub == "bad-pages" and not rest:  # all cards
         text = _blocks(node, lambda g, p: ([f"RETIRED: {a}" for a in g.get("bad_pages", [])] or ["RETIRED: No bad pages found."])
                        + ([f"PENDING: {g['pending']} page(s); reset the GPU to retire them"] if g.get("pending") else []))

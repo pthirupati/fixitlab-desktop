@@ -37,12 +37,27 @@ describe('desktop navigation', () => {
     const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
     expect(labels).toEqual([
-      'Home', 'Dashboard', 'Technologies', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Kubernetes', 'Simulators', 'Certifications',
+      'Home', 'Dashboard', 'Technologies', 'NVIDIA GPU', 'AMD GPU', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Kubernetes', 'Simulators', 'Certifications',
       'Interviews', 'Achievements', 'Bookmarks', 'Ticket Board', 'Company CMDB', 'History', 'Profile', 'Settings & Updates',
     ])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {
       expect(screen.queryByText(banned)).toBeNull()
     }
+  })
+
+  it.each([
+    ['/technologies/gpu', 'NVIDIA GPU'],
+    ['/technologies/amd', 'AMD GPU'],
+    ['/technologies/linux', 'Technologies'],
+    ['/journeys/amd-rocm-operations', 'Learning Paths'],
+  ])('highlights one entry for %s', (at, label) => {
+    render(
+      <MemoryRouter initialEntries={[at]}>
+        <Routes><Route element={<MainLayout />}><Route path="*" element={<p>page</p>} /></Route></Routes>
+      </MemoryRouter>,
+    )
+    const nav = screen.getAllByRole('navigation', { name: 'Main navigation' })[0]
+    expect([...nav.querySelectorAll('[aria-current="page"]')].map((a) => a.textContent.trim())).toEqual([label])
   })
 
   it('marks only the current section as active', () => {
