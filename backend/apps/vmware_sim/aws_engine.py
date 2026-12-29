@@ -22,6 +22,7 @@ import re
 import time
 from typing import Any
 
+from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import k8s_managed_console
@@ -1228,6 +1229,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                     op == "stop" and inst.get("state") in ("stopping", "stopped")):
                 touched.append(inst.get("id"))
                 continue
+            if op == "reboot" and inst.get("state") == "running":
+                inst["boots"] = inst.get("boots", 0) + 1
             inst["state"] = interim
             inst["statusChecks"] = "initializing" if op in ("start", "reboot") else "-"
             inst["_transition"] = {"state": final, "at": _now() + delay, "op": op}
@@ -1283,13 +1286,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import aws_bridge
-            aws_bridge.record_volume_attach(
-                str(session_id),
-                vol["id"],
-                size_gb=int(vol.get("size") or 20),
-                device=device,
-                instance_id=inst_id or None,
-            )
+            if company_env.lab_machine(session_id, inst_id, (inst or {}).get("name"), (inst or {}).get("privateIp")):
+                aws_bridge.record_volume_attach(
+                    str(session_id),
+                    vol["id"],
+                    size_gb=int(vol.get("size") or 20),
+                    device=device,
+                    instance_id=inst_id or None,
+                )
         except Exception:
             pass
         return {"ok": True, "message": "AttachVolume succeeded", "volume_id": vol["id"], "device": device}
@@ -1312,7 +1316,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         try:
             from apps.labs.provisioner.simulation import aws_bridge
             if device:
-                aws_bridge.record_volume_detach(str(session_id), device, instance_id=inst.get("id") if inst else None)
+                if company_env.lab_machine(session_id, (inst or {}).get("id"), (inst or {}).get("name"), (inst or {}).get("privateIp")):
+                    aws_bridge.record_volume_detach(str(session_id), device, instance_id=inst.get("id") if inst else None)
         except Exception:
             pass
         return {"ok": True, "message": "DetachVolume succeeded", "volume_id": vol_id, "device": device}

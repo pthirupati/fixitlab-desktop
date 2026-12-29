@@ -17,7 +17,8 @@ import json
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.vmware_sim import cloud_protect
+from apps.labs.provisioner.simulation import company_env, sim_store
 
 from . import commvault_ops as ops
 from .commvault_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -673,6 +674,8 @@ def _resources(entry: dict) -> list[dict]:
         deps = [f"vmware:vm:{view['name']}"] if view and view.get("present") else []
         out.append(sim_store.resource("commvault", "backup_client", c["name"], status, depends_on=deps,
                                       attrs={"backup_health": c.get("backup_health"), "source": c.get("source")}))
+    out += [sim_store.resource("commvault", "recovery_copy", f"{p['engine']}:{p['kind']}:{p['name']}", "up")
+            for p in state.get("cloud_points", [])]
     return out
 
 
@@ -695,6 +698,13 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to the Command Center first"}
+
+    if action in cloud_protect.ACTIONS:
+        result = cloud_protect.apply(state, str(session_id), action, payload, _now_iso())
+        if result.get("ok") and action != "cloud_list":
+            _event(state, result["message"], "success")
+            _save(session_id, entry)
+        return result
 
     if action == "run_backup":
         client_name = payload.get("client") or broken.get("overdue_client") or "db01"
@@ -720,12 +730,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                 _event(state, f"Backup for {client_name} rejected: {reason}", "error")
                 _save(session_id, entry)
                 return {"ok": False, "error": reason}
-        offline = bool(client) and client.get("status") == "offline"
+        gone = company_env.outage(session_id, client_name) or company_env.outage(session_id, (client or {}).get("ip") or "")
+        if gone and (client or {}).get("source") == "VMware" and not gone.get("removed"):
+            gone = None  # a powered-off VM is still backed up through the hypervisor
+        offline = bool(gone) or (bool(client) and client.get("status") == "offline")
         ops_kind, ops_why = ops.launch_check(state, client_name, policy_name)
         job = _make_job(state, kind="backup", subclient=f"default ({client_name})", policy=policy_name,
                          job_type=payload.get("type") or "Full", will_fail=offline or ops_kind == "fail")
         if ops_kind == "fail":
             job["fail_reason"] = ops_why
+        elif gone:
+            job["fail_reason"] = f"Failed to connect to client {client_name}: {gone['reason']}"
         elif offline:
             job["fail_reason"] = f"Failed to connect to client {client_name} — check that its services are running"
         else:

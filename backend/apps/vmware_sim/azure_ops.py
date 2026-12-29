@@ -21,6 +21,7 @@ import random
 import time
 from typing import Any, Callable
 
+from apps.labs.provisioner.simulation import company_env
 from .azure_engine import SUBSCRIPTION_ID as SUB
 
 ADMIN_PRINCIPAL = "admin@fixitlab.onmicrosoft.com"
@@ -743,7 +744,8 @@ def _bridge(session_id: str | None, op: str) -> None:
         return
     try:
         from apps.labs.provisioner.simulation import azure_bridge
-        azure_bridge.record_vm_power(str(session_id), op)
+        if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+            azure_bridge.record_vm_power(str(session_id), op)
     except Exception:
         pass
 
@@ -811,7 +813,8 @@ def op_resize_vm(state: dict, p: dict, *, session_id: str | None = None) -> dict
     note = " The running VM restarts to apply the new size." if vm.get("power_state") == "running" and old != size else ""
     try:
         from apps.labs.provisioner.simulation import azure_bridge
-        azure_bridge.record_vm_resize(str(session_id), VM_SIZES[size])
+        if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+            azure_bridge.record_vm_resize(str(session_id), VM_SIZES[size])
     except Exception:
         pass
     return _ok(f"Resized {vm['name']} from {old} to {size}.{note}", size=size)
@@ -843,7 +846,8 @@ def op_attach_disk(state: dict, p: dict, *, session_id: str | None = None) -> di
     luns[disk["name"]] = {"lun": lun, "caching": caching}
     try:
         from apps.labs.provisioner.simulation import azure_bridge
-        azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128))
+        if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+            azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128))
     except Exception:
         pass
     return _ok(f"Attached {disk['name']} to {vm['name']} at LUN {lun} (caching {caching})")

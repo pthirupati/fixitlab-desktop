@@ -64,6 +64,18 @@ ENGINE_MODULES = (
     "apps.vmware_sim.vyos_views",
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
+    "apps.labs.provisioner.simulation.company_env",
+    "apps.labs.provisioner.simulation.aws_bridge",
+    "apps.labs.provisioner.simulation.azure_bridge",
+    "apps.labs.provisioner.simulation.commvault_bridge",
+    "apps.labs.provisioner.simulation.datacenter_bridge",
+    "apps.labs.provisioner.simulation.dellemc_bridge",
+    "apps.labs.provisioner.simulation.gcp_bridge",
+    "apps.labs.provisioner.simulation.netapp_bridge",
+    "apps.labs.provisioner.simulation.openstack_bridge",
+    "apps.labs.provisioner.simulation.soc_bridge",
+    "apps.labs.provisioner.simulation.vmware_bridge",
+    "apps.labs.provisioner.simulation.chaos_engine",
 )
 MAX_EVENTS_PER_SAVE = 20
 LOCK_WAIT_SECONDS = 10
@@ -221,6 +233,16 @@ def load(env_id, engine: str):
     return data
 
 
+def load_or_remember(env_id, engine: str, default):
+    """``load``, keeping ``default`` in the cache when nothing is saved, so asking again costs no query."""
+    found = load(env_id, engine)
+    if found is None:
+        spec = _engines[engine]
+        cache.add(spec.key(env_id), json.dumps(default), spec.ttl)
+        return default
+    return found
+
+
 def save(env_id, engine: str, data, *, user=None) -> None:
     spec = _engines[engine]
     key = spec.key(env_id)
@@ -241,6 +263,11 @@ def save(env_id, engine: str, data, *, user=None) -> None:
 
 def delete(env_id, engine: str) -> None:
     spec = _engines[engine]
+    if spec.resources:
+        from . import company_env
+
+        if engine in company_env.POWER_ENGINES:
+            company_env.forget_engine(env_id, engine)
     cache.delete(spec.key(env_id))
     cache.delete(spec.mark(env_id))
     env = _uuid(env_id)
@@ -341,6 +368,9 @@ def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> 
                    if i in old and old[i]["status"] != r["status"]]
         changes += [("resource.added", r, "") for i, r in new.items() if i not in old]
         changes += [("resource.removed", r, r["status"]) for i, r in old.items() if i not in new]
+        from .company_env import note_changes
+
+        note_changes(env_id, spec.name, old, new)  # also sees a reboot or a resize, which change no status
         if not changes:
             return
         from .server_identity import new_trace_id, publish_event

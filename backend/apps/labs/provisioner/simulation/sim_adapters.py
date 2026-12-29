@@ -86,6 +86,33 @@ def _power(value: str, *, on=(), pending=()) -> str:
     return "pending" if low in pending else "down"
 
 
+def _size(module: str, table: str, name, cpu: str, ram: str) -> dict:
+    """{cpu, mem_mb} of a cloud instance size, from the engine's own catalogue."""
+    from importlib import import_module
+
+    row = getattr(import_module(f"apps.vmware_sim.{module}"), table).get(name) or {}
+    return {"cpu": row[cpu], "mem_mb": int(row[ram] * 1024)} if cpu in row and ram in row else {}
+
+
+def _unbridged_disks(entry, pairs: list, *machine) -> dict:
+    """``disks`` for a machine the console's own disk bridge does not serve (it serves the lab's server only)."""
+    from . import company_env
+
+    return {} if company_env.lab_machine(entry.get("session_id"), *machine) else {"disks": pairs}
+
+
+def _protection(idx, data: str, name, protected: bool, how: str) -> None:
+    """Whether a cloud data store has something to recover it from, as its own console has it now. Not a machine: it
+    changes no health, it is what the company's backup view reads."""
+    idx.add("protection", name, "up" if protected else "degraded", data=data, how=how)
+
+
+def _disk_protection(idx, state: dict) -> None:
+    taken = {s.get("source_disk") for s in _rows(state.get("snapshots"))}
+    for disk in _rows(state.get("disks")):
+        _protection(idx, "disk", disk.get("name"), disk.get("name") in taken, "snapshot")
+
+
 def aws(entry) -> list[dict]:
     state, idx = _state(entry), _Index("aws")
     for sn in _rows(state.get("subnets")):
@@ -94,12 +121,27 @@ def aws(entry) -> list[dict]:
         idx.add("firewall", sg.get("name") or sg.get("id"), key=sg.get("id"), rules=len(sg.get("inbound") or []))
     for vol in _rows(state.get("volumes")):
         idx.add("disk", vol.get("id"), size_gb=vol.get("size"), encrypted=vol.get("encrypted"))
+    taken = {s.get("volumeId") for s in _rows(state.get("snapshots"))}
+    for vol in _rows(state.get("volumes")):
+        _protection(idx, "disk", vol.get("id"), vol.get("id") in taken, "EBS snapshot")
+    for bucket in _rows(state.get("s3Buckets")):
+        _protection(idx, "bucket", bucket.get("name"), bool(bucket.get("versioning")), "versioning")
+    rds = (state.get("genericResources") or {}).get("rds") or {}
+    for db in _rows(rds.get("databases")):
+        # A snapshot made in this console belongs to its database by name; none is taken automatically here.
+        held = any(str(db.get("name")) in str(s.get("name")) for s in _rows(rds.get("snapshots")))
+        _protection(idx, "database", db.get("name"), held, "RDS snapshot")
     for inst in _rows(state.get("instances")):
         if inst.get("state") == "terminated":
             continue
         idx.add(
-            "server", inst.get("name") or inst.get("id"), _power(inst.get("state"), on=("running",), pending=("pending",)),
+            "server", inst.get("name") or inst.get("id"), _power(inst.get("state"), on=("running",), pending=("pending", "rebooting")),
             key=inst.get("id"), ip=inst.get("privateIp"), public_ip=inst.get("publicIp"), size=inst.get("type"),
+            **_unbridged_disks(entry, [[v["id"], v.get("size")] for v in _rows(state.get("volumes"))
+                                      if v.get("attachedTo") == inst.get("id") and v.get("id") != inst.get("rootVolume")],
+                               inst.get("id"), inst.get("name"), inst.get("privateIp")),
+            uid=inst.get("id"), boots=inst.get("boots"),
+            **_size("aws_engine", "INSTANCE_TYPES", inst.get("type"), "vcpu", "memGiB"),
             depends_on=[idx.ref("subnet", inst.get("subnetId")), idx.ref("disk", inst.get("rootVolume"))]
             + [idx.ref("firewall", g) for g in inst.get("securityGroups") or []],
         )
@@ -108,6 +150,11 @@ def aws(entry) -> list[dict]:
     for user in _rows(state.get("iamUsers")):
         idx.add("user", user.get("name"), role=", ".join(user.get("policies") or user.get("groups") or []))
     return idx.out
+
+
+def _data_disks(state: dict, machine: str, system=()) -> list[list]:
+    return [[d["name"], d.get("size_gb")] for d in _rows(state.get("disks"))
+            if d.get("attached_to") == machine and not d.get("boot") and d.get("name") not in system]
 
 
 def azure(entry) -> list[dict]:
@@ -124,6 +171,7 @@ def azure(entry) -> list[dict]:
         idx.add(
             "server", vm.get("name"), _power(vm.get("power_state"), on=("running",), pending=("starting",)),
             ip=vm.get("private_ip"), public_ip=vm.get("public_ip"), size=vm.get("size"),
+            uid=vm.get("id"), boots=vm.get("boots"), disks=_data_disks(state, vm.get("name"), system=(vm.get("os_disk"),)), **_size("azure_engine", "VM_SIZES", vm.get("size"), "vcpus", "ram_gb"),
             depends_on=[idx.ref("subnet", f"{vm.get('vnet')}/{vm.get('subnet')}"), idx.ref("firewall", vm.get("nsg")),
                         idx.ref("disk", vm.get("os_disk"))],
         )
@@ -131,6 +179,7 @@ def azure(entry) -> list[dict]:
         idx.add("bucket", sa.get("name"))
     for ra in _rows(state.get("role_assignments")):
         idx.add("user", ra.get("principal"), role=ra.get("role"), scope=ra.get("scope") or "")
+    _disk_protection(idx, state)
     return idx.out
 
 
@@ -147,12 +196,19 @@ def gcp(entry) -> list[dict]:
         idx.add(
             "server", inst.get("name"), _power(inst.get("status"), on=("running",), pending=("provisioning", "staging")),
             ip=inst.get("internal_ip"), public_ip=inst.get("external_ip"), size=inst.get("machine_type"),
+            uid=inst.get("id"), boots=inst.get("boots"), disks=_data_disks(state, inst.get("name")),
+            **_size("gcp_engine", "MACHINE_TYPES", inst.get("machine_type"), "vcpus", "ram_gb"),
             depends_on=[idx.ref("subnet", inst.get("subnet")), idx.ref("disk", inst.get("boot_disk"))],
         )
     for bucket in _rows(state.get("buckets")):
         idx.add("bucket", bucket.get("name"))
     for bind in _rows(state.get("iam_bindings")):
         idx.add("user", bind.get("member"), role=bind.get("role"), scope=bind.get("role") or "")
+    _disk_protection(idx, state)
+    for bucket in _rows(state.get("buckets")):
+        _protection(idx, "bucket", bucket.get("name"), bool(bucket.get("versioning")), "versioning")
+    for db in _rows(state.get("cloud_sql_instances")):
+        _protection(idx, "database", db.get("name"), bool((db.get("backups") or {}).get("enabled")), "automated backups")
     return idx.out
 
 
@@ -164,10 +220,16 @@ def openstack(entry) -> list[dict]:
     for sg in _rows(state.get("security_groups")):
         idx.add("firewall", sg.get("name"), rules=len(sg.get("rules") or []))
     for inst in _rows(state.get("instances")):
-        idx.add("server", inst.get("name"), _power(inst.get("status"), on=("active",), pending=("build",)),
-                ip=inst.get("private_ip"), depends_on=[idx.ref("subnet", inst.get("network"))])
+        idx.add("server", inst.get("name"), _power(inst.get("status"), on=("active",), pending=("build", "reboot", "hard_reboot")),
+                ip=inst.get("private_ip"), **_unbridged_disks(entry, [[v.get("name"), v.get("size_gb")] for v in _rows(state.get("volumes"))
+                                      if v.get("attached_to") == inst.get("id") and not v.get("bootable")],
+                               inst.get("name"), inst.get("private_ip")),
+                uid=inst.get("id"), boots=inst.get("boots"),
+                suspended=inst.get("status") in ("SUSPENDED", "PAUSED") or None,
+                **_size("openstack_engine", "FLAVORS", inst.get("flavor"), "vcpus", "ram_gb"), depends_on=[idx.ref("subnet", inst.get("network"))])
     for vol in _rows(state.get("volumes")):
         idx.add("volume", vol.get("name"), size_gb=vol.get("size_gb"), attached_to=vol.get("attached_to"))
+        _protection(idx, "volume", vol.get("name"), False, "backup")
     return idx.out
 
 
@@ -185,7 +247,7 @@ def datacenter(entry) -> list[dict]:
         idx.add(
             "server", srv.get("hostname") or srv.get("id"), status, key=srv.get("id"), serial=srv.get("service_tag"),
             vendor=srv.get("vendor"), model=srv.get("model"), rack=srv.get("rack"), u_slot=srv.get("u_slot"),
-            role=srv.get("role"), failed=", ".join(failed),
+            role=srv.get("role"), failed=", ".join(failed), uid=srv.get("id"), boots=srv.get("boots"),
         )
     return idx.out
 
@@ -215,7 +277,8 @@ def baremetal(entry) -> list[dict]:
     for machine in _rows((state.get("maas") or {}).get("machines")):
         power = str(machine.get("power") or "").lower()
         idx.add("server", machine.get("hostname"), "up" if power == "on" else "down", key=machine.get("id"),
-                ip=machine.get("ip"), lifecycle=machine.get("status"))
+                ip=machine.get("ip"), lifecycle=machine.get("status"),
+                uid=machine.get("id"), boots=machine.get("boots"))
     return idx.out
 
 

@@ -219,7 +219,28 @@ def start_units(state, shell) -> list[str]:
     return [f"{n}: {'started' if ok_ else 'FAILED'}" for n, ok_ in notes]
 
 
+def _reset_sysctl(state) -> None:
+    """Keys set with ``sysctl -w`` are lost at boot; /etc/sysctl.conf and /etc/sysctl.d are applied again."""
+    store = getattr(state, "sysctl", None)
+    if store is None:
+        return
+    for key, value in state.__dict__.pop("_sysctl_undo", {}).items():
+        if value is None:
+            store.pop(key, None)
+        else:
+            store[key] = value
+    files = sorted(f for f in state.vfs if f.startswith("/etc/sysctl.d/") and f.endswith(".conf"))
+    for name in [*files, "/etc/sysctl.conf"]:
+        for line in (state.read_file(name) or "").splitlines():
+            key, eq, value = line.partition("=")
+            if eq and not key.strip().startswith(("#", ";")):
+                store[key.strip()] = value.strip()
+
+
 def _runtime_resets(state, shell) -> None:
+    _reset_sysctl(state)
+    # firewalld comes up from its permanent configuration: rules added at runtime only are lost
+    state.firewall.runtime = copy.deepcopy(state.firewall.permanent)
     from . import lw_net, lw_rhel
     f = lw_net.fw(state)
     f["run"] = {z: {**v, "services": list(v["services"]), "ports": list(v["ports"]), "rich": list(v["rich"]), "sources": list(v["sources"])}
@@ -292,12 +313,12 @@ def _runtime_resets(state, shell) -> None:
 
 
 # --------------------------------------------------------------------------- the reboot
-def reboot(shell) -> dict:
+def reboot(shell, at: float | None = None) -> dict:
     """Perform the reboot on a graded lab world.  Returns {"emergency": bool, "problems": [...], "units": [...]}."""
     from . import lw_sys, lw_vuln
     state = shell.state
     b = boot(state)
-    now = time.time()
+    now = at or time.time()
     lw_vuln.on_reboot(state)  # a patched kernel starts running now
     b["history"][-1]["end"] = now
     b["n"] += 1
@@ -306,6 +327,9 @@ def reboot(shell) -> dict:
     b["started"] = []
     b["history"].append({"n": b["n"], "id": b["id"], "start": now, "kernel": getattr(state, "kernel", KERNEL), "end": None})
     state.boot_time = now
+    for process in state.processes:  # a boot starts every process again, so all but init get another id
+        if process.pid > 1:
+            process.pid += 217
     # journal: volatile unless /var/log/journal exists
     j = lw_sys.journal(state)
     from . import lw_host

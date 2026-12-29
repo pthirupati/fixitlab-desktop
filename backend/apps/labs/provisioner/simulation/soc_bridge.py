@@ -9,17 +9,13 @@ from __future__ import annotations
 
 import json
 
-from django.core.cache import cache
+from . import sim_store
 
 BRIDGE_TTL = 7200
 
 
-def _key(session_id: str) -> str:
-    return f"soc_bridge:{session_id}"
-
-
 def _load(session_id: str) -> dict:
-    raw = cache.get(_key(str(session_id)))
+    raw = sim_store.load_or_remember(str(session_id), "soc_bridge", {})
     if raw is None:
         return {"pending_blocked_ips": [], "pending_quarantine": []}
     data = json.loads(raw) if isinstance(raw, str) else raw
@@ -29,7 +25,7 @@ def _load(session_id: str) -> dict:
 
 
 def _save(session_id: str, data: dict) -> None:
-    cache.set(_key(str(session_id)), json.dumps(data, default=str), BRIDGE_TTL)
+    sim_store.save(str(session_id), "soc_bridge", data)
 
 
 def record_block_ip(session_id: str, ip: str) -> None:
@@ -72,7 +68,7 @@ def consume_quarantine(session_id: str) -> list:
 
 
 def clear(session_id: str) -> None:
-    cache.delete(_key(str(session_id)))
+    sim_store.delete(str(session_id), "soc_bridge")
 
 
 def clear_blocked_ips(session_id: str) -> None:
@@ -85,3 +81,7 @@ def clear_quarantine(session_id: str) -> None:
     data = _load(session_id)
     data["pending_quarantine"] = []
     _save(session_id, data)
+
+
+# Kept with the lab, so a change in flight survives a restart and an app update.
+sim_store.register("soc_bridge", prefix="soc_bridge", ttl=BRIDGE_TTL)

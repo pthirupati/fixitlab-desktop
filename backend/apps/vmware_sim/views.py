@@ -972,48 +972,51 @@ class AwsSimActionView(_SimActionView):
         return Response({**result, "state": aws_get_state(session_id, slug)})
 
     def _bridge_attach_volume(self, session_id, payload, slug):
-        from apps.labs.provisioner.simulation import aws_bridge
+        from apps.labs.provisioner.simulation import aws_bridge, company_env
 
         result = aws_apply_action(session_id, "attach_volume", payload)
         if not result.get("ok"):
             return Response(result, status=400)
         try:
-            aws_bridge.record_volume_attach(
-                str(session_id),
-                result.get("volume_id") or payload.get("volume_id") or "",
-                size_gb=int(payload.get("size_gb") or 20),
-                device=result.get("device") or payload.get("device"),
-                instance_id=payload.get("instance_id"),
-            )
+            if company_env.lab_machine(session_id, payload.get("instance_id")):
+                aws_bridge.record_volume_attach(
+                    str(session_id),
+                    result.get("volume_id") or payload.get("volume_id") or "",
+                    size_gb=int(payload.get("size_gb") or 20),
+                    device=result.get("device") or payload.get("device"),
+                    instance_id=payload.get("instance_id"),
+                )
         except Exception:
             pass
         return Response({**result, "state": aws_get_state(session_id, slug)})
 
     def _bridge_detach_volume(self, session_id, payload, slug):
-        from apps.labs.provisioner.simulation import aws_bridge
+        from apps.labs.provisioner.simulation import aws_bridge, company_env
 
         result = aws_apply_action(session_id, "detach_volume", payload)
         if not result.get("ok"):
             return Response(result, status=400)
         try:
-            aws_bridge.record_volume_detach(
-                str(session_id),
-                result.get("device") or payload.get("device") or "",
-                instance_id=payload.get("instance_id"),
-            )
+            if company_env.lab_machine(session_id, payload.get("instance_id")):
+                aws_bridge.record_volume_detach(
+                    str(session_id),
+                    result.get("device") or payload.get("device") or "",
+                    instance_id=payload.get("instance_id"),
+                )
         except Exception:
             pass
         return Response({**result, "state": aws_get_state(session_id, slug)})
 
     def _bridge_power(self, session_id, payload, slug):
-        from apps.labs.provisioner.simulation import aws_bridge
+        from apps.labs.provisioner.simulation import aws_bridge, company_env
 
         op = payload.get("op") or payload.get("action") or "start"
         result = aws_apply_action(session_id, "instance_action", {**payload, "op": op})
         if not result.get("ok"):
             return Response(result, status=400)
         try:
-            aws_bridge.record_instance_power(str(session_id), op)
+            if company_env.lab_machine(session_id, payload.get("instance_id"), *(payload.get("instance_ids") or [])):
+                aws_bridge.record_instance_power(str(session_id), op)
         except Exception:
             pass
         return Response({**result, "state": aws_get_state(session_id, slug)})

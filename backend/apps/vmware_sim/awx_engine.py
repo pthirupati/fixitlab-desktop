@@ -6,7 +6,7 @@ import copy
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import company_env, sim_store
 
 from . import awx_ops
 from .awx_labs import LABS
@@ -1589,6 +1589,16 @@ def _change_refusal(session_id: str, action: str, payload: dict) -> str | None:
     return blocked(session_id, "deploy")
 
 
+def _follow_outages(session_id: str, state: dict) -> None:
+    """Ansible cannot reach a managed node whose machine another console of this environment took down."""
+    for name, node in (state.get("nodes") or {}).items():
+        down = company_env.outage(session_id, name) or company_env.outage(session_id, node.get("ip") or "")
+        if down and node.get("reachable", True):
+            node.update(reachable=False, env_off=True)
+        elif not down and node.pop("env_off", False):
+            node["reachable"] = True
+
+
 @sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
@@ -1607,6 +1617,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to AWX first"}
 
+    _follow_outages(session_id, state)
     if state.get("graded"):
         refusal = _change_refusal(session_id, action, payload)
         if refusal:

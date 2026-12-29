@@ -11,6 +11,7 @@ import shlex
 import time
 from typing import Callable
 
+from . import company_env, guest_platform
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -145,17 +146,10 @@ class RHELShell:
             host = (getattr(self.state, "hostname", "") or "").lower()
             relevant = []
             for s in servers:
-                tags = s.get("tags") or {}
-                role = (tags.get("role") or "").lower()
-                sid = (s.get("id") or "").lower()
                 shost = (s.get("hostname") or "").lower()
                 if primary and s.get("id") == primary.get("id"):
                     relevant.append(s)
-                elif role == "primary":
-                    relevant.append(s)
-                elif host and (shost == host or host in shost or shost in host):
-                    relevant.append(s)
-                elif sid.startswith(("azure-", "gcp-", "aws-", "maas-")):
+                elif host and shost == host:
                     relevant.append(s)
             eng = getattr(self, "_engine", None)
             sel = getattr(eng, "_dc_power_gate_id", None) if eng else None
@@ -180,6 +174,8 @@ class RHELShell:
             elif ps == "on":
                 saw_on = True
 
+        if self.state.__dict__.get("_machine_removed"):
+            saw_off = True  # deleted or terminated on its platform: nothing is left to say "on"
         if saw_off:
             self.state._host_powered_off = True
         elif saw_on:
@@ -208,6 +204,11 @@ class RHELShell:
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
+                dropped = guest_platform.follow(self)
+                if dropped:
+                    self.state.last_exit_code = 255
+                    return dropped
+                guest_platform.refresh_uptime(self.state)
                 self._run_line_hooks()
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
@@ -1773,6 +1774,9 @@ class RHELShell:
         target = args[0] if args else self.state.current_user
         u = self.state.users.get(target)
         if not u:
+            account = company_env.directory_user(getattr(self.state, "session_id", None), target)
+            if account:
+                return company_env.id_output(account, p[1:])
             self.state.last_exit_code = 1
             return f"id: '{target}': no such user"
         # Supplementary groups: any group whose member list includes this uid.
@@ -3705,6 +3709,11 @@ class RHELShell:
                 uid = fields[2] if len(fields) > 2 else ""
                 if name == key or uid == key:
                     matched.append(ln)
+        if database == "passwd":
+            sid = getattr(self.state, "session_id", None)
+            matched += [company_env.passwd_line(a) for a in
+                        (company_env.directory_user(sid, k) for k in keys
+                         if not any(ln.split(":", 1)[0] == k for ln in matched)) if a]
         if not matched:
             self.state.last_exit_code = 2
             return ""
@@ -5753,7 +5762,13 @@ class RHELShell:
         user = self.state.current_user
         host = target
         if "@" in target:
-            user, host = target.split("@", 1)
+            user, host = target.rsplit("@", 1)
+
+        refused = "" if user in self.state.users else company_env.login_refusal(
+            getattr(self.state, "session_id", None), user)
+        if refused:
+            self.state.last_exit_code = 255
+            return f"{user}@{host}: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).\n({refused})"
 
         # Platform isolation + power / Deployed gates from ServerIdentity.
         sid = getattr(self.state, "session_id", None)
@@ -5873,6 +5888,9 @@ class RHELShell:
                 pass
         engine = getattr(self, "_engine", None)
         remote = engine.state.clone_for_host(host_key) if engine else self.state.clone_for_host(host_key)
+        home = self.state.__dict__.get("_peer_of") or self.state
+        remote._peer_of = home
+        remote.boot_time = home.__dict__.get("_first_boot_time", home.boot_time)  # its own boots, not this server's
         if isinstance(peer_manifest, dict) and peer_manifest:
             try:
                 remote.apply_image_manifest(peer_manifest)
@@ -5887,6 +5905,8 @@ class RHELShell:
         remote.set_prompt_user(user if user in remote.users else "root")
         self.state = remote
         self.state.hostname = host_key
+        guest_platform.follow(self)  # what its platform did to it: reboots, size
+        guest_platform.refresh_uptime(self.state)
         return (
             f"Warning: Permanently added '{host}' (ED25519) to the list of known hosts.\r\n"
             f"Last login: {time.strftime('%a %b %d %H:%M:%S %Y')} from 10.0.0.5"
@@ -6642,6 +6662,8 @@ class RHELShell:
             for a in args:
                 if "=" in a:
                     k, v = a.split("=", 1)
+                    # what the key was before it was changed by hand: a boot goes back to it
+                    self.state.__dict__.setdefault("_sysctl_undo", {}).setdefault(k.strip(), store.get(k.strip()))
                     store[k.strip()] = v.strip()
                     return f"{k.strip()} = {v.strip()}"
             return ""
@@ -6742,7 +6764,7 @@ class RHELShell:
             "google.com": "142.250.72.14",
             "github.com": "140.82.121.4",
         }
-        return known.get(name)
+        return known.get(name) or company_env.dns_lookup(getattr(self.state, "session_id", None), name)
 
     def _cmd_dig(self, p: list[str]) -> str:
         args = [a for a in p[1:] if not a.startswith("-") and not a.startswith("@")]
@@ -7038,4 +7060,8 @@ class RHELShell:
         return "Powering off."
 
     def _cmd_exit(self, p: list[str]) -> str:
-        return "logout"
+        home = self.state.__dict__.get("_peer_of")
+        if home is None:
+            return "logout"
+        left, self.state = self.state.hostname, home
+        return f"logout\nConnection to {left} closed."

@@ -149,6 +149,21 @@ export default function CompanyCmdb() {
         </div>
       )}
 
+      {data.protection?.length > 0 && (
+        <div className="glass-card p-4 text-sm space-y-1">
+          <h2 className="font-semibold text-surface-100">Cloud data protection in your running labs</h2>
+          {data.protection.map((p) => (
+            <p key={p.id} className="text-surface-300">
+              <span className="font-mono text-xs text-surface-500 mr-2">{p.engine} {p.kind}</span>
+              {p.name}
+              <span className={`ml-2 ${p.protected ? 'text-surface-500' : 'text-accent-red'}`}>
+                {p.protected ? p.how : `no ${p.how}`} · {p.lab}
+              </span>
+            </p>
+          ))}
+        </div>
+      )}
+
       <div className="glass-card p-4 text-sm space-y-1">
         <h2 className="font-semibold text-surface-100">Open tickets and changes</h2>
         {data.tickets.map((t) => (

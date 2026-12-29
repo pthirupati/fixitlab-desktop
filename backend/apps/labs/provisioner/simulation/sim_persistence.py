@@ -9,7 +9,7 @@ from dataclasses import asdict
 from .boot_sequence import BootState
 from .rhel_os import RHELOSState, SimGPU, SimProcess, SimService, SimUser
 from .unified_sim import UnifiedSimulationEngine
-
+from . import guest_platform
 
 logger = logging.getLogger(__name__)
 SNAPSHOT_VERSION = 1
@@ -79,6 +79,7 @@ def snapshot_engine(engine: UnifiedSimulationEngine) -> dict:
         # Persist boot_time so `uptime` survives worker restarts / server reboots.
         # Note: an in-sim `reboot` intentionally resets boot_time to now (uptime → ~0).
         "boot_time": st.boot_time,
+        "guest": guest_platform.to_dict(st),
         "vfs": st.vfs,
         "users": {k: _user_to_dict(v) for k, v in st.users.items()},
         "groups": st.groups,
@@ -385,6 +386,7 @@ def restore_engine(data: dict) -> UnifiedSimulationEngine | None:
         from .git_state import GitSimState
         st.git = GitSimState.from_dict(git_data)
     st.session_id = data.get("session_id", "")
+    guest_platform.from_dict(st, data.get("guest") or {})
     st.server_hung = data.get("server_hung", False)
     # Restore the block-device model (the preset already seeded a default set in
     # __init__; replace it with the snapshot so revealed/hidden disks persist).

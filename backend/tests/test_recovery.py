@@ -55,7 +55,7 @@ CONSOLES = {
     "openstack": "openstack/openstack-attach-cinder-volume",
 }
 # Live telemetry that drifts on every read, by design; not state the learner made.
-TELEMETRY = {"datacenter": re.compile(r"\.(util_pct|errors|latency_ns)$")}
+TELEMETRY = {"datacenter": re.compile(r"\.(rx_pps|tx_pps|util_pct|errors|drops|latency_ns)$")}
 # Rebuilt into its own object on load, which drops keys it does not know; its changes are checked below.
 REWRITES_ITS_ROW = {"vyos"}
 _CLOCK = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d|^\d\d:\d\d:\d\d")

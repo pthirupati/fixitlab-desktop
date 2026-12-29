@@ -50,9 +50,12 @@ def _cross_tech_config(scenario_slug: str | None) -> dict | None:
 def _terminal_linked(state: dict, scenario_slug: str | None, vm: dict) -> bool:
     """Is `vm` the machine behind this session's lab terminal? A session with a mirrored Lab Server has exactly one
     such VM; other sessions (cross-technology tickets) keep treating any VM's new hardware as the terminal's."""
-    if _cross_tech_config(scenario_slug) or vm.get("lab_primary"):
+    if vm.get("lab_primary"):
         return True
-    return not any(v.get("lab_primary") for v in state.get("vms", []))
+    cross = _cross_tech_config(scenario_slug)
+    if cross:
+        return not cross.get("vmware_vm") or vm.get("name") == cross["vmware_vm"]
+    return not any(v.get("lab_primary") for v in state.get("vms", [])) and vm.get("name") == "web-prod-01"
 
 
 def _k8s_node_for_vm(cfg: dict | None, vm: dict) -> str | None:
@@ -70,6 +73,20 @@ def _k8s_node_for_vm(cfg: dict | None, vm: dict) -> str | None:
     if vm.get("name") and vm.get("name") == cfg.get("vmware_vm"):
         return cfg.get("k8s_node")
     return None
+
+
+def _is_terminal_vm(entry: dict, vm: dict) -> bool:
+    """Whether the lab terminal runs on this VM: the one a cross-technology lab names, else the session's primary
+    server, else the company's web server, which is the VM the labs' terminals stand for."""
+    cross = _cross_tech_config(entry.get("scenario_slug"))
+    if cross and cross.get("vmware_vm"):
+        return vm.get("name") == cross["vmware_vm"]
+    from apps.labs.provisioner.simulation.server_identity import get_primary
+
+    primary = get_primary(str(entry.get("session_id") or "")) or {}
+    names = {v.get("name") for v in (entry.get("state") or {}).get("vms", [])}
+    wanted = primary.get("hostname") if primary.get("hostname") in names else "web-prod-01"
+    return vm.get("name") == wanted
 
 
 def _bridge_k8s_node(entry: dict, vm: dict, kind: str) -> None:
@@ -1063,11 +1080,17 @@ def _resources(entry: dict) -> list[dict]:
         if not vm.get("name"):
             continue
         on = vm.get("power") == "poweredOn"
+        # Data disks of a VM the lab's disk bridge does not serve reach its guest through the machine events.
+        disks = None if _terminal_linked(state, entry.get("scenario_slug"), vm) else [
+            [d["id"], d.get("capacity_gb")] for d in vm.get("disks") or [] if d.get("scsi_unit")]
         out.append(sim_store.resource(
             "vmware", "vm", vm["name"], ("degraded" if vm.get("storage_state") else "up") if on else "down",
             depends_on=[x for x in (hosts.get(vm.get("host_id")), stores.get(vm.get("datastore_id"))) if x],
             attrs={"power": vm.get("power"), "ip": vm.get("ip") or "", "storage_state": vm.get("storage_state") or "ok",
-                   **(_usage(vm) if on else {})},
+                   "uid": vm.get("id"), "boots": vm.get("boots") or 0, "suspended": vm.get("power") == "suspended",
+                   "cpu": vm.get("cpu"), "mem_mb": vm.get("memory_mb"), "reverts": vm.get("reverts") or 0,
+                   "reverted_to": vm.get("reverted_to_id"), "snapshots": [s.get("id") for s in vm.get("snapshots") or []],
+                   **({"disks": disks} if disks is not None else {}), **(_usage(vm) if on else {})},
         ))
     return out
 
@@ -1217,13 +1240,14 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         _bridge_k8s_node(entry, vm, "online")
         try:
             from apps.labs.provisioner.simulation.vmware_bridge import record_hypervisor_reboot
-            record_hypervisor_reboot(str(session_id))
+            if _is_terminal_vm(entry, vm):
+                record_hypervisor_reboot(str(session_id))
         except Exception:
             pass
         try:
             from apps.labs.provisioner.simulation.server_identity import get_primary, set_power
             primary = get_primary(str(session_id))
-            if primary:
+            if primary and _is_terminal_vm(entry, vm):
                 set_power(str(session_id), primary["id"], "on", source="vmware")
         except Exception:
             pass
@@ -1254,10 +1278,11 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         try:
             from apps.labs.provisioner.simulation.vmware_bridge import set_terminal_link_state
             from apps.labs.provisioner.simulation.server_identity import get_primary, set_power
-            set_terminal_link_state(str(session_id), "disconnected")
-            primary = get_primary(str(session_id))
-            if primary:
-                set_power(str(session_id), primary["id"], "off", source="vmware")
+            if _is_terminal_vm(entry, vm):
+                set_terminal_link_state(str(session_id), "disconnected")
+                primary = get_primary(str(session_id))
+                if primary:
+                    set_power(str(session_id), primary["id"], "off", source="vmware")
         except Exception:
             pass
         _save_session(str(session_id), entry)
@@ -1281,10 +1306,11 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         try:
             from apps.labs.provisioner.simulation.vmware_bridge import set_terminal_link_state
             from apps.labs.provisioner.simulation.server_identity import get_primary, set_power
-            set_terminal_link_state(str(session_id), "disconnected")
-            primary = get_primary(str(session_id))
-            if primary:
-                set_power(str(session_id), primary["id"], "off", source="vmware")
+            if _is_terminal_vm(entry, vm):
+                set_terminal_link_state(str(session_id), "disconnected")
+                primary = get_primary(str(session_id))
+                if primary:
+                    set_power(str(session_id), primary["id"], "off", source="vmware")
         except Exception:
             pass
         _save_session(str(session_id), entry)
@@ -1300,6 +1326,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             return {"ok": False, "error": "Customer must approve reboot before resetting the VM"}
         vm.pop("guest_hung", None)
         vm["tools"] = "ok"
+        vm["boots"] = vm.get("boots", 0) + 1
         vm["cpu_pct"] = random.randint(20, 50)
         # A reset/restart replays the full boot sequence on the next console open.
         vm["boot_pending"] = True
@@ -1331,12 +1358,14 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             return {"ok": False, "error": "VMware Tools not running"}
         vm["boot_pending"] = True
         vm["tools"] = "ok"
+        vm["boots"] = vm.get("boots", 0) + 1
         vmware_labs.on_boot(state, vm)
         events.append(_event(f"Restart guest OS on {vm['name']}", "info", vm["name"]))
         tasks.insert(0, _task("Restart Guest", vm["name"]))
         try:
             from apps.labs.provisioner.simulation.vmware_bridge import record_hypervisor_reboot
-            record_hypervisor_reboot(str(session_id))
+            if _is_terminal_vm(entry, vm):
+                record_hypervisor_reboot(str(session_id))
         except Exception:
             pass
         _save_session(str(session_id), entry)
@@ -1426,6 +1455,7 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         if not snap:
             return {"ok": False, "error": "Snapshot not found"}
         vm["reverted_to"] = snap["name"]
+        vm["reverted_to_id"], vm["reverts"] = snap["id"], vm.get("reverts", 0) + 1
         events.append(_event(f"Reverted {vm['name']} to snapshot '{snap['name']}'", "info", vm["name"]))
         tasks.insert(0, _task("Revert to Snapshot", vm["name"]))
         _save_session(str(session_id), entry)
@@ -2419,7 +2449,8 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         # blind when the VMware session was created without a slug.
         bridge_msg = ""
         powered_on = vm.get("power") == "poweredOn"
-        if (powered_on or vm.get("lab_primary")) and _terminal_linked(state, entry.get("scenario_slug"), vm):
+        if ((powered_on or vm.get("lab_primary") or _is_terminal_vm(entry, vm))
+                and _terminal_linked(state, entry.get("scenario_slug"), vm)):
             from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
             cfg = _cross_tech_config(entry.get("scenario_slug"))
             # A disk added while the Lab Server is off is there when it next boots.

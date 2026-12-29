@@ -5,6 +5,7 @@ import re
 import shlex
 from typing import Optional
 
+from . import company_env
 from .lw_core import (
     CmdOut, UsageErr, ap, basename, children, dirname, exists, fail, group_gid, is_dir, is_file, lx, mode_of, node, ok,
     owner_of, parse_opts, user_groups,
@@ -35,6 +36,9 @@ def cmd_id(shell, args: list[str]) -> CmdOut:
     target = operands[0] if operands else state.current_user
     uid, gid, gnames = user_groups(state, target)
     if uid is None:
+        account = company_env.directory_user(getattr(state, "session_id", None), target)
+        if account:
+            return ok(company_env.id_output(account, args))
         return fail(f"id: ‘{target}’: no such user", 1)
     gids = [group_gid(state, g) for g in gnames]
     if o.get("u") or o.get("user"):
@@ -245,9 +249,12 @@ def cmd_getent(shell, args: list[str]):
     db, keys = args[0], args[1:]
     if db == "passwd":
         rows = [u for u in state.users.values() if not keys or u.username in keys or str(u.uid) in keys]
-        if keys and not rows:
+        domain = [a for a in (company_env.directory_user(getattr(state, "session_id", None), k) for k in keys
+                              if not any(k in (u.username, str(u.uid)) for u in rows)) if a]
+        if keys and not rows and not domain:
             return CmdOut("", 2)
-        return ok("\n".join(f"{u.username}:x:{u.uid}:{u.gid}:{u.gecos}:{u.home}:{u.shell}" for u in sorted(rows, key=lambda x: x.uid)))
+        lines = [f"{u.username}:x:{u.uid}:{u.gid}:{u.gecos}:{u.home}:{u.shell}" for u in sorted(rows, key=lambda x: x.uid)]
+        return ok("\n".join(lines + [company_env.passwd_line(a) for a in domain]))
     if db == "group":
         rows = []
         for g, v in sorted(state.groups.items(), key=lambda kv: kv[1][0] if kv[1] else 0):
