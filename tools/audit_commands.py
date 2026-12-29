@@ -57,6 +57,7 @@ traceroute tracepath tune2fs type udevadm ufw ulimit umask umount uname uniq uns
 usermod vgcreate vgdisplay vgextend vgreduce vgremove vgs vgscan vim vi nano view visudo vmstat watch wc wget whereis which
 who whoami xargs xfs_growfs xfs_repair xfs_info yum zip ollama vllm torchrun srun sbatch sinfo squeue scontrol scancel
 sacct mpirun ceph rados rbd nfsiostat lsinitrd last chkconfig getcap setcap pidof pgrep nproc lshw hwclock wipefs
+cifs qos nfs export-policy iscsi fcp vol
 otelcol otelcol-contrib grafana-cli prometheus alertmanager node_exporter snapmirror vserver volume aggr lun network
 storage security system cluster qtree igroup snapshot event job symcli naviseccli svc esxcfg-nics esxcfg-vswitch vim-cmd
 vmkfstools vmkping govc qaoperation qoperation qlogin qlist
@@ -72,6 +73,7 @@ INTERACTIVE = re.compile(r"^(sudo\s+)?(su(\s|$)|ssh\s+[\w.@-]+$|chroot\s|virsh\s
 SKIP = re.compile(r"^(sudo\s+)?(vim?|nano|view|visudo|vipw|exit|logout|reboot|shutdown|poweroff|halt|init\s+[06]|"
                   r"(crontab|kubectl\s+edit|systemctl\s+(--full\s+)?edit)\b.*-?e?|edquota|less|more|man)(\s|$)")
 # What the terminal says when it does not understand what was typed.
+LOG_LINE = re.compile(r"^[A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d .*$", re.M)  # what a daemon logged, not an answer
 NOT_UNDERSTOOD = re.compile(
     r"command not found|not recognized as|unknown (command|subcommand|shorthand|flag|option|predicate|resource type)|"
     r"invalid (choice|option|command)|unrecognized (command|subcommand|option|arguments?)|illegal option|is unknown, try|"
@@ -81,6 +83,8 @@ NOT_UNDERSTOOD = re.compile(
     r"command completed \(lab\)|package \(lab\)|Traceback \(most recent call last\)|^Invalid command '",
     re.IGNORECASE | re.MULTILINE)
 
+DEVICE_LINE = re.compile(r"^([A-Za-z][\w-]*) \| (\S.*)$")
+DEVICE_REFUSAL = re.compile(r"% (Invalid|Unknown|Incomplete|Ambiguous)|command not found")
 _FENCE = re.compile(r"```[\w-]*\n(.*?)\n\s*```", re.S)
 _TICK = re.compile(r"`([^`\n]+)`")
 _ITEM = re.compile(r"^\s*(?:\d+[.)]\s+|[-*]\s+|\$\s+|#\s+(?=$))?(.*)$")
@@ -133,6 +137,11 @@ def from_text(text: str, split_commands) -> list[str]:
             if is_command(body) and not body.endswith(".") and "`" not in body:
                 found.append(body)
     found += [t for t in _TICK.findall(text) if is_command(t)]
+    # "... CLI: volume modify ...; snapmirror initialize." after the GUI way of doing the same thing
+    for tail in re.findall(r"\bCLI:[ \t]+([^\n]+)", _TICK.sub(" ", text)):
+        found += [p for p in (x.strip().rstrip(".") for x in tail.split(";")) if is_command(p)]
+    # "R1 | show ip route": a line for the console of one network device
+    found += [line.strip() for line in text.split("\n") if DEVICE_LINE.match(line.strip())]
     for run in _PROSE_STEP.findall(_TICK.sub(" ", text)):
         for part in run.split(";"):
             part = re.sub(r"\s+\([^()]*\)\s*\.?$", "", part.strip()).rstrip(".,")
@@ -155,7 +164,9 @@ def lab_commands(data: dict, split_commands) -> list[str]:
             found += from_text(step.get("instruction"), split_commands) + from_text(step.get("explanation"), split_commands)
             found.append(str(step.get("command") or ""))
     found += from_text(data.get("solution_explanation"), split_commands)
-    found += [str(c) for c in ((data.get("solution") or {}).get("commands_run") or [])]
+    # Not shown as written, but lab checks and "expected output" are built from them; instructions among them are skipped.
+    for line in [str(c) for c in ((data.get("solution") or {}).get("commands_run") or [])]:
+        found += [line] if is_command(line) or DEVICE_LINE.match(line) else from_text(line, split_commands)
     skip = {"", "check.sh", "open playground", "draft prompt", "submit"}
     out = []
     for command in found:
@@ -163,6 +174,27 @@ def lab_commands(data: dict, split_commands) -> list[str]:
         if command not in skip and not command.startswith("#"):
             out.append(command)
     return list(dict.fromkeys(out))
+
+
+class Devices:
+    """The per-device consoles of a network lab."""
+
+    def __init__(self, runner, sid):
+        from tests.labsim.harness import console_url
+        self.client, self.url = runner.client, console_url("netlab", sid)
+        code, state = self.client.call("get", self.url)
+        devices = state.get("devices") if code == 200 else None
+        self.names = list(devices) if isinstance(devices, dict) else [d.get("name") for d in devices or []]
+
+    def refusal(self, device: str, line: str) -> str:
+        code, body = self.client.call("post", self.url + "action/", {"action": "cli", "payload": {"device": device, "line": line}})
+        if code != 200 or body.get("ok") is False:
+            return f"{device}: {body.get('error') or code}"[:200]
+        said = str(body.get("output") or "")
+        return " ".join(said.split())[:200] if DEVICE_REFUSAL.search(said) else ""
+
+    def accepts(self, line: str) -> bool:
+        return any(not self.refusal(name, line) for name in self.names)
 
 
 def audit(runner, scenario, data) -> dict:
@@ -184,6 +216,15 @@ def audit(runner, scenario, data) -> dict:
         if POWERED_OFF in hello:
             practice.power_on(runner, sid)
             runner.terminal(sid, ["echo wake"])
+        network = str(data.get("graded_family") or "").startswith("netlab") or data.get("simulation_type") == "netlab"
+        console = Devices(runner, sid) if network or any(DEVICE_LINE.match(c) for c in lines) else None
+        for line in [c for c in lines if DEVICE_LINE.match(c)]:
+            device, command = DEVICE_LINE.match(line).groups()
+            result["commands"] += 1
+            refused = console.refusal(device, command)
+            if refused:
+                result["failures"][line] = refused
+        lines = [c for c in lines if not DEVICE_LINE.match(c)]
         result["skipped"] = [c for c in lines if SKIP.match(c)]
         lines = [c for c in lines if not SKIP.match(c)]
         last = [c for c in lines if INTERACTIVE.match(c)]
@@ -194,7 +235,10 @@ def audit(runner, scenario, data) -> dict:
             for line, output in runner.terminal(sid, batch)[1:]:
                 text = practice.printed(output, line)
                 result["commands"] += 1
+                text = LOG_LINE.sub("", text)
                 bad = NOT_UNDERSTOOD.search(text)
+                if bad and console and console.accepts(line):
+                    bad = None
                 if bad:
                     at = text.rfind("\n", 0, bad.start()) + 1
                     result["failures"][line] = " ".join(text[at:].split())[:200]
