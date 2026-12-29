@@ -731,7 +731,7 @@ The key is long enough for HS256 and the expiry is set far in the past or future
 ```python
 import jwt
 
-KEY = "lesson-signing-key-0123456789abcdef"
+KEY = "k" * 32
 
 def verify(token):
     try:
