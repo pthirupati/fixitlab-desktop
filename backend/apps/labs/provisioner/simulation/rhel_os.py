@@ -786,12 +786,23 @@ class RHELOSState:
                 unit_file=f"[Unit]\nDescription={desc}\n",
             )
 
+        self._write_file("/etc/ssh/sshd_config",
+                         "Port 22\nPermitRootLogin yes\nPasswordAuthentication yes\nSubsystem sftp /usr/libexec/openssh/sftp-server\n",
+                         mode="600")
         self.processes = [
             SimProcess(1, "root", 0.0, 0.1, "systemd"),
             SimProcess(412, "root", 0.1, 0.5, "/usr/sbin/sshd -D"),
+            SimProcess(523, "root", 0.0, 0.1, "/usr/sbin/crond -n"),
+            SimProcess(601, "chrony", 0.0, 0.1, "/usr/sbin/chronyd -F 2"),
+            SimProcess(644, "root", 0.0, 0.2, "/usr/sbin/rsyslogd -n"),
+            SimProcess(688, "root", 0.0, 0.3, "/usr/sbin/firewalld --nofork --nopid"),
         ]
         self.pid_counter = 900
         self._register_base_installed_binaries()
+        # A stock RHEL install boots with firewalld running.
+        if "firewalld" in self.services:
+            firewalld = self.services["firewalld"]
+            firewalld.active, firewalld.enabled, firewalld.sub_state = "active", "enabled", "running"
         self._preseed_scenario_services()
 
     def _register_base_installed_binaries(self) -> None:

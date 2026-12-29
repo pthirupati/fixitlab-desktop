@@ -589,6 +589,10 @@ def cmd_logger(shell, args):
     msg = " ".join(ops)
     if not msg:
         return ok("")
+    if not lx(st).get("active"):
+        from . import svc_runtime
+        svc_runtime.note(st, tag, f"{tag}[{st.pid_counter}]", msg)
+        return ok("")
     ts = time.strftime("%b %e %H:%M:%S", time.gmtime())
     line = f"{ts} {st.hostname} {tag}[{st.pid_counter}]: {msg}\n"
     path = "/var/log/messages"
