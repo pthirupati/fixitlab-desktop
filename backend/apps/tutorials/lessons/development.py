@@ -243,6 +243,7 @@ JS_PITFALLS = Lesson(
 
 def _node_setup(env):
     add_user(env.state, "webapp", system=True)
+    mkfile(env.state, "/usr/bin/node", "node\n", "755")
     mkdir(env.state, _APP)
     mkfile(env.state, f"{_APP}/server.js", "require('http').createServer((q, r) => r.end('ok')).listen(process.env.PORT);\n")
     mkfile(env.state, f"{_APP}/app.env", "PORT=\n", "644")
@@ -350,6 +351,7 @@ REACT = Lesson(
 
 def _java_setup(env):
     add_user(env.state, "javaapp", system=True)
+    mkfile(env.state, "/usr/bin/java", "java\n", "755")
     mkdir(env.state, _APP)
     mkfile(env.state, f"{_APP}/orders.jar", "jar\n")
     mkfile(env.state, f"{_APP}/java.env", "JAVA_OPTS=-Xmx8g\n")
