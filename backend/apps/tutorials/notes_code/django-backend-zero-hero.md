@@ -1383,7 +1383,7 @@ The client is told to enforce the check, then supplies the token the way a front
 ```python
 import django
 from django.conf import settings
-settings.configure(SECRET_KEY="lesson-only-secret", ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"],
+settings.configure(SECRET_KEY="x" * 50, ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"],
     MIDDLEWARE=["django.middleware.csrf.CsrfViewMiddleware",
                 "django.middleware.clickjacking.XFrameOptionsMiddleware"])
 django.setup()

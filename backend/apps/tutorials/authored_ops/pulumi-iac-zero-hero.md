@@ -940,7 +940,7 @@ check: pulumi stack output
 ```output
 Current stack outputs (1):
     OUTPUT    VALUE
-    conn_str  postgres://app:example-only-password@db.internal/orders
+    conn_str  postgres://app:s3cret@db.internal/orders
 ```
 == fail CI cannot decrypt after moving to KMS
 cause: The pipeline role lacks permission on the KMS key, or the key policy does not allow it.
