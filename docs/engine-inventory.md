@@ -78,7 +78,7 @@ The learner's own Kubernetes cluster: `/api/vmware/k8s/workspace/`.
 
 Routes of the hosted product that the desktop app does not serve are listed in `backend/config/urls_desktop.py`.
 
-Desktop routes: `status/`, `probe/`, `setup/`, `session/`, `ollama/status/`, `ollama/install/`, `ollama/start/`, `ollama/pull/`, `downloads/`, `jobs/<str:job_id>/`, `updates/`, `updates/install-pack/`, `connectivity/`, `updates/download-app/`, `updates/open-installer/`, `diagnostics/`, `backup/`, `catalog/`, `shutdown/`, `ui-state/`, `workspaces/`, `workspaces/<str:ws_id>/`, `workspaces/<str:ws_id>/open/`, `workspaces/<str:ws_id>/export-lab/`
+Desktop routes: `status/`, `probe/`, `setup/`, `session/`, `ollama/status/`, `ollama/install/`, `ollama/start/`, `ollama/pull/`, `downloads/`, `jobs/<str:job_id>/`, `jobs/<str:job_id>/cancel/`, `updates/`, `updates/install-pack/`, `connectivity/`, `updates/download-app/`, `updates/open-installer/`, `diagnostics/`, `backup/`, `catalog/`, `shutdown/`, `ui-state/`, `workspaces/`, `workspaces/<str:ws_id>/`, `workspaces/<str:ws_id>/open/`, `workspaces/<str:ws_id>/export-lab/`
 
 ## Data models
 
