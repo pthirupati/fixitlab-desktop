@@ -8,7 +8,8 @@ from apps.labs.provisioner.simulation import linux_labs
 
 from .track_kit import lesson, see, task
 
-_ANY = (0, 1, 2, 3, 4)  # a diagnostic may well report the fault with a failing exit status
+# A diagnostic may well report the fault with a failing exit status (curl 60: certificate, sshd -t 255: bad config).
+_ANY = (0, 1, 2, 3, 4, 60, 255)
 
 
 def _incident(lab, slug, tech, level, title, summary, simple, analogy, why, words, diagram, parts, failures, real_world,
