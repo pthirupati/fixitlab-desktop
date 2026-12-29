@@ -204,4 +204,138 @@ RELEASE = Lesson(
     ),
 )
 
-LESSONS = (ORDERS, RELEASE)
+
+# =========================================================================== 3: a whole delivery, hardware to closure
+_CHAIN_REQ = """Requirements: metrics collector for the rack
+- needs at least 2 CPUs and 2 GiB of memory on this host
+- runs as account "collector" without a login shell
+- data in /srv/collector, mode 750, owned by collector
+- configuration in /etc/collector/collector.conf: port 9200, retention_days 7
+- the program is yours to write: /opt/collector/run.sh
+- starts at boot, port open in the firewall permanently
+- logs rotate daily, keeping 7
+- hand over with evidence and a rollback
+"""
+_CC = "/etc/collector/collector.conf"
+_RUN = "/opt/collector/run.sh"
+_UNIT = "/etc/systemd/system/collector.service"
+
+
+def _chain_setup(env):
+    s = env.state
+    mkfile(s, "/root/REQUIREMENTS.md", _CHAIN_REQ)
+    mkdir(s, "/opt/collector", "755", "root")
+    mkdir(s, "/etc/collector", "755", "root")
+    lw_net.fw(s)
+
+
+def _collector_account(env):
+    user = env.state.users.get("collector")
+    return bool(user and user.shell.endswith("nologin")), "Create the account collector with a nologin shell."
+
+
+def _storage(env):
+    path = "/srv/collector"
+    return mode(env, path) == "750" and group_of(env, path) == "collector", f"{path} must be mode 750, owned by collector."
+
+
+def _settings(env):
+    lines = (text_of(env, _CC) or "").split()
+    return "port=9200" in lines and "retention_days=7" in lines, f"{_CC} needs port=9200 and retention_days=7."
+
+
+def _program(env):
+    text = text_of(env, _RUN) or ""
+    return text.startswith("#!/bin/bash") and "sleep" in text and mode(env, _RUN) == "755", f"{_RUN} must be an executable bash script that keeps running."
+
+
+def _running(env):
+    unit = text_of(env, _UNIT) or ""
+    ok = "User=collector" in unit and f"ExecStart={_RUN}" in unit and service_is(env, "collector", active="active", enabled="enabled")
+    return ok, "collector.service must run run.sh as collector, and be active and enabled."
+
+
+def _open(env):
+    f = lw_net.fw(env.state)
+    return all("9200/tcp" in f[side]["public"]["ports"] for side in ("run", "perm")), "9200/tcp must be open now and permanently."
+
+
+def _rotation(env):
+    words = (text_of(env, "/etc/logrotate.d/collector") or "").split()
+    return "daily" in words and "rotate" in words and "7" in words, "Rotate /var/log/collector.log daily, keeping 7."
+
+
+def _locked_down(env):
+    return mode(env, _CC) == "640" and group_of(env, _CC) == "collector", f"{_CC} must be mode 640 with group collector."
+
+
+def _changed_retention(env):
+    ok = "retention_days=7" in (text_of(env, _CC + ".bak") or "") and "retention_days=14" in (text_of(env, _CC) or "")
+    return ok, "Keep the old file as collector.conf.bak and set retention_days=14."
+
+
+def _recovered(env):
+    return _locked_down(env)[0] and service_is(env, "collector", active="active"), "The service must be running with a protected configuration."
+
+
+CHAIN = Lesson(
+    slug="project-collector-end-to-end", tech="Projects", title="Project: from requirements and hardware to closure",
+    level="production", minutes=75,
+    summary="Size the host, write the code, deploy it, secure and monitor it, break and recover it, change it and hand it over.",
+    simple="One delivery carried through every stage, with proof at each.",
+    analogy="Building, inspecting, opening and handing over a workshop.",
+    why="Senior work is owning the whole path, including what happens after deployment.",
+    words=(("capacity check", "does the hardware fit the need"), ("evidence", "output that proves a requirement"),
+           ("rollback", "the way back"), ("closure", "handover and record")),
+    diagram="flowchart LR\n  req --> hw[\"hardware\"] --> os[\"OS account\"] --> st[\"storage\"] --> code --> dep[\"deploy\"] --> net[\"network\"] --> mon[\"monitor\"] --> sec[\"security\"] --> fail[\"failures\"] --> chg[\"change\"] --> close[\"closure\"]",
+    parts=(("host", "capacity", "the service is starved"), ("unit", "keeps it running", "gone after reboot"),
+           ("rotation", "bounds the logs", "disk fills"), ("handover", "others can run it", "knowledge is lost")),
+    failures=(("Unit fails to start", "systemctl status and journalctl", "fix path, mode or user"),
+              ("Stops after a kill", "no restart policy", "Restart=on-failure and start it"),
+              ("Configuration exposed", "ls -l", "restore mode and group")),
+    real_world="The same stages apply to a cluster; only the tools and the number of hosts change.",
+    setup=_chain_setup,
+    steps=(
+        run("requirements", "Stage 1: requirements", "Read them.", ["cat /root/REQUIREMENTS.md"], [r"cat\s+\S*REQUIREMENTS"],
+            how="Every line becomes a check."),
+        run("hardware", "Stage 2: hardware", "Check CPU, memory and disks.", ["nproc", "free -h", "lsblk"], [r"nproc", r"free", r"lsblk"],
+            how="Compare with the minimum in the requirements."),
+        task("account", "Stage 3: operating system", "Create the service account.", _collector_account,
+             ["useradd -r -s /sbin/nologin collector"], ["useradd -r -s /sbin/nologin"]),
+        task("storage", "Stage 4: storage", "Create the data directory.", _storage,
+             ["mkdir -p /srv/collector", "chown collector:collector /srv/collector", "chmod 750 /srv/collector"], ["mkdir, chown, chmod"]),
+        task("config", "Stage 5: configuration", f"Write {_CC} with port=9200 and retention_days=7.", _settings,
+             [f"echo port=9200 > {_CC}", f"echo retention_days=7 >> {_CC}"], ["One setting per line."]),
+        task("code", "Stage 6: code", f"Write {_RUN}: a bash script that logs a start line and then keeps running. Make it executable.",
+             _program, [f"echo '#!/bin/bash' > {_RUN}", f"echo 'echo collector started' >> {_RUN}", f"echo 'exec sleep infinity' >> {_RUN}",
+                        f"chmod 755 {_RUN}"], ["Start with the shebang line.", "exec sleep infinity keeps it running."]),
+        task("deploy", "Stage 7: deploy", "Write the systemd unit (User=collector, ExecStart=run.sh, WantedBy=multi-user.target), then enable and start it.",
+             _running, [f"printf '[Unit]\\nDescription=Collector\\n\\n[Service]\\nUser=collector\\nExecStart={_RUN}\\nRestart=on-failure\\n\\n[Install]\\nWantedBy=multi-user.target\\n' > {_UNIT}",
+                        "systemctl daemon-reload", "systemctl enable --now collector"], ["Three sections: Unit, Service, Install.", "daemon-reload after writing."]),
+        task("network", "Stage 8: network", "Open 9200/tcp now and permanently.", _open,
+             ["firewall-cmd --permanent --add-port=9200/tcp", "firewall-cmd --reload"], ["Permanent rule, then reload."]),
+        task("security", "Stage 9: security", "Protect the configuration: group collector, mode 640.", _locked_down,
+             [f"chgrp collector {_CC}", f"chmod 640 {_CC}"], ["chgrp, chmod"]),
+        task("maintenance", "Stage 10: maintenance", "Add /etc/logrotate.d/collector: daily, rotate 7.", _rotation,
+             ["echo '/var/log/collector.log {' > /etc/logrotate.d/collector", "echo '  daily' >> /etc/logrotate.d/collector",
+              "echo '  rotate 7' >> /etc/logrotate.d/collector", "echo '}' >> /etc/logrotate.d/collector"], ["logrotate block syntax."]),
+        run("monitor", "Stage 11: monitor", "Check the unit and its journal.", ["systemctl status collector", "journalctl -u collector --no-pager"],
+            [r"systemctl\s+status\s+collector", r"journalctl\s+.*collector"], how="This is the normal picture to compare against."),
+        run("break", "Stage 12: failure drill", "Stop the service, as a failed dependency would, and see what that looks like.",
+            ["systemctl stop collector", "systemctl is-active collector"], [r"systemctl\s+stop\s+collector", r"systemctl\s+is-active"],
+            ok_codes=(0, 3), how="inactive: your monitoring must notice this."),
+        task("recover", "Stage 13: recover", "Bring it back and confirm the protections survived.", _recovered,
+             ["systemctl start collector"], ["systemctl start"]),
+        task("change", "Stage 14: change", "Raise retention to 14 days, keeping a copy of the old file.", _changed_retention,
+             [f"cp {_CC} {_CC}.bak", f"sed -i 's/retention_days=7/retention_days=14/' {_CC}", "systemctl restart collector"],
+             ["Copy first, then sed -i."]),
+        run("performance", "Stage 15: performance", "Check load and the heaviest processes after the change.", ["uptime", "ps aux"],
+            [r"uptime", r"ps\s"], how="A change is not finished until the host still looks healthy."),
+        task("closure", "Stage 16: closure", "Write /root/HANDOVER.txt naming the unit (collector), port 9200 and the rollback.",
+             lambda env: _mentions(env, "/root/HANDOVER.txt", "collector", "9200", "rollback"),
+             ["echo unit collector listens on 9200 > /root/HANDOVER.txt", f"echo rollback: restore {_CC}.bak and restart >> /root/HANDOVER.txt"],
+             ["What runs, where, and how to go back."]),
+    ),
+)
+
+LESSONS = (ORDERS, RELEASE, CHAIN)

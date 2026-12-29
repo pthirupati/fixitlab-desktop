@@ -42,5 +42,16 @@ def engine_task(console: str, *task_ids: str):
     return check
 
 
+def all_tasks(console: str):
+    """A task check that passes when every check of the console's lab passes."""
+    def check(env):
+        tasks = env.consoles[console].tasks() or []
+        for t in tasks:
+            if not t["done"]:
+                return False, t.get("detail") or t.get("text", "Not done yet.")
+        return bool(tasks), "Not done yet."
+    return check
+
+
 def no_setup(env) -> None:
     """For lessons whose whole world is built by their console."""
