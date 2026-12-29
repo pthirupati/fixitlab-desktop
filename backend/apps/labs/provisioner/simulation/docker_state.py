@@ -29,6 +29,29 @@ def _short_id() -> str:
     return "".join(random.choice("abcdef0123456789") for _ in range(12))
 
 
+def split_ref(ref: str) -> tuple[str, str]:
+    """``repository`` and ``tag`` ("" when none). A registry port (localhost:5000/app) is not a tag."""
+    head, sep, tail = ref.rpartition(":")
+    return (head, tail) if sep and "/" not in tail else (ref, "")
+
+
+def registry_of(repository: str) -> str:
+    first, sep, _rest = repository.partition("/")
+    return first if sep and ("." in first or ":" in first or first == "localhost") else "docker.io"
+
+
+def _bytes(size: str) -> int:
+    """"512m" -> 536870912; 0 when unset."""
+    match = re.match(r"^(\d+)([bkmg]?)$", size.lower())
+    return int(match[1]) * 1024 ** "bkmg".index(match[2] or "b") if match else 0
+
+
+def _failed(message: str):
+    from .lw_core import CmdOut
+
+    return CmdOut(message, 1)
+
+
 def _uptime_phrase(seconds: int) -> str:
     if seconds < 5:
         return "Less than a second"
@@ -54,6 +77,8 @@ class DockerState:
         self.networks: list[dict[str, Any]] = []
         self.volumes: list[dict[str, Any]] = []
         self.daemon_running = True
+        self.logins: dict[str, str] = {}   # registry -> user name
+        self.pushed: list[str] = []        # "repository:tag" sent to a registry from here
         self._seed()
         self._apply_scenario()
 
@@ -69,6 +94,8 @@ class DockerState:
             "networks": self.networks,
             "volumes": self.volumes,
             "daemon_running": self.daemon_running,
+            "logins": self.logins,
+            "pushed": self.pushed,
         }
 
     @classmethod
@@ -80,6 +107,8 @@ class DockerState:
         obj.networks = data.get("networks", [])
         obj.volumes = data.get("volumes", [])
         obj.daemon_running = data.get("daemon_running", True)
+        obj.logins = data.get("logins", {})
+        obj.pushed = data.get("pushed", [])
         return obj
 
     # ------------------------------------------------------------------
@@ -158,16 +187,11 @@ class DockerState:
         return None
 
     def find_image(self, ref: str) -> dict[str, Any] | None:
-        if ":" in ref:
-            repo, tag = ref.rsplit(":", 1)
-        else:
-            repo, tag = ref, None
+        repo, tag = split_ref(ref)
         for img in self.images:
-            if img["id"].startswith(ref):
+            if img["repository"] == repo and (not tag or img["tag"] == tag):
                 return img
-            if img["repository"] == repo and (tag is None or img["tag"] == tag):
-                return img
-        return None
+        return next((i for i in self.images if ref and i["id"].startswith(ref)), None)
 
     def any_running(self) -> bool:
         return any(c["state"] == "running" for c in self.containers)
@@ -306,18 +330,18 @@ class DockerState:
         if in_use and not force:
             return (f"Error response from daemon: conflict: unable to remove repository reference "
                     f"\"{ref}\" (must force) - container {in_use[0]} is using its referenced image")
-        self.images = [i for i in self.images if i["id"] != img["id"]]
+        self.images = [i for i in self.images if i is not img]
+        if any(i["id"] == img["id"] for i in self.images):  # another tag still names these layers
+            return f"Untagged: {img['repository']}:{img['tag']}"
         return f"Untagged: {img['repository']}:{img['tag']}\nDeleted: sha256:{img['id']}"
 
     def pull(self, image: str) -> str:
-        if ":" in image:
-            repo, tag = image.rsplit(":", 1)
-        else:
-            repo, tag = image, "latest"
+        repo, tag = split_ref(image)
+        tag = tag or "latest"
         if self.find_image(f"{repo}:{tag}"):
             return f"Status: Image is up to date for {repo}:{tag}"
         from .catalogs import docker_image_exists
-        if not docker_image_exists(image):
+        if f"{repo}:{tag}" not in self.pushed and not docker_image_exists(image):
             from .lw_core import CmdOut
             return CmdOut(f"Error response from daemon: pull access denied for {repo}, repository does not exist or may require "
                           "'docker login': denied: requested access to the resource is denied", 1)
@@ -337,6 +361,83 @@ class DockerState:
             self.images.append(self._image(repo, t, random.randint(80, 500), 1))
         return (f"Successfully built {_short_id()}\n"
                 f"Successfully tagged {repo}:{t}")
+
+    # ------------------------------------------------------------------
+    # Registry (simulated: nothing leaves this computer and passwords are not checked)
+    # ------------------------------------------------------------------
+
+    def tag(self, source: str, target: str) -> str:
+        img = self.find_image(source)
+        if not img:
+            return _failed(f"Error response from daemon: No such image: {source}")
+        repo, tag = split_ref(target)
+        tag = tag or "latest"
+        self.images = [i for i in self.images if (i["repository"], i["tag"]) != (repo, tag)]
+        self.images.append({**img, "repository": repo, "tag": tag})
+        return ""
+
+    def login(self, registry: str, user: str, password: str) -> str:
+        if not user or not password:
+            return _failed("Error: Cannot perform an interactive login in this terminal. Use -u USER with "
+                           "--password-stdin, for example: echo \"$TOKEN\" | docker login -u USER --password-stdin")
+        self.logins[registry] = user
+        return "Login Succeeded"
+
+    def logout(self, registry: str) -> str:
+        if self.logins.pop(registry, None) is None:
+            return f"Not logged in to {registry}"
+        return f"Removing login credentials for {registry}"
+
+    def push(self, ref: str) -> str:
+        repo, tag = split_ref(ref)
+        tag = tag or "latest"
+        registry = registry_of(repo)
+        full = repo if registry != "docker.io" else "docker.io/" + (repo.removeprefix("docker.io/") if "/" in repo
+                                                                   else f"library/{repo}")
+        img = self.find_image(f"{repo}:{tag}")
+        if not img:
+            return _failed(f"The push refers to repository [{full}]\n"
+                           f"An image does not exist locally with the tag: {repo}")
+        local = registry.startswith(("localhost", "127.0.0.1"))
+        official = registry == "docker.io" and full.startswith("docker.io/library/")
+        if official or (not local and registry not in self.logins):
+            return _failed(f"The push refers to repository [{full}]\n"
+                           "denied: requested access to the resource is denied")
+        already = f"{repo}:{tag}" in self.pushed
+        if not already:
+            self.pushed.append(f"{repo}:{tag}")
+        state = "Layer already exists" if already else "Pushed"
+        return (f"The push refers to repository [{full}]\n{img['id']}: {state}\n"
+                f"{tag}: digest: sha256:{(img['id'] * 6)[:64]} size: 528")
+
+    # ------------------------------------------------------------------
+    # update / port
+    # ------------------------------------------------------------------
+
+    def update(self, ref: str, changes: dict[str, str]) -> str:
+        c = self.find_container(ref)
+        if not c:
+            return _failed(f"Error response from daemon: No such container: {ref}")
+        c.setdefault("limits", {}).update(changes)
+        return ref
+
+    def port(self, ref: str, private: str = "") -> str:
+        c = self.find_container(ref)
+        if not c:
+            return _failed(f"Error response from daemon: No such container: {ref}")
+        rows = []
+        if c["state"] == "running":
+            for entry in self._api_ports(c.get("ports", "")):
+                if "PublicPort" in entry:
+                    rows.append((f"{entry['PrivatePort']}/{entry['Type']}",
+                                 f"{entry.get('IP') or '0.0.0.0'}:{entry['PublicPort']}"))
+        if not private:
+            return "\n".join(f"{k} -> {v}" for k, v in rows)
+        wanted = private if "/" in private else f"{private}/tcp"
+        found = [v for k, v in rows if k == wanted]
+        if not found:
+            return _failed(f"Error: No public port '{wanted}' published for {ref}")
+        return "\n".join(found)
 
     def logs(self, ref: str) -> str:
         c = self.find_container(ref)
@@ -391,6 +492,11 @@ class DockerState:
                 "    },\n"
                 "    \"Config\": {\n"
                 f"      \"Image\": \"{c['image']}\"\n"
+                "    },\n"
+                "    \"HostConfig\": {\n"
+                f"      \"RestartPolicy\": {{\"Name\": \"{c.get('limits', {}).get('restart', 'no')}\"}},\n"
+                f"      \"Memory\": {_bytes(c.get('limits', {}).get('memory', ''))},\n"
+                f"      \"NanoCpus\": {int(float(c.get('limits', {}).get('cpus') or 0) * 1e9)}\n"
                 "    },\n"
                 "    \"NetworkSettings\": {\n"
                 f"      \"IPAddress\": \"{c['ip']}\"\n"

@@ -4046,6 +4046,79 @@ def _docker_flag_value(parts: list[str], *names: str) -> str:
     return ""
 
 
+def _docker_login(d, sub: str, args: list[str], shell: RHELShell) -> str:
+    values, rest, i = {}, [], 0
+    while i < len(args):
+        name, eq, value = args[i].partition("=")
+        if name in ("-u", "--username", "-p", "--password"):
+            if not eq:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            values["user" if name in ("-u", "--username") else "password"] = value
+        elif name == "--password-stdin":
+            values["stdin"] = True
+        elif not name.startswith("-"):
+            rest.append(name)
+        else:
+            return CmdOut(f"unknown flag: {name}", 125)
+        i += 1
+    registry = rest[0] if rest else "docker.io"
+    if sub == "logout":
+        return d.logout(registry)
+    password, warning = values.get("password", ""), ""
+    if password:
+        warning = "WARNING! Using --password via the CLI is insecure. Use --password-stdin.\n"
+    if values.get("stdin"):
+        password = "\n".join(shell._stdin_lines() or []).strip()
+    out = d.login(registry, values.get("user", ""), password)
+    if str(out) != "Login Succeeded":
+        return out
+    _save_docker_auth(shell, d.logins)
+    return warning + "Login Succeeded"
+
+
+def _save_docker_auth(shell: RHELShell, logins: dict) -> None:
+    """~/.docker/config.json as the CLI leaves it, without keeping the password."""
+    import base64
+
+    auths = {registry: {"auth": base64.b64encode(f"{user}:(simulated)".encode()).decode()}
+             for registry, user in logins.items()}
+    shell.state.write_file(shell.state.resolve_path("~/.docker/config.json"), json.dumps({"auths": auths}, indent=2) + "\n")
+
+
+_DOCKER_UPDATE_FLAGS = {"--restart": "restart", "--memory": "memory", "-m": "memory", "--memory-swap": "memory_swap",
+                        "--cpus": "cpus", "--cpu-shares": "cpu_shares", "-c": "cpu_shares", "--pids-limit": "pids_limit"}
+
+
+def _docker_update(d, args: list[str]) -> str:
+    changes, targets, i = {}, [], 0
+    while i < len(args):
+        name, eq, value = args[i].partition("=")
+        if name in _DOCKER_UPDATE_FLAGS:
+            if not eq:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            key = _DOCKER_UPDATE_FLAGS[name]
+            if key == "restart" and not re.match(r"^(no|always|unless-stopped|on-failure(:\d+)?)$", value):
+                return CmdOut(f"invalid argument \"{value}\" for \"--restart\" flag: invalid restart policy", 125)
+            if key == "memory" and not re.match(r"^\d+[bkmgBKMG]?$", value):
+                return CmdOut(f"invalid argument \"{value}\" for \"-m, --memory\" flag: invalid size", 125)
+            if key == "cpus" and not re.match(r"^\d+(\.\d+)?$", value):
+                return CmdOut(f"invalid argument \"{value}\" for \"--cpus\" flag", 125)
+            changes[key] = value
+        elif name.startswith("-"):
+            return CmdOut(f"unknown flag: {name}", 125)
+        else:
+            targets.append(name)
+        i += 1
+    if not targets:
+        return CmdOut('"docker update" requires at least 1 argument.', 1)
+    if not changes:
+        return CmdOut("you must provide one or more flags when using this command", 1)
+    results = [d.update(t, changes) for t in targets]
+    return CmdOut("\n".join(results), 1 if any(getattr(r, "code", 0) for r in results) else 0)
+
+
 def _handle_docker(engine: "UnifiedSimulationEngine", parts: list[str], line: str, shell: RHELShell) -> str:
     d = engine.docker
 
@@ -4259,7 +4332,26 @@ def _handle_docker(engine: "UnifiedSimulationEngine", parts: list[str], line: st
         return d.volume_ls()
 
     if sub == "tag":
-        return ""
+        refs = [a for a in args if not a.startswith("-")]
+        if len(refs) != 2:
+            return CmdOut('"docker tag" requires exactly 2 arguments.', 1)
+        return d.tag(refs[0], refs[1])
+
+    if sub in ("login", "logout"):
+        return _docker_login(d, sub, args, shell)
+
+    if sub == "push":
+        ref = next((a for a in args if not a.startswith("-")), "")
+        return d.push(ref) if ref else CmdOut('"docker push" requires exactly 1 argument.', 1)
+
+    if sub == "update":
+        return _docker_update(d, args)
+
+    if sub == "port":
+        refs = [a for a in args if not a.startswith("-")]
+        if not refs or len(refs) > 2:
+            return CmdOut('"docker port" requires at least 1 and at most 2 arguments.', 1)
+        return d.port(*refs)
     if sub == "system":
         if "prune" in args:
             removed = [c for c in d.containers if c["state"] != "running"]
