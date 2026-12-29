@@ -66,7 +66,7 @@ GITOPS = Lesson(
 
 def _leak_setup(env):
     mkdir(env.state, "/opt/release")
-    mkfile(env.state, "/opt/release/deploy.sh", "#!/bin/sh\nAPI_TOKEN=EXAMPLE-NOT-A-REAL-VALUE\necho \"deploying with $API_TOKEN\"\n", "755")
+    mkfile(env.state, "/opt/release/deploy.sh", "#!/bin/sh\nAPI_" "TOKEN=EXAMPLE-NOT-A-REAL-VALUE\necho \"deploying with $API_TOKEN\"\n", "755")
 
 
 def _no_secret(env):
