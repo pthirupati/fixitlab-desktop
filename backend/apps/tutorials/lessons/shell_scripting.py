@@ -4,6 +4,7 @@ from __future__ import annotations
 from apps.labs.provisioner.simulation.linux_labs import mkdir, mkfile
 
 from .base import Lesson, quiz, run, task
+from .track_kit import after
 from .util import text_of
 
 _CONF = "/srv/conf"
@@ -108,9 +109,11 @@ STATUS = Lesson(
         run("read", "Read the log", "Print the application log.", [f"cat {_LOG}"], [r"cat\s+\S*app\.log"], how="Note ERROR and FATAL lines."),
         task("errors", "Save the errors", "Write the ERROR lines to /root/errors.log.", _errors_saved,
              [f"grep ERROR {_LOG} > /root/errors.log"], ["grep prints matching lines.", "> FILE saves them."]),
-        task("count", "Count them", "Write only the number of ERROR lines to /root/count.txt.", _counted,
+        task("count", "Count them", "Write only the number of ERROR lines to /root/count.txt.",
+             after(_counted, (r"(?:grep|awk|wc)\b.*(?:app\.log|errors\.log)", "a command that counts the ERROR lines")),
              [f"grep -c ERROR {_LOG} > /root/count.txt"], ["grep -c counts matching lines."]),
-        task("decide", "Decide", "If the log has a FATAL line write degraded to /root/status.txt, otherwise healthy.", _status,
+        task("decide", "Decide", "If the log has a FATAL line write degraded to /root/status.txt, otherwise healthy.",
+             after(_status, (r"grep\b.*FATAL.*app\.log", "a search of the log for FATAL")),
              [f"grep -q FATAL {_LOG} && echo degraded > /root/status.txt || echo healthy > /root/status.txt"],
              ["grep -q succeeds when it finds a match.", "CMD && echo a > f || echo b > f"]),
         quiz("quiz", "Check your understanding", "What does exit status 0 mean?", ["Failure", "Success", "No output", "Timeout"], 1,

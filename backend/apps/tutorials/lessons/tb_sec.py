@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import hashlib
 
+from apps.labs.provisioner.simulation import lw_net
 from apps.labs.provisioner.simulation.linux_labs import add_user, mkdir, mkfile
 
 from ._kit import cat, files, has, lesson, run, task, write
+from .track_kit import after
 from .util import all_tasks, mode, text_of
 
 _W = "/srv/case"
@@ -29,6 +31,27 @@ def _exactly(name: str, expected: list[str], why: str):
     def check(env):
         return sorted(_lines(env, name)) == sorted(expected), why
     return check
+
+
+def _locked(*users: str):
+    def check(env):
+        still = [u for u in users if u not in env.state.users or not env.state.users[u].locked]
+        return not still, f"The account {still[0] if still else ''} can still log in with its password."
+    return check
+
+
+def _dropped(address: str):
+    """The firewall drops the address now and after a reload or reboot."""
+    def check(env):
+        wall = lw_net.fw(env.state)
+        ok = all(any(address in rule and rule.rstrip().endswith("drop") for rule in wall[where]["public"]["rich"]) for where in ("run", "perm"))
+        return ok, f"No firewall rule drops {address} both now and permanently."
+    return check
+
+
+def _drop_commands(address: str) -> list[str]:
+    return [f"""firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="{address}" drop'""",
+            "firewall-cmd --reload", "firewall-cmd --list-rich-rules"]
 
 
 # --------------------------------------------------------------------------- Security
@@ -61,7 +84,8 @@ SEC_PRODUCTION = lesson(
         task("token", "Protect the token", "Only its owner may read or write it.",
              lambda env: (mode(env, _f("api.token")) == "600", "api.token should be mode 600."), ["chmod 600 api.token"], ["chmod 600"]),
         task("evidence", "Record the evidence", "Write the two settings into evidence.txt.",
-             has(_f("evidence.txt"), r"PermitRootLogin no", r"PasswordAuthentication no", why="evidence.txt should show both settings."),
+             after(has(_f("evidence.txt"), r"PermitRootLogin no", r"PasswordAuthentication no", why="evidence.txt should show both settings."),
+                   (r"(?:cat|grep)\b.*10-lab\.conf", "a command that reads the drop-in")),
              ["cat /etc/ssh/sshd_config.d/10-lab.conf > evidence.txt"], ["Redirect cat."]),
     ],
     ask=("Before disabling password login you should", "Confirm key login works", ["Reboot", "Delete all users", "Open the firewall"], "Otherwise you lock yourself out."),
@@ -118,10 +142,15 @@ CY_INTERMEDIATE = lesson(
     steps=[
         cat("mail.txt", "Urgency, a lookalike domain, a raw address, a request for a password.", "Read the message"),
         task("iocs", "List the indicators", "Write examp1e.test and 198.51.100.23 into indicators.txt, one per line.",
-             _exactly("indicators.txt", ["examp1e.test", "198.51.100.23"], "indicators.txt needs exactly the domain and the address."),
+             after(_exactly("indicators.txt", ["examp1e.test", "198.51.100.23"], "indicators.txt needs exactly the domain and the address."),
+                   (r"cat\b.*mail\.txt", "cat mail.txt")),
              write("indicators.txt", "examp1e.test", "198.51.100.23"), ["Look at the sender and the link."]),
-        task("block", "Build the blocklist", "Copy them to blocklist.txt.", _exactly("blocklist.txt", ["examp1e.test", "198.51.100.23"], "blocklist.txt needs both."),
-             ["cp indicators.txt blocklist.txt"], ["cp"]),
+        task("sinkhole", "Sinkhole the domain", "Make examp1e.test resolve to 0.0.0.0 on this machine with a line in /etc/hosts.",
+             has("/etc/hosts", r"^0\.0\.0\.0\s+examp1e\.test\b", why="/etc/hosts needs the line: 0.0.0.0 examp1e.test"),
+             ["echo '0.0.0.0 examp1e.test' >> /etc/hosts", "getent hosts examp1e.test"], ["Append with >>, never overwrite /etc/hosts."]),
+        task("block", "Block the address", "Add a firewalld rich rule that drops 198.51.100.23, permanently, and load it.", _dropped("198.51.100.23"),
+             _drop_commands("198.51.100.23"), ["firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"ADDRESS\" drop'",
+                                              "--permanent is not in force until firewall-cmd --reload."]),
         task("warn", "Warn staff", "Write warning.txt that tells people not to reply with a password and to report it.",
              has(_f("warning.txt"), r"(?i)password", r"(?i)report", why="The warning needs the words password and report."),
              ["echo 'Do not reply with your password. Report the message to security.' > warning.txt"], ["Short and clear."]),
@@ -148,9 +177,12 @@ CY_ADVANCED = lesson(
         cat("access.log", "One address behaves unlike the others.", "Read the log"),
         run("count", "Who sends what?", "Count requests per address.", ["awk '{print $1}' access.log | sort | uniq -c"], [r"awk\b"], how="203.0.113.9 stands out."),
         task("extract", "Extract the hostile requests", "Put lines with OR%201=1, UNION or ../ into hostile.txt.",
-             lambda env: (len(_lines(env, "hostile.txt")) == 3 and all(x.startswith("203.0.113.9") for x in _lines(env, "hostile.txt")), "hostile.txt should hold the three hostile lines."),
+             after(lambda env: (len(_lines(env, "hostile.txt")) == 3 and all(x.startswith("203.0.113.9") for x in _lines(env, "hostile.txt")), "hostile.txt should hold the three hostile lines."),
+                   (r"grep\b.*access\.log", "a grep of access.log")),
              ["grep -E 'OR%201=1|UNION|\\.\\./' access.log > hostile.txt"], ["grep -E with | between patterns; escape the dots."]),
-        task("rule", "Write a detection", "Save the pattern to rule.txt.", has(_f("rule.txt"), r"UNION", r"\\\.\\\./", why="rule.txt needs UNION and the escaped ../ pattern."),
+        task("rule", "Write a detection", "Save the pattern to rule.txt.",
+             after(has(_f("rule.txt"), r"UNION", r"\\\.\\\./", why="rule.txt needs UNION and the escaped ../ pattern."),
+                   (r"grep\s+-E\b.*UNION.*access\.log", "the same expression with grep -E on access.log")),
              ["echo 'OR%201=1|UNION|\\.\\./' > rule.txt"], ["The same expression as your grep."]),
     ],
     ask=("An injection request returned 200. What does it mean?", "It was served, so the application must be checked", ["It was blocked", "It is harmless", "The log is wrong"], "200 is not proof of success, but it needs checking."),
@@ -163,7 +195,19 @@ _TL = ("2026-12-29T02:14:05Z login-failed svc-backup from 203.0.113.50\n"
 
 
 def _incident_setup(env):
-    _setup(events__log=_TL, accounts__txt="svc-backup enabled\nsupport2 enabled\nalice enabled\n")(env)
+    for user in ("svc-backup", "support2", "alice"):
+        add_user(env.state, user)
+    _setup(events__log=_TL)(env)
+
+
+def _contained(env):
+    ok, why = _locked("svc-backup", "support2")(env)
+    if not ok:
+        return ok, why
+    if env.state.users["alice"].locked:
+        return False, "alice is not part of the incident; unlock her account."
+    shells = [u for u in ("svc-backup", "support2") if not env.state.users[u].shell.endswith(("nologin", "false"))]
+    return not shells, f"{shells[0] if shells else ''} still has a login shell: an SSH key would still get in."
 
 
 CY_PRODUCTION = lesson(
@@ -184,11 +228,11 @@ CY_PRODUCTION = lesson(
              lambda env: (text_of(env, _f("evidence.log")) == text_of(env, _f("events.log")) and hashlib.sha256((text_of(env, _f("events.log")) or "").encode()).hexdigest() in (text_of(env, _f("evidence.sha256")) or ""),
                           "Need evidence.log identical to events.log and its sha256 in evidence.sha256."),
              ["cp events.log evidence.log", "sha256sum evidence.log > evidence.sha256"], ["cp, then sha256sum."]),
-        task("contain", "Contain", "Disable svc-backup and support2, leave alice enabled.",
-             _exactly("accounts.txt", ["svc-backup disabled", "support2 disabled", "alice enabled"], "Only the two affected accounts should be disabled."),
-             ["sed -i 's/^svc-backup enabled/svc-backup disabled/' accounts.txt", "sed -i 's/^support2 enabled/support2 disabled/' accounts.txt"], ["One sed per account."]),
+        task("contain", "Contain", "Lock the passwords of svc-backup and support2 and take away their login shells. Leave alice alone.", _contained,
+             ["usermod -L -s /sbin/nologin svc-backup", "usermod -L -s /sbin/nologin support2", "getent passwd svc-backup support2 alice"],
+             ["usermod -L locks the password only; -s /sbin/nologin also stops a key login."]),
         task("timeline", "Write the timeline", "report.txt needs the first failure time, the new account and the data sent.",
-             has(_f("report.txt"), r"02:14", r"support2", r"4\.2", why="Include 02:14, support2 and 4.2GB."),
+             after(has(_f("report.txt"), r"02:14", r"support2", r"4\.2", why="Include 02:14, support2 and 4.2GB."), (r"cat\b.*events\.log", "cat events.log")),
              ["echo '02:14 first failed login, 02:18 support2 created, 02:25 4.2GB left.' > report.txt"], ["Times in UTC."]),
     ],
     ask=("Why hash the copied log?", "To show later that it was not changed", ["To encrypt it", "To compress it", "To delete it safely"], "Integrity of evidence matters."),
@@ -216,10 +260,10 @@ SOC_INTERMEDIATE = lesson(
         run("count", "Count failures by source", "Which address fails most?", ["grep 'Failed' auth.log | awk '{print $NF}' | sort | uniq -c"], [r"grep\s+.*Failed"], how="Five from 198.51.100.7."),
         run("success", "Did it work?", "Search for accepted logins.", ["grep 'Accepted' auth.log"], [r"grep\s+.*Accepted"], how="Root was accepted from the same address."),
         task("verdict", "Record the verdict", "verdict.txt: the source address, the account and 'escalate'.",
-             has(_f("verdict.txt"), r"198\.51\.100\.7", r"root", r"(?i)escalate", why="Need the address, root and escalate."),
+             after(has(_f("verdict.txt"), r"198\.51\.100\.7", r"root", r"(?i)escalate", why="Need the address, root and escalate."), (r"grep\\b.*Failed.*auth\\.log", "a search for the failed logins"), (r"grep\\b.*Accepted.*auth\\.log", "a search for the accepted logins")),
              ["echo 'true positive: 198.51.100.7 guessed root and logged in. escalate' > verdict.txt"], ["Say what, who and what next."]),
         task("benign", "Close the benign one", "benign.txt: alice's address and why it is harmless (key).",
-             has(_f("benign.txt"), r"192\.0\.2\.20", r"(?i)key", why="Name 192.0.2.20 and the key login."),
+             after(has(_f("benign.txt"), r"192\.0\.2\.20", r"(?i)key", why="Name 192.0.2.20 and the key login."), (r"grep\\b.*Failed.*auth\\.log", "a search for the failed logins"), (r"grep\\b.*Accepted.*auth\\.log", "a search for the accepted logins")),
              ["echo '192.0.2.20: one typo, then alice used her key. benign' > benign.txt"], ["Look at the last line."]),
     ],
     ask=("Which finding makes it urgent?", "A successful login after the failures", ["The number of log lines", "The hostname", "The time zone"], "The attempt worked."),
@@ -243,16 +287,31 @@ SOC_ADVANCED = lesson(
         cat("process.log", "Three process starts.", "Read the events"),
         run("broad", "Try a broad rule", "Match the parent only.", ["grep -c 'parent=winword.exe' process.log"], [r"grep\s+-c"], how="2, one of them is printing."),
         task("rule", "Write the rule", "Save a regular expression to rule.txt: parent winword.exe and child powershell.exe or cmd.exe.",
-             has(_f("rule.txt"), r"parent=winword\.exe child=\(powershell\|cmd\)", why="rule.txt: parent=winword.exe child=(powershell|cmd)"),
+             after(has(_f("rule.txt"), r"parent=winword\.exe child=\(powershell\|cmd\)", why="rule.txt: parent=winword.exe child=(powershell|cmd)"),
+                   (r"cat\b.*process\.log", "cat process.log")),
              ["echo 'parent=winword.exe child=(powershell|cmd)' > rule.txt"], ["Use (a|b)."]),
         task("test", "Test it", "Run it and save the hits to hits.txt.",
-             lambda env: (len(_lines(env, "hits.txt")) == 1 and "ws14" in _lines(env, "hits.txt")[0], "hits.txt should hold only the ws14 event."),
+             after(lambda env: (len(_lines(env, "hits.txt")) == 1 and "ws14" in _lines(env, "hits.txt")[0], "hits.txt should hold only the ws14 event."),
+                   (r"grep\s+-E\b.*process\.log", "grep -E with your rule on process.log")),
              ["grep -E 'parent=winword.exe child=(powershell|cmd)' process.log > hits.txt"], ["grep -E with the expression in quotes."]),
     ],
     ask=("Why require the child process too?", "Word starts harmless helpers", ["It is faster", "Parents are unreliable", "SIEMs require two fields"], "Specific behaviour, less noise."),
 )
 
-_ALERT = "alert=ransomware-note host=fs01 user=bob share=finance time=04:12Z\n"
+_ALERT = "alert=ransomware-note host=fs01 address=192.0.2.51 user=bob share=finance time=04:12Z\n"
+
+
+def _ransomware_setup(env):
+    for user in ("bob", "carol"):
+        add_user(env.state, user)
+    _setup(alert__txt=_ALERT, backups__txt="nightly-28 immutable verified\nnightly-29 online encrypted\n")(env)
+
+
+def _only_bob(env):
+    ok, why = _locked("bob")(env)
+    if ok and env.state.users["carol"].locked:
+        return False, "carol is not named in the alert; unlock her account."
+    return ok, why
 
 SOC_PRODUCTION = lesson(
     "soc-contain-ransomware", "SOC", "production", "Run the playbook under pressure",
@@ -265,17 +324,17 @@ SOC_PRODUCTION = lesson(
     parts=[("isolation", "stops spread", "more shares encrypted"), ("account disable", "removes access", "continues elsewhere"), ("clean backup", "recovery", "pay or lose")],
     failures=[("Host powered off", "memory evidence lost", "isolate instead"), ("Backups encrypted too", "reachable and writable", "keep offline or immutable copies"), ("Two people change the same thing", "no lead", "name an incident lead")],
     real="Do not restore onto a network the attacker still controls.",
-    setup=_setup(alert__txt=_ALERT, hosts__txt="fs01 online\nfs02 online\n", users__txt="bob enabled\ncarol enabled\n",
-                 backups__txt="nightly-28 immutable verified\nnightly-29 online encrypted\n"), cwd=_W,
+    setup=_ransomware_setup, cwd=_W,
     steps=[
         cat("alert.txt", "Host, user and share.", "Read the alert"),
-        task("isolate", "Isolate", "Mark fs01 isolated, leave fs02.", _exactly("hosts.txt", ["fs01 isolated", "fs02 online"], "Only fs01 should be isolated."),
-             ["sed -i 's/^fs01 online/fs01 isolated/' hosts.txt"], ["Do not power off."]),
-        task("account", "Disable the account", "Disable bob.", _exactly("users.txt", ["bob disabled", "carol enabled"], "Disable bob only."),
-             ["sed -i 's/^bob enabled/bob disabled/' users.txt"], ["sed"]),
+        task("isolate", "Cut the host off", "This server is the file gateway. Drop all traffic from fs01 (the address is in the alert), permanently and now.",
+             after(_dropped("192.0.2.51"), (r"cat\b.*alert\.txt", "cat alert.txt")), _drop_commands("192.0.2.51"),
+             ["Do not power fs01 off.", "A firewalld rich rule with source address and drop, then --reload."]),
+        task("account", "Disable the account", "Lock bob on this gateway. carol keeps working.", _only_bob,
+             ["usermod -L -s /sbin/nologin bob", "getent passwd bob carol"], ["usermod -L locks, -s /sbin/nologin also stops key logins."]),
         run("backups", "Check backups", "Which copy is usable?", ["grep verified backups.txt"], [r"grep\s+.*backups"], how="The immutable one from the 28th."),
         task("handover", "Hand over", "handover.txt: host, user and the backup to restore.",
-             has(_f("handover.txt"), r"fs01", r"bob", r"nightly-28", why="Name fs01, bob and nightly-28."),
+             after(has(_f("handover.txt"), r"fs01", r"bob", r"nightly-28", why="Name fs01, bob and nightly-28."), (r"(?:grep|cat)\b.*backups\.txt", "a command that reads backups.txt")),
              ["echo 'fs01 isolated, bob disabled, restore from nightly-28 after cleanup.' > handover.txt"], ["One clear paragraph."]),
     ],
     ask=("Why isolate and not power off?", "Memory holds evidence", ["Power off is slower", "Isolation decrypts files", "Licences require it"], "Keep the evidence and stop the spread."),
@@ -297,7 +356,7 @@ FDE_BEGINNER = lesson(
     steps=[
         cat("meeting.txt", "The wish and the work behind it.", "Read the notes"),
         task("problem", "State the problem", "brief.txt needs a line starting problem: about checking servers by hand.",
-             has(_f("brief.txt"), r"^problem: .*(hand|manual)", why="Add: problem: ... by hand ..."), ["echo 'problem: night shift checks 40 servers by hand' > brief.txt"], ["Describe the pain, not the screen."]),
+             after(has(_f("brief.txt"), r"^problem: .*(hand|manual)", why="Add: problem: ... by hand ..."), (r"cat\b.*meeting\.txt", "cat meeting.txt")), ["echo 'problem: night shift checks 40 servers by hand' > brief.txt"], ["Describe the pain, not the screen."]),
         task("user", "Name the user", "Add a user: line.", has(_f("brief.txt"), r"^user: .*night", why="Add: user: night shift"), ["echo 'user: night shift operator' >> brief.txt"], ["Who does it?"]),
         task("measure", "Set the measure", "Add a measure: line with a number of minutes.", has(_f("brief.txt"), r"^measure: .*\d+ minutes", why="Add: measure: ... N minutes"),
              ["echo 'measure: check takes under 2 minutes instead of 30 minutes' >> brief.txt"], ["From 30 minutes to what?"]),
@@ -326,7 +385,7 @@ FDE_ADVANCED = lesson(
              ["grep -E '^[0-9]+,[A-Za-z]+,[0-9]+$' feed.csv | tr 'A-Z' 'a-z' | sort -u > clean.csv"], ["grep, tr, sort -u."]),
         run("rerun", "Run it again", "The same command, the same result.", ["grep -E '^[0-9]+,[A-Za-z]+,[0-9]+$' feed.csv | tr 'A-Z' 'a-z' | sort -u > clean.csv", "wc -l clean.csv"],
             [r"grep\s+-E", r"wc\s+-l"], how="Still 3."),
-        task("reject", "Keep the reject", "Put the row without a temperature into rejects.csv.", _exactly("rejects.csv", ["3,fra,"], "rejects.csv should hold row 3."),
+        task("reject", "Keep the reject", "Put the row without a temperature into rejects.csv.", after(_exactly("rejects.csv", ["3,fra,"], "rejects.csv should hold row 3."), (r"(?:grep|awk)\b.*feed\.csv", "a filter of feed.csv")),
              ["grep ',$' feed.csv > rejects.csv"], ["Lines ending in a comma."]),
     ],
     ask=("What makes this load safe to rerun?", "It rebuilds the output from the input", ["It runs quickly", "It uses sort", "It has a header"], "Same input, same output."),
@@ -348,7 +407,8 @@ FDE_PRODUCTION = lesson(
     setup=_setup(checks__txt="backup: done\nacceptance: pending\nmonitoring: pending\n"), cwd=_W,
     steps=[
         cat("checks.txt", "Two checks are open.", "Read the checklist"),
-        task("close", "Close the checks", "Mark acceptance and monitoring done.", _exactly("checks.txt", ["backup: done", "acceptance: done", "monitoring: done"], "All three checks must be done."),
+        task("close", "Close the checks", "Mark acceptance and monitoring done.", after(_exactly("checks.txt", ["backup: done", "acceptance: done", "monitoring: done"], "All three checks must be done."),
+                   (r"cat\b.*checks\.txt", "cat checks.txt")),
              ["sed -i 's/pending$/done/' checks.txt"], ["Only after the evidence exists."]),
         task("runbook", "Write the runbook", "runbook.txt needs start:, rollback: and owner: lines.",
              has(_f("runbook.txt"), r"^start: \S+", r"^rollback: \S+", r"^owner: \S+", why="Need start:, rollback: and owner: lines."),
@@ -432,7 +492,8 @@ PSFT_PRODUCTION = lesson(
         run("requests", "Check the queue", "Requests waiting.", ["psft requests"], [r"psft\s+requests"], how="Queued."),
         task("start", "Start the domain", "Start the scheduler domain.", all_tasks("peoplesoft"), ["psft domain PRCS start PRCS_PSNT"], ["psft domain PRCS start DOMAIN"]),
         task("record", "Record it", "Write /root/incident.txt with the domain and the effect.",
-             has("/root/incident.txt", r"PRCS_PSNT", r"(?i)queued", why="Name PRCS_PSNT and the queued jobs."), ["echo 'PRCS_PSNT scheduler was down; batch jobs stayed queued.' > incident.txt"], ["Domain and impact."]),
+             after(has("/root/incident.txt", r"PRCS_PSNT", r"(?i)queued", why="Name PRCS_PSNT and the queued jobs."),
+                   (r"psft\s+servers", "psft servers"), (r"psft\s+requests", "psft requests")), ["echo 'PRCS_PSNT scheduler was down; batch jobs stayed queued.' > incident.txt"], ["Domain and impact."]),
     ],
     ask=("Jobs are Queued and no error is shown. What do you check first?", "Whether the process scheduler is running", ["The browser cache", "The web server logo", "DNS for users"], "Queued means nobody picked them up."),
 )

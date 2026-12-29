@@ -1,14 +1,50 @@
 """Track lessons: Linux, RHEL, shell scripting, Docker and Kubernetes."""
 from __future__ import annotations
 
+from apps.labs.provisioner.simulation import lw_host, lw_misc, lw_net, lw_rhel, lw_sec
 from apps.labs.provisioner.simulation.linux_labs import add_unit, mkdir, mkfile
 
-from .track_kit import both, files, has_text, lesson, see, task
+from .track_kit import after, both, files, has_text, lesson, ran, see, task
 from .util import all_tasks, service_is
 
 
 def _running(name):
     return lambda env: (service_is(env, name, active="active", enabled="enabled"), f"{name} is not both running and enabled.")
+
+
+def _timer_on(env):
+    record = lw_host.timers_state(env.state).get("app-backup") or {}
+    return bool(record.get("active") and record.get("enabled")), "app-backup.timer is not both running and enabled."
+
+
+def _swappiness(env):
+    return str(lw_rhel.sysctl_rt(env.state).get("vm.swappiness", "")) == "10", "The running kernel does not have vm.swappiness=10."
+
+
+def _web_label(env):
+    if lw_sec.policy_type(env.state, "/srv/site/index.html") != "httpd_sys_content_t":
+        return False, "No recorded file context rule gives /srv/site the web content type."
+    return ran(env, r"restorecon\b"), "The rule is recorded. Apply it to the files with restorecon."
+
+
+def _connect_boolean(env):
+    value = lw_sec.se(env.state)["bools"]["httpd_can_network_connect"]
+    return value == {"runtime": "on", "persistent": "on"}, "httpd_can_network_connect is not on both now and persistently."
+
+
+def _port_labelled(env):
+    return 8088 in lw_sec.se(env.state)["ports"].get("http_port_t", []), "tcp/8088 is not labelled http_port_t."
+
+
+def _port_open(env):
+    wall = lw_net.fw(env.state)
+    ok = all("8088/tcp" in wall[where]["public"]["ports"] for where in ("run", "perm"))
+    return ok, "8088/tcp is not open both in the running and in the permanent configuration."
+
+
+def _password_age(env):
+    ok = "deploy" in env.state.users and str(lw_misc.acct(env.state, "deploy").get("max")) == "90"
+    return ok, "The account deploy does not have a 90 day maximum password age."
 
 
 # =========================================================================== Linux
@@ -41,11 +77,11 @@ LINUX_PROD = lesson(
           ["sed -i 's#order.sh#orders.sh#' /etc/systemd/system/orders.service", "systemctl daemon-reload", "systemctl enable --now orders"],
           ["The unit names a file that does not exist.", "daemon-reload after editing, then enable --now."]),
      task("persist", "Persist the setting", "Set vm.swappiness=10 now and across reboots.",
-          both(has_text("/etc/sysctl.d/99-orders.conf", r"vm\.swappiness\s*=\s*10"), has_text("/root/swap.txt", r"=\s*10\b")),
-          ["echo vm.swappiness=10 > /etc/sysctl.d/99-orders.conf", "sysctl -w vm.swappiness=10", "sysctl vm.swappiness > /root/swap.txt"],
-          ["A file in /etc/sysctl.d persists it; sysctl -w applies it now.", "Save sysctl vm.swappiness to /root/swap.txt."]),
+          both(has_text("/etc/sysctl.d/99-orders.conf", r"vm\.swappiness\s*=\s*10"), _swappiness),
+          ["echo vm.swappiness=10 > /etc/sysctl.d/99-orders.conf", "sysctl -w vm.swappiness=10", "sysctl vm.swappiness"],
+          ["A file in /etc/sysctl.d persists it; sysctl -w applies it now.", "Confirm with sysctl vm.swappiness."]),
      task("backup", "Back up and check", "Archive /srv/app to /root/app.tgz and save its listing to /root/app.list.",
-          has_text("/root/app.list", r"orders\.db"), ["tar -czf /root/app.tgz /srv/app", "tar -tzf /root/app.tgz > /root/app.list"],
+          after(has_text("/root/app.list", r"orders\.db"), (r"tar\s+-?[a-z]*t[a-z]*f?\b.*app\.tgz", "tar -tzf on the archive you made")), ["tar -czf /root/app.tgz /srv/app", "tar -tzf /root/app.tgz > /root/app.list"],
           ["tar -czf makes it, tar -tzf lists it."])),
     ("A service is active but not enabled. What happens at the next reboot?",
      ["It starts", "It stays stopped", "It is deleted", "The server fails to boot"], 1, "Active is now; enabled is at boot."),
@@ -93,13 +129,13 @@ RHEL_INT = lesson(
     "Audit findings ask for enforcing mode; labels and booleans are how you comply and still ship.",
     (see("look", "Check mode and labels", "Look before changing.", ["getenforce", "ls -Z /srv/site"], how="The content does not carry a web type."),
      task("label", "Label the content", "Record httpd_sys_content_t for /srv/site and apply it.",
-          has_text("/root/label.txt", r"httpd_sys_content_t"),
-          ["semanage fcontext -a -t httpd_sys_content_t '/srv/site(/.*)?'", "restorecon -Rv /srv/site", "ls -Z /srv/site > /root/label.txt"],
-          ["semanage fcontext -a -t TYPE 'PATH(/.*)?' then restorecon -Rv.", "Save ls -Z /srv/site to /root/label.txt."]),
+          _web_label,
+          ["semanage fcontext -a -t httpd_sys_content_t '/srv/site(/.*)?'", "restorecon -Rv /srv/site", "ls -Z /srv/site"],
+          ["semanage fcontext -a -t TYPE 'PATH(/.*)?' then restorecon -Rv.", "Read the labels back with ls -Z /srv/site."]),
      task("boolean", "Allow outbound connections", "Let httpd open network connections, persistently.",
-          has_text("/root/bool.txt", r"httpd_can_network_connect --> on"),
-          ["setsebool -P httpd_can_network_connect on", "getsebool httpd_can_network_connect > /root/bool.txt"],
-          ["setsebool -P NAME on, then save getsebool to /root/bool.txt."]),
+          _connect_boolean,
+          ["setsebool -P httpd_can_network_connect on", "getsebool httpd_can_network_connect"],
+          ["setsebool -P NAME on, then read it with getsebool."]),
      see("status", "Confirm enforcing", "Make sure protection stayed on.", ["sestatus"], how="Current mode must still be enforcing.")),
     ("Why prefer semanage fcontext over chcon?",
      ["It is shorter", "The rule is recorded, so relabelling keeps it", "chcon does not exist", "It disables SELinux"], 1,
@@ -122,12 +158,12 @@ RHEL_ADV = lesson(
      "Permission denied on bind | semanage port -l | label the port"],
     "Change requests list both the firewall rule and the SELinux label so the next build reproduces them.",
     (see("before", "Current rules", "List the zone.", ["firewall-cmd --list-all", "semanage port -l"], how="8088 is in neither list."),
-     task("label", "Label the port", "Add tcp/8088 to http_port_t.", has_text("/root/ports.txt", r"http_port_t.*\b8088\b"),
-          ["semanage port -a -t http_port_t -p tcp 8088", "semanage port -l > /root/ports.txt"],
-          ["semanage port -a -t TYPE -p tcp PORT, then save the list to /root/ports.txt."]),
-     task("open", "Open the firewall", "Allow 8088/tcp permanently, reload, and save the result to /root/fw.txt.",
-          has_text("/root/fw.txt", r"8088/tcp"),
-          ["firewall-cmd --permanent --add-port=8088/tcp", "firewall-cmd --reload", "firewall-cmd --list-all > /root/fw.txt"],
+     task("label", "Label the port", "Add tcp/8088 to http_port_t.", _port_labelled,
+          ["semanage port -a -t http_port_t -p tcp 8088", "semanage port -l"],
+          ["semanage port -a -t TYPE -p tcp PORT, then read the list back."]),
+     task("open", "Open the firewall", "Allow 8088/tcp permanently and reload, so that it is also in force now.",
+          _port_open,
+          ["firewall-cmd --permanent --add-port=8088/tcp", "firewall-cmd --reload", "firewall-cmd --list-all"],
           ["--permanent writes the config; --reload makes it live."]),
      see("verify", "Confirm", "Read the running rules once more.", ["firewall-cmd --list-ports"], how="The port is listed.")),
     ("You added a rule with --permanent only. Is the port open now?",
@@ -156,15 +192,18 @@ RHEL_PROD = lesson(
      "Old kernel still running | uname -r | reboot in the window", "Update pulled too much | dnf history info | undo, then narrow the command"],
     "The change ticket carries the before file, the transaction ID and the after check.",
     (task("before", "Take the before picture", "Save the kernel and httpd state to /root/before.txt.",
-          has_text("/root/before.txt", r"el9", r"\bactive\b"), ["uname -r > /root/before.txt", "systemctl is-active httpd >> /root/before.txt"],
+          after(has_text("/root/before.txt", r"el9", r"\bactive\b"), (r"uname\s+-r", "uname -r"), (r"systemctl\s+is-active\s+httpd", "systemctl is-active httpd")), ["uname -r > /root/before.txt", "systemctl is-active httpd >> /root/before.txt"],
           ["uname -r and systemctl is-active, appended to one file."]),
      see("patch", "Apply security fixes", "Update security errata only.", ["dnf update -y --security"], how="Read the list of packages changed."),
-     task("history", "Keep the evidence", "Save the transaction history to /root/history.txt.", has_text("/root/history.txt", r"(?i)update"),
+     task("history", "Keep the evidence", "Save the transaction history to /root/history.txt.",
+          after(has_text("/root/history.txt", r"(?i)update"), (r"dnf\s+(?:update|upgrade)\b.*--security", "the security update"), (r"dnf\s+history", "dnf history")),
           ["dnf history > /root/history.txt", "cat /root/history.txt"], ["dnf history > FILE"]),
-     task("after", "Verify the service", "Save httpd's state to /root/after.txt.", has_text("/root/after.txt", r"^active$"),
+     task("after", "Verify the service", "Save httpd's state to /root/after.txt.",
+          after(has_text("/root/after.txt", r"^active$"), (r"dnf\s+(?:update|upgrade)\b.*--security", "the security update"),
+                (r"systemctl\s+is-active\s+httpd", "systemctl is-active httpd")),
           ["systemctl is-active httpd > /root/after.txt", "uname -r"], ["The same check as before."]),
-     task("account", "Close an audit item", "Set a 90 day maximum password age for the account deploy and record it.",
-          has_text("/root/age.txt", r"Maximum.*:\s*90"), ["useradd deploy", "chage -M 90 deploy", "chage -l deploy > /root/age.txt"],
+     task("account", "Close an audit item", "Set a 90 day maximum password age for the account deploy and confirm it.",
+          _password_age, ["useradd deploy", "chage -M 90 deploy", "chage -l deploy"],
           ["useradd, then chage -M DAYS USER, then chage -l."])),
     ("Why save state before patching?",
      ["To make the ticket longer", "So you can tell what the patch changed", "dnf requires it", "To speed up the reboot"], 1,
@@ -196,11 +235,12 @@ SHELL_ADV = lesson(
      task("write", "Write the script", "Create /root/report.sh that counts ERROR lines per service.",
           has_text("/root/report.sh", r"set -euo pipefail", r"exit 3"), [f"printf '{_REPORT}' > /root/report.sh", "cat /root/report.sh"],
           ["Start with set -euo pipefail.", "Exit 3 when the log cannot be read."]),
-     task("run", "Run it", "Check the syntax, then save the report to /root/report.txt.", has_text("/root/report.txt", r"3 db", r"1 api"),
+     task("run", "Run it", "Check the syntax, then save the report to /root/report.txt.", after(has_text("/root/report.txt", r"3 db", r"1 api"), (r"(?:bash\s+|sh\s+)?/root/report\.sh\s+\S*app\.log", "your script on /var/log/app.log")),
           ["bash -n /root/report.sh", "bash /root/report.sh /var/log/app.log > /root/report.txt", "cat /root/report.txt"],
           ["bash -n checks syntax without running."]),
      task("fail", "Test the failure path", "Run it on a missing file and save the exit status to /root/status.txt.",
-          has_text("/root/status.txt", r"^3$"), ["bash /root/report.sh /nope; echo $? > /root/status.txt", "cat /root/status.txt"],
+          after(both(has_text("/root/report.sh", r"exit 3"), has_text("/root/status.txt", r"^3$")),
+                (r"echo\s+\$\?", "your script on a missing file, then echo $?")), ["bash /root/report.sh /nope; echo $? > /root/status.txt", "cat /root/status.txt"],
           ["$? holds the last exit status."])),
     ("What does set -o pipefail change?",
      ["Pipes run faster", "A pipeline fails when any command in it fails", "Pipes are disabled", "Errors are hidden"], 1,
@@ -226,7 +266,8 @@ SHELL_PROD = lesson(
      "Nothing in the journal | journalctl -t backup | check logger runs after the archive"],
     "Monitoring alerts when the last successful run is older than expected.",
     (task("script", "Write the script", "Create /usr/local/bin/backup.sh, make it executable and run it once.",
-          has_text("/root/backup.log", r"done"),
+          after(both(has_text("/usr/local/bin/backup.sh", r"tar\b"), has_text("/root/backup.log", r"done")),
+                (r"(?:bash\s+)?/usr/local/bin/backup\.sh", "the backup script"), (r"journalctl\b", "journalctl -t backup")),
           [f"printf '{_BACKUP}' > /usr/local/bin/backup.sh", "chmod +x /usr/local/bin/backup.sh", "/usr/local/bin/backup.sh",
            "journalctl -t backup > /root/backup.log"], ["printf the lines, chmod +x, run it, save journalctl -t backup."]),
      task("units", "Add the units", "Create app-backup.service and app-backup.timer, then reload systemd.",
@@ -234,9 +275,9 @@ SHELL_PROD = lesson(
                has_text("/etc/systemd/system/app-backup.timer", r"OnCalendar=daily")),
           [f"printf '{_SERVICE}' > /etc/systemd/system/app-backup.service", f"printf '{_TIMER}' > /etc/systemd/system/app-backup.timer",
            "systemctl daemon-reload"], ["A .service says what to run; a .timer says when."]),
-     task("enable", "Schedule it", "Enable and start the timer, then save the timer list to /root/timers.txt.",
-          has_text("/root/timers.txt", r"app-backup"),
-          ["systemctl enable --now app-backup.timer", "systemctl list-timers > /root/timers.txt"], ["Enable the timer, not the service."]),
+     task("enable", "Schedule it", "Enable and start the timer, then check that it is listed.",
+          _timer_on,
+          ["systemctl enable --now app-backup.timer", "systemctl list-timers"], ["Enable the timer, not the service."]),
      see("prove", "Run it through systemd", "Start the service once and read its status.",
          ["systemctl start app-backup.service", "systemctl status app-backup.service"], how="Check that it shows no failure, then look for its line in the journal.",
          ok_codes=(0, 3))),

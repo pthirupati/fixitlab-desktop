@@ -10,6 +10,7 @@ from apps.vmware_sim import gpu_shell
 from apps.vmware_sim.gpu_fleet.amd import host as amd_host
 
 from .base import Lesson, quiz, run, task
+from .track_kit import after
 from .util import service_is, text_of
 
 
@@ -57,7 +58,7 @@ NVIDIA_HW = Lesson(
         run("fabric", "Read the fabric", "Show the topology and the NVLink status.", ["nvidia-smi topo -m", "nvidia-smi nvlink -s"],
             [r"nvidia-smi\s+topo", r"nvidia-smi\s+nvlink"], how="Every GPU pair should use NVLink."),
         task("inventory", "Record the inventory", "Write gpus=N and nvswitches=N into /root/inventory.txt.",
-             _expect("/root/inventory.txt", _nvidia_inventory), ["echo gpus=8 nvswitches=6 > /root/inventory.txt"],
+             after(_expect("/root/inventory.txt", _nvidia_inventory), (r"lspci", "lspci")), ["echo gpus=8 nvswitches=6 > /root/inventory.txt"],
              ["Count the lines in lspci.", "echo gpus=... nvswitches=... > /root/inventory.txt"]),
         run("bmc", "Ask the controller", "Check chassis power and the hardware event log.",
             ["ipmitool chassis power status", "ipmitool sel list"], [r"ipmitool\s+chassis", r"ipmitool\s+sel"],
@@ -98,7 +99,7 @@ QUALIFY = Lesson(
             [r"nvidia-smi", r"apt-mark\s+showhold"], how="Nothing is held."),
         run("diag", "Run diagnostics", "Level 1 check.", ["dcgmi diag -r 1"], [r"dcgmi\s+diag"], how="All tests should pass before a baseline."),
         task("record", "Record the baseline", "Write driver=V and fabricmanager=V into /root/baseline.txt.",
-             _expect("/root/baseline.txt", _versions), ["echo driver=535.129.03 fabricmanager=535.129.03 > /root/baseline.txt"],
+             after(_expect("/root/baseline.txt", _versions), (r"nvidia-smi", "nvidia-smi"), (r"dcgmi\s+diag", "dcgmi diag -r 1")), ["echo driver=535.129.03 fabricmanager=535.129.03 > /root/baseline.txt"],
              ["nvidia-smi shows the driver version.", "Both must match."]),
         task("hold", "Hold the packages", "Hold nvidia-driver-535-server and nvidia-fabricmanager-535.", _held,
              ["apt-mark hold nvidia-driver-535-server nvidia-fabricmanager-535"], ["apt-mark hold PACKAGE PACKAGE"]),
@@ -138,7 +139,8 @@ AMD_HW = Lesson(
             [r"amd-smi\s+list", r"amd-smi\s+static"], how="Each has a BDF address and UUID."),
         run("links", "Links", "Show topology and xGMI state.", ["amd-smi topology", "amd-smi xgmi"],
             [r"amd-smi\s+topology", r"amd-smi\s+xgmi"], how="All links should be up."),
-        task("inventory", "Record the inventory", "Write gpus=N into /root/inventory.txt.", _expect("/root/inventory.txt", _amd_inventory),
+        task("inventory", "Record the inventory", "Write gpus=N into /root/inventory.txt.",
+             after(_expect("/root/inventory.txt", _amd_inventory), (r"amd-smi\s+list", "amd-smi list")),
              ["echo gpus=8 > /root/inventory.txt"], ["Count amd-smi list."]),
         run("health", "Memory health", "Check partitioning and retired pages.", ["amd-smi partition", "amd-smi bad-pages"],
             [r"amd-smi\s+partition", r"amd-smi\s+bad-pages"], how="A healthy card has no bad pages."),
@@ -149,6 +151,9 @@ AMD_HW = Lesson(
 
 
 # =========================================================================== AI infrastructure
+_CAPACITY_EVIDENCE = (r"nvidia-smi\s+-L", "nvidia-smi -L")
+
+
 def _capacity(env):
     per_node = len(env.state["gpus"])
     return {"gpus_per_node": str(per_node), "nodes": str((30 + per_node - 1) // per_node)}
@@ -174,7 +179,7 @@ AI_ARCH = Lesson(
         run("runtime", "Runtime layer", "Check containerd and the kubelet.", ["systemctl status containerd", "systemctl status kubelet"],
             [r"systemctl\s+status\s+containerd", r"systemctl\s+status\s+kubelet"], how="Both must run for pods to get GPUs."),
         task("size", "Size a cluster", "A job needs 30 GPUs. Write gpus_per_node=N and nodes=N to /root/capacity.txt.",
-             _expect("/root/capacity.txt", _capacity), ["echo gpus_per_node=8 nodes=4 > /root/capacity.txt"],
+             after(_expect("/root/capacity.txt", _capacity), _CAPACITY_EVIDENCE), ["echo gpus_per_node=8 nodes=4 > /root/capacity.txt"],
              ["Count this node's GPUs.", "Round up: part of a node is still a node."]),
         run("observe", "Watch it", "Run the diagnostic your monitoring would.", ["dcgmi diag -r 1"], [r"dcgmi\s+diag"],
             how="Fleet health is this, everywhere, continuously."),
