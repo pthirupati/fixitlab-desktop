@@ -12,7 +12,7 @@ export default function Stack3D({ topic }) {
   const height = 2 * HALF_H + GAP * (tech.layers.length - 1) + DEPTH + 24
   const label = `${tech.label} stack, top to bottom: ${tech.layers.map(([name]) => name).join(', ')}`
   return (
-    <svg className="td-stack" viewBox={`0 0 440 ${height}`} role="img" aria-label={label}>
+    <svg className="td-stack" viewBox={`0 0 480 ${height}`} role="img" aria-label={label}>
       {/* Painted bottom-up so each layer sits on the one below. */}
       {tech.layers.map((_, n) => tech.layers.length - 1 - n).map((i) => {
         const y = 12 + HALF_H + i * GAP
@@ -25,7 +25,7 @@ export default function Stack3D({ topic }) {
             <circle className="td-slab-dot" cx={CX + HALF_W - 10} cy={y} r="3.5" />
             <path className="td-slab-leader" d={`M${CX + HALF_W - 10} ${y} H${CX + HALF_W + 24}`} />
             <text className="td-slab-name" x={CX + HALF_W + 30} y={y - 2}>{name}</text>
-            <text className="td-slab-detail" x={CX + HALF_W + 30} y={y + 13}>{detail.length > 36 ? `${detail.slice(0, 35)}…` : detail}</text>
+            <text className="td-slab-detail" x={CX + HALF_W + 30} y={y + 13}>{detail.length > 42 ? `${detail.slice(0, 41)}…` : detail}</text>
           </g>
         )
       })}

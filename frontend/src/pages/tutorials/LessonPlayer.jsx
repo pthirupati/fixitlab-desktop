@@ -11,6 +11,9 @@ import { accentVars } from '../../components/tutorials/design/techTheme'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { tutorialApi } from '../../api/tutorials'
 
+/** Lesson prose marks commands with backticks. */
+const code = (text) => String(text || '').split('`').map((part, i) => (i % 2 ? <code key={i} className="font-mono text-accent-cyan">{part}</code> : part))
+
 function Table({ caption, head, rows }) {
   return (
     <div className="overflow-x-auto">
@@ -160,10 +163,10 @@ function Player({ slug }) {
         <div className="space-y-4 min-w-0">
           <FixitPanel padding="p-4">
             <h2 className="font-semibold text-white mb-2">The idea</h2>
-            <p className="text-sm text-surface-300">{lesson.plain.simple}</p>
-            <p className="text-sm text-surface-400 mt-2">{lesson.plain.analogy}</p>
+            <p className="text-sm text-surface-300">{code(lesson.plain.simple)}</p>
+            <p className="text-sm text-surface-400 mt-2">{code(lesson.plain.analogy)}</p>
             <h2 className="font-semibold text-white mt-4 mb-2">Why it matters</h2>
-            <p className="text-sm text-surface-300">{lesson.plain.why}</p>
+            <p className="text-sm text-surface-300">{code(lesson.plain.why)}</p>
             <h2 className="font-semibold text-white mt-4 mb-2">Words used here</h2>
             <dl className="text-sm">
               {lesson.plain.words.map((w) => (

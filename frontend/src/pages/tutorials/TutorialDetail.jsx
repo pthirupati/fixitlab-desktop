@@ -441,7 +441,7 @@ function SectionNav({ sections, activeOrder }) {
             href={`#section-${s.order}`}
             className={`tutorial-nav-link truncate ${active ? 'is-active' : ''}`}
           >
-            <span className="font-mono text-[10px] opacity-60 mr-1.5">{String(i + 1).padStart(2, '0')}</span>
+            <span className="font-mono text-[10px] mr-1.5">{String(i + 1).padStart(2, '0')}</span>
             {s.heading}
           </a>
         )
@@ -654,7 +654,7 @@ export default function TutorialDetail() {
             ]}
           />
 
-          <div className="grid lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
+          <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
             <aside aria-label="Tutorial contents" className="hidden lg:block sticky top-24 space-y-6">
               <FixitPanel padding="p-4" className="border-accent-cyan/10">
                 <div className="flex items-center gap-2 mb-3">
@@ -725,7 +725,7 @@ export default function TutorialDetail() {
               )}
             </aside>
 
-            <article>
+            <article className="min-w-0">
               <TechHero topic={tutorial.topic} eyebrow={tutorial.course_title || tutorial.topic} title={tutorial.title} summary={tutorial.summary}>
                 <div className="flex flex-wrap items-center gap-2 mt-4">
                   {tutorial.level_track && (

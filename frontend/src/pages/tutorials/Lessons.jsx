@@ -56,7 +56,7 @@ export default function Lessons() {
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {group.lessons.map((lesson) => (
               <li key={lesson.slug}>
-                <Link to={`/tutorials/learn/${lesson.slug}`} className="td-panel flex h-full items-start gap-3 hover:bg-surface-800/30">
+                <Link to={`/tutorials/learn/${lesson.slug}`} className="td-panel td-panel-link flex h-full items-start gap-3">
                   <ProgressRing pct={lesson.steps_total ? (lesson.steps_passed / lesson.steps_total) * 100 : 0} size={46} label="verified" />
                   <div className="min-w-0">
                     <h3 className="font-semibold text-white flex items-center gap-2">
