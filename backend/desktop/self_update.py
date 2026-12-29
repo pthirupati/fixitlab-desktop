@@ -92,13 +92,16 @@ def verified_download() -> tuple[Path, str]:
     path = (updater.downloads_dir() / str(info.get("file", ""))).resolve()
     if updater.downloads_dir().resolve() not in path.parents or not path.is_file():
         raise updater.UpdateError("The downloaded installer is missing")
-    manifest = updater._read_state().get("manifest") or updater.fetch_manifest()
-    app = manifest.get("app") or {}
-    version = str(app.get("version", ""))
+    version = str(info.get("version", ""))
     current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
-    if not updater.is_newer(version, current) or version != str(info.get("version", "")):
-        raise updater.UpdateError("The downloaded installer is out of date. Download the update again.")
-    expected = updater._expected_sha256(app, updater.platform_key())
+    manifest = updater._read_state().get("manifest")
+    entry = updater.release_entry(manifest, version, current) if manifest else None
+    if entry is None and updater.is_newer(version, current):  # the cached list may be older than the download
+        entry = updater.release_entry(updater.fetch_manifest(), version, current)
+    if entry is None:
+        raise updater.UpdateError("The downloaded installer is out of date or no longer offered. "
+                                  "Download the update again.")
+    expected = updater._expected_sha256(entry, updater.platform_key())
     digest = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 512), b""):
@@ -371,20 +374,23 @@ def mark_started() -> None:
 
 
 def auto_update_on_start() -> None:
-    """With "update automatically" on: install an update downloaded earlier, else download a new one in the
-    background. A version is installed automatically only once, so a failed install cannot loop."""
+    """With "update automatically" on: install the latest version if it was downloaded earlier, else download
+    it in the background. A version is installed automatically only once, so a failed install cannot loop.
+    A version the learner chose over the latest waits for them to install it."""
     try:
         if not config_store.load()["auto_update"]:
             return
         version = updater.downloaded_version()
-        if version:
+        if version and version != failed_version() and version == updater.pinned_download():
+            return
+        app = updater.check(force=False).get("app") or {}
+        if version and app.get("latest") in (None, "", version):
             tried = updater.downloads_dir() / "auto.txt"
             if install_target() is None or version == failed_version() or (tried.is_file() and tried.read_text() == version):
                 return
             tried.write_text(version)
             apply_update()
             return
-        app = updater.check(force=False).get("app") or {}
         if app.get("update_available") and app.get("download_url"):
             jobs.start("app-download", updater.download_app)
     except (updater.UpdateError, OSError, sqlite3.Error):
@@ -394,7 +400,7 @@ def auto_update_on_start() -> None:
 def auto_fetch(res: dict) -> None:
     """With "update automatically" on, act on a check made while the app is open: download a new app version
     (installed at the next start) and add new content packs. A download the learner cancelled stays cancelled
-    until the app is opened again."""
+    until the app is opened again, and a version they chose over the latest is not replaced."""
     if res.get("offline") or not config_store.load()["auto_update"]:
         return
 
@@ -403,8 +409,10 @@ def auto_fetch(res: dict) -> None:
         return job is not None and job.state == "cancelled"
 
     app = res.get("app") or {}
+    pinned = updater.pinned_download()
     if (app.get("update_available") and app.get("download_url") and not cancelled("app-download")
-            and updater.downloaded_version() != app.get("latest")):
+            and updater.downloaded_version() != app.get("latest")
+            and (not pinned or pinned == failed_version())):
         jobs.start("app-download", updater.download_app)
     for pack in res.get("packs") or []:
         if pack.get("update_available") and pack.get("compatible") and not cancelled("pack-install"):

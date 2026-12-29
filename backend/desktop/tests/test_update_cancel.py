@@ -65,6 +65,7 @@ class DownloadedTests(TestCase):
         self.addCleanup(config_store.save, {"auto_update": False})
         with mock.patch.object(self_update, "install_target", return_value=("linux", updater.downloads_dir())), \
                 mock.patch.object(self_update, "failed_version", return_value=""), \
+                mock.patch.object(updater, "check", return_value={"app": {"latest": "2.0.0"}}), \
                 mock.patch.object(self_update, "apply_update") as apply:
             self_update.auto_update_on_start()
             self_update.auto_update_on_start()

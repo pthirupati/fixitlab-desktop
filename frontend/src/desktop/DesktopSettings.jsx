@@ -35,7 +35,8 @@ export default function DesktopSettings() {
   const [job, setJob] = useState(null)
   const [catalog, setCatalog] = useState(null)
   const [loadError, setLoadError] = useState('')
-  const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error}
+  const [dl, setDl] = useState(null) // app installer download: {state, percent, message, error, version}
+  const [choice, setChoice] = useState('') // version picked in the list; '' is the latest
   const conn = useConnectivity()
   const [freeing, setFreeing] = useState(false)
   const [freed, setFreed] = useState(0) // remounts the model panel, whose status is stale after a removal
@@ -49,15 +50,19 @@ export default function DesktopSettings() {
       if (!alive.current) return
       setStatus(s); setCfg(c); setUpd(u); setCatalog(cat)
       // A download finished or still running from before is picked up, never started again.
-      if (u?.download_job) followDownload(u.download_job)
-      else if (u?.downloaded && u.downloaded === u.app?.latest) setDl({ state: 'done', percent: 100 })
+      if (u?.download_job) followDownload(u.download_job, u.app?.latest)
+      else if (u?.downloaded) setDl({ state: 'done', percent: 100, version: u.downloaded })
     } catch (e) { if (alive.current) setLoadError(errMsg(e)); toast.error(errMsg(e)) }
   }, [])
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false } }, [load])
 
   const check = async () => {
     setChecking(true)
-    try { setUpd(await desktopApi.checkUpdates()) } catch (e) { toast.error(errMsg(e)) } finally { setChecking(false) }
+    try {
+      const u = await desktopApi.checkUpdates()
+      setUpd(u)
+      if (u?.download_job && dl?.state !== 'running') followDownload(u.download_job, u.app?.latest) // started by automatic updates
+    } catch (e) { toast.error(errMsg(e)) } finally { setChecking(false) }
   }
 
   // Help > Check for Updates in the application menu opens this page with ?check=1.
@@ -68,19 +73,22 @@ export default function DesktopSettings() {
     check()
   }, [wantsCheck]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const followDownload = async (j) => {
+  // `version` is the job's tag: empty means the latest.
+  const followDownload = async (j, latest) => {
+    const version = j.tag || latest || ''
     try {
-      setDl(j)
-      const done = await waitForJob(j.id, (x) => alive.current && setDl(x))
+      setDl({ ...j, version })
+      const done = await waitForJob(j.id, (x) => alive.current && setDl({ ...x, version }))
       if (!alive.current) return
-      if (done.state === 'cancelled') { setDl(null); toast('Download cancelled') } else { setDl(done); toast.success('Update downloaded and verified') }
-    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
+      if (done.state === 'cancelled') { setDl(null); toast('Download cancelled') } else { setDl({ ...done, version }); toast.success('Update downloaded and verified') }
+    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e), version }); toast.error(errMsg(e)) }
   }
-  const downloadApp = async () => {
-    setDl({ state: 'running', percent: 0, message: 'Starting…' })
+  const downloadApp = async (version) => {
+    const latest = upd?.app?.latest
+    setDl({ state: 'running', percent: 0, message: 'Starting…', version })
     try {
-      await followDownload(await desktopApi.downloadApp())
-    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e) }); toast.error(errMsg(e)) }
+      await followDownload(await desktopApi.downloadApp(version === latest ? '' : version), latest)
+    } catch (e) { if (alive.current) setDl({ state: 'error', percent: 0, error: errMsg(e), version }); toast.error(errMsg(e)) }
   }
   const cancel = async (id) => {
     try { await desktopApi.cancelJob(id) } catch (e) { toast.error(errMsg(e)) }
@@ -131,6 +139,13 @@ export default function DesktopSettings() {
     return <div className="p-8 text-surface-400 flex items-center gap-2"><Spinner /> Loading…</div>
   }
   const app = upd?.app
+  // Every release newer than this one, latest first. Older ones are never offered.
+  const releases = app?.update_available ? (app.releases?.length ? app.releases
+    : [{ version: app.latest, notes: app.notes, download_url: app.download_url, latest: true }]) : []
+  const picked = releases.find((r) => r.version === (dl?.state === 'running' ? dl.version : choice)) || releases[0]
+  const ready = dl?.state === 'done' ? dl.version || app?.latest : ''
+  const target = picked?.version
+  const staying = ready || target // the version this screen is about to install
   const packs = (upd?.packs || []).filter((p) => p.compatible)
 
   return (
@@ -162,18 +177,28 @@ export default function DesktopSettings() {
                   {app.update_available ? `Version ${app.latest} is available${app.required ? ' (required)' : ''}` : app.latest ? 'You are up to date.' : conn.online === false ? 'Latest version unknown while offline' : upd.error ? 'Latest version could not be checked' : 'You have the latest version'}
                 </p>
               </div>
-              {app.update_available && app.download_url && dl?.state !== 'done' && (
-                <button className="btn-primary text-sm" disabled={dl?.state === 'running' || !conn.online} onClick={downloadApp}>
-                  {dl?.state === 'running' ? 'Downloading…' : `Download ${app.latest}`}
-                </button>)}
-              {dl?.state === 'done' && <button className="btn-primary text-sm" onClick={openInstaller}>Install {app.latest}</button>}
+              <div className="flex items-center gap-2 flex-wrap justify-end">
+                {picked?.download_url && ready !== target && (
+                  <button className={ready ? 'btn-secondary text-sm' : 'btn-primary text-sm'} disabled={dl?.state === 'running' || !conn.online} onClick={() => downloadApp(target)}>
+                    {dl?.state === 'running' ? 'Downloading…' : `Download ${target}`}
+                  </button>)}
+                {ready && <button className="btn-primary text-sm" onClick={openInstaller}>Install {ready}</button>}
+              </div>
             </div>
-            {app.update_available && app.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{app.notes}</p>}
+            {releases.length > 1 && (
+              <label className="flex items-center gap-2 text-xs text-surface-300 mt-3">
+                Version to install
+                <select className="rounded-lg border border-white/10 bg-[#0d1224] px-2 py-1 text-xs text-white" value={target} disabled={dl?.state === 'running'} onChange={(e) => setChoice(e.target.value)}>
+                  {releases.map((r) => <option key={r.version} value={r.version}>{r.version}{r.latest ? ' (latest)' : ''}</option>)}
+                </select>
+              </label>)}
+            {picked?.notes && <p className="text-xs text-surface-300 mt-2 mb-0 whitespace-pre-line">{picked.notes}</p>}
             {dl?.state === 'running' && <div className="mt-3"><ProgressBar percent={dl.percent ?? 0} label={dl.message} />
               {dl.id && <button className="btn-secondary text-sm mt-2" onClick={() => cancel(dl.id)}>Cancel download</button>}</div>}
-            {dl?.state === 'error' && <p role="alert" className="text-xs text-red-300 mt-2 mb-0">{dl.error} <button className="underline" onClick={downloadApp}>Retry</button></p>}
-            {dl?.state === 'done' && <p className="text-xs text-emerald-300 mt-2 mb-0">Downloaded and verified. {upd.in_place ? 'Choose Install: FixItLab updates itself and restarts.' : 'Choose Install to open the installer, close FixItLab and follow its steps.'} Your progress is kept.</p>}
-            {app.update_available && dl?.state !== 'done' && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The download is checked against the signed update list before it is installed.' : 'You are offline. Reconnect to download this update.'}</p>}
+            {dl?.state === 'error' && <p role="alert" className="text-xs text-red-300 mt-2 mb-0">{dl.error} <button className="underline" onClick={() => downloadApp(dl.version || target)}>Retry</button></p>}
+            {ready && <p className="text-xs text-emerald-300 mt-2 mb-0">Version {ready} is downloaded and verified. {upd.in_place ? 'Choose Install: FixItLab updates itself and restarts.' : 'Choose Install to open the installer, close FixItLab and follow its steps.'} Your progress is kept.</p>}
+            {app.update_available && upd.auto_update && staying !== app.latest && <p className="text-xs text-amber-300 mt-2 mb-0">Automatic updates are on, so after installing {staying} FixItLab moves on to the latest version, {app.latest}. Turn them off to stay on {staying}.</p>}
+            {app.update_available && !ready && <p className="text-xs text-surface-500 mt-2 mb-0">{conn.online ? 'Your progress is kept. The download is checked against the signed update list before it is installed. Older versions than yours are not offered.' : 'You are offline. Reconnect to download this update.'}</p>}
           </div>
         )}
         {upd && (
