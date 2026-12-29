@@ -15,6 +15,7 @@ import ast
 import re
 
 from . import k8s_model as M
+from . import k8s_sched
 
 ENFORCE = "pod-security.kubernetes.io/enforce"
 _BASE_CAPS = {"AUDIT_WRITE", "CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "MKNOD", "NET_BIND_SERVICE", "SETFCAP",
@@ -69,6 +70,9 @@ def violations(level: str, spec: dict) -> list[str]:
 
 
 def admit(state: dict, ns: str, pod: dict) -> str | None:
+    refused = k8s_sched.admit_priority(state, pod)
+    if refused:
+        return refused
     """Everything that can refuse a pod at creation: Pod Security, then admission policies and webhooks."""
     return _pod_security(state, ns, pod) or review(state, pod, "CREATE", ns)
 
