@@ -140,8 +140,10 @@ class DownloadsView(_LoopbackOnly):
 
     def get(self, request):
         scope = "all" if request.query_params.get("scope") == "all" else "interviews"
-        return Response({"items": downloads.items(scope), "kept": downloads.KEPT,
-                         "ask": config_store.load()["offer_model_removal"]})
+        body = {"items": downloads.items(scope), "ask": config_store.load()["offer_model_removal"]}
+        if scope == "all":
+            body["kept"] = downloads.KEPT
+        return Response(body)
 
     def post(self, request):
         ids = request.data.get("ids") if isinstance(request.data, dict) else None
