@@ -223,13 +223,14 @@ def _ls_name(name: str, tty: bool) -> str:
 def cmd_ls(shell, args: list[str]) -> CmdOut:
     state = shell.state
     try:
-        o, operands = parse_opts("ls", ["--one" if a == "-1" else a for a in args], "alhdRZ1tSrfiFA", ["all", "almost-all", "human-readable", "directory", "recursive",
+        o, operands = parse_opts("ls", ["--one" if a == "-1" else a for a in args], "alhdRZ1tSrfiFAn", ["all", "almost-all", "human-readable", "directory", "recursive",
                                                               "context", "reverse", "classify", "color=", "full-time", "one"])
         if o.get("one"):
             o["1"] = True
     except UsageErr as e:
         return fail(e.msg, 2)
-    long_f, show_all = bool(o.get("l")), bool(o.get("a") or o.get("all"))
+    numeric = bool(o.get("n"))                     # -n: the long listing with user and group numbers
+    long_f, show_all = bool(o.get("l") or numeric), bool(o.get("a") or o.get("all"))
     almost = bool(o.get("A") or o.get("almost-all"))
     dir_self, ctxf = bool(o.get("d") or o.get("directory")), bool(o.get("Z") or o.get("context"))
     hum = bool(o.get("h") or o.get("human-readable"))
@@ -244,6 +245,8 @@ def cmd_ls(shell, args: list[str]) -> CmdOut:
         d = is_dir(state, p)
         mode = mode_of(state, p)
         owner, group = owner_of(state, p)
+        if numeric:
+            owner, group = _number(state, "/etc/passwd", owner), _number(state, "/etc/group", group)
         acl = bool(acl_of(state, p))
         size = 4096 if d else (file_bytes(n) if n else 0)
         size_s = human(size / 1024, ceil=True) if hum else str(size)
@@ -315,6 +318,16 @@ def cmd_ls(shell, args: list[str]) -> CmdOut:
         if multi:
             out_lines.append("")
     return CmdOut("\n".join(out_lines).rstrip("\n"), code)
+
+
+def _number(state, table: str, name: str) -> str:
+    """The id of `name` in /etc/passwd or /etc/group (third field); the name itself when it has no entry."""
+    entry = node(state, table) or {}
+    for line in str(entry.get("content") or "").splitlines():
+        fields = line.split(":")
+        if len(fields) > 2 and fields[0] == name:
+            return fields[2]
+    return "0" if name == "root" else name
 
 
 # --------------------------------------------------------------------------- stat
