@@ -136,8 +136,9 @@ class CloudFirewallTests(EnvironmentCase):
 class InFlightTests(EnvironmentCase):
     def test_a_disk_added_in_vcenter_and_not_yet_rescanned_survives_an_app_update(self):
         self.open("")
-        self.act("", "add_disk", {"vm_name": "web-prod-01", "size_gb": 25})
+        self.act("", "add_disk", {"vm_name": "web-prod-01", "size_gb": 25})  # it starts powered off here
         cache.clear()
+        self.act("", "power_on", {"vm_name": "web-prod-01"})
         shell = RHELShell(hostname="web-prod-01")  # the VM that was given the disk
         shell.state.session_id = self.sid
         shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')

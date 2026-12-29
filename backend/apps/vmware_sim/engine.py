@@ -2446,7 +2446,8 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         # blind when the VMware session was created without a slug.
         bridge_msg = ""
         powered_on = vm.get("power") == "poweredOn"
-        if (powered_on or vm.get("lab_primary")) and _terminal_linked(state, entry.get("scenario_slug"), vm):
+        if ((powered_on or vm.get("lab_primary") or _is_terminal_vm(entry, vm))
+                and _terminal_linked(state, entry.get("scenario_slug"), vm)):
             from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
             cfg = _cross_tech_config(entry.get("scenario_slug"))
             # A disk added while the Lab Server is off is there when it next boots.
