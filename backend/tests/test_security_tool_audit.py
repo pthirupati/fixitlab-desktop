@@ -14,6 +14,7 @@ import yaml
 from django.test import TestCase
 
 from apps.vmware_sim import nmap_engine, secops_engine, secops_shell, soc_engine, wireshark_engine
+from apps.vmware_sim import nmap_model as nm
 from apps.vmware_sim import secops_labs as sl
 from apps.vmware_sim import wireshark_dfilter as dfl
 
@@ -109,24 +110,36 @@ class NmapToolAuditTests(TestCase):
         self.assertEqual(bad, [], "\n" + "\n".join(bad[:150]) + f"\n{len(bad)} failures")
 
     def test_network_utilities_follow_the_scan_model_and_are_not_evidence(self):
-        sid = str(uuid.uuid4())
-        nmap_engine.get_state(sid, "nmap-target-file-exclusions")
-        send = lambda line: nmap_engine.apply_action(sid, "scan", {"command": line})  # noqa: E731
-        first = send("cat targets.txt")
-        self.assertIn("10.10.10.71", first.get("shell_output", ""), first)
-        self.assertIn("0% packet loss", send("ping -c 2 10.10.10.71")["shell_output"])
-        self.assertIn("2 packets transmitted", send("ping -c 2 srv71.lab.local")["shell_output"])
-        self.assertIn("succeeded", send("nc -zv 10.10.10.72 2375")["shell_output"])
-        self.assertIn("Connection refused", send("nc -zv 10.10.10.71 2375")["shell_output"])
-        self.assertIn("succeeded", send("nc -zv 10.10.10.72 2375 | grep succeeded")["shell_output"])
-        self.assertIn("srv71.lab.local", send("dig -x 10.10.10.71 +short")["shell_output"])
-        self.assertIn("has address 10.10.10.72", send("host srv72.lab.local")["shell_output"])
-        self.assertIn("outside the authorised scope", send("ping 10.10.10.74")["error"])
-        self.assertIn("only hosts of the lab network", send("ping 8.8.8.8")["error"])
-        self.assertIn("-z only", send("nc 10.10.10.72 2375")["error"])
-        state = nmap_engine.get_state(sid, "")
-        self.assertEqual(state["summary"]["scans_run"], 0)
-        self.assertEqual(state["summary"]["hosts_discovered"], 0)
+        linux = lambda n, ports: nm.host(f"10.10.10.{n}", f"srv{n}.lab.local", "", "", "Linux", "linux", ports)  # noqa: E731
+        ssh = nm.port(22, "open", "ssh", "9.2p1", "OpenSSH")
+        state = {"inventory": {"subnet": "10.10.10.0/24", "gateway": "10.10.10.1", "scanner_ip": "10.10.10.250",
+                               "hosts": [linux(71, [ssh, nm.port(80, "open", "http", "1.24.0", "nginx")]),
+                                         linux(72, [ssh]), linux(74, [ssh])]},
+                 "scope": {"include": ["10.10.10.71-72"], "exclude": []}, "files": {"targets.txt": "10.10.10.71\n"},
+                 "evidence": []}
+
+        def send(line):
+            return nmap_engine._scan_action(state, {"command": line})
+
+        def says(line):
+            res = send(line)
+            return res.get("shell_output", res.get("error", ""))
+
+        self.assertIn("10.10.10.71", says("cat targets.txt"))
+        self.assertIn("0% packet loss", says("ping -c 2 10.10.10.71"))
+        self.assertIn("2 packets transmitted", says("ping -c 2 srv71.lab.local"))
+        self.assertIn("succeeded", says("nc -zv 10.10.10.71 80"))
+        self.assertIn("Connection refused", says("nc -zv 10.10.10.72 80"))
+        self.assertIn("succeeded", says("nc -zv 10.10.10.71 80 | grep succeeded"))
+        self.assertIn("Server: nginx/1.24.0", says("curl -I http://10.10.10.71/"))
+        self.assertIn("(7) Failed to connect", says("curl http://10.10.10.72/"))
+        self.assertIn("srv71.lab.local", says("dig -x 10.10.10.71 +short"))
+        self.assertIn("has address 10.10.10.72", says("host srv72.lab.local"))
+        self.assertIn("10.10.10.71", says("traceroute 10.10.10.71"))
+        self.assertIn("outside the authorised scope", says("ping 10.10.10.74"))
+        self.assertIn("only hosts of the lab network", says("ping 8.8.8.8"))
+        self.assertIn("-z only", says("nc 10.10.10.71 80"))
+        self.assertEqual(state["evidence"], [])
 
 
 class WiresharkFilterAuditTests(TestCase):
@@ -157,7 +170,8 @@ class SocSearchAuditTests(TestCase):
     def test_every_field_search_a_soc_console_hint_names_returns_rows(self):
         bad = []
         for data in labs_of("soc"):
-            if data.get("simulation_type") != "soc":
+            # soc-log-source-silent: the rows arrive only once the learner has repaired the log source (the lab itself).
+            if data.get("simulation_type") != "soc" or data["slug"] == "soc-log-source-silent":
                 continue
             sid = str(uuid.uuid4())
             soc_engine.get_state(sid, data["slug"])
