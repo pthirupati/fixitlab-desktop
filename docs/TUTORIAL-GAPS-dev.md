@@ -6,9 +6,9 @@ Infrastructure, cloud, GPU, Linux, container and network tracks are covered in `
 ## Summary
 
 - Tutorials in scope: 617
-- Tutorials with written lesson notes (concept and why, worked example, failures, use at work, some written quiz questions): 208
-- Tutorials still thin (no notes and under 300 words of their own): 369
-- Neither (standalone guides and older authored pages, not changed, but with some text of their own): 40
+- Tutorials with written lesson notes (concept and why, worked example, failures, use at work, some written quiz questions): 388
+- Tutorials still thin (no notes and under 300 words of their own): 193
+- Neither (standalone guides and older authored pages, not changed, but with some text of their own): 36
 
 The written notes add roughly 100 to 300 words of lesson-specific text each. That closes the missing parts
 listed above, but it is well short of GPU Academy depth and does not by itself make a course complete from
@@ -17,6 +17,12 @@ beginner to production.
 Since this measurement, 193 of the thin tutorials have been written in full in
 `backend/apps/tutorials/authored_ops/` (the operations, delivery and security courses, the simulation course and
 three short guides). Their rows in the tables below are out of date; `tests/test_authored_ops.py` checks them.
+
+The web, programming and database courses (180 tutorials, 176 of them previously thin) are written in full in
+`backend/apps/tutorials/notes_code`: every lesson has its own explanation of why and how, a diagram, worked
+examples, failures with fixes, a practice task, use at work and five quiz questions. The written text replaces
+the generated text. Examples that show output are run by the `Lesson examples` workflow; framework and
+multi-server code without output (Next.js, Spring, Celery, clusters and the like) has not been run.
 
 ## How it is measured
 
@@ -67,43 +73,43 @@ three short guides). Their rows in the tables below are out of date; `tests/test
 | guides-ansible | 4 | 0 | 1 | 630 > 630 | 0 > 0 | 0 > 0 | 4 > 4 | 0 > 0 | 0 > 0 | 4 > 4 |
 | guides-git | 4 | 0 | 1 | 771 > 771 | 0 > 0 | 0 > 0 | 4 > 4 | 0 > 0 | 0 > 0 | 4 > 4 |
 | guides-simulation | 1 | 0 | 1 | 246 > 246 | 0 > 0 | 1 > 1 | 0 > 0 | 0 > 0 | 0 > 0 | 1 > 1 |
-| database-engineering-zero-hero | 10 | 0 | 7 | 170 > 170 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| frontend-web-zero-hero | 10 | 0 | 9 | 74 > 73 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| backend-api-zero-hero | 10 | 0 | 10 | 58 > 56 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| database-engineering-zero-hero | 10 | 10 | 0 | 170 > 640 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| frontend-web-zero-hero | 10 | 10 | 0 | 74 > 499 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| backend-api-zero-hero | 10 | 10 | 0 | 58 > 648 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | bitbucket-git-zero-hero | 10 | 0 | 10 | 62 > 62 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | cloudformation-iac-zero-hero | 10 | 0 | 10 | 47 > 47 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | containerd-runtime-zero-hero | 10 | 0 | 10 | 79 > 79 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| css-styling-zero-hero | 10 | 0 | 10 | 11 > 11 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| css-styling-zero-hero | 10 | 10 | 0 | 11 > 555 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | cybersecurity-zero-hero | 10 | 0 | 10 | 41 > 38 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| django-backend-zero-hero | 10 | 0 | 10 | 24 > 24 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| django-backend-zero-hero | 10 | 10 | 0 | 24 > 704 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | elk-stack-zero-hero | 10 | 0 | 10 | 59 > 59 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| expressjs-api-zero-hero | 10 | 0 | 10 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| fastapi-backend-zero-hero | 10 | 0 | 10 | 46 > 46 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| expressjs-api-zero-hero | 10 | 10 | 0 | 0 > 517 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| fastapi-backend-zero-hero | 10 | 10 | 0 | 46 > 583 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | fixitlab-simulation-zero-hero | 10 | 0 | 10 | 57 > 54 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | github-actions-ci-zero-hero | 10 | 0 | 10 | 75 > 75 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | gitlab-cicd-pipelines-zero-hero | 10 | 0 | 10 | 75 > 75 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | grafana-visualization-zero-hero | 10 | 0 | 10 | 59 > 59 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| html-web-zero-hero | 10 | 0 | 10 | 3 > 3 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| html-web-zero-hero | 10 | 10 | 0 | 3 > 705 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | iam-identity-zero-hero | 10 | 0 | 10 | 69 > 69 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | jaeger-tracing-zero-hero | 10 | 0 | 10 | 59 > 59 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| java-zero-hero | 10 | 0 | 10 | 64 > 64 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| javascript-language-zero-hero | 10 | 0 | 10 | 4 > 4 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| java-zero-hero | 10 | 10 | 0 | 64 > 500 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| javascript-language-zero-hero | 10 | 10 | 0 | 4 > 829 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | loki-logging-zero-hero | 10 | 0 | 10 | 39 > 39 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| mongodb-dba-zero-hero | 10 | 0 | 10 | 44 > 44 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| nextjs-fullstack-zero-hero | 10 | 0 | 10 | 30 > 30 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 1 > 1 | 0 > 0 |
-| nodejs-express-zero-hero | 10 | 0 | 10 | 50 > 50 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| nodejs-zero-hero | 10 | 0 | 10 | 23 > 23 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| mongodb-dba-zero-hero | 10 | 10 | 0 | 44 > 653 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| nextjs-fullstack-zero-hero | 10 | 10 | 0 | 30 > 527 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| nodejs-express-zero-hero | 10 | 10 | 0 | 50 > 519 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| nodejs-zero-hero | 10 | 10 | 0 | 23 > 656 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | openshift-platform-zero-hero | 10 | 0 | 10 | 86 > 86 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | packer-images-zero-hero | 10 | 0 | 10 | 67 > 66 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | podman-containers-zero-hero | 10 | 0 | 10 | 113 > 113 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | prometheus-grafana-zero-hero | 10 | 0 | 10 | 92 > 92 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | pulumi-iac-zero-hero | 10 | 0 | 10 | 38 > 38 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| react-frontend-zero-hero | 10 | 0 | 10 | 34 > 32 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| redis-caching-zero-hero | 10 | 0 | 10 | 71 > 69 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| react-frontend-zero-hero | 10 | 10 | 0 | 34 > 660 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
+| redis-caching-zero-hero | 10 | 10 | 0 | 71 > 688 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | siem-engineering-zero-hero | 10 | 0 | 10 | 11 > 11 | 0 > 0 | 1 > 1 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| sqlite-embedded-zero-hero | 10 | 0 | 10 | 85 > 85 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| sqlite-embedded-zero-hero | 10 | 10 | 0 | 85 > 774 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 | tempo-tracing-zero-hero | 10 | 0 | 10 | 50 > 50 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| typescript-zero-hero | 10 | 0 | 10 | 1 > 1 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| typescript-zero-hero | 10 | 10 | 0 | 1 > 699 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 | 0 > 10 |
 
 ## Still missing, per tutorial
 
@@ -116,16 +122,6 @@ Only tutorials that still lack something are listed.
 | argocd-gitops-zero-hero-m05-multi-cluster-management | advanced | 132 | quiz of its own |
 | argocd-gitops-zero-hero-m06-sso-and-rbac | advanced | 137 | quiz of its own |
 | argocd-gitops-zero-hero-m10-enterprise-gitops-platforms | advanced | 128 | quiz of its own |
-| backend-api-zero-hero-m01-http-rest-and-openapi | beginner | 65 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m02-node.js-and-express.js | beginner | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m03-python-fastapi-services | intermediate | 141 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m04-django-orm-and-admin | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m05-authentication-and-jwt | advanced | 152 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m06-database-integration-patterns | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m07-caching-and-message-queues | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m08-observability-and-tracing | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m09-load-testing-and-scaling | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| backend-api-zero-hero-m10-enterprise-api-governance | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | bitbucket-git-zero-hero-m01-repositories-and-branching | beginner | 142 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | bitbucket-git-zero-hero-m02-pull-requests-and-merge-checks | beginner | 142 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | bitbucket-git-zero-hero-m03-bitbucket-pipelines | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -156,16 +152,6 @@ Only tutorials that still lack something are listed.
 | containerd-runtime-zero-hero-m08-security-and-seccomp | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | containerd-runtime-zero-hero-m09-performance-tuning | advanced | 235 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | containerd-runtime-zero-hero-m10-enterprise-container-hosts | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m01-selectors-and-the-cascade | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m02-box-model-and-layout-flow | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m03-flexbox-for-components | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m04-css-grid-for-pages | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m05-responsive-design-and-media-queries | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m06-typography-and-color-systems | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m07-animations-and-transitions | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m08-css-variables-and-theming | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m09-performance-and-critical-css | advanced | 113 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| css-styling-zero-hero-m10-enterprise-design-tokens | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cybersecurity-zero-hero-m01-network-security-fundamentals | beginner | 151 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cybersecurity-zero-hero-m02-linux-hardening-and-auditing | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cybersecurity-zero-hero-m03-cloud-security-and-shared-responsibility | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -182,16 +168,6 @@ Only tutorials that still lack something are listed.
 | data-science-zero-hero-m06-model-evaluation-and-bias | advanced | 134 | quiz of its own |
 | data-science-zero-hero-m08-productionizing-notebooks | advanced | 118 | quiz of its own |
 | data-science-zero-hero-m10-enterprise-analytics-platforms | advanced | 105 | quiz of its own |
-| database-engineering-zero-hero-m01-relational-model-and-acid | beginner | 373 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m02-postgresql-administration | beginner | 114 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m03-mysql-and-innodb-tuning | intermediate | 81 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m04-sqlite-embedded-workloads | intermediate | 280 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m05-mongodb-document-design | advanced | 53 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m06-redis-caching-patterns | advanced | 56 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m07-backups-pitr-and-restore-drills | advanced | 355 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m08-replication-and-high-availability | advanced | 338 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m09-security-auditing-and-compliance | advanced | 30 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| database-engineering-zero-hero-m10-enterprise-dba-operations | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | devops-engineering-zero-hero-m01-devops-culture-and-dora-metrics | beginner | 158 | quiz of its own |
 | devops-engineering-zero-hero-m04-infrastructure-as-code-foundations | intermediate | 130 | quiz of its own |
 | devops-engineering-zero-hero-m06-containerization-and-orchestration | advanced | 110 | quiz of its own |
@@ -203,16 +179,6 @@ Only tutorials that still lack something are listed.
 | devsecops-zero-hero-m06-dast-and-penetration-testing | advanced | 242 | quiz of its own |
 | devsecops-zero-hero-m09-runtime-security-falco | advanced | 143 | quiz of its own |
 | devsecops-zero-hero-m10-enterprise-devsecops-programs | advanced | 104 | quiz of its own |
-| django-backend-zero-hero-m01-models-orm-and-migrations | beginner | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m02-views-urls-and-templates | beginner | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m03-admin-and-auth | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m04-rest-with-drf | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m05-celery-and-async-tasks | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m06-caching-and-sessions | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m07-testing-and-fixtures | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m08-security-hardening | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m09-deployment-and-scaling | advanced | 231 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| django-backend-zero-hero-m10-enterprise-django-ops | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m01-elasticsearch-cluster-topology | beginner | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m02-index-templates-and-mappings | beginner | 234 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m03-logstash-pipelines-and-grok | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -223,26 +189,6 @@ Only tutorials that still lack something are listed.
 | elk-stack-zero-hero-m08-cross-cluster-search | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m09-performance-tuning | advanced | 141 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m10-enterprise-log-analytics | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m01-express-app-structure | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m02-routing-and-route-params | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m03-middleware-chain-patterns | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m04-body-parsing-and-validation | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m05-error-handling-middleware | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m06-authentication-and-sessions | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m07-rest-api-design | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m08-testing-with-supertest | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m09-production-hardening | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| expressjs-api-zero-hero-m10-enterprise-node-apis | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m01-path-and-query-params | beginner | 239 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m02-pydantic-models | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m03-dependency-injection | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m04-async-endpoints | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m05-authentication-and-oauth2 | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m06-database-integration | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m07-testing-with-pytest | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m08-openapi-and-clients | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m09-deployment-with-uvicorn | advanced | 229 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| fastapi-backend-zero-hero-m10-enterprise-api-platforms | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | fixitlab-simulation-zero-hero-m01-simulation-engine-overview | beginner | 25 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | fixitlab-simulation-zero-hero-m02-terminal-vs-gui-labs | beginner | 25 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | fixitlab-simulation-zero-hero-m03-validation-and-grading | intermediate | 76 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -253,16 +199,6 @@ Only tutorials that still lack something are listed.
 | fixitlab-simulation-zero-hero-m08-monitoring-simulators | advanced | 25 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | fixitlab-simulation-zero-hero-m09-windows-and-vmware-gui | advanced | 25 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | fixitlab-simulation-zero-hero-m10-enterprise-training-deployment | advanced | 136 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m01-html-semantics-and-accessibility | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m02-css-layout-flex-and-grid | beginner | 37 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m03-javascript-es6+-fundamentals | intermediate | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m04-typescript-types-and-tooling | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m05-react-components-and-hooks | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m06-state-management-patterns | advanced | 144 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m07-next.js-routing-and-ssr | advanced | 36 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m08-testing-and-performance | advanced | 337 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m09-security-xss-csp-auth | advanced | 36 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m10-enterprise-design-systems | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | git-cicd-zero-hero-m03-pull-requests-and-code-review | intermediate | 174 | quiz of its own |
 | git-cicd-zero-hero-m04-github-actions---gitlab-ci-basics | intermediate | 185 | quiz of its own |
 | git-cicd-zero-hero-m06-artifact-promotion-and-environments | advanced | 156 | quiz of its own |
@@ -356,16 +292,6 @@ Only tutorials that still lack something are listed.
 | helm-charts-zero-hero-m06-oci-registries-and-signing | advanced | 90 | quiz of its own |
 | helm-charts-zero-hero-m08-multi-env-promotion | advanced | 75 | quiz of its own |
 | helm-charts-zero-hero-m10-enterprise-chart-governance | advanced | 81 | quiz of its own |
-| html-web-zero-hero-m01-document-structure-and-doctype | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m02-semantic-elements-and-accessibility | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m03-forms-inputs-and-validation | intermediate | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m04-tables-and-structured-data | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m05-media-audio-and-video | advanced | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m06-meta-tags-and-seo-basics | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m07-microdata-and-schema.org | advanced | 7 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m08-email-html-constraints | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m09-security-csp-sanitization | advanced | 7 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| html-web-zero-hero-m10-enterprise-content-standards | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | iam-identity-zero-hero-m01-identity-lifecycle | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | iam-identity-zero-hero-m02-authentication-factors-and-mfa | beginner | 59 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | iam-identity-zero-hero-m03-sso-with-saml-and-oidc | intermediate | 157 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -386,26 +312,6 @@ Only tutorials that still lack something are listed.
 | jaeger-tracing-zero-hero-m08-performance-tuning | advanced | 138 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | jaeger-tracing-zero-hero-m09-security-practices | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | jaeger-tracing-zero-hero-m10-enterprise-tracing-ops | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m01-jdk-jvm-and-project-structure | beginner | 36 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m02-types-control-flow-and-oop-basics | beginner | 37 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m03-collections-generics-and-streams | intermediate | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m04-exceptions-logging-and-testing | intermediate | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m05-build-tools:-maven-and-gradle | advanced | 142 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m06-spring-boot-foundations | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m07-rest-apis-and-validation | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m08-persistence-with-jpa | advanced | 137 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m09-security-and-configuration | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| java-zero-hero-m10-production-deployment-and-troubleshootin | advanced | 137 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m01-syntax-types-and-variables | beginner | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m02-functions-scope-and-closures | beginner | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m03-objects-arrays-and-prototypes | intermediate | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m04-async:-promises-and-async-await | intermediate | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m05-modules-esm-and-bundlers | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m06-dom-manipulation-and-events | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m07-fetch-api-and-http-clients | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m08-testing-with-vitest-jest | advanced | 7 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m09-security-xss-cors-csp | advanced | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| javascript-language-zero-hero-m10-enterprise-js-codebases | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | jenkins-cicd-zero-hero-m01-controller-and-agent-model | beginner | 131 | quiz of its own |
 | jenkins-cicd-zero-hero-m04-credentials-and-secrets | intermediate | 124 | quiz of its own |
 | jenkins-cicd-zero-hero-m07-quality-gates-and-artifacts | advanced | 121 | quiz of its own |
@@ -419,16 +325,6 @@ Only tutorials that still lack something are listed.
 | loki-logging-zero-hero-m08-performance-tuning | advanced | 142 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | loki-logging-zero-hero-m09-security-and-access-control | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | loki-logging-zero-hero-m10-enterprise-log-platforms | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m01-documents-and-collections | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m02-indexes-and-aggregation | beginner | 115 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m03-replication-sets | intermediate | 106 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m04-sharding-topology | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m05-backup-and-restore | advanced | 106 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m06-security-and-tls | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m07-performance-tuning | advanced | 115 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m08-change-streams | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m09-atlas-vs-self-hosted | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| mongodb-dba-zero-hero-m10-enterprise-dba-operations | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | mysql-dba-zero-hero-m01-installation-and-mysql-client | beginner | 121 | quiz of its own |
 | mysql-dba-zero-hero-m02-schemas-engines-and-charset | beginner | 111 | quiz of its own |
 | mysql-dba-zero-hero-m03-indexes-and-query-optimization | intermediate | 216 | quiz of its own |
@@ -436,41 +332,11 @@ Only tutorials that still lack something are listed.
 | mysql-dba-zero-hero-m07-innodb-tuning-and-buffer-pool | advanced | 164 | quiz of its own |
 | mysql-dba-zero-hero-m08-proxysql-and-connection-routing | advanced | 96 | quiz of its own |
 | mysql-dba-zero-hero-m10-galera---group-replication-intro | advanced | 443 | quiz of its own |
-| nextjs-fullstack-zero-hero-m01-app-router-and-pages | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m02-server-vs-client-components | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m03-data-fetching-and-caching | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m04-api-routes-and-middleware | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m05-authentication-patterns | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m06-deployment-and-edge | advanced | 112 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m07-seo-and-performance | advanced | 115 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m08-testing-and-ci | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nextjs-fullstack-zero-hero-m09-observability | advanced | 70 | why, diagram of its own, example of its own, failures, quiz of its own |
-| nextjs-fullstack-zero-hero-m10-enterprise-next.js-platforms | advanced | 7 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | nginx-loadbalancing-zero-hero-m01-nginx-architecture-and-events-model | beginner | 141 | quiz of its own |
 | nginx-loadbalancing-zero-hero-m03-tls-termination-and-http-2 | intermediate | 123 | quiz of its own |
 | nginx-loadbalancing-zero-hero-m06-caching-and-compression | advanced | 108 | quiz of its own |
 | nginx-loadbalancing-zero-hero-m07-websocket-and-sticky-sessions | advanced | 119 | quiz of its own |
 | nginx-loadbalancing-zero-hero-m09-observability-and-access-log-analytics | advanced | 124 | quiz of its own |
-| nodejs-express-zero-hero-m01-event-loop-and-modules | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m02-express-routing | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m03-middleware-patterns | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m04-error-handling | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m05-authentication-jwt | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m06-database-drivers | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m07-testing-with-jest | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m08-performance-profiling | advanced | 140 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m09-security-best-practices | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-express-zero-hero-m10-enterprise-node-services | advanced | 139 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m01-node-runtime-and-npm | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m02-modules-esm-and-package.json | beginner | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m03-http-servers-and-express | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m04-async-patterns-and-error-handling | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m05-file-i-o-and-streams | advanced | 8 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m06-testing-with-jest | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m07-environment-and-configuration | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m08-security-middleware | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m09-performance-and-clustering | advanced | 112 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| nodejs-zero-hero-m10-production-deployment | advanced | 109 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | openshift-platform-zero-hero-m01-openshift-architecture | beginner | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | openshift-platform-zero-hero-m02-projects-routes-and-s2i | beginner | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | openshift-platform-zero-hero-m03-operators-and-olm | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -537,26 +403,6 @@ Only tutorials that still lack something are listed.
 | pulumi-iac-zero-hero-m08-multi-cloud-patterns | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | pulumi-iac-zero-hero-m09-drift-and-refresh | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | pulumi-iac-zero-hero-m10-enterprise-iac-platforms | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m01-components-and-jsx | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m02-props-state-and-hooks | beginner | 211 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m03-context-and-composition | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m04-routing-and-data-fetching | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m05-forms-and-validation | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m06-testing-with-rtl | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m07-performance-optimization | advanced | 111 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m08-accessibility | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m09-security-xss-csp | advanced | 7 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m10-enterprise-design-systems | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m01-data-structures-and-key-design | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m02-ttl-eviction-and-memory-policies | beginner | 66 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m03-pub-sub-and-streams | intermediate | 35 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m04-persistence:-rdb-vs-aof | intermediate | 150 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m05-replication-and-read-replicas | advanced | 136 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m06-redis-sentinel-failover | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m07-redis-cluster-sharding | advanced | 164 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m08-caching-patterns-for-web-apps | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m09-rate-limiting-and-session-stores | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| redis-caching-zero-hero-m10-production-monitoring-and-slowlog | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | security-engineering-zero-hero-m02-identity-mfa-and-sso-patterns | beginner | 138 | quiz of its own |
 | security-engineering-zero-hero-m06-siem-detection-and-incident-response | advanced | 134 | quiz of its own |
 | security-engineering-zero-hero-m07-waf-ddos-and-edge-protection | advanced | 140 | quiz of its own |
@@ -577,16 +423,6 @@ Only tutorials that still lack something are listed.
 | soc-operations-zero-hero-m06-phishing-analysis | advanced | 145 | quiz of its own |
 | soc-operations-zero-hero-m07-escalation-and-comms | advanced | 136 | quiz of its own |
 | soc-operations-zero-hero-m09-purple-team-exercises | advanced | 150 | quiz of its own |
-| sqlite-embedded-zero-hero-m01-embedded-database-fundamentals | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m02-schema-design-and-constraints | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m03-wal-mode-and-concurrency | intermediate | 54 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m04-indexes-and-query-plans | intermediate | 226 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m05-backup-and-migration | advanced | 227 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m06-application-integration | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m07-performance-tuning | advanced | 116 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m08-security-and-encryption | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m09-testing-and-ci-patterns | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| sqlite-embedded-zero-hero-m10-enterprise-edge-deployments | advanced | 235 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | tempo-tracing-zero-hero-m01-tracing-fundamentals | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | tempo-tracing-zero-hero-m02-tempo-architecture | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | tempo-tracing-zero-hero-m03-opentelemetry-instrumentation | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -597,13 +433,3 @@ Only tutorials that still lack something are listed.
 | tempo-tracing-zero-hero-m08-performance-at-scale | advanced | 141 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | tempo-tracing-zero-hero-m09-security-and-pii | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | tempo-tracing-zero-hero-m10-enterprise-apm-design | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m01-types-and-interfaces | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m02-generics-and-utility-types | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m03-modules-and-tooling | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m04-strict-mode-and-linting | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m05-async-patterns | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m06-testing-with-vitest | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m07-node.js-integration | advanced | 6 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m08-react-+-typescript | advanced | 6 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m09-api-client-patterns | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| typescript-zero-hero-m10-enterprise-ts-monorepos | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |

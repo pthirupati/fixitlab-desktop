@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Iterable
 
 from apps.tutorials import authored_ops
+from apps.tutorials.notes_code import lesson_for
 from apps.tutorials.notes_dev import added_text
 from .quiz_bank import quiz_for_tutorial
 from .tutorial_enrichment import (
@@ -124,10 +125,11 @@ def validate_tutorial(tutorial) -> TutorialCompleteness:
     sequences = len(SEQUENCE_RE.findall(generated))
 
     # ── Diagrams ──────────────────────────────────────────────────────────
+    written = lesson_for(tutorial.course_slug, tutorial.module_order) is not None
     if mermaid_count == 0:
         gaps.append("missing Mermaid/diagram block")
-    # Fully written lessons draw as many diagrams as the subject needs.
-    if is_course_module and tutorial.slug not in authored_ops.lessons():
+    # Fully written lessons draw what their subject needs, as many diagrams and in whatever language it teaches.
+    if is_course_module and not written and tutorial.slug not in authored_ops.lessons():
         if flowcharts != 1:
             gaps.append(f"expected exactly 1 architecture (flowchart) diagram, found {flowcharts}")
         if sequences != 1:
@@ -140,7 +142,10 @@ def validate_tutorial(tutorial) -> TutorialCompleteness:
         (s.code_language or "").lower() in {"bash", "shell", "sh"} and (s.code or "").strip()
         for s in sections
     )
-    if not has_shell:
+    if written:
+        if not CODE_RE.search(blob):
+            gaps.append("missing code example")
+    elif not has_shell:
         gaps.append("missing shell command block")
     elif is_course_module and not SHELL_WITH_OUTPUT_RE.search(blob):
         gaps.append("shell block has no expected output ($-prefixed command + output)")

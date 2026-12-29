@@ -4,6 +4,7 @@ from .models import Tutorial, TutorialProgress, TutorialSection
 
 
 from .completeness import enrich_body
+from .notes_code import lesson_for
 from .quiz_grading import public_quiz, section_quiz
 
 
@@ -28,6 +29,8 @@ class TutorialSectionSerializer(serializers.ModelSerializer):
     def to_representation(self, instance):
         data = super().to_representation(instance)
         tutorial = instance.tutorial
+        if lesson_for(tutorial.course_slug, tutorial.module_order):
+            return data
         data["body"] = enrich_body(
             tutorial.topic,
             tutorial.title,

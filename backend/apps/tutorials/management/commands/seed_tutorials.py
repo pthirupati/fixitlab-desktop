@@ -806,6 +806,14 @@ def _ensure_assessment_section(sections: list) -> list:
     ]
 
 
+def with_artwork(spec: dict, body: str) -> str:
+    """The course illustration every lesson Overview carries."""
+    from apps.tutorials.tutorial_enrichment import topic_illustration
+
+    image = topic_illustration(spec.get("topic", ""), spec.get("title", ""), spec.get("course_slug", ""))
+    return f"{body}\n\n{image}"
+
+
 def _repoint_retired_lab_links() -> int:
     """Point tutorials at a lab that can be started, or at none."""
     from apps.question_bank.models import Scenario
@@ -903,10 +911,12 @@ class Command(BaseCommand):
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
         from apps.tutorials import authored_ops
+        from apps.tutorials.notes_code import apply_written, lesson_for
         from apps.tutorials.notes_dev import add_notes, new_course_specs
 
         specs.extend(new_course_specs())
         quizzes = add_notes(specs)
+        quizzes.update(apply_written(specs))
         specs = _filter_specs(specs)
         from apps.tutorials.track_tutorials import build_track_specs
 
@@ -925,14 +935,15 @@ class Command(BaseCommand):
                 # still to be enriched.
                 complete = bool(authored) and isinstance(authored[0], dict)
                 sections = authored if complete else _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
-                written = authored_ops.lessons().get(spec["slug"])
-                if written and not complete:  # replaces the generated lesson
-                    sections = [(s["heading"], s["body"], "", "", "") for s in written["sections"]]
-                    spec["summary"] = written["summary"] or spec.get("summary", "")
-                    spec["estimated_minutes"] = written["minutes"] or spec.get("estimated_minutes", 25)
+                written = not complete and lesson_for(spec.get("course_slug"), spec.get("module_order")) is not None
+                ops = None if complete else authored_ops.lessons().get(spec["slug"])
+                if ops:  # replaces the generated lesson
+                    sections = [(s["heading"], s["body"], "", "", "") for s in ops["sections"]]
+                    spec["summary"] = ops["summary"] or spec.get("summary", "")
+                    spec["estimated_minutes"] = ops["minutes"] or spec.get("estimated_minutes", 25)
                     quizzes[spec["slug"]] = {"Practice & assess": {
                         "title": f"{spec['title']} — module quiz", "pass_score": 0.8,
-                        "questions": written["quiz"]}}
+                        "questions": ops["quiz"]}}
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:
@@ -951,17 +962,21 @@ class Command(BaseCommand):
                     rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
                         {"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections])
                 else:
-                    rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
+                    rows = [
                         {
                             "heading": heading,
-                            "body": enrich_body(spec.get("topic", ""), spec.get("title", ""), body,
-                                                heading=heading, is_first=(i == 0)),
+                            # A written lesson is complete: no generated top-up beyond its artwork.
+                            "body": (with_artwork(spec, body) if i == 0 else body) if written else enrich_body(
+                                spec.get("topic", ""), spec.get("title", ""), body,
+                                heading=heading, is_first=(i == 0)),
                             "code": code,
                             "code_language": code_language or "bash",
                             "code_caption": code_caption,
                         }
                         for i, (heading, body, code, code_language, code_caption) in enumerate(sections)
-                    ])
+                    ]
+                    if not written:
+                        rows = apply_enrichment(spec["slug"], spec.get("title", ""), rows)
                 TutorialSection.objects.bulk_create(
                     [TutorialSection(tutorial=obj, order=i, **row) for i, row in enumerate(rows)]
                 )

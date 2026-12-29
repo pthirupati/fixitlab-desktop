@@ -29,6 +29,9 @@ DATA = SITE / "data"
 ART_SRC = ROOT / "frontend" / "public" / "tutorials" / "illustrations"
 MERMAID = ROOT / "frontend" / "node_modules" / "mermaid"
 QUIZ_BANK = ROOT / "backend" / "apps" / "tutorials" / "quiz_bank.py"
+WRITTEN = ROOT / "backend" / "apps" / "tutorials" / "notes_code" / "__init__.py"
+# Optional lesson-section fields the website draws itself (site/tutorials.js).
+RICH_KEYS = ("output", "diagram", "diagrams", "examples", "failures")
 # Headings the app treats as the end-of-module quiz (apps/tutorials/serializers.py).
 QUIZ_HEADINGS = ("assess", "assessment", "quiz", "checkpoint", "practice question")
 AUTHORED = ROOT / "backend" / "apps" / "tutorials" / "authored_ops" / "__init__.py"
@@ -106,6 +109,14 @@ def load_authored() -> dict:
     return {slug: {s["heading"]: s for s in lesson["sections"]} for slug, lesson in module.lessons().items()}
 
 
+def load_written():
+    """Lessons written as files, which carry diagrams, examples and failures as data."""
+    spec = importlib.util.spec_from_file_location("notes_code", WRITTEN)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.lesson_for
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "general"
 
@@ -140,10 +151,11 @@ def export(con: sqlite3.Connection, catalog_dir: Path) -> dict:
 
     build_quiz = load_quiz_bank()
     authored = load_authored()
+    written_lesson = load_written()
     courses: dict[str, dict] = {}
     artwork: set[str] = set()
-    for tid, slug, title, summary, topic, level, minutes, cslug, ctitle, track in q(
-        "SELECT id, slug, title, summary, topic, difficulty, estimated_minutes, course_slug, course_title, level_track "
+    for tid, slug, title, summary, topic, level, minutes, cslug, ctitle, track, module in q(
+        "SELECT id, slug, title, summary, topic, difficulty, estimated_minutes, course_slug, course_title, level_track, module_order "
         'FROM tutorials_tutorial WHERE is_published = 1 ORDER BY topic, course_slug, module_order, "order", title'
     ).fetchall():
         key = cslug or f"guides-{slugify(topic)}"
@@ -158,15 +170,23 @@ def export(con: sqlite3.Connection, catalog_dir: Path) -> dict:
             'WHERE tutorial_id = ? ORDER BY "order", id', (tid,),
         ).fetchall()
         lesson = [r[:4] for r in rows]  # what the quiz is built from, as in the app
+        written = written_lesson(cslug, module)
         for heading, body, code, lang, caption, quiz_json in rows:
-            written = authored.get(slug, {}).get(heading)
-            if written and written["rich"]:
-                body = body.replace("\n\n" + written["rich"], "")  # sent as keys below instead
+            ops = authored.get(slug, {}).get(heading)
+            if ops and ops["rich"]:
+                body = body.replace("\n\n" + ops["rich"], "")  # sent as keys below instead
             artwork.update(IMAGE.findall(body))
+            extra = {}
+            if written and heading in written["sections"]:
+                # The app's Markdown holds everything; the site gets it as fields, not twice.
+                extra = dict(written["sections"][heading]["web"])
+                image = re.search(r"!\[[^\]]*\]\(/tutorials/illustrations/[^)]+\)", body)
+                body = extra.pop("body") + (f"\n\n{image.group(0)}" if image else "")
             body = repair_mermaid(body).replace("](/tutorials/illustrations/", "](/data/illustrations/")
-            section = {"heading": heading, "body": body, **(written["keys"] if written else {})}
+            section = {"heading": heading, "body": body, **(ops["keys"] if ops else {})}
             if code.strip():
                 section.update(code=code, lang=lang, caption=caption)
+            section.update({k: extra[k] for k in RICH_KEYS if extra.get(k)})
             quiz = json.loads(quiz_json) if quiz_json else None
             if not quiz and any(k in heading.lower() for k in QUIZ_HEADINGS):
                 quiz = build_quiz(topic, title, lesson)
