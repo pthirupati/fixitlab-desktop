@@ -164,20 +164,29 @@ class ProjectMonitoringConsole(_Shared, MonitoringConsole):
 
     def open(self):
         super().open()
+        self._follow()
+
+    def _follow(self):
+        """Put the exporters into the scrape world, unanswering while another console of this environment has their
+        machine down."""
         entry = self.engine._load_session(self.sid)  # noqa: SLF001
         world = entry["state"]["mon"]["world"]
         for host, address in self.EXPORTERS.items():
             world["hosts"].setdefault(host, address)
-            world["listeners"].setdefault(f"{host}:9100", json.loads(json.dumps(world["listeners"]["node-1:9100"])))
+            listener = world["listeners"].setdefault(f"{host}:9100",
+                                                     json.loads(json.dumps(world["listeners"]["node-1:9100"])))
+            # Longer than any scrape timeout: Prometheus reports "context deadline exceeded".
+            listener["response_s"] = 3600.0 if company_env.outage(self.sid, host) else 0.05
         self.engine._save_session(self.sid, entry)  # noqa: SLF001
 
     def targets(self) -> dict:
-        """{instance: health}, as the Targets page shows it now: the page first applies what the other consoles of
-        this environment report as down, which the bare HTTP API does not."""
-        found = (self.engine.get_state(self.sid)["prometheus"] or {}).get("targets") or []
-        return {t.get("instance") or (t.get("labels") or {}).get("instance"): t.get("health") for t in found}
+        """{instance: health}, as the Targets page shows it now."""
+        self._follow()
+        body = self.act("prometheus_http", path="/api/v1/targets").get("body") or {}
+        return {t["labels"].get("instance"): t["health"] for t in (body.get("data") or {}).get("activeTargets") or []}
 
     def run(self, command):
+        self._follow()
         if _words(command)[1:] == ["targets"]:
             found = self.targets()
             return _rows([{"instance": k, "health": v} for k, v in found.items()], ("instance", "health")), 0
