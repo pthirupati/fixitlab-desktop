@@ -568,4 +568,64 @@ EVALUATE = Lesson(
     ),
 )
 
-LESSONS = (PY_PACKAGING, PY_ROBUST, JS_PACKAGE, JS_PITFALLS, NODE_SERVICE, REACT, JAVA, HTML_A11Y, PROMPT, EVALUATE)
+# ------------------------------------------------------------------ forward deployed engineering
+_EXPORT = "order_id,amount,currency\n1001,250,EUR\n1002,,EUR\n1003,90,eur\n1004,40,USD\n"
+
+
+def _fde_setup(env):
+    _files(customer__csv=_EXPORT, request__txt="Customer: please just load our export into your billing tool by Friday.\n")(env)
+
+
+def _questions(env):
+    text = (text_of(env, f"{_APP}/questions.txt") or "").lower()
+    missing = [w for w in ("currency", "amount", "owner", "success") if w not in text]
+    return not missing, f"questions.txt does not yet ask about: {', '.join(missing)}."
+
+
+def _rejects(env):
+    rows = [x for x in (text_of(env, f"{_APP}/rejects.csv") or "").split() if x]
+    return rows == ["1002,,EUR"], "rejects.csv should hold exactly the row that cannot be loaded."
+
+
+def _accepted(env):
+    rows = sorted((text_of(env, f"{_APP}/clean.csv") or "").split())
+    return rows == ["1001,250,EUR", "1003,90,EUR", "1004,40,USD"], "clean.csv needs the three loadable rows with upper-case currency codes."
+
+
+FDE = Lesson(
+    slug="fde-first-integration", tech="Forward deployed engineering", title="From a vague request to a safe first load",
+    level="intermediate", minutes=20,
+    summary="Look at the customer's data, ask the right questions, separate bad rows and say what was delivered.",
+    simple="Working with a customer starts with finding out what they mean, using their real data.",
+    analogy="A builder measures the room before ordering the shelves.",
+    why="Integrations fail on assumptions nobody checked: units, currencies, gaps and who decides.",
+    words=(("discovery", "finding the real need"), ("acceptance", "how both sides know it works"), ("reject file", "rows set aside with a reason")),
+    diagram="flowchart LR\n  ask[\"request\"] --> data[\"inspect data\"] --> q[\"questions\"] --> split[\"clean and rejects\"] --> demo[\"evidence to customer\"]",
+    parts=(("sample data", "shows the truth", "surprises in production"), ("questions", "settle meaning", "building the wrong thing"),
+           ("reject file", "nothing silently lost", "totals do not match")),
+    failures=(("Totals differ from the customer's", "count rows in and out", "account for every row"),
+              ("Two spellings of one code", "list distinct values", "normalise and say so"),
+              ("Nobody can approve", "no named owner", "agree one before building")),
+    real_world="Send the reject file back with the reason: the customer often fixes the source.",
+    setup=_fde_setup, cwd=_APP,
+    steps=(
+        run("look", "Read the request and the data", "Look before promising.", ["cat request.txt", "cat customer.csv"],
+            [r"cat\s+\S*request", r"cat\s+\S*customer"], how="A missing amount, mixed case and two currencies."),
+        task("questions", "Ask", "Write questions.txt covering currency, a missing amount, the owner who approves and what success means.",
+             _questions, ["echo 'Which currency should billing use, and do we convert?' > questions.txt",
+                          "echo 'What does an empty amount mean?' >> questions.txt",
+                          "echo 'Who is the owner who approves the load?' >> questions.txt",
+                          "echo 'How will you measure success?' >> questions.txt"], ["One question per line."]),
+        task("reject", "Set the bad row aside", "Put the row with no amount into rejects.csv.", _rejects,
+             ["grep ',,' customer.csv > rejects.csv"], ["grep for two commas together."]),
+        task("clean", "Prepare the load", "Write the other three rows, without the header, to clean.csv with upper-case currency codes.",
+             _accepted, ["grep -E '^[0-9]+,[0-9]+,' customer.csv | sed 's/eur/EUR/' > clean.csv"], ["grep -E then sed."]),
+        run("prove", "Count both sides", "Every input row must be in one file or the other.", ["wc -l clean.csv rejects.csv"],
+            [r"wc\s+-l"], how="3 + 1 = 4 data rows."),
+        quiz("quiz", "Check your understanding", "The customer wants it by Friday and one question is open. What do you do?",
+             ["Guess and ship", "Deliver what is agreed, state the open question and its effect", "Wait silently", "Delete the bad rows"], 1,
+             "Make the assumption visible and let the owner decide."),
+    ),
+)
+
+LESSONS = (FDE, PY_PACKAGING, PY_ROBUST, JS_PACKAGE, JS_PITFALLS, NODE_SERVICE, REACT, JAVA, HTML_A11Y, PROMPT, EVALUATE)
