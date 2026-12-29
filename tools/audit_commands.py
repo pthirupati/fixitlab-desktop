@@ -176,6 +176,26 @@ def lab_commands(data: dict, split_commands) -> list[str]:
     return list(dict.fromkeys(out))
 
 
+# The consoles with a command line of their own: console -> (action, payload key)
+CONSOLE_CLI = {"docker": ("cli", "line"), "k8s": ("kubectl", "line"), "mesh": ("run_command", "command"),
+               "otel": ("run_command", "command"), "gpu": ("cli", "line")}
+
+
+def console_refusal(runner, sid, console: str, line: str) -> str | None:
+    """What the lab console's own terminal says against ``line``; "" when it takes it, None when there is no such one."""
+    from tests.labsim.harness import console_url
+    if console not in CONSOLE_CLI or "\n" in line:
+        return None
+    action, field = CONSOLE_CLI[console]
+    runner.client.call("get", console_url(console, sid))
+    code, body = runner.client.call("post", console_url(console, sid) + "action/", {"action": action, "payload": {field: line}})
+    said = str(body.get("output") or body.get("error") or body.get("message") or "")
+    if code != 200 or (body.get("ok") is False and not said):
+        return None
+    bad = NOT_UNDERSTOOD.search(said)
+    return " ".join(said[bad.start():].split())[:200] if bad else ""
+
+
 class Devices:
     """The per-device consoles of a network lab."""
 
@@ -202,7 +222,7 @@ def audit(runner, scenario, data) -> dict:
     from tests.labsim import practice
     from tests.labsim.harness import POWERED_OFF
 
-    result = {"slug": scenario.slug, "tech": data["_tech"], "commands": 0, "failures": {}, "skipped": [], "error": ""}
+    result = {"slug": scenario.slug, "tech": data["_tech"], "commands": 0, "failures": {}, "skipped": [], "console_only": [], "error": ""}
     lines = lab_commands(data, split_commands)
     if scenario.coding_mode or not lines:
         return result
@@ -217,11 +237,11 @@ def audit(runner, scenario, data) -> dict:
             practice.power_on(runner, sid)
             runner.terminal(sid, ["echo wake"])
         network = str(data.get("graded_family") or "").startswith("netlab") or data.get("simulation_type") == "netlab"
-        console = Devices(runner, sid) if network or any(DEVICE_LINE.match(c) for c in lines) else None
+        devices = Devices(runner, sid) if network or any(DEVICE_LINE.match(c) for c in lines) else None
         for line in [c for c in lines if DEVICE_LINE.match(c)]:
             device, command = DEVICE_LINE.match(line).groups()
             result["commands"] += 1
-            refused = console.refusal(device, command)
+            refused = devices.refusal(device, command)
             if refused:
                 result["failures"][line] = refused
         lines = [c for c in lines if not DEVICE_LINE.match(c)]
@@ -237,7 +257,10 @@ def audit(runner, scenario, data) -> dict:
                 result["commands"] += 1
                 text = LOG_LINE.sub("", text)
                 bad = NOT_UNDERSTOOD.search(text)
-                if bad and console and console.accepts(line):
+                if bad and devices and devices.accepts(line):
+                    bad = None
+                if bad and console_refusal(runner, sid, practice.console_for(scenario, data), line) == "":
+                    result["console_only"].append(line)
                     bad = None
                 if bad:
                     at = text.rfind("\n", 0, bad.start()) + 1
@@ -303,6 +326,7 @@ def report(results: list[dict]) -> str:
                    f"labs affected {c['affected']:5}  lab errors {c['errors']}")
     out.append(f"TOTAL labs {total['labs']} commands {total['commands']} failing {total['failing']} "
                f"labs affected {total['affected']} lab errors {total['errors']}")
+    out.append(f"taken only by the console's own command line: {sum(len(r['console_only']) for r in results)}")
     out.append("")
     for (_name, _said), uses in sorted(by_answer.items(), key=lambda kv: -len(kv[1])):
         slug, command = uses[0]
