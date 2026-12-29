@@ -1,7 +1,8 @@
 """SQL lessons.  Every statement really runs on a private database; the checks read the data and the catalogue."""
 from __future__ import annotations
 
-from .base import Lesson, no_setup, quiz, run, task
+from .base import Lesson, quiz, run, task
+from .util import no_setup
 
 _LITE = 'sqlite3 lab.db'
 
