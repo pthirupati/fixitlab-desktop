@@ -1,7 +1,7 @@
 """Track lessons: Linux, RHEL, shell scripting, Docker and Kubernetes."""
 from __future__ import annotations
 
-from apps.labs.provisioner.simulation import lw_host, lw_misc, lw_net, lw_rhel, lw_sec
+from apps.labs.provisioner.simulation import lw_host, lw_misc, lw_net, lw_sec
 from apps.labs.provisioner.simulation.linux_labs import add_unit, mkdir, mkfile
 
 from .track_kit import after, both, files, has_text, lesson, ran, see, task
@@ -18,7 +18,7 @@ def _timer_on(env):
 
 
 def _swappiness(env):
-    return str(lw_rhel.sysctl_rt(env.state).get("vm.swappiness", "")) == "10", "The running kernel does not have vm.swappiness=10."
+    return str(getattr(env.state, "sysctl", {}).get("vm.swappiness", "")) == "10", "The running kernel does not have vm.swappiness=10."
 
 
 def _web_label(env):

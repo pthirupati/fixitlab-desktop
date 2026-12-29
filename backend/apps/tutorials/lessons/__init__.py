@@ -4,7 +4,7 @@ from __future__ import annotations
 from . import (ansible, cloud, databases, datacenter, development, docker, enterprise, git, gpu, hardware, kubernetes,
                linux_basics, linux_network, linux_services, netapp, networking, observability, operations, projects, security,
                shell_scripting, terraform, tracks_b)
-from . import tracks_cloud, tracks_gpu_ai, tracks_infra, tracks_net, tracks_platform
+from . import gpu_depth, tracks_cloud, tracks_gpu_ai, tracks_infra, tracks_net, tracks_platform
 from .base import Lesson
 from .tracks import in_track_order
 
@@ -37,6 +37,7 @@ LESSONS: tuple[Lesson, ...] = in_track_order((
     *tracks_infra.LESSONS,
     *tracks_cloud.LESSONS,
     *tracks_gpu_ai.LESSONS,
+    *gpu_depth.LESSONS,
 ))
 _BY_SLUG = {lesson.slug: lesson for lesson in LESSONS}
 

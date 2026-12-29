@@ -3,7 +3,10 @@
 from django.test import SimpleTestCase
 
 from apps.tutorials import lesson_runtime as runtime
-from apps.tutorials.lessons import get_lesson
+from apps.tutorials.lessons import get_lesson, gpu_depth
+from apps.tutorials.lessons.base import RUN, TASK
+
+DEEPER = (gpu_depth,)
 
 _SLO = "/root/slo.txt"
 _REL = "/root/release.txt"
@@ -72,3 +75,21 @@ class AnswerOnlyTests(SimpleTestCase):
                     output, code = env.run(command)
                     self.assertEqual(code, 0, f"{command}\n{output}")
                 self.assertFalse(runtime.check_step(env, _step(lesson, step_id))[0])
+
+
+class DeeperLessonTests(SimpleTestCase):
+    def test_every_command_succeeds_and_every_task_needs_its_work(self):
+        for module in DEEPER:
+            for lesson in module.LESSONS:
+                env = runtime.LessonEnv(lesson)
+                for step in lesson.steps:
+                    if step.kind not in (RUN, TASK):
+                        continue
+                    with self.subTest(lesson=lesson.slug, step=step.id):
+                        if step.kind == TASK:
+                            self.assertFalse(runtime.check_step(env, step)[0], "passes before the work is done")
+                        for command in step.commands:
+                            output, code = env.run(command)
+                            self.assertIn(code, step.ok_codes if step.kind == RUN else (0,), f"{command}\n{output}")
+                        done, detail = runtime.check_step(env, step)
+                        self.assertTrue(done, f"{detail} :: {env.transcript[-len(step.commands):]}")
