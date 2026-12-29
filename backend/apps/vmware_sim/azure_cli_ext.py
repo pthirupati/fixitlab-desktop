@@ -283,6 +283,24 @@ def build() -> dict[tuple[str, ...], Handler]:
         rt = ops.route_table_of(st, one(f, "route_table_name"))
         return _out(_table(["Name", "AddressPrefix", "NextHopType", "NextHopIp"], [[r["name"], r["prefix"], r["next_hop_type"], r["next_hop_ip"] or "-"] for r in (rt or {}).get("routes", [])]))
 
+    @cmd("network", "lb", "rule", "create")
+    def _lb_rule_create(st, sid, f):
+        if _need(f, "lb_name", "name", "frontend_port", "backend_port"):
+            return _fail(_need(f, "lb_name", "name", "frontend_port", "backend_port"))
+        front, back = one(f, "frontend_port"), one(f, "backend_port")
+        if not (front.isdigit() and back.isdigit()):
+            return _fail("--frontend-port and --backend-port must be port numbers")
+        return act(sid, "create_load_balancer_rule", {"lb": one(f, "lb_name"), "rule_name": one(f, "name"), "frontend_port": front,
+                                                      "backend_port": back, "protocol": one(f, "protocol") or "Tcp"})
+
+    @cmd("network", "lb", "rule", "list")
+    def _lb_rule_list(st, sid, f):
+        lb = next((x for x in st.get("load_balancers") or [] if x.get("name") == one(f, "lb_name")), None)
+        if not lb:
+            return _fail(_need(f, "lb_name") or f"Load balancer '{one(f, 'lb_name')}' was not found")
+        return _out(_table(["Name", "Protocol", "FrontendPort", "BackendPort"],
+                           [[r["name"], r["protocol"], r["frontend_port"], r["backend_port"]] for r in lb.get("rules") or []]))
+
     @cmd("network", "watcher", "test-ip-flow")
     def _ipflow(st, sid, f):
         if _need(f, "vm", "direction", "protocol", "local", "remote"):

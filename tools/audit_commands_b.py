@@ -39,7 +39,7 @@ NOT_UNDERSTOOD = re.compile("|".join((
     r"(lab|simulator|simulation|terminal|console|practice)",
     r"(is|are) not (yet )?(simulated|modelled|modeled|implemented)",
     r"is not (a|an) [\w.-]+ command", r"is not in the '", r"misspelled or not recognized",
-    r": OK \(", r"\(simulated\)", r"command completed \(lab\)", r"package \(lab\)",
+    r": OK \(", r"\A[^\n]*\(simulated\)[^\n]*\s*\Z", r"command completed \(lab\)", r"package \(lab\)",
     r"^(ansible\S*|virsh|nmcli|rpm)\b.*: OK$", r"Traceback \(most recent call last\)", r"internal error \(",
 )), re.IGNORECASE | re.MULTILINE)
 # A program that reads more input would swallow the next command: leave it before going on.
@@ -47,6 +47,8 @@ LEAVE = ("\x03", "exit")
 
 
 def unknown(command: str, output: str) -> bool:
+    if command.split()[0] in ("python", "python3", "pytest"):  # a traceback is the program's own, often the symptom
+        output = output.replace("Traceback (most recent call last)", "")
     if command.split()[0] in ("cat", "grep", "sed", "tail", "head", "journalctl", "awk", "find", "ls"):
         # their output is the lab's own files and logs, which may quote any of the phrases
         return bool(re.search(r"^(\S+: )?(command not found|invalid option|unrecognized option|unknown option)|: command not found",
@@ -71,7 +73,7 @@ def type_all(runner, sid, lines: list[str]):
             await term.ws.send_json_to({"input": f"echo FXL''-{term.n}-END\r"})
             raw = await term._read(marker, quiet=3.0)
             said = raw.split("echo FXL''-")[0]
-            if said.startswith(line[:20]) and "\n" in said:
+            if line.split("\n")[0][:20] in said.split("\n", 1)[0] and "\n" in said:  # the echo, after the prompt
                 said = said.split("\n", 1)[1]
             out.append((line, said))
             if marker not in raw:

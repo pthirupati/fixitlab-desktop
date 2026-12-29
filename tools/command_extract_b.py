@@ -31,7 +31,7 @@ dcops-ticket ticket-sim merge-sim audit-sim augenrules ssh-sim admit check.sh ex
 """.split())
 # Words that are ordinary English or code unless something follows them.
 NEEDS_ARGUMENT = frozenset("cloud evidence http kube scan findings age make find export mount admit cp mv rm ip ping "
-                           "cat head tail grep sed awk ssh review node java vault flux".split())
+                           "cat head tail grep sed awk ssh node java vault flux".split())
 # Command blocks that run a program of the lab's own directory.
 OWN_PROGRAM = re.compile(r"^(\./|/(usr|opt|root|srv)/|\.venv/bin/)")
 
@@ -73,9 +73,21 @@ def is_placeholder(command: str) -> bool:
 
 
 def _split(line: str) -> list[str]:
-    from apps.labs.shown_solution import _one_per_line
+    """``a; b ; c`` as three; a semicolon inside quotes (or escaped, as in ``find -exec``) stays where it is."""
+    from apps.labs.shown_solution import _scan
 
-    return [c.strip() for c in _one_per_line(line) if c.strip()]
+    out, start = [], 0
+    for m in re.finditer(r" ?; ", line):
+        quote, _ends, escaped = _scan(line[start:m.start() + 1], None)
+        if not quote and not escaped:
+            out.append(line[start:m.start()])
+            start = m.end()
+    out.append(line[start:])
+    return [c.strip() for c in out if c.strip()]
+
+
+# A written-down "command" that goes on in English describes a step, it is not something to type.
+_DESCRIBES = re.compile(r" (as a plain|without [a-z]|returns \d{3}|shows only)")
 
 
 def from_text(text: str) -> list[str]:
@@ -128,5 +140,6 @@ def commands(data: dict, shown: str | None = None) -> list[tuple[str, str]]:
             add(str(step.get("command") or ""), "guided command")
     for line in (data.get("solution") or {}).get("commands_run") or []:
         for command in _split(str(line)) if "\n" not in str(line) else [str(line)]:
-            add(command, "solution command")
+            if not _DESCRIBES.search(command):
+                add(command, "solution command")
     return list(found.items())

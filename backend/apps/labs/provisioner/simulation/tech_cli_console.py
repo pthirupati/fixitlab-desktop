@@ -101,6 +101,14 @@ def _wireshark(shell, sid: str, slug: str, line: str):
     return CmdOut(res.get("message", ""), 0)
 
 
+def _psadmin(shell, sid: str, slug: str, line: str):
+    from apps.vmware_sim import peoplesoft_engine
+
+    peoplesoft_engine._ensure_session(sid, slug)  # noqa: SLF001
+    res = peoplesoft_engine.apply_action(sid, "ps_cli", {"line": line})
+    return CmdOut((res.get("output") or res.get("error") or "").rstrip("\n"), 0 if res.get("ok") else 1)
+
+
 def _k8s(shell, sid: str, slug: str, line: str):
     from apps.vmware_sim import k8s_engine
 
@@ -115,10 +123,13 @@ def routes(slug: str) -> dict:
     from apps.vmware_sim.netapp_labs import LABS as netapp
     from apps.vmware_sim.nmap_labs import LABS as nmap
     from apps.vmware_sim.openstack_labs import LABS as openstack
+    from apps.vmware_sim.peoplesoft_labs import LABS as peoplesoft
     from apps.vmware_sim.secops_labs import LABS as workbench, META
     from apps.vmware_sim.wireshark_labs import LABS as wireshark
 
     out: dict = {}
+    if peoplesoft.has_lab(slug):
+        out.update({"psadmin": _psadmin, "tmadmin": _psadmin})
     if workbench.has_lab(slug):
         out.update(dict.fromkeys(set(META[slug]["commands"]) - _OWN_SHELL, _workbench))
     if openstack.has_lab(slug):
@@ -132,6 +143,12 @@ def routes(slug: str) -> dict:
     if k8s.has_lab(slug):
         out.update(dict.fromkeys(("helm",), _k8s))
     return out
+
+
+def _siem_pipeline(line: str) -> bool:
+    """``siem ... | stats count by x``: the stages are the query language's, not shell filters."""
+    words = line.split()
+    return words[:1] == ["siem"] and bool(re.search(r"\|\s*(stats|table)\s", line))
 
 
 def install(shell) -> None:
@@ -162,4 +179,6 @@ def install(shell) -> None:
         except Usage as exc:
             return CmdOut(exc.message, exc.code)
 
+    if "siem" in routes(slug):
+        shell._own_pipe = _siem_pipeline
     shell.register_handler(handler)

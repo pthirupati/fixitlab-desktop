@@ -249,6 +249,9 @@ def _storage(state, sid, apply, args, opts):
         return _out("\n".join(f"gs://{b['name']}/" for b in state.get("buckets") or []))
     if args[:2] == ["buckets", "list"]:
         return _table(["NAME", "LOCATION", "UNIFORM", "PAP"], [[b["name"], b.get("location", ""), b.get("uniform_access"), b.get("public_access_prevention")] for b in state.get("buckets") or []])
+    if len(args) == 2 and args[0] == "buckets" and args[1] in ("add-iam-policy-binding", "remove-iam-policy-binding", "describe", "update",
+                                                              "get-iam-policy"):
+        return _fail(f"(gcloud.storage.buckets.{args[1]}) argument URL: Must be specified.")
     if len(args) >= 3 and args[0] == "buckets":
         verb, bucket = args[1], _strip(args[2])
         b = _by(state.get("buckets"), bucket)
