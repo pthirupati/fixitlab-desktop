@@ -49,6 +49,11 @@ def _remove_extra(session_id: str, entry: dict) -> str:
                 _act(session_id, rtype, "delete_object", {"bucket": name, "key": obj.get("key")})
         error = _act(session_id, rtype, "delete_bucket", {"name": name})
     elif rtype == "google_storage_bucket":
+        from . import gcp_engine
+        state = gcp_engine.get_state(session_id, _SESSION).get("state") or {}
+        bucket = next((b for b in state.get("buckets") or [] if b.get("name") == name), None)
+        if (bucket or {}).get("objects") and (entry.get("attributes") or {}).get("force_destroy") is not True:
+            return "The bucket you tried to delete is not empty (set force_destroy = true to delete it with its objects)"
         error = _act(session_id, rtype, "delete_bucket", {"name": name})
     else:
         kind = "storage_account" if rtype == "azurerm_storage_account" else "resource_group"

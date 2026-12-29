@@ -440,6 +440,10 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
   const [acting, setActing] = useState(false)
   const [error, setError] = useState('')
   const isPoweredOn = vm.power === 'poweredOn'
+  const [cpuHotAdd, setCpuHotAdd] = useState(!!vm.cpu_hot_add)
+  const [memHotAdd, setMemHotAdd] = useState(!!vm.memory_hot_add)
+  const cpuLocked = isPoweredOn && !vm.cpu_hot_add
+  const memLocked = isPoweredOn && !vm.memory_hot_add
 
   const disks = vm.disks?.length ? vm.disks : []
   const nics = vm.nics?.length ? vm.nics : []
@@ -473,6 +477,8 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
       // Hardware / general
       const payload = { vm_id: vm.id, annotation }
       if (!isPoweredOn) { payload.cpu = parseInt(cpu); payload.memory_mb = parseInt(memGb) * 1024 }
+      if (isPoweredOn && vm.cpu_hot_add && parseInt(cpu) !== vm.cpu) payload.cpu = parseInt(cpu)
+      if (isPoweredOn && vm.memory_hot_add && parseInt(memGb) !== Math.round(vm.memory_mb / 1024)) payload.memory_mb = parseInt(memGb) * 1024
       await onAction('edit_vm', payload)
       // VM Options (separate action so it works even while powered on)
       await onAction('edit_vm_options', {
@@ -483,6 +489,7 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
         firewall_enabled: firewall,
         reboot_power_action: rebootAction,
         boot_order: bootOrder,
+        ...(isPoweredOn ? {} : { cpu_hot_add: cpuHotAdd, memory_hot_add: memHotAdd }),
       })
       onClose()
     } catch (e) {
@@ -531,19 +538,20 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
 
               {isPoweredOn && (
                 <div className="text-[11px] text-[#F5A623] bg-[rgba(245,166,35,.12)] border border-[rgba(245,166,35,.25)] rounded p-2">
-                  CPU and Memory cannot be changed while the VM is powered on.
+                  {cpuLocked && memLocked ? 'CPU and Memory cannot be changed while the VM is powered on.'
+                    : 'Powered on: a resource with hot add enabled can only be increased.'}
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">CPUs</label>
-                  <select value={cpu} onChange={e => setCpu(e.target.value)} disabled={isPoweredOn} className="vm-input !pl-3 disabled:opacity-50">
+                  <select value={cpu} onChange={e => setCpu(e.target.value)} disabled={cpuLocked} className="vm-input !pl-3 disabled:opacity-50">
                     {['1','2','4','8','16'].map(v => <option key={v} value={v}>{v} vCPU{v !== '1' ? 's' : ''}</option>)}
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs text-[#8fa5b8] mb-1">Memory (GB)</label>
-                  <select value={memGb} onChange={e => setMemGb(e.target.value)} disabled={isPoweredOn} className="vm-input !pl-3 disabled:opacity-50">
+                  <select value={memGb} onChange={e => setMemGb(e.target.value)} disabled={memLocked} className="vm-input !pl-3 disabled:opacity-50">
                     {['1','2','4','8','16','32','64'].map(v => <option key={v} value={v}>{v} GB</option>)}
                   </select>
                 </div>
@@ -655,6 +663,14 @@ function EditVmModal({ vm, networks, datastores = [], onClose, onAction, onAddDi
               <label className="flex items-center gap-2 text-xs text-[#E8EDF2] cursor-pointer">
                 <input type="checkbox" checked={enterBios} onChange={e => setEnterBios(e.target.checked)} />
                 Force entry into BIOS/EFI setup screen on next boot
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[#E8EDF2] cursor-pointer">
+                <input type="checkbox" checked={cpuHotAdd} disabled={isPoweredOn} onChange={e => setCpuHotAdd(e.target.checked)} />
+                Enable CPU hot add (change while powered off)
+              </label>
+              <label className="flex items-center gap-2 text-xs text-[#E8EDF2] cursor-pointer">
+                <input type="checkbox" checked={memHotAdd} disabled={isPoweredOn} onChange={e => setMemHotAdd(e.target.checked)} />
+                Enable memory hot add (change while powered off)
               </label>
 
               <div className="text-[11px] font-bold text-[#8fa5b8] uppercase tracking-wide pt-1 border-t border-[#22303f] mt-1">VMware Tools / Power</div>

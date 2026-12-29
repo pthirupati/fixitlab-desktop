@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   Clock, Layers, ChevronLeft, ChevronRight, FlaskConical,
-  Copy, Check, BookOpen, ListTree, GraduationCap, Terminal, Download,
+  Copy, Check, BookOpen, ListTree, GraduationCap, Terminal, Download, ArrowRight,
 } from 'lucide-react'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
@@ -10,6 +10,11 @@ import { tutorialApi } from '../../api/tutorials'
 import { useAuthStore } from '../../store/authStore'
 import TutorialQuiz from '../../components/tutorials/TutorialQuiz'
 import TutorialMermaid from '../../components/tutorials/TutorialMermaid'
+import TechHero from '../../components/tutorials/design/TechHero'
+import ArchitectureDiagram from '../../components/tutorials/design/ArchitectureDiagram'
+import FlowExplorer from '../../components/tutorials/design/FlowExplorer'
+import ProgressRing from '../../components/tutorials/design/ProgressRing'
+import { accentVars } from '../../components/tutorials/design/techTheme'
 import { tutorialPlaygroundHref } from '../../utils/playgroundLinks'
 import { getLocalTutorialProgress, markLocalSection, progressPct, setLocalTutorialProgress } from '../../utils/tutorialProgress'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
@@ -357,7 +362,7 @@ function TutorialTable({ header, rows }) {
   )
 }
 
-function Body({ text, labSlug }) {
+function Body({ text, labSlug, topic }) {
   if (!text) return null
   const blocks = parseBlocks(text)
   return (
@@ -379,7 +384,7 @@ function Body({ text, labSlug }) {
             return <h3 key={i} className={cls}>{formatInline(b.text)}</h3>
           }
           case 'mermaid':
-            return <TutorialMermaid key={i} chart={b.chart} />
+            return <TutorialMermaid key={i} chart={b.chart} topic={topic} />
           case 'image':
             return <TutorialImage key={i} src={b.src} alt={b.alt} caption={b.caption} />
           case 'callout':
@@ -401,7 +406,7 @@ function Body({ text, labSlug }) {
             return (
               <details key={i} className="tutorial-details">
                 <summary>{formatInline(b.title)}</summary>
-                <Body text={b.text} labSlug={labSlug} />
+                <Body text={b.text} labSlug={labSlug} topic={topic} />
               </details>
             )
           case 'ol':
@@ -436,7 +441,7 @@ function SectionNav({ sections, activeOrder }) {
             href={`#section-${s.order}`}
             className={`tutorial-nav-link truncate ${active ? 'is-active' : ''}`}
           >
-            <span className="font-mono text-[10px] opacity-60 mr-1.5">{String(i + 1).padStart(2, '0')}</span>
+            <span className="font-mono text-[10px] mr-1.5">{String(i + 1).padStart(2, '0')}</span>
             {s.heading}
           </a>
         )
@@ -623,16 +628,16 @@ export default function TutorialDetail() {
     req.quiz_required ? { label: 'Pass the end-of-module quiz', done: req.quiz_passed } : null,
     req.linked_lab_required ? { label: 'Pass the matching hands-on lab', done: req.linked_lab_completed, href: `/scenarios/${req.linked_lab_slug || tutorial.scenario_slug}` } : null,
   ].filter(Boolean)
+  const nextSection = sections.find((s) => !completedSections.includes(s.order))
   const progressPctTrack = curriculum.total_in_topic
     ? Math.round((curriculum.position / curriculum.total_in_topic) * 100)
     : 0
 
   return (
     <>
-      <div className="tutorial-page relative overflow-hidden min-h-screen">
+      <div className="tutorial-page tech-scope relative min-h-screen" style={accentVars(tutorial.topic)}>
         <div className="tutorial-reading-progress" style={{ width: `${scrollProgress}%` }} />
         <div className="absolute inset-0 aurora-bg opacity-25 pointer-events-none" aria-hidden="true" />
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[300px] bg-accent-cyan/[0.04] blur-[100px] pointer-events-none" />
 
         <div className="relative max-w-6xl mx-auto px-4 sm:px-6 py-10">
           <PageBreadcrumbs
@@ -649,7 +654,7 @@ export default function TutorialDetail() {
             ]}
           />
 
-          <div className="grid lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
+          <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] gap-8 items-start">
             <aside aria-label="Tutorial contents" className="hidden lg:block sticky top-24 space-y-6">
               <FixitPanel padding="p-4" className="border-accent-cyan/10">
                 <div className="flex items-center gap-2 mb-3">
@@ -701,7 +706,7 @@ export default function TutorialDetail() {
                         className="block text-[11px] py-2 px-2 rounded border border-accent-cyan/20 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10"
                       >
                         <span className="font-medium">{linkedScenario.title || linkedScenario.slug}</span>
-                        <span className="block text-[10px] text-surface-500 mt-0.5">Primary lab for this lesson</span>
+                        <span className="block text-[10px] text-surface-300 mt-0.5">Primary lab for this lesson</span>
                       </Link>
                     )}
                     {(tutorial.related_scenarios || [])
@@ -720,68 +725,32 @@ export default function TutorialDetail() {
               )}
             </aside>
 
-            <article>
-              <header className="tutorial-hero mb-8">
-                <div className="flex flex-wrap items-center gap-2 mb-3">
-                  <span className="tutorial-topic-pill">{tutorial.course_title || tutorial.topic}</span>
+            <article className="min-w-0">
+              <TechHero topic={tutorial.topic} eyebrow={tutorial.course_title || tutorial.topic} title={tutorial.title} summary={tutorial.summary}>
+                <div className="flex flex-wrap items-center gap-2 mt-4">
                   {tutorial.level_track && (
-                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border border-surface-700 bg-surface-900/40 capitalize ${LEVEL_CLASS[tutorial.level_track] || 'text-surface-300'}`}>
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border border-surface-700 bg-surface-900/40 capitalize ${LEVEL_CLASS[tutorial.level_track] || 'text-surface-300'}`}>
                       {tutorial.level_track} track
                     </span>
                   )}
-                  <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[tutorial.difficulty] || DIFFICULTY_CLASS.beginner}`}>
+                  <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[tutorial.difficulty] || DIFFICULTY_CLASS.beginner}`}>
                     {tutorial.difficulty}
                   </span>
+                  <span className="flex items-center gap-1 text-xs text-surface-300"><Clock size={13} aria-hidden="true" /> {tutorial.estimated_minutes} min read</span>
+                  <span className="flex items-center gap-1 text-xs text-surface-300"><Layers size={13} aria-hidden="true" /> {sections.length} sections</span>
                   {curriculum.total_in_topic > 1 && (
-                    <span className="text-[10px] text-surface-500 ml-auto">
-                      {curriculum.position}/{curriculum.total_in_topic} in track
-                    </span>
+                    <span className="text-xs text-surface-400">{curriculum.position}/{curriculum.total_in_topic} in track</span>
                   )}
                 </div>
-                <h1 className="font-display text-3xl sm:text-[2.25rem] font-bold text-white tracking-tight mb-3 leading-tight">
-                  {tutorial.title}
-                </h1>
-                <p className="text-lg text-surface-300 leading-relaxed max-w-2xl">{tutorial.summary}</p>
-                <div className="mt-5 p-4 rounded-xl border border-surface-800/80 bg-surface-900/40">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan mb-2">How this lesson is structured</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-surface-400">
-                    {PHASES.map((p) => (
-                      <div key={p.label} className="rounded-lg border border-surface-800/60 bg-surface-950/40 px-2.5 py-2">
-                        <p className="font-semibold text-surface-200">{p.label}</p>
-                        <p className="text-[10px] text-surface-500 mt-0.5">{p.hint}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="mt-5 flex flex-wrap items-center gap-4 text-xs text-surface-500">
-                  <span className="flex items-center gap-1"><Clock size={13} /> {tutorial.estimated_minutes} min read</span>
-                  <span className="flex items-center gap-1"><Layers size={13} /> {sections.length} sections</span>
-                </div>
-                {completionItems.length > 0 && (
-                  <div className="mt-5 p-4 rounded-xl border border-surface-800/80 bg-surface-950/30">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-accent-cyan mb-2">To complete this module</p>
-                    <div className="grid sm:grid-cols-3 gap-2">
-                      {completionItems.map((item) => {
-                        const content = (
-                          <span className={`text-xs flex items-center gap-2 rounded-lg border px-3 py-2 ${
-                            item.done
-                              ? 'border-accent-green/25 bg-accent-green/10 text-accent-green'
-                              : 'border-surface-700 bg-surface-900/60 text-surface-400'
-                          }`}>
-                            <span className="font-mono">{item.done ? '✓' : '○'}</span>
-                            {item.label}
-                          </span>
-                        )
-                        return item.href && !item.done
-                          ? <Link key={item.label} to={item.href}>{content}</Link>
-                          : <span key={item.label}>{content}</span>
-                      })}
-                    </div>
-                  </div>
-                )}
-                <div className="mt-5 flex flex-wrap gap-2">
+                <div className="td-actions">
+                  <ProgressRing pct={readingPct} label="of this tutorial read" />
+                  {nextSection && (
+                    <a href={`#section-${nextSection.order}`} className="btn-primary text-sm inline-flex items-center gap-1.5">
+                      {completedSections.length ? 'Continue' : 'Start reading'} <ArrowRight size={14} aria-hidden="true" />
+                    </a>
+                  )}
                   {hasScenario && (
-                    <Link to={`/scenarios/${tutorial.scenario_slug || linkedScenario?.slug}`} className="btn-primary text-sm inline-flex items-center gap-1.5">
+                    <Link to={`/scenarios/${tutorial.scenario_slug || linkedScenario?.slug}`} className="btn-secondary text-sm inline-flex items-center gap-1.5">
                       <FlaskConical size={14} /> Start matching lab
                     </Link>
                   )}
@@ -804,7 +773,62 @@ export default function TutorialDetail() {
                     </span>
                   )}
                 </div>
-              </header>
+              </TechHero>
+
+              <div className="td-overview">
+                <ArchitectureDiagram topic={tutorial.topic} />
+                <FlowExplorer key={tutorial.slug} topic={tutorial.topic} />
+              </div>
+
+              <div className="grid gap-4 mt-4 mb-8">
+                <nav className="td-panel" aria-label="How this lesson is structured">
+                  <h2 className="td-panel-title">How this lesson is structured</h2>
+                  <ol className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {PHASES.map((p, n) => {
+                      const first = sections.find((s) => phaseFor(s.heading) === n)
+                      const inner = (
+                        <>
+                          <span className="block text-sm font-semibold text-surface-100">{n + 1}. {p.label}</span>
+                          <span className="block text-[11px] text-surface-400 mt-0.5">{p.hint}</span>
+                        </>
+                      )
+                      return (
+                        <li key={p.label}>
+                          {first
+                            ? <a href={`#section-${first.order}`} className="td-tile td-tile-stack">{inner}</a>
+                            : <div className="td-tile td-tile-stack">{inner}</div>}
+                        </li>
+                      )
+                    })}
+                  </ol>
+                </nav>
+                {completionItems.length > 0 && (
+                  <div className="td-panel">
+                    <h2 className="td-panel-title">To complete this module</h2>
+                    <div className="grid sm:grid-cols-3 gap-2">
+                      {completionItems.map((item) => {
+                        const content = (
+                          <span className={`text-xs flex items-center gap-2 rounded-lg border px-3 py-2 ${
+                            item.done
+                              ? 'border-accent-green/25 bg-accent-green/10 text-accent-green'
+                              : 'border-surface-700 bg-surface-900/60 text-surface-400'
+                          }`}>
+                            <span className="font-mono">{item.done ? '✓' : '○'}</span>
+                            {item.label}
+                          </span>
+                        )
+                        return item.href && !item.done
+                          ? <Link key={item.label} to={item.href}>{content}</Link>
+                          : <span key={item.label}>{content}</span>
+                      })}
+                    </div>
+                  </div>
+                )}
+                <details className="td-panel lg:hidden">
+                  <summary className="cursor-pointer text-sm font-semibold text-white">Contents</summary>
+                  <SectionNav sections={sections} activeOrder={activeSection} />
+                </details>
+              </div>
 
               <div className="space-y-5">
                 {sections.map((s, i) => {
@@ -835,7 +859,7 @@ export default function TutorialDetail() {
                           <span className="tutorial-section-badge">{PHASES[phaseIdx].label}</span>
                         </div>
                       </div>
-                      <Body text={s.body} labSlug={tutorial.scenario_slug || linkedScenario?.slug} />
+                      <Body text={s.body} labSlug={tutorial.scenario_slug || linkedScenario?.slug} topic={tutorial.topic} />
                       {s.code && <CodeBlock code={s.code} language={s.code_language} caption={s.code_caption} labSlug={tutorial.scenario_slug || linkedScenario?.slug} />}
                       {s.quiz && (
                         <TutorialQuiz
@@ -850,7 +874,7 @@ export default function TutorialDetail() {
                 })}
               </div>
 
-              <div className="mt-10 grid sm:grid-cols-2 gap-3">
+              <div className="mt-10 grid grid-cols-[minmax(0,1fr)] sm:grid-cols-2 gap-3">
                 {curriculum.prev ? (
                   <Link
                     to={`/tutorials/${curriculum.prev.slug}`}

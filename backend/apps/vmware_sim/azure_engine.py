@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import copy
 import random
+import re
 import time
 from typing import Any
 
@@ -529,6 +530,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not vm:
             return {"ok": False, "error": "Virtual machine not found"}
         name = vm.get("name")
+        from . import cloud_delete
+        lock = cloud_delete.azure_lock(state, vm.get("resource_group") or "", name)
+        if lock:
+            return cloud_delete.locked_error(lock, f"virtual machine '{name}'")
         state["vms"] = [v for v in (state.get("vms") or []) if v.get("name") != name]
         # Detach OS disks tied to this VM
         for d in state.get("disks") or []:
@@ -704,6 +709,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
               or (state.get("resource_groups") or [{}])[0].get("name")
               or "rg-fixitlab-prod")
         name = (payload.get("name") or f"st{_hex(6)}").strip().lower()
+        if not re.fullmatch(r"[a-z0-9]{3,24}", name):
+            return {"ok": False, "error": f"AccountNameInvalid: '{name}' is not a valid storage account name. It must be between 3 and 24 "
+                    "characters in length and use numbers and lower-case letters only."}
         if any(s.get("name") == name for s in state.get("storage_accounts") or []):
             return {"ok": False, "error": f"Storage account '{name}' already exists"}
         sa = {
@@ -727,6 +735,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not sa:
             return {"ok": False, "error": "Storage account not found"}
         cname = (payload.get("name") or "data").strip()
+        if not re.fullmatch(r"(?=.{3,63}$)[a-z0-9]+(-[a-z0-9]+)*|\$web|\$root", cname):
+            return {"ok": False, "error": f"InvalidResourceName: '{cname}' is not a valid container name: 3-63 lower-case letters, numbers and "
+                    "single hyphens, starting and ending with a letter or number."}
         if any(c.get("name") == cname for c in sa.get("blob_containers") or []):
             return {"ok": False, "error": f"Container '{cname}' already exists"}
         sa.setdefault("blob_containers", []).append({
@@ -892,6 +903,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Snapshot created", "snapshot": snap}
 
+    if action in ("create_lock", "delete_lock"):
+        from . import cloud_delete
+        res = cloud_delete.azure_locks(state, action, payload)
+        if res["ok"]:
+            _event(state, res["message"], "info")
+            _save(session_id, entry)
+        return res
+
     if action == "delete_resource":
         from . import cloud_delete
         res = cloud_delete.azure(state, payload)
@@ -1037,6 +1056,7 @@ _AZ_HELP = """Available command groups:
   az network vnet list|create|delete  |  az network vnet subnet create|list|delete
   az network public-ip list|create|delete
   az group list|create|delete
+  az lock list|create|delete
   az storage account list|create|delete  |  az storage container create|list
   az keyvault secret set|list  |  az keyvault certificate import|list
   az role assignment create|delete|list
@@ -1406,6 +1426,18 @@ def _az_group(state: dict, session_id: str, args: list[str], opts: dict) -> dict
     return _az_error(f"'{verb}' is not in the 'az group' command group. {_AZ_HINT}")
 
 
+def _az_lock(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
+    verb = args[0] if args else ""
+    if verb == "list":
+        rows = [[l.get("name", ""), l.get("level", ""), l.get("resource_group", ""), l.get("resource", "")]
+                for l in state.get("locks") or []]
+        return _az_ok(_az_table(["Name", "Level", "ResourceGroup", "Resource"], rows))
+    if verb in ("create", "delete"):
+        return apply_action(session_id, f"{verb}_lock", {"name": opts.get("name"), "resource_group": opts.get("resource_group"),
+                                                          "lock_type": opts.get("lock_type"), "resource": opts.get("resource_name") or opts.get("resource")})
+    return _az_error(f"'{verb}' is not in the 'az lock' command group. {_AZ_HINT}")
+
+
 @sim_store.locked
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `az ...` CLI line against the session state.
@@ -1476,6 +1508,8 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_role(state, session_id, args, opts)
     if group == "group":
         return _az_group(state, session_id, args, opts)
+    if group == "lock":
+        return _az_lock(state, session_id, args, opts)
     if group == "snapshot" and args and args[0] == "list":
         rows = [[s.get("name", ""), s.get("source_disk", ""), str(s.get("size_gb", "")), s.get("created", "")]
                 for s in state.get("snapshots") or []]

@@ -125,11 +125,11 @@ def _workstation(hall: dict, argv: list[str]) -> tuple[str, str]:
                 "  scontrol update nodename=<n> state=drain|resume | scontrol show node <n> | squeue\n"
                 "  traceroute <ip>             path through leaf, spine and router\n"
                 "  arp -a\n"
-                "  curl -k -u admin:<pw> https://<bmc-ip>/redfish/v1[/Systems|/Chassis|/Managers|/UpdateService ...]\n"
+                "  curl -k -u admin:<pw> https://<bmc-ip>/redfish/v1[/Systems|/Chassis|/Managers[/<id>/VirtualMedia/CD]|/UpdateService ...]\n"
                 "  tickets                     vendor cases\n"
                 f"  ipmitool -I lanplus -H <bmc-ip> -U {hw.BMC_USER} -P '{hw.BMC_PASSWORD}' "
                 "chassis status | chassis power on|off|cycle | chassis identify | sensor | sdr type fan | sel list |\n"
-                "      sel elist | sel clear | fru print | mc info | lan print 1 | sol activate | chassis bootdev <dev> | user list 1"), here
+                "      sel elist | sel clear | fru print | mc info | lan print 1 | sol activate | chassis bootdev <dev> [options=persistent] | chassis bootparam get 5 | user list 1"), here
     if cmd == "hosts" or (cmd == "cat" and args == ["/etc/hosts"]):
         return "\n".join(f"{d['os_ip']:<12} {d['id']:<12} {'BMC ' + d['bmc_ip'] if d['bmc_ip'] else '':<16} {d['model']}"
                          for d in hall["devices"]), here
@@ -221,7 +221,8 @@ def _workstation(hall: dict, argv: list[str]) -> tuple[str, str]:
 
 
 def _redfish(hall: dict, args: list[str]) -> str:
-    """A small Redfish subset: service root, system, thermal, power, manager, reset and firmware update."""
+    """A small Redfish subset: service root, system (boot override, identify LED), thermal, power, manager, virtual media,
+    reset and firmware update."""
     user = method = body = ""
     url = ""
     i = 0
@@ -235,6 +236,7 @@ def _redfish(hall: dict, args: list[str]) -> str:
         if args[i].startswith("https://"):
             url = args[i]
         i += 1
+    method = method or ("POST" if body else "GET")
     match = re.fullmatch(r"https://([^/]+)(/redfish/v1.*?)/?", url)
     if not match:
         return "curl: usage: curl -k -u admin:<password> https://<bmc-ip>/redfish/v1"
@@ -252,10 +254,16 @@ def _redfish(hall: dict, args: list[str]) -> str:
     if path in ("/Systems", "/Chassis", "/Managers"):
         return json.dumps({"Members": [{"@odata.id": f"/redfish/v1{path}/{name}"}], "Members@odata.count": 1}, indent=2)
     health = "OK" if not any(x["device"] == dev["id"] for x in hw.issues(hall)) else "Critical"
+    media = re.fullmatch(rf"/(?:Managers|Systems)/{re.escape(name)}/VirtualMedia(/CD(/Actions/VirtualMedia\.(InsertMedia|EjectMedia))?)?", path, re.I)
+    if media:
+        return _virtual_media(hw, dev, path, method, body, media)
+    if path == f"/Systems/{name}" and method == "PATCH":
+        return _patch_system(hw, dev, body)
     if path == f"/Systems/{name}":
         return json.dumps({"Id": name, "Model": dev["model"], "Manufacturer": dev["vendor"],
                            "SerialNumber": f"SYS-{dev['id'].replace('-', '').upper()}", "PowerState": dev["power"].title(),
-                           "Status": {"Health": health}, "Boot": {"BootSourceOverrideTarget": dev.get("bootdev", "None")},
+                           "Status": {"Health": health}, "Boot": _boot_object(dev), "LocationIndicatorActive": dev["identify"],
+                           "Actions": {"#ComputerSystem.Reset": {"ResetType@Redfish.AllowableValues": list(_RESET_TYPES)}},
                            "ProcessorSummary": {"Count": hw.good(dev, "cpu")},
                            "MemorySummary": {"TotalSystemMemoryGiB": 64 * hw.good(dev, "dimm")}}, indent=2)
     if path == f"/Chassis/{name}/Thermal":
@@ -268,13 +276,13 @@ def _redfish(hall: dict, args: list[str]) -> str:
                                              for p in dev["parts"] if p["kind"] == "psu" and p["present"]]}, indent=2)
     if path == f"/Managers/{name}":
         return json.dumps({"Id": name, "ManagerType": "BMC", "Model": hw.BMC_NAMES[dev["vendor"]],
+                           "VirtualMedia": {"@odata.id": f"/redfish/v1/Managers/{name}/VirtualMedia"},
                            "FirmwareVersion": _bmc_fw(dev)}, indent=2)
     if method == "POST" and path == f"/Systems/{name}/Actions/ComputerSystem.Reset":
         kind = re.search(r'"ResetType"\s*:\s*"(\w+)"', body)
-        op = {"On": "on", "ForceOff": "off", "GracefulShutdown": "off", "ForceRestart": "reset", "PowerCycle": "cycle"}.get(
-            kind.group(1) if kind else "")
+        op = _RESET_TYPES.get(kind.group(1) if kind else "")
         if not op:
-            return json.dumps({"error": {"message": "ResetType must be On, ForceOff, ForceRestart or PowerCycle"}}, indent=2)
+            return json.dumps({"error": {"message": f"ResetType must be one of {', '.join(_RESET_TYPES)}"}}, indent=2)
         result = hw.set_power(hall, dev, op)
         return "HTTP/1.1 204 No Content" if result["ok"] else json.dumps({"error": {"message": result["error"]}}, indent=2)
     if method == "POST" and path == "/UpdateService/Actions/UpdateService.SimpleUpdate":
@@ -285,6 +293,81 @@ def _redfish(hall: dict, args: list[str]) -> str:
         hw.log(dev, "info", f"BMC firmware updated to {image.group(1)}; management controller restarted")
         return json.dumps({"TaskState": "Completed", "Messages": [f"BMC now {image.group(1)}; the host was not rebooted"]}, indent=2)
     return json.dumps({"error": {"code": "Base.1.12.ResourceMissingAtURI", "message": "404 Not Found"}}, indent=2)
+
+
+_RESET_TYPES = {"On": "on", "ForceOff": "off", "GracefulShutdown": "off", "GracefulRestart": "reset", "ForceRestart": "reset", "PowerCycle": "cycle"}
+# Redfish boot targets and the ipmitool bootdev word for each.
+_BOOT_TARGETS = {"None": "", "Pxe": "pxe", "Cd": "cdrom", "Hdd": "disk", "BiosSetup": "bios"}
+
+
+def _redfish_error(message: str, code: str = "Base.1.12.PropertyValueNotInList") -> str:
+    return json.dumps({"error": {"code": code, "message": message}}, indent=2)
+
+
+def _boot_object(dev: dict) -> dict:
+    target = dev.get("bootdev", "")
+    return {"BootSourceOverrideEnabled": ("Continuous" if dev.get("boot_persistent") else "Once") if target else "Disabled",
+            "BootSourceOverrideTarget": next((k for k, v in _BOOT_TARGETS.items() if v == target), "None"),
+            "BootSourceOverrideTarget@Redfish.AllowableValues": list(_BOOT_TARGETS)}
+
+
+def _patch_system(hw, dev: dict, body: str) -> str:
+    try:
+        data = json.loads(body)
+        boot = data.get("Boot") or {}
+        current = _boot_object(dev)
+        target = boot.get("BootSourceOverrideTarget", current["BootSourceOverrideTarget"])
+        enabled = boot.get("BootSourceOverrideEnabled", current["BootSourceOverrideEnabled"] if current["BootSourceOverrideTarget"] != "None" else "Once")
+    except (ValueError, AttributeError):
+        return _redfish_error("The request body is not valid JSON", "Base.1.12.MalformedJSON")
+    if not boot and "LocationIndicatorActive" not in data:
+        return _redfish_error("Only Boot and LocationIndicatorActive can be changed", "Base.1.12.PropertyNotWritable")
+    if boot:
+        if target not in _BOOT_TARGETS:
+            return _redfish_error(f"BootSourceOverrideTarget must be one of {', '.join(_BOOT_TARGETS)}")
+        if enabled not in ("Disabled", "Once", "Continuous"):
+            return _redfish_error("BootSourceOverrideEnabled must be Disabled, Once or Continuous")
+        if enabled == "Disabled" or target == "None":
+            dev.pop("bootdev", None)
+            dev["boot_persistent"] = False
+        else:
+            dev["bootdev"], dev["boot_persistent"] = _BOOT_TARGETS[target], enabled == "Continuous"
+        hw.log(dev, "info", f"Boot override set through Redfish: {target} ({enabled})")
+    if "LocationIndicatorActive" in data:
+        dev["identify"] = bool(data["LocationIndicatorActive"])
+    return "HTTP/1.1 204 No Content"
+
+
+def _virtual_media(hw, dev: dict, path: str, method: str, body: str, match: "re.Match") -> str:
+    if not match.group(1):
+        return json.dumps({"Members": [{"@odata.id": f"/redfish/v1{path}/CD"}], "Members@odata.count": 1}, indent=2)
+    if not match.group(3):
+        return json.dumps({"Id": "CD", "MediaTypes": ["CD", "DVD"], "Image": dev.get("vmedia"), "Inserted": bool(dev.get("vmedia")),
+                           "WriteProtected": True}, indent=2)
+    if method != "POST":
+        return _redfish_error("This action needs a POST request", "Base.1.12.ActionNotSupported")
+    if match.group(3).lower() == "ejectmedia":
+        if not dev.get("vmedia"):
+            return _redfish_error("No virtual media is inserted", "Base.1.12.ResourceInUse")
+        dev.pop("vmedia")
+        return "HTTP/1.1 204 No Content"
+    if dev.get("vmedia"):
+        return _redfish_error("Virtual media is already inserted: eject it first", "Base.1.12.ResourceInUse")
+    image = re.search(r'"Image"\s*:\s*"((?:https?|nfs|cifs)://[^"]+)"', body)
+    if not image:
+        return _redfish_error("Image must be an http, https, nfs or cifs URL", "Base.1.12.PropertyValueFormatError")
+    dev["vmedia"] = image.group(1)
+    hw.log(dev, "info", f"Virtual media inserted: {image.group(1)}")
+    return "HTTP/1.1 204 No Content"
+
+
+def _boot_line(dev: dict) -> str:
+    source = dev.get("booted_from", "disk")
+    if source != "cdrom":
+        return f"Booting from {source}"
+    if dev.get("vmedia"):
+        return f"Booting from virtual media: {dev['vmedia']}"
+    return "No bootable media in the virtual CD drive, booting from disk"
 
 
 def _bmc_fw(dev: dict) -> str:
@@ -368,9 +451,20 @@ def _ipmi(hall: dict, dev: dict, args: list[str]) -> str:
                 f"Product Name              : {dev['model']}\nDevice Available          : yes")
     if args[:1] == ["lan"]:
         return _bmc_lan(dev, args)
-    if args[:2] == ["chassis", "bootdev"] and len(args) == 3 and args[2] in ("pxe", "disk", "cdrom", "bios"):
-        dev["bootdev"] = args[2]
+    if args[:2] == ["chassis", "bootdev"] and len(args) in (3, 4) and args[2] in ("pxe", "disk", "cdrom", "bios"):
+        persistent = len(args) == 4 and "persistent" in args[3].removeprefix("options=").split(",")
+        if len(args) == 4 and not args[3].startswith("options="):
+            return "Usage: chassis bootdev pxe|disk|cdrom|bios [options=persistent]"
+        dev["bootdev"], dev["boot_persistent"] = args[2], persistent
         return f"Set Boot Device to {args[2]}"
+    if joined == "chassis bootparam get 5":
+        target = dev.get("bootdev", "")
+        label = {"pxe": "Force PXE", "disk": "Force Boot from default Hard-Drive", "cdrom": "Force Boot from CD/DVD",
+                 "bios": "Force Boot into BIOS Setup"}.get(target, "No override")
+        return ("Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n"
+                f"   - Boot Flag {'Valid' if target else 'Invalid'}\n"
+                f"   - Options apply to {'all future boots' if target and dev.get('boot_persistent') else 'only next boot'}\n"
+                f"   - Boot Device Selector : {label}")
     if joined == "user list 1":
         return "ID  Name             Callin  Link Auth  IPMI Msg   Channel Priv Limit\n2   admin            true    true       true       ADMINISTRATOR"
     if joined == "sol activate":
@@ -380,7 +474,7 @@ def _ipmi(hall: dict, dev: dict, args: list[str]) -> str:
                          + [f"{p['slot']:<12} {p['label']:<36} {p['serial']}" for p in dev["parts"] if p["present"]])
     return ("Supported: chassis status, chassis power on|off|cycle|reset, chassis identify, sensor, sdr type <type>,\n"
             "sel list|elist|clear, fru print, mc info, lan print 1, lan set 1 ipsrc static, lan set 1 ipaddr <ip>,\n"
-            "chassis bootdev pxe|disk|cdrom|bios, user list 1, sol activate")
+            "chassis bootdev pxe|disk|cdrom|bios [options=persistent], chassis bootparam get 5, user list 1, sol activate")
 
 
 def _sol(hall: dict, dev: dict) -> str:
@@ -392,7 +486,7 @@ def _sol(hall: dict, dev: dict) -> str:
     if problem:
         return (f"{head}\n{dev['vendor']} BIOS 2.1.6\nPOST: memory and processor initialisation...\n"
                 f"POST ERROR: {problem}\nSystem halted.\n[terminated ipmitool]")
-    return (f"{head}\n{dev['vendor']} BIOS 2.1.6\nBooting from {dev.get('bootdev', 'disk')}\n"
+    return (f"{head}\n{dev['vendor']} BIOS 2.1.6\n{_boot_line(dev)}\n"
             f"Ubuntu 22.04 LTS {dev['hostname']} ttyS1\n{dev['hostname']} login:\n[terminated ipmitool]")
 
 

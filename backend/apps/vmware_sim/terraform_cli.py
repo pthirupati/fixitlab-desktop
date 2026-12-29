@@ -1418,6 +1418,9 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
                 o.w(f"Saved the plan to: {flags['out']}")
                 o.w("")
                 o.w(f'To perform exactly these actions, run the following command to apply:\n    terraform apply "{flags["out"]}"')
+            if not destroy and not refresh_only:
+                for warning in pl.run_checks(pl.root):
+                    o.w(warning)
             tfw["last_plan_ok"] = True
             tfw["last_plan_summary"] = rnd.summary_line(changes) if todo else "No changes."
             return 2 if (flags.get("detailed-exitcode") and (todo or out_changes)) else 0
@@ -1438,6 +1441,9 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
             o.w(text)
             o.w("")
             o.w("Apply complete! Resources: 0 added, 0 changed, 0 destroyed.")
+            if not destroy:
+                for warning in pl.run_checks(pl.root):
+                    o.w(warning)
             tfw["last_plan_ok"] = True
             return 0
         if refresh_only:
@@ -1501,6 +1507,9 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
                 outputs_final = ast.get("outputs") or {}
             if ap.errors or ap.apply_errors:
                 outputs_final = ast.get("outputs") or {}
+        if not destroy:
+            for warning in ap.run_checks(ap.root):
+                o.w(warning)
         ast["serial"] = base["serial"] + 1
         if not destroy:
             _store_outputs(ast, outputs_final if not (ap.errors or ap.apply_errors) else None)

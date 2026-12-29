@@ -781,9 +781,13 @@ def ipmitool(state: dict, m: dict, command: str) -> tuple[int, str]:
                 return 1, f"Invalid bootdev: {dev}"
             bmc["boot_flag"] = dev
             return 0, f"Set Boot Device to {dev}"
+        if cmd == "chassis bootparam get 5":
+            label = {"pxe": "Force PXE", "disk": "Force Boot from default Hard-Drive", "cdrom": "Force Boot from CD/DVD",
+                     "bios": "Force Boot into BIOS Setup"}.get(bmc.get("boot_flag"), "No override")
+            return 0, f"Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n   - Boot Device Selector : {label}"
         if len(sub) >= 2 and sub[1].lower() == "status":
             return 0, f"System Power         : {m.get('power', 'off')}\nPower Overload       : false\nPower Control Fault  : false"
-        return 1, "Usage: chassis power|bootdev|status"
+        return 1, "Usage: chassis power|bootdev|bootparam get 5|status"
     if sub[0].lower() == "lan" and len(sub) >= 2 and sub[1].lower() == "print":
         return 0, (f"Set in Progress         : Set Complete\nIP Address Source       : Static Address\nIP Address              : {bmc['address']}\n"
                    f"Subnet Mask             : 255.255.255.0\nDefault Gateway IP      : 10.20.0.1\nAuth Type Enable        : Callback : MD5\n"

@@ -34,7 +34,7 @@ NOT_MODELLED = {
 }
 
 READONLY_OK = ("ip", "ifconfig", "route", "arp", "ping", "traceroute", "tracepath", "curl", "nc", "dig", "nslookup", "host", "getent", "cat",
-               "ethtool", "iperf3", "ss", "netstat", "hostname", "whoami", "echo", "clear", "help", "id", "uname", "uptime", "date", "nmcli", "ssh", "telnet", "ls", "pwd", "cd", "history", "man", "which", "exit", "logout")
+               "ethtool", "tc", "iperf3", "ss", "netstat", "hostname", "whoami", "echo", "clear", "help", "id", "uname", "uptime", "date", "nmcli", "ssh", "telnet", "ls", "pwd", "cd", "history", "man", "which", "exit", "logout")
 
 
 class Sh:
@@ -383,6 +383,89 @@ def _rtt(hops: int, seq: int) -> float:
     return round(0.31 + 0.19 * hops + 0.011 * (seq % 4), 3)
 
 
+def _path_netem(sh: Sh, res: dict) -> tuple[float, float, float]:
+    """(added delay ms, jitter ms, loss fraction) from netem on every interface the request and the reply leave through."""
+    delay = jitter = 0.0
+    keep = 1.0
+    for way in (res.get("fwd"), res.get("rev")):
+        for hop in (way or {}).get("hops", []):
+            q = (sh.state["devices"][hop["from"]]["ifaces"].get(hop["out_if"]) or {}).get("netem")
+            if q:
+                delay += q.get("delay", 0.0)
+                jitter += q.get("jitter", 0.0)
+                keep *= 1 - q.get("loss", 0.0) / 100
+    return delay, jitter, 1 - keep
+
+
+def _netem_line(q: dict | None) -> str:
+    if not q:
+        return "qdisc noqueue 0: root refcnt 2"
+    parts = ["qdisc netem 8001: root refcnt 2 limit 1000"]
+    if q.get("delay"):
+        parts.append(f"delay {q['delay']:g}ms" + (f"  {q['jitter']:g}ms" if q.get("jitter") else ""))
+    if q.get("loss"):
+        parts.append(f"loss {q['loss']:g}%")
+    return " ".join(parts)
+
+
+def cmd_tc(sh: Sh, args: list[str]) -> None:
+    """`tc qdisc show|add|change|replace|del dev IF root [netem delay T [JITTER] loss P%]` (netem only)."""
+    usage = "Usage: tc qdisc [ show | add | change | replace | del ] dev STRING [ root netem [ delay TIME [ JITTER ] ] [ loss PERCENT ] ]"
+    words = [a for a in args if not a.startswith("-")]
+    if not words or words[0] not in ("qdisc", "q"):
+        sh.fail(usage)
+        return
+    verb = words[1] if len(words) > 1 else "show"
+    rest = words[2:]
+    name = rest[rest.index("dev") + 1] if "dev" in rest and rest.index("dev") + 1 < len(rest) else ""
+    if name and name not in sh.d["ifaces"]:
+        sh.fail(f'Cannot find device "{name}"')
+        return
+    if verb in ("show", "list", "ls"):
+        for n in [name] if name else sh.d["order"]:
+            sh.say(_netem_line(sh.d["ifaces"][n].get("netem")) + ("" if name else f" dev {n}"))
+        return
+    if verb not in ("add", "change", "replace", "del", "delete") or not name or "root" not in rest:
+        sh.fail(usage)
+        return
+    iface = sh.d["ifaces"][name]
+    if verb in ("del", "delete"):
+        if not iface.pop("netem", None):
+            sh.fail("Error: Cannot delete qdisc with handle of zero.")
+            return
+        sh.touch()
+        return
+    if verb == "add" and iface.get("netem"):
+        sh.fail("Error: Exclusivity flag on, cannot modify.")
+        return
+    if verb == "change" and not iface.get("netem"):
+        sh.fail("Error: Qdisc not found. To create specify NLM_F_CREATE flag.")
+        return
+    spec = rest[rest.index("root") + 1:]
+    if not spec or spec[0] != "netem":
+        sh.fail("Error: only the netem qdisc is modelled.")
+        return
+
+    def number(word: str, units: dict) -> float | None:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)([a-z%]*)", word)
+        return float(m.group(1)) * units[m.group(2)] if m and m.group(2) in units else None
+
+    times, q, i = {"ms": 1.0, "s": 1000.0, "us": 0.001}, {}, 1
+    while i < len(spec):
+        key, value = spec[i], spec[i + 1] if i + 1 < len(spec) else ""
+        parsed = number(value, times) if key == "delay" else number(value, {"%": 1.0, "": 1.0}) if key == "loss" else None
+        if parsed is None or (key == "loss" and parsed > 100):
+            sh.fail(f'What is "{key}"?' if key not in ("delay", "loss") else f'Illegal "{key}" value: "{value}"')
+            return
+        q[key] = parsed
+        i += 2
+        if key == "delay" and i < len(spec) and number(spec[i], times) is not None:
+            q["jitter"] = number(spec[i], times)
+            i += 1
+    iface["netem"] = q
+    sh.touch()
+
+
 def cmd_ping(sh: Sh, args: list[str]) -> None:
     count, size, df, src_ip, target = 4, 56, False, None, None
     i = 0
@@ -436,13 +519,22 @@ def cmd_ping(sh: Sh, args: list[str]) -> None:
     if res["ok"]:
         hops_n = len([h for h in f["hops"] if sh.net.is_router(h["dev"])])
         ttl = 64 - hops_n
+        delay, jitter, loss = _path_netem(sh, res)
         times = []
         for s in range(1, count + 1):
-            t = _rtt(res["hops"], s)
+            if int(s * loss + 1e-9) > int((s - 1) * loss + 1e-9):
+                continue   # a netem drop: ping prints nothing for the missing sequence number
+            t = round(_rtt(res["hops"], s) + delay + jitter * ((s % 3) - 1), 3)
             times.append(t)
             sh.say(f"{size + 8} bytes from {ip}: icmp_seq={s} ttl={ttl} time={t} ms")
-        sh.say("", f"--- {target} ping statistics ---", f"{count} packets transmitted, {count} received, 0% packet loss, time {1003 * (count - 1)}ms",
-               f"rtt min/avg/max/mdev = {min(times):.3f}/{sum(times) / len(times):.3f}/{max(times):.3f}/0.012 ms")
+        lost = round(100 * (count - len(times)) / count)
+        sh.say("", f"--- {target} ping statistics ---", f"{count} packets transmitted, {len(times)} received, {lost}% packet loss, time {1003 * (count - 1)}ms")
+        if times:
+            avg = sum(times) / len(times)
+            mdev = (sum((t - avg) ** 2 for t in times) / len(times)) ** 0.5 if delay else 0.012
+            sh.say(f"rtt min/avg/max/mdev = {min(times):.3f}/{avg:.3f}/{max(times):.3f}/{mdev:.3f} ms")
+        else:
+            sh.ok = False
         _record(sh, res)
         return
     kind = res["kind"]
@@ -936,6 +1028,8 @@ def cmd_reboot(sh: Sh, args: list[str]) -> None:
     if args and args[0] in ("-h", "--help"):
         sh.say("Usage: reboot [OPTION]...", "Reboot the system.")
         return
+    for iface in sh.d["ifaces"].values():
+        iface.pop("netem", None)   # qdiscs are runtime state
     msgs = boot.reload_device(sh.state, sh.dev_name)
     sh.say("Broadcast message from root@" + sh.d["hostname"] + ": The system is going down for reboot NOW!",
            "Connection to " + sh.d["hostname"] + " closed by remote host.", "", "--- the host rebooted: it booted from its saved configuration ---",
@@ -1157,7 +1251,7 @@ def cmd_telnet(sh: Sh, args: list[str]) -> None:
 
 
 HELP = ["Modelled commands: ip addr|link|route|neigh, ifconfig, route -n, ping, traceroute, tracepath, curl, nc -zv, dig, nslookup, getent hosts,",
-        "dhclient, ethtool, iperf3 -c, ss -ltn, ssh, telnet, nmcli, uptime, reboot, cat /etc/resolv.conf, echo '...' > /etc/resolv.conf, sed -i. Anything else is reported as not modelled."]
+        "dhclient, ethtool, tc qdisc (netem), iperf3 -c, ss -ltn, ssh, telnet, nmcli, uptime, reboot, cat /etc/resolv.conf, echo '...' > /etc/resolv.conf, sed -i. Anything else is reported as not modelled."]
 
 
 def run(state: dict, dev: str, line: str) -> dict:
@@ -1182,11 +1276,12 @@ def run(state: dict, dev: str, line: str) -> dict:
     if cmd in NOT_MODELLED:
         return {"out": f"{cmd}: not modelled by this lab: {NOT_MODELLED[cmd]}.", "prompt": pr, "ok": False}
     mut_ip = cmd == "ip" and any(t in ("add", "del", "delete", "flush", "replace", "set", "change") for t in rest[:3])
+    mut_ip = mut_ip or (cmd == "tc" and any(t in ("add", "del", "delete", "replace", "change") for t in rest[:3]))
     if sh.d["locked"] and (mut_ip or cmd in ("dhclient", "sed")):
         return {"out": f"bash: {dev} is not yours to change in this lab (read-only: another team owns it).", "prompt": pr, "ok": False}
     table = {"ip": cmd_ip, "ping": cmd_ping, "traceroute": cmd_traceroute, "tracepath": cmd_tracepath, "curl": cmd_curl, "nc": cmd_nc, "dig": cmd_dig,
              "nslookup": cmd_nslookup, "host": cmd_nslookup, "getent": cmd_getent, "dhclient": cmd_dhclient, "ethtool": cmd_ethtool,
-             "iperf3": cmd_iperf3, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed}
+             "iperf3": cmd_iperf3, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed, "tc": cmd_tc}
     if cmd in table:
         table[cmd](sh, rest)
     elif cmd == "route":
@@ -1248,7 +1343,7 @@ def run(state: dict, dev: str, line: str) -> dict:
 
 
 COMMANDS = ["arp", "cat", "clear", "curl", "date", "dhclient", "dig", "echo", "ethtool", "getent", "help", "host", "hostname", "id", "ifconfig", "ip",
-            "iperf3", "nc", "netstat", "nmcli", "nslookup", "ping", "reboot", "route", "sed", "shutdown", "ss", "traceroute", "tracepath", "uname",
+            "iperf3", "nc", "netstat", "nmcli", "nslookup", "ping", "reboot", "route", "sed", "shutdown", "ss", "tc", "traceroute", "tracepath", "uname",
             "uptime", "whoami"]
 SUB = {"ip": ["address", "addr", "link", "route", "neighbour", "neigh"], "nmcli": ["connection", "device"],
        "ip address": ["show", "add", "del", "flush"], "ip route": ["show", "add", "del", "replace"], "ip link": ["show", "set"],

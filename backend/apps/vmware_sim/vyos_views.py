@@ -154,11 +154,13 @@ class VyosSimActionView(APIView):
         slug = session.scenario.slug if session.scenario_id else ""
         with sim_store.lock(session_id):
             net = load_networking(session_id, slug)
-            action = (request.data.get("action") or "").strip().lower()
+            action = str(request.data.get("action") or "").strip().lower()
             payload = request.data.get("payload") or {}
+            if not isinstance(payload, dict):
+                return Response({"ok": False, "error": "payload must be an object"}, status=400)
             output = ""
             if action in ("cli", "apply_cli_line", "run"):
-                line = payload.get("line") or payload.get("command") or request.data.get("line") or ""
+                line = str(payload.get("line") or payload.get("command") or request.data.get("line") or "")
                 output = apply_cli_line(net, line)
             elif action == "get_state":
                 pass

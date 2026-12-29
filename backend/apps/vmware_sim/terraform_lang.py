@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import io
 import ipaddress
+import itertools
 import json
 import math
+import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import Any, Callable
@@ -1447,6 +1450,62 @@ def _transpose(m: dict) -> dict:
         for v in vs:
             out.setdefault(v, []).append(k)
     return {k: out[k] for k in sorted(out)}
+
+
+def _yamlencode(v: Any) -> str:
+    """Block-style YAML with every string quoted, the shape Terraform's yamlencode writes."""
+    import yaml
+
+    class _Dumper(yaml.SafeDumper):
+        def ignore_aliases(self, data):
+            return True
+
+    _Dumper.add_representer(str, lambda d, s: d.represent_scalar("tag:yaml.org,2002:str", s, style='"'))
+    return yaml.dump(json.loads(json.dumps(v, default=str)), Dumper=_Dumper, default_flow_style=False, sort_keys=True, width=4096)
+
+
+def _yamldecode(s: str) -> Any:
+    import yaml
+    try:
+        return json.loads(json.dumps(yaml.safe_load(_tostr(s)), default=str))
+    except (yaml.YAMLError, TypeError, ValueError) as exc:
+        raise _fn_error("yamldecode", f"invalid YAML: {str(exc).splitlines()[0]}")
+
+
+def _csvdecode(s: str) -> list:
+    import csv
+    reader = csv.DictReader(io.StringIO(_tostr(s)))
+    rows = list(reader)
+    if any(None in r or None in r.values() for r in rows):
+        raise _fn_error("csvdecode", "wrong number of fields")
+    return [dict(r) for r in rows]
+
+
+def _setproduct(*lists: Any) -> list:
+    if len(lists) < 2 or not all(isinstance(v, (list, tuple)) for v in lists):
+        raise _fn_error("setproduct", "at least two lists or sets are required")
+    return [list(row) for row in itertools.product(*lists)]
+
+
+def _timecmp(a: str, b: str) -> int:
+    import datetime as dt
+    try:
+        x, y = (dt.datetime.fromisoformat(_tostr(t).replace("Z", "+00:00")) for t in (a, b))
+        return (x > y) - (x < y)
+    except (TypeError, ValueError):
+        raise _fn_error("timecmp", "timestamps must be in RFC 3339 format")
+
+
+def _base64sha256(s: str) -> str:
+    import base64
+    return base64.b64encode(hashlib.sha256(_tostr(s).encode()).digest()).decode()
+
+
+FUNCTIONS.update({
+    "yamlencode": _yamlencode, "yamldecode": _yamldecode, "csvdecode": _csvdecode, "setproduct": _setproduct, "timecmp": _timecmp,
+    "base64sha256": _base64sha256, "strrev": lambda s: _tostr(s)[::-1], "basename": lambda p: posixpath.basename(p.rstrip("/")),
+    "dirname": lambda p: posixpath.dirname(p) or ".",
+})
 
 
 FUNCTIONS.update({

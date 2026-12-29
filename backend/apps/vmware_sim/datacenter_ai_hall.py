@@ -822,6 +822,14 @@ def done(message: str, **extra) -> dict:
     return {"ok": True, "message": message, **extra}
 
 
+def _take_boot_override(dev: dict) -> None:
+    """A boot override applies to the next boot only, unless it was set as persistent (Redfish Once / Continuous)."""
+    target = dev.get("bootdev")
+    dev["booted_from"] = target or "disk"
+    if target and not dev.get("boot_persistent"):
+        dev.pop("bootdev")
+
+
 def set_power(hall: dict, dev: dict, op: str) -> dict:
     if op not in ("on", "off", "cycle", "reset"):
         return err(f"Unknown power operation: {op}")
@@ -832,6 +840,7 @@ def set_power(hall: dict, dev: dict, op: str) -> dict:
         hall["score"] = max(0, hall["score"] - 20)
         log(dev, "warning", "Powered down without draining: running jobs were killed")
         note = " (node was not drained: running jobs were killed, -20 points)"
+    was_on = dev["power"] == "on"
     if op == "off":
         dev["power"] = "off"
     else:
@@ -847,6 +856,8 @@ def set_power(hall: dict, dev: dict, op: str) -> dict:
         dev["services"] = {n: True for n in dev.get("services", {})}  # enabled units come back
         if "ports" in dev:  # unsaved switch configuration is lost on reload
             dev["ports"] = {n: dict(p) for n, p in dev["startup"].items()}
+        if op != "on" or not was_on:
+            _take_boot_override(dev)
     log(dev, "info", f"Chassis power {op}")
     if op != "off" and boot_problem(dev):
         log(dev, "critical", f"POST failed: {boot_problem(dev)}")

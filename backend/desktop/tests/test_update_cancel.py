@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
+from pathlib import Path
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -38,7 +40,7 @@ class CancelTests(TestCase):
         self.assertIsNone(jobs.cancel("nope"))
 
 
-@override_settings(FIXITLAB_APP_VERSION="1.0.0")
+@override_settings(FIXITLAB_APP_VERSION="1.0.0", DATA_DIR=Path(tempfile.mkdtemp(prefix="fxl-upd-")))
 class DownloadedTests(TestCase):
     def setUp(self):
         self.name = "FixItLab-2.0.0-linux-x64.AppImage"
@@ -67,3 +69,36 @@ class DownloadedTests(TestCase):
             self_update.auto_update_on_start()
             self_update.auto_update_on_start()
         apply.assert_called_once_with()
+
+
+class AutoFetchTests(TestCase):
+    """A check made while the app is open downloads what it found, only with the switch on."""
+
+    RES = {"app": {"update_available": True, "download_url": "https://example.invalid/x", "latest": "2.0.0"},
+           "packs": [{"id": "old", "update_available": False, "compatible": True},
+                     {"id": "new", "update_available": True, "compatible": True}]}
+
+    def setUp(self):
+        jobs.reset()
+        self.addCleanup(jobs.reset)
+
+    def _fetch(self, on, res=None):
+        with mock.patch.object(config_store, "load", return_value={"auto_update": on}), \
+                mock.patch.object(updater, "downloaded_version", return_value=""), \
+                mock.patch.object(jobs, "start") as start:
+            self_update.auto_fetch(res or self.RES)
+        return [c.args[0] for c in start.call_args_list]
+
+    def test_nothing_starts_with_the_switch_off_or_offline(self):
+        self.assertEqual(self._fetch(False), [])
+        self.assertEqual(self._fetch(True, {**self.RES, "offline": True}), [])
+
+    def test_the_app_and_the_new_pack_are_fetched(self):
+        self.assertEqual(self._fetch(True), ["app-download", "pack-install"])
+
+    def test_a_cancelled_download_is_not_started_again(self):
+        def stop(job):
+            raise jobs.Cancelled()
+
+        _wait(jobs.start("app-download", stop))
+        self.assertEqual(self._fetch(True), ["pack-install"])

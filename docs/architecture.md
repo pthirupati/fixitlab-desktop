@@ -1,7 +1,8 @@
 # FixitLab Architecture & Deployment Guide
 
 > This document describes the hosted server product this code came from. The desktop app does not use
-> droplets, PostgreSQL, Celery, Nginx or payments: see [DESKTOP.md](DESKTOP.md) for how it works.
+> droplets, PostgreSQL, Celery, Nginx or payments: see [DESKTOP.md](DESKTOP.md) for how it works, and [engine-inventory.md](engine-inventory.md) for the engines, data models and API roots of
+> the code as it is now.
 
 ## Executive Summary
 
