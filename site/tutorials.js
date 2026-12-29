@@ -116,19 +116,21 @@
         var items = c.tutorials.filter(function (t) {
           return (!lv || level(t) === lv) && (!q || head || (t.title + ' ' + t.summary).toLowerCase().indexOf(q) > -1)
         })
-        if (items.length) { hits.push({ course: c, items: items }); lessons += items.length }
+        if (items.length) { hits.push({ course: c, items: items, named: q && head ? 0 : 1 }); lessons += items.length }
       })
       // Grouped by family; inside a family, full courses first, then the shorter topic guides.
       var rank = function (h) { return window.FXL_FAMILIES.indexOf(identity(h.course.topic).family) }
       hits.sort(function (a, b) {
-        return rank(a) - rank(b) || /^guides-/.test(a.course.slug) - /^guides-/.test(b.course.slug) || a.course.topic.localeCompare(b.course.topic)
+        return (q ? a.named - b.named : rank(a) - rank(b)) || /^guides-/.test(a.course.slug) - /^guides-/.test(b.course.slug) || a.course.topic.localeCompare(b.course.topic)
       })
       box.textContent = ''
       var filtered = !!(q || lv), family = '', grid
       var jumps = $('families'); jumps.textContent = ''
       hits.forEach(function (h) {
         var who = identity(h.course.topic)
-        if (who.family !== family) {
+        if (q) {
+          if (!grid) box.appendChild(grid = el('div', '', 'coursegrid'))
+        } else if (who.family !== family) {
           family = who.family
           var id = 'family-' + family.toLowerCase().replace(/[^a-z]+/g, '-')
           var group = el('section', '', 'family'); group.id = id
@@ -299,6 +301,16 @@
     return typeof x === 'string' ? { name: x, detail: '' } : { name: x.name || x.label || x.title || '', detail: x.detail || x.text || x.desc || '' }
   }
   function prose(text) { var d = el('div'); window.FXL_MD(d, text); return d }
+  // Code with its expected output. One command reads as a terminal; a script or file stays a code block.
+  function sample(code, lang, output, caption) {
+    var box = document.createDocumentFragment()
+    var term = FIG.transcript(code)
+    if (term) box.appendChild(term)
+    else if (output && code.trim().indexOf('\n') < 0) return FIG.terminal(lang || 'terminal', [{ cmd: code.trim(), out: output }], caption)
+    else box.appendChild(window.FXL_CODE(code, lang, caption))
+    if (output) box.appendChild(FIG.terminal('expected output', [{ out: output }]))
+    return box
+  }
 
   function enrich(sec, s, t) {
     var heading = (s.heading || '').toLowerCase()
@@ -357,8 +369,7 @@
     list(s.examples).forEach(function (x) {
       var box = add(el('div', '', 'example'), el('h3', x.title || 'Example'))
       if (x.text) window.FXL_MD(box, x.text)
-      if (x.code && x.output) box.appendChild(FIG.terminal(x.lang || 'terminal', [{ cmd: x.code, out: x.output }], x.caption))
-      else if (x.code) box.appendChild(window.FXL_CODE(x.code, x.lang, x.caption))
+      if (x.code) box.appendChild(sample(x.code, x.lang, x.output, x.caption))
       else if (x.output) box.appendChild(FIG.terminal('output', [{ out: x.output }], x.caption))
       sec.appendChild(box)
     })
@@ -373,11 +384,8 @@
       })
       sec.appendChild(grid)
     }
-    if (s.code) {
-      var made = s.output ? FIG.terminal(s.lang || 'terminal', [{ cmd: s.code, out: s.output }], s.caption)
-        : FIG.transcript(s.code) || window.FXL_CODE(s.code, s.lang, s.caption)
-      sec.appendChild(made)
-    } else if (s.output) sec.appendChild(FIG.terminal('expected output', [{ out: s.output }]))
+    if (s.code) sec.appendChild(sample(s.code, s.lang, s.output, s.caption))
+    else if (s.output) sec.appendChild(FIG.terminal('expected output', [{ out: s.output }]))
   }
 
   function failure(head, body) {
