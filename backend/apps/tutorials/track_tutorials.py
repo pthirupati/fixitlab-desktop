@@ -1,0 +1,196 @@
+"""Written tutorials built from the hand-authored interactive lessons.
+
+Each infrastructure technology has a tested beginner-to-production lesson track
+(``apps.tutorials.lessons``): the idea, its parts, a diagram, commands, failures,
+real-world use and a question. The same material is published here as readable
+tutorials, so the library and the website carry it too. Command output is
+produced by running the lesson's commands on its simulated machine, never typed
+by hand.
+"""
+from __future__ import annotations
+
+import logging
+import re
+from functools import lru_cache
+
+from .quiz_bank import PASS_SCORE, build_module_quiz
+
+logger = logging.getLogger(__name__)
+
+# Lesson technology -> (tutorial topic, course slug prefix, playground)
+TECHNOLOGIES: dict[str, tuple[str, str, str]] = {
+    "NVIDIA GPU": ("GPU", "nvidia-gpu", "gpu"),
+    "AMD GPU": ("AMD GPU", "amd-gpu", ""),
+    "AI infrastructure": ("AI Infrastructure", "ai-infrastructure", "gpu"),
+    "AI/ML": ("AI/ML", "ai-ml", "python"),
+    "Kubernetes": ("Kubernetes", "kubernetes", "kubernetes"),
+    "Docker": ("Docker", "docker", "docker"),
+    "Linux": ("Linux", "linux", "linux"),
+    "RHEL": ("RHEL Linux", "rhel", "linux"),
+    "Shell scripting": ("Bash", "shell-scripting", "bash"),
+    "Windows": ("Windows", "windows", ""),
+    "VMware": ("VMware", "vmware", ""),
+    "OpenStack": ("OpenStack", "openstack", ""),
+    "Bare metal": ("Bare Metal", "bare-metal", "baremetal"),
+    "Datacenter": ("Datacenter", "datacenter", ""),
+    "NetApp": ("NetApp", "netapp", ""),
+    "Dell EMC": ("Dell EMC", "dell-emc", ""),
+    "Commvault": ("Commvault", "commvault", ""),
+    "Networking": ("Networking", "networking", "networking"),
+    "Nmap": ("Nmap", "nmap", ""),
+    "Wireshark": ("Wireshark", "wireshark", ""),
+    "AWS": ("AWS", "aws", "aws"),
+    "Azure": ("Azure", "azure", ""),
+    "GCP": ("GCP", "gcp", ""),
+    "Terraform": ("Terraform", "terraform", "terraform"),
+}
+
+# Lesson level -> (difficulty, level track)
+_LEVELS = {
+    "beginner": ("beginner", "beginner"),
+    "intermediate": ("intermediate", "intermediate"),
+    "advanced": ("advanced", "advanced"),
+    "production": ("advanced", "enterprise"),
+}
+
+_MAX_LINES = 24
+SIMULATOR_NOTE = ("> [!NOTE] The output shown here comes from the FixItLab simulator. Names, versions, sizes and "
+                  "timings on your own systems will differ.")
+
+
+def cell(text: str) -> str:
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
+def table(head: tuple, rows) -> str:
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    lines += ["| " + " | ".join(cell(c) for c in row) + " |" for row in rows]
+    return "\n".join(lines)
+
+
+def shell_block(command: str, output: str) -> str:
+    lines = output.rstrip().replace("```", "'''").split("\n") if output.strip() else []
+    if len(lines) > _MAX_LINES:
+        lines = lines[:_MAX_LINES] + [f"... ({len(lines) - _MAX_LINES} more lines)"]
+    return "\n".join(["```bash", f"$ {command}", *lines, "```"])
+
+
+def _outputs(lesson) -> dict:
+    """Step id -> [{cmd, output}], empty when the lesson machine cannot be built."""
+    try:
+        from .lesson_runtime import reference_outputs
+
+        return reference_outputs(lesson.slug)
+    except Exception:  # the tutorial is still useful without the printed output
+        logger.warning("no reference output for lesson %s", lesson.slug, exc_info=True)
+        return {}
+
+
+def _sequence(steps) -> str:
+    lines = ["```mermaid", "sequenceDiagram", "    participant You", "    participant M as Lab machine"]
+    for step in steps:
+        title = re.sub(r"[;:#<>\"]", " ", step.title).strip()
+        lines.append(f"    You->>M: {title}")
+    return "\n".join([*lines, "```"])
+
+
+def _walkthrough(lesson, steps) -> str:
+    shown = _outputs(lesson)
+    diagram = lesson.diagram.lstrip()
+    lines = ["Work through the steps in order. Each one shows the commands and what they print.", "", SIMULATOR_NOTE]
+    if diagram.startswith(("flowchart", "graph")):
+        lines += ["", _sequence(steps)]
+    for number, step in enumerate(steps, 1):
+        lines += ["", f"### {number}. {step.title}", "", step.say]
+        printed = shown.get(step.id) or [{"cmd": command, "output": ""} for command in step.commands]
+        for entry in printed:
+            lines += ["", shell_block(entry["cmd"], entry["output"])]
+        if step.how:
+            lines += ["", f"**Reading the result.** {step.how}"]
+    return "\n".join(lines)
+
+
+def _quiz(lesson, topic: str, title: str, sections) -> dict:
+    """The lesson's own question first, then questions built from the written text."""
+    ask = next(s for s in lesson.steps if s.kind == "quiz")
+    own = {"question": ask.question, "options": list(ask.options), "answer": ask.answer,
+           "explanation": ask.explanation}
+    more = build_module_quiz(topic, title, sections, count=5)["questions"]
+    questions = [own, *[q for q in more if q["question"] != own["question"]]][:5]
+    return {"title": f"{title}: check your understanding", "pass_score": PASS_SCORE, "questions": questions}
+
+
+def _sections(lesson, topic: str, title: str) -> list[dict]:
+    steps = [s for s in lesson.steps if s.kind in ("run", "task")]
+    overview = "\n\n".join([
+        lesson.summary,
+        "### What it is", lesson.simple,
+        "### A comparison that helps", lesson.analogy,
+        "### Why it matters", lesson.why,
+    ])
+    concepts = "\n\n".join([
+        "### Terms used here", table(("Term", "Meaning"), lesson.words),
+        "### Architecture", f"```mermaid\n{lesson.diagram.strip()}\n```",
+        table(("Part", "What it does", "What breaks without it"), lesson.parts),
+    ])
+    pitfalls = "\n\n".join([
+        "> [!WARNING] Read the evidence before you change anything, and change one thing at a time.",
+        table(("Symptom", "How to check", "Fix"), lesson.failures),
+    ])
+    practice = "\n\n".join([
+        f"The interactive lesson **{lesson.title}** in the FixItLab Desktop app gives you this machine to type "
+        "on and checks your work.",
+        "> [!TIP] Try each step yourself before reading the commands.",
+        "### Do it without looking",
+        "\n".join(f"- {s.say}" for s in steps if s.kind == "task") or "- Repeat the walkthrough from memory.",
+    ])
+    out = [
+        {"heading": "Overview", "body": overview},
+        {"heading": "Key concepts and architecture", "body": concepts},
+        {"heading": "Hands-on walkthrough", "body": _walkthrough(lesson, steps)},
+        {"heading": "Common pitfalls & fixes", "body": pitfalls},
+        {"heading": "Practice & assess", "body": practice},
+        {"heading": "Key takeaways", "body": f"### In real work\n\n{lesson.real_world}"},
+    ]
+    text = [(s["heading"], s["body"], "", "") for s in out]
+    out[4]["quiz_json"] = _quiz(lesson, topic, title, text)
+    return out
+
+
+@lru_cache(maxsize=None)
+def _built() -> tuple:
+    from .lessons import LESSONS
+
+    specs, position = [], {}
+    for lesson in LESSONS:
+        if lesson.tech not in TECHNOLOGIES:
+            continue
+        topic, prefix, playground = TECHNOLOGIES[lesson.tech]
+        number = position[lesson.tech] = position.get(lesson.tech, 0) + 1
+        difficulty, level = _LEVELS[lesson.level]
+        title = f"{topic}: {lesson.title}"[:200]
+        specs.append({
+            "slug": f"track-{lesson.slug}"[:255],
+            "title": title,
+            "summary": lesson.summary[:300],
+            "topic": topic,
+            "difficulty": difficulty,
+            "level_track": level,
+            "estimated_minutes": lesson.minutes,
+            "playground_slug": playground,
+            "scenario_slug": "",
+            "order": 1500 + len(specs),
+            "course_slug": f"{prefix}-track",
+            "course_title": f"{lesson.tech}: beginner to production",
+            "module_order": number,
+            "seo_title": title[:200],
+            "seo_description": lesson.summary[:320],
+            "seo_keywords": f"{topic.lower()}, {level}, tutorial",
+            "sections": _sections(lesson, topic, title),
+        })
+    return tuple(specs)
+
+
+def build_track_specs() -> list[dict]:
+    """Tutorial specs for the seeder; copies, so the cached ones are never altered."""
+    return [{**spec, "sections": [dict(s) for s in spec["sections"]]} for spec in _built()]

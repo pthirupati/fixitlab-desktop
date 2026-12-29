@@ -950,11 +950,11 @@ def _write_overview(topic: str, module: str, level: str, profile: dict, course_s
     body = (
         f"## Overview\n\n"
         f"This module covers **{module}** — one focused slice of {topic} ({tagline}). "
-        f"By the end you'll be able to explain it in plain English, run the core commands, "
+        f"By the end you'll be able to explain it in your own words, run the core commands, "
         f"and recognise the failures it causes when it's misconfigured.\n\n"
     )
     if analogy:
-        body += f"**In plain terms.** {analogy}\n\n"
+        body += f"**Picture it.** {analogy}\n\n"
     body += f"**Why it matters.** {why}\n\n"
     if arch:
         body += f"**How it fits together.** {arch}\n\n"
