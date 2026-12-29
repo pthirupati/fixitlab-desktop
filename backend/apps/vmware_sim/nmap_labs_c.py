@@ -3,7 +3,7 @@ files and more NSE scripts). Each is graded on the scans the learner ran and the
 
 from __future__ import annotations
 
-from .nmap_labs import (any_scan, answered, covers_all, finding_task, hev, issue, lab, port_obs, script_out, world)
+from .nmap_labs import (any_scan, answered, covers_all, evs, finding_task, hev, issue, lab, port_obs, script_out, world)
 from .nmap_model import host, port
 from . import nmap_ext as ext
 
@@ -25,6 +25,19 @@ def _saw(text_part, ip, name, port_no, proto="tcp"):
 
 def _script_task(name, ip, port_no):
     return lambda s: any_scan(s, _ran(name, ip, port_no), f"{name} has not been run against {ip}:{port_no} yet (plain port numbers only trigger it when -sV or the default port naming matches)")
+
+
+def _xmas_saw(s, ip, port_no, state):
+    """An Xmas scan reported this state for the port. When every probed port answers alike the scan stores it as the host's
+    default rather than per port, so both places are read."""
+    for e in evs(s):
+        if "X" not in e["kinds"] or not covers_all(e, "tcp", [port_no]) or not answered(e, ip) and state != "open|filtered":
+            continue
+        h = hev(e, ip)
+        seen = (h.get("ports") or {}).get(f"tcp/{port_no}") or (h.get("default") or {}).get("tcp") or {}
+        if seen.get("state") == state:
+            return True
+    return False
 
 
 # 1 ------------------------------------------------------------------ FIN/NULL/Xmas on a stateless filter
@@ -51,7 +64,7 @@ lab("nmap-fin-null-xmas-audit",
                             and answered(e, "10.10.10.60") and answered(e, "10.10.10.61"), "no Xmas scan of both hosts yet")),
         ("compare", "Read the difference: acl01 reports open|filtered where print01 reports everything closed",
          "A stack that follows RFC 793 stays silent on an open port; Windows answers RST on every port, so the scan cannot tell anything.",
-         lambda s: ((True, "") if port_obs(s, "10.10.10.60", "tcp", 22, "open|filtered", kind="X") and port_obs(s, "10.10.10.61", "tcp", 22, "closed", kind="X")
+         lambda s: ((True, "") if _xmas_saw(s, "10.10.10.60", 22, "open|filtered") and _xmas_saw(s, "10.10.10.61", 22, "closed")
                     else (False, "run the Xmas scan so both behaviours are on screen"))),
         ("confirm", "Confirm with a SYN scan which acl01 port really accepts connections",
          "open|filtered is not an answer. Use -sS on the same ports; a SYN-ACK is proof.",
