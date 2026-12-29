@@ -373,7 +373,7 @@ NV_PCIE = lesson(
     (see("width", "Compare the links", "Query the width of every GPU.", ["nvidia-smi --query-gpu=index,pci.bus_id,pcie.link.width.current,pcie.link.width.max --format=csv"],
          how="GPU 2 runs x8 of x16."),
      see("pci", "Confirm on the bus", "Read the link capability and status of that device.", ["lspci -vv -s 47:00.0 | grep LnkSta"],
-         how="LnkCap says x16, LnkSta says x8 (downgraded)."),
+         how="LnkSta shows x8 (downgraded) on a card that should be x16."),
      task("diag", "Let DCGM judge it", "Run the level 3 diagnostic.", _link_found, ["dcgmi diag -r 3"], ["dcgmi diag -r 3"]),
      see("drain", "Take the node out", "Cordon and drain.", ["kubectl cordon gpu-node-07", "kubectl drain gpu-node-07 --ignore-daemonsets"],
          how="A power cycle kills anything still running."),
