@@ -14,6 +14,7 @@ from functools import lru_cache
 
 from .lesson_consoles import CONSOLES
 from .lesson_consoles_more import CONSOLES as MORE_CONSOLES
+from .lesson_consoles_projects import CONSOLES as PROJECT_CONSOLES
 from .lesson_consoles_tracks import CONSOLES as TRACK_CONSOLES
 from .lessons.base import RUN, TASK, Lesson, Step
 
@@ -56,7 +57,7 @@ class LessonEnv:
         lw_boot.snapshot_persistent(self.state)
         linux_world.install(self.shell)
         for name, lab in lesson.consoles:
-            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES}[name](self, lab)
+            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES, **PROJECT_CONSOLES}[name](self, lab)
         self.state.cwd = lesson.cwd
         self.state.last_exit_code = 0
 
