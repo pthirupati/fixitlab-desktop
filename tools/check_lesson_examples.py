@@ -79,7 +79,7 @@ def run(lang: str, code: str, node_dir: Path) -> str:
             out = go(["python3", "main.py"])[1]
         elif lang == "js":
             esm = re.search(r"(?m)^\s*(import\s|export\s|await\s|(const|let)\s.*=\s*await\s)", code)
-            out = go(["node", write("main.mjs" if esm else "main.js")])[1]
+            out = go(["node", write("main.mjs" if esm and "require(" not in code else "main.js")])[1]
         elif lang in ("jsx", "tsx"):
             write(f"main.{lang}")
             status, out = go(["esbuild", f"main.{lang}", "--bundle", "--platform=node", "--jsx=automatic",

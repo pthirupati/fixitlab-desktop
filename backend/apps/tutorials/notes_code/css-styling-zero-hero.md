@@ -246,11 +246,11 @@ div { height: 50px; }
 <div id="one"></div>
 <div id="two"></div>
 <script>
-const top = id => document.getElementById(id).getBoundingClientRect().top;
-console.log(top("two"));
+const topOf = id => document.getElementById(id).getBoundingClientRect().top;
+console.log(topOf("two"));
 document.body.style.display = "flex";
 document.body.style.flexDirection = "column";
-console.log(top("two"));
+console.log(topOf("two"));
 </script>
 ```
 

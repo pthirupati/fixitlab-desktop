@@ -232,10 +232,10 @@ h3 { position: sticky; top: 0; margin: 0; height: 20px; }
 <div id="box"><div style="height:30px"></div><h3>Today</h3><div class="row"></div></div>
 <script>
 const box = document.getElementById("box");
-const top = () => document.querySelector("h3").getBoundingClientRect().top;
-console.log(top());
+const topOf = () => document.querySelector("h3").getBoundingClientRect().top;
+console.log(topOf());
 box.scrollTop = 200;
-console.log(top());
+console.log(topOf());
 </script>
 ```
 

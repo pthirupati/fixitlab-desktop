@@ -214,7 +214,7 @@ title: How markup reaches a screen reader user
 
 == examples
 ### What a real button gives you
-`tabIndex` of 0 means the element is in the keyboard order, and -1 means it is not.
+A button and a linked anchor are focusable without any extra work. `tabIndex` alone can mislead: an anchor without `href` reports 0 yet still refuses focus.
 
 ```html
 <!DOCTYPE html>
@@ -236,7 +236,7 @@ Each line shows the tab index and whether the element accepted focus.
 ```output
 fake -1 false
 real 0 true
-nohref -1 false
+nohref 0 false
 href 0 true
 ```
 
@@ -781,8 +781,7 @@ The window is 1000 wide, so the narrow source is skipped and the `img` source is
 
 ```output
 false
-160 90
-true
+160 90 true
 ```
 
 ### Reserving space

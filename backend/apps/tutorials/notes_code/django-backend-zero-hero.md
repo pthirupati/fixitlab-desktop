@@ -135,8 +135,9 @@ new = old.clone()
 new.models["shop", "book"].fields["pages"] = models.IntegerField(default=0)
 
 changes = MigrationAutodetector(old, new)._detect_changes()
-for op in changes["shop"]:
-    print(type(op).__name__, op.model_name, op.name)
+for migration in changes["shop"]:
+    for op in migration.operations:
+        print(type(op).__name__, op.model_name, op.name)
 ```
 
 ```output

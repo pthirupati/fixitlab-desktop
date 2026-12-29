@@ -1026,7 +1026,7 @@ const merged = { ...parsed, ...env };
 console.log(merged.PORT, merged.GREETING);
 ```
 ```output
-{"PORT":"4000","GREETING":"hello world"}
+{"GREETING":"hello world","PORT":"4000"}
 8080 hello world
 ```
 
