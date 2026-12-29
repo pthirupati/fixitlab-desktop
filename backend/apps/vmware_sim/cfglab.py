@@ -7,12 +7,11 @@
 
 from __future__ import annotations
 
-import json
 import shlex
 from typing import Any
 
 import yaml
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 SESSION_TTL = 7200
 
@@ -69,23 +68,21 @@ def split_cmd(line: str) -> list[str]:
 
 # ---------------------------------------------------------------------------------------------- session storage
 
-def _key(prefix: str, sid: str) -> str:
-    return f"{prefix}_session:{sid}"
+def register(prefix: str) -> None:
+    """Keep this engine's sessions in the durable store, under the name `prefix`."""
+    sim_store.register(prefix, prefix=f"{prefix}_session", ttl=SESSION_TTL)
 
 
 def load_session(prefix: str, sid: str) -> dict | None:
-    data = cache.get(_key(prefix, str(sid)))
-    if data is None:
-        return None
-    return json.loads(data) if isinstance(data, str) else data
+    return sim_store.load(str(sid), prefix)
 
 
 def save_session(prefix: str, sid: str, entry: dict) -> None:
-    cache.set(_key(prefix, str(sid)), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(str(sid), prefix, entry)
 
 
 def drop(prefix: str, sid: str) -> None:
-    cache.delete(_key(prefix, str(sid)))
+    sim_store.delete(str(sid), prefix)
 
 
 def parse_duration(v: Any, field: str = "duration") -> float:

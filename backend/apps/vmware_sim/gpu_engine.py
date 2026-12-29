@@ -9,9 +9,8 @@ Nothing here talks to a real GPU; every number is modelled (see `gpu_model`).
 from __future__ import annotations
 
 import copy
-import json
 
-from django.core.cache import cache
+from apps.labs.provisioner.simulation import sim_store
 
 from . import gpu_model as M
 from . import gpu_ops as ops
@@ -19,27 +18,21 @@ from . import gpu_shell as sh
 from .gpu_fleet.amd import node as amd_node
 
 SESSION_TTL = 7200
+sim_store.register("gpu", prefix="gpu_session", ttl=SESSION_TTL)
 EDIT_PREFIXES = ("/etc/", "/opt/", "/srv/", "/models/", "/root/", "/home/", "/usr/local/")
 MAX_FILE = 40000
 
 
-def _key(sid) -> str:
-    return f"gpu_session:{sid}"
-
-
 def _load(sid) -> dict | None:
-    raw = cache.get(_key(sid))
-    if raw is None:
-        return None
-    return json.loads(raw) if isinstance(raw, str) else raw
+    return sim_store.load(sid, "gpu")
 
 
 def _save(sid, entry: dict) -> None:
-    cache.set(_key(sid), json.dumps(entry, default=str), SESSION_TTL)
+    sim_store.save(sid, "gpu", entry)
 
 
 def drop_session(session_id) -> None:
-    cache.delete(_key(str(session_id)))
+    sim_store.delete(str(session_id), "gpu")
 
 
 def _ensure(session_id, slug: str = "") -> dict:
@@ -131,6 +124,7 @@ def get_state(session_id, scenario_slug: str = "") -> dict:
             "goal": S.get("goal"), "limitations": LABS.labs[slug.lower()]["limitations"], "node": node_summary(S), "files": editable_files(S)}
 
 
+@sim_store.locked
 def apply_action(session_id, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _load(str(session_id))

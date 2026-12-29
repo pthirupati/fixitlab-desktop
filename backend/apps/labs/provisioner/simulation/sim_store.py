@@ -58,6 +58,10 @@ ENGINE_MODULES = (
     "apps.vmware_sim.soc_engine",
     "apps.vmware_sim.terraform_engine",
     "apps.vmware_sim.windows_engine",
+    "apps.vmware_sim.gpu_engine",
+    "apps.vmware_sim.mesh_engine",
+    "apps.vmware_sim.otel_engine",
+    "apps.vmware_sim.vyos_views",
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
 )

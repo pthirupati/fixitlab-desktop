@@ -4,41 +4,38 @@ from __future__ import annotations
 
 import json
 
-from django.core.cache import cache
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.labs.models import LabSession
+from apps.labs.provisioner.simulation import sim_store
 from apps.labs.provisioner.simulation.networking_state import NetworkingState
 
 SESSION_TTL = 60 * 60 * 6  # 6 hours
 
 
-def _cache_key(session_id) -> str:
-    return f"vyos_net:{session_id}"
+sim_store.register("vyos", prefix="vyos_net", ttl=SESSION_TTL)
 
 
 def load_networking(session_id, scenario_slug: str = "") -> NetworkingState:
-    raw = cache.get(_cache_key(session_id))
-    if raw:
-        try:
-            data = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(data, dict):
-                return NetworkingState.from_dict(data)
-        except (TypeError, ValueError, json.JSONDecodeError):
-            pass
+    try:
+        data = sim_store.load(session_id, "vyos")
+        if isinstance(data, dict):
+            return NetworkingState.from_dict(data)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        pass
     net = NetworkingState(scenario_slug or "")
     save_networking(session_id, net)
     return net
 
 
 def save_networking(session_id, net: NetworkingState) -> None:
-    cache.set(_cache_key(str(session_id)), json.dumps(net.to_dict(), default=str), SESSION_TTL)
+    sim_store.save(str(session_id), "vyos", net.to_dict())
 
 
 def drop_networking(session_id) -> None:
-    cache.delete(_cache_key(str(session_id)))
+    sim_store.delete(str(session_id), "vyos")
 
 
 def apply_cli_line(net: NetworkingState, line: str, shell_state=None) -> str:

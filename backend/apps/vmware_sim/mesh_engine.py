@@ -13,6 +13,8 @@ import time
 
 import yaml
 
+from apps.labs.provisioner.simulation import sim_store
+
 from . import cfglab
 from . import graded_labs
 from . import mesh_cli as cli
@@ -23,6 +25,7 @@ from . import mesh_traffic as mt
 from .mesh_labs import LABS
 
 PREFIX = "mesh"
+cfglab.register(PREFIX)
 MAX_FILE = 60_000
 LOG = 80
 TEXT = {200: "OK", 403: "Forbidden", 404: "Not Found", 500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable",
@@ -601,6 +604,7 @@ def _cmd_simple(entry: dict, line: str) -> tuple[bool, str]:
 
 # ------------------------------------------------------------------------------------------------ actions
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _ensure(session_id)

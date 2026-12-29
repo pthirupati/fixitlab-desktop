@@ -13,6 +13,8 @@ import json
 import re
 import time
 
+from apps.labs.provisioner.simulation import sim_store
+
 from . import cfglab
 from . import graded_labs
 from . import mesh_shell
@@ -23,6 +25,7 @@ from . import otel_sim as S
 from .otel_labs import LABS
 
 PREFIX = "otel"
+cfglab.register(PREFIX)
 EDITABLE = ("collector.yaml", "services.yaml")
 MAX_FILE = 60_000
 CMD_LOG_CAP = 80
@@ -384,6 +387,7 @@ def _apply(state: dict, name: str) -> tuple[bool, str]:
 
 # ------------------------------------------------------------------------------------------------ actions
 
+@sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     payload = payload or {}
     entry = _ensure(session_id)
