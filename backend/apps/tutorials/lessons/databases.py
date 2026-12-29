@@ -114,7 +114,7 @@ INDEXES = Lesson(
 
 
 def _grants(env):
-    rows = env.consoles["mysql"].rows("SELECT tbl, privilege FROM mysql.privs WHERE user='report'")
+    rows = env.consoles["mysql"].rows("SELECT tbl, privilege FROM mysql.privs WHERE user='report' AND privilege <> 'USAGE'")
     return rows == [("orders", "SELECT")], "report should hold SELECT on lab.orders and nothing else."
 
 

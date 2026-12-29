@@ -7,7 +7,7 @@ import io
 import json
 from html.parser import HTMLParser
 
-from apps.labs.provisioner.simulation.linux_labs import add_unit, mkdir, mkfile
+from apps.labs.provisioner.simulation.linux_labs import add_unit, add_user, mkdir, mkfile
 
 from .base import Lesson, quiz, run, task
 from .util import mode, service_is, text_of
@@ -242,10 +242,11 @@ JS_PITFALLS = Lesson(
 
 
 def _node_setup(env):
+    add_user(env.state, "webapp", system=True)
     mkdir(env.state, _APP)
     mkfile(env.state, f"{_APP}/server.js", "require('http').createServer((q, r) => r.end('ok')).listen(process.env.PORT);\n")
     mkfile(env.state, f"{_APP}/app.env", "PORT=\n", "644")
-    add_unit(env.state, "orders-web", "[Unit]\nDescription=Orders web\nAfter=network.target\n\n[Service]\nUser=nobody\n"
+    add_unit(env.state, "orders-web", "[Unit]\nDescription=Orders web\nAfter=network.target\n\n[Service]\nUser=webapp\n"
              f"EnvironmentFile={_APP}/app.env\nExecStart=/usr/bin/node {_APP}/server.js\nRestart=on-failure\n\n"
              "[Install]\nWantedBy=multi-user.target\n")
 
@@ -295,7 +296,7 @@ def _keys(env):
 
 def _deps(env):
     text = " ".join((text_of(env, f"{_APP}/OrderList.jsx") or "").split())
-    return ("}, [customerId]);" in text and "controller.abort()" in text and "signal: controller.signal" in text,
+    return ("}, [customerId]);" in text and "key={order.id}" in text and "controller.abort()" in text and "signal: controller.signal" in text,
             "The effect must depend on customerId and abort its request in the cleanup.")
 
 
@@ -328,9 +329,16 @@ REACT = Lesson(
         task("key", "Stable keys", "Key each item by order.id.", _keys, ["sed -i 's/key={index}/key={order.id}/' OrderList.jsx"],
              ["key={order.id}"]),
         task("effect", "Follow the input", "Refetch when customerId changes, and abort the previous request on cleanup.", _deps,
-             ["sed -i 's/.*fetch(.*/    const controller = new AbortController(); fetch(`\\/api\\/orders?c=${customerId}`, { signal: controller.signal }).then(r => r.json()).then(setOrders);/' OrderList.jsx",
-              "sed -i 's/}, \\[\\]);/return () => controller.abort(); }, [customerId]);/' OrderList.jsx"],
-             ["new AbortController() inside the effect", "fetch(url, { signal: controller.signal })",
+             ["echo 'function OrderList({ customerId }) {' > OrderList.jsx",
+              "echo '  const [orders, setOrders] = useState([]);' >> OrderList.jsx",
+              "echo '  useEffect(() => {' >> OrderList.jsx",
+              "echo '    const controller = new AbortController();' >> OrderList.jsx",
+              "echo '    fetch(`/api/orders?c=${customerId}`, { signal: controller.signal }).then(r => r.json()).then(setOrders);' >> OrderList.jsx",
+              "echo '    return () => controller.abort();' >> OrderList.jsx",
+              "echo '  }, [customerId]);' >> OrderList.jsx",
+              "echo '  return <ul>{orders.map((order) => <li key={order.id}>{order.title}</li>)}</ul>;' >> OrderList.jsx",
+              "echo '}' >> OrderList.jsx"],
+             ["Edit with sed -i, or write the file again with echo lines.", "fetch(url, { signal: controller.signal })",
               "return () => controller.abort(); and then }, [customerId]);"]),
         run("review", "Review", "Read it again.", ["cat OrderList.jsx"], [r"cat\s+\S*OrderList"], how="Read the effect top to bottom."),
         quiz("quiz", "Check your understanding", "When does an effect with [customerId] run?",
@@ -341,10 +349,11 @@ REACT = Lesson(
 
 
 def _java_setup(env):
+    add_user(env.state, "javaapp", system=True)
     mkdir(env.state, _APP)
     mkfile(env.state, f"{_APP}/orders.jar", "jar\n")
     mkfile(env.state, f"{_APP}/java.env", "JAVA_OPTS=-Xmx8g\n")
-    add_unit(env.state, "orders-java", "[Unit]\nDescription=Orders service\n\n[Service]\nUser=nobody\n"
+    add_unit(env.state, "orders-java", "[Unit]\nDescription=Orders service\n\n[Service]\nUser=javaapp\n"
              f"EnvironmentFile={_APP}/java.env\nExecStart=/usr/bin/java $JAVA_OPTS -jar {_APP}/orders.jar\n\n"
              "[Install]\nWantedBy=multi-user.target\n")
 

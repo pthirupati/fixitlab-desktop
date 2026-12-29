@@ -156,7 +156,24 @@ class OpenStackConsole(EngineConsole):
     programs, module = ("openstack", "ssh", "ping"), "openstack_engine"
 
     def run(self, command):
-        return _shellish(self.engine.run_command(self.sid, command))
+        res = self.engine.run_command(self.sid, command)
+        self._finish_builds()
+        return _shellish(res)
+
+    def _finish_builds(self):
+        """A lesson does not make the learner wait: transitions such as BUILD to ACTIVE are due at once."""
+        entry = self.engine._load(self.sid)  # noqa: SLF001
+        stack, seen = [entry["state"]], False
+        while stack:
+            item = stack.pop()
+            if isinstance(item, dict):
+                if isinstance(item.get("_transition"), dict):
+                    item["_transition"]["started_ts"], seen = 0, True
+                stack.extend(item.values())
+            elif isinstance(item, list):
+                stack.extend(item)
+        if seen:
+            self.engine._save(self.sid, entry)  # noqa: SLF001
 
 
 class VMwareConsole(EngineConsole):
