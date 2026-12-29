@@ -1216,6 +1216,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "Logged in"}
 
     # Packer Image Factory actions (available after login; get_state does not require write).
+    # A `packer build` the lab shell ran and failed cannot be recorded as a success.
+    if action == "packer_factory_mark_build":
+        from apps.labs.provisioner.simulation.ops_state import get_simulation_engine_for_session
+        if getattr(get_simulation_engine_for_session(session_id), "_packer_cve_failed", False) is True:
+            result = packer_factory.mark_build(state, {**payload, "success": False})
+            _save(session_id, entry)
+            return result
+
     if action in packer_factory.ACTIONS:
         if not state.get("session", {}).get("logged_in") and action != "packer_factory_get_state":
             return {"ok": False, "error": "Sign in first"}
