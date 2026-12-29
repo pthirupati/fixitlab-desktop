@@ -80,7 +80,7 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 3. The default manifest URL baked into the app is `https://fixitlab-desktop.vercel.app/manifest.json`
    (`UPDATE_MANIFEST_URL` in `settings_desktop.py`). If your Vercel domain differs, change it and rebuild,
    or set `FIXITLAB_UPDATE_URL`.
-4. The website does not count or show downloads, and the app sends no telemetry.
+4. The releases page shows GitHub's download count for each installer (requests for the file, not people). The app sends no telemetry.
 5. Website data comes from the shipped catalog. At each release rebuild it and both page sets:
    `backend/.venv/bin/python tools/build_catalog_db.py`, `python3 tools/build_site_data.py`,
    `node site-src/build.mjs`, `python3 tools/build_site_pages.py`, `node --test site-src/api.test.mjs`.
