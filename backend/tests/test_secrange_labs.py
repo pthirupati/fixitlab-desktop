@@ -33,7 +33,7 @@ STUB_CHECK = "#!/usr/bin/env bash\nexit 0\n"
 DAMAGE = ("cyr-exposure-map", "cyr-windows-hardening", "cyr-iam-access-review", "cyr-alert-triage", "cyr-api-pentest",
           "cyr-pentest-engagement", "cyr-cloud-exposed-storage", "cyr-dns-tunnel", "cyr-detection-rule",
           "cyr-intel-ioc-hunt", "cyr-soar-playbook", "cyr-malware-triage", "cyr-threat-model", "cyr-forensics-timeline",
-          "cyr-compliance-audit")
+          "cyr-compliance-audit", "cyr-sso-token-abuse")
 
 
 def new_session(slug: str, prefix: str = "r") -> str:
