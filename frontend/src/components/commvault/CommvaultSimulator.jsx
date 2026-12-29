@@ -124,6 +124,10 @@ export default function CommvaultSimulator({
   const [scPolicy, setScPolicy] = useState('Gold-Retention-30d')
   const [scContent, setScContent] = useState('/data')
   const [clientModal, setClientModal] = useState(false)
+  const [subclientClient, setSubclientClient] = useState('')
+  const [backupType, setBackupType] = useState('Full')
+  const [scheduleDraft, setScheduleDraft] = useState(null)
+  const [retentionDraft, setRetentionDraft] = useState({})
   const [clientName, setClientName] = useState('new-client')
   const [clientOs, setClientOs] = useState('Linux')
   const [clientIp, setClientIp] = useState('')
@@ -263,7 +267,8 @@ export default function CommvaultSimulator({
             ) },
             { key: 'actions', label: 'Actions', render: (r) => (
               <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
-                <button type="button" className="cv-btn-sm" onClick={() => setBackupModal(r.name)}><Play size={11} /> Backup</button>
+                <button type="button" className="cv-btn-sm" onClick={() => { setBackupType('Full'); setBackupModal(r.name) }}><Play size={11} /> Backup</button>
+                <button type="button" className="cv-btn-sm cv-btn-outline" onClick={() => { setSubclientClient(r.name); setSubclientModal(true) }}>Add subclient</button>
                 <button type="button" className="cv-btn-sm cv-btn-outline" onClick={() => { setRestorePoint(''); setRestoreCopy('primary'); setRestoreDest(''); setRestorePath(''); setRestoreModal(r.name) }}><RotateCcw size={11} /> Restore</button>
                 {r.status === 'offline' && (
                   <button type="button" className="cv-btn-sm cv-btn-outline" disabled={busy}
@@ -308,6 +313,16 @@ export default function CommvaultSimulator({
                 }}>
                   +30d retention
                 </button>
+                <input type="number" min="1" aria-label={`Retention days for ${r.name}`} className="w-20 border rounded px-2 py-1 text-xs"
+                  onClick={(e) => e.stopPropagation()} value={retentionDraft[r.name] ?? r.retention_days ?? ''}
+                  onChange={(e) => setRetentionDraft((d) => ({ ...d, [r.name]: e.target.value }))} />
+                <button type="button" className="cv-btn-sm cv-btn-outline" disabled={busy || !(Number(retentionDraft[r.name]) >= 1)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    run(() => commvaultApi.setRetention(sessionId, r.name, Number(retentionDraft[r.name])), 'Retention updated')
+                  }}>
+                  Set retention
+                </button>
                 <button type="button" className="cv-btn-sm cv-btn-outline" onClick={(e) => { e.stopPropagation(); setCopyModal(r.name) }}>
                   Create copy…
                 </button>
@@ -343,13 +358,8 @@ export default function CommvaultSimulator({
         <div className="space-y-3">
           <div className="flex justify-between items-center flex-wrap gap-2">
             <h2 className="text-lg font-semibold">Schedules</h2>
-            <button type="button" className="cv-btn-primary flex items-center gap-1" disabled={busy}
-              onClick={() => run(() => commvaultApi.createSchedule(sessionId, {
-                name: `Schedule-${Date.now().toString(36).slice(-4)}`,
-                client: (st.clients || [])[0]?.name || 'web01',
-                type: 'Incremental',
-                cron: '0 2 * * *',
-              }), 'Schedule created')}>
+            <button type="button" className="cv-btn-primary flex items-center gap-1" disabled={busy || !(st.clients || []).length}
+              onClick={() => setScheduleDraft({ name: '', client: st.clients[0].name, type: 'Incremental', cron: '0 2 * * *' })}>
               <Plus size={14} /> Create schedule
             </button>
           </div>
@@ -487,11 +497,43 @@ export default function CommvaultSimulator({
         footer={<>
           <button type="button" className="text-sm px-3" onClick={() => setBackupModal(null)}>Cancel</button>
           <button type="button" className="cv-btn-primary" disabled={busy} onClick={() => {
-            run(() => commvaultApi.runBackup(sessionId, backupModal), 'Backup job started')
+            run(() => commvaultApi.runBackup(sessionId, backupModal, backupType), 'Backup job started')
             setBackupModal(null)
-          }}>Run Full Backup</button>
+          }}>Run {backupType} Backup</button>
         </>}>
-        <p className="text-sm text-slate-600">Runs a Full backup job against the default subclient of <strong>{backupModal}</strong> using its assigned storage policy.</p>
+        <label className="block text-sm">Backup type
+          <select className="w-full mt-1 border rounded px-2 py-1.5" value={backupType} onChange={(e) => setBackupType(e.target.value)}>
+            <option>Full</option>
+            <option>Incremental</option>
+          </select>
+        </label>
+        <p className="text-sm text-slate-600 mt-2">Runs a {backupType} backup job against the default subclient of <strong>{backupModal}</strong> using its assigned storage policy.</p>
+      </SimModal>
+
+      <SimModal shellClass="cv-shell" open={!!scheduleDraft} onClose={() => setScheduleDraft(null)} title="Create Schedule"
+        footer={<>
+          <button type="button" className="text-sm px-3" onClick={() => setScheduleDraft(null)}>Cancel</button>
+          <button type="button" className="cv-btn-primary" disabled={busy || !scheduleDraft?.name.trim() || !scheduleDraft?.cron.trim()} onClick={() => {
+            run(() => commvaultApi.createSchedule(sessionId, { ...scheduleDraft, name: scheduleDraft.name.trim(), cron: scheduleDraft.cron.trim() }), 'Schedule created')
+            setScheduleDraft(null)
+          }}>Save schedule</button>
+        </>}>
+        {scheduleDraft && (
+          <div className="space-y-2">
+            {[['name', 'Schedule name'], ['client', 'Client'], ['type', 'Backup type'], ['cron', 'Cron expression']].map(([key, label]) => {
+              const options = key === 'client' ? (st.clients || []).map((c) => c.name) : key === 'type' ? ['Full', 'Incremental'] : null
+              const props = {
+                className: 'w-full mt-1 border rounded px-2 py-1.5', value: scheduleDraft[key],
+                onChange: (e) => setScheduleDraft((d) => ({ ...d, [key]: e.target.value })),
+              }
+              return (
+                <label key={key} className="block text-sm">{label}
+                  {options ? <select {...props}>{options.map((o) => <option key={o}>{o}</option>)}</select> : <input {...props} />}
+                </label>
+              )
+            })}
+          </div>
+        )}
       </SimModal>
 
       <SimModal shellClass="cv-shell" open={!!restoreModal} onClose={() => setRestoreModal(null)} title={`Run Restore — ${restoreModal || ''}`}
@@ -564,7 +606,7 @@ export default function CommvaultSimulator({
         footer={<>
           <button type="button" className="text-sm px-3" onClick={() => setSubclientModal(false)}>Cancel</button>
           <button type="button" className="cv-btn-primary" disabled={busy} onClick={() => {
-            run(() => commvaultApi.createSubclient(sessionId, broken.missing_subclient, scName, scPolicy, [scContent]), 'Subclient created')
+            run(() => commvaultApi.createSubclient(sessionId, subclientClient, scName, scPolicy, [scContent]), 'Subclient created')
             setSubclientModal(false)
           }}>Create</button>
         </>}>
@@ -604,7 +646,7 @@ export default function CommvaultSimulator({
       </SimModal>
 
       {broken.missing_subclient && nav === 'clients' && (
-        <button type="button" onClick={() => setSubclientModal(true)}
+        <button type="button" onClick={() => { setSubclientClient(broken.missing_subclient); setSubclientModal(true) }}
           className="fixed bottom-4 right-4 cv-btn-primary shadow-lg">
           <Plus size={14} className="inline mr-1" /> Create missing subclient
         </button>

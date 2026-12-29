@@ -63,6 +63,9 @@ function DataDomain({ st, busy, ...ctx }) {
         <button type="button" className="de-btn-primary" disabled={busy} onClick={() => open('create', '', 0, '/data/col1/')}><Plus size={14} /> Create MTree</button>
         <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('dd_clean', {}, 'Cleaning finished')}>Run cleaning</button>
         <button type="button" className="de-btn-sm de-btn-outline" disabled={busy} onClick={() => call('dd_filesys_restart', {}, 'Filesystem restarted')}>Restart filesystem</button>
+        {stats.filesys_status !== 'enabled' && (
+          <button type="button" className="de-btn-sm" disabled={busy} onClick={() => call('dd_filesys_enable', {}, 'Filesystem enabled')}>Enable filesystem</button>
+        )}
       </Header>
       <div className="de-panel p-3">
         <div className="text-xs text-slate-500">{dd.system} filesystem</div>
