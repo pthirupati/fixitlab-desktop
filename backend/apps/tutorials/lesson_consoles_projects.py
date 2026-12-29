@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from django.core.cache import cache
 
 from apps.itsm import change as itsm_change
-from apps.labs.provisioner.simulation import server_identity, sim_store
+from apps.labs.provisioner.simulation import company_env, server_identity, sim_store
 
 from .lesson_consoles import AwsConsole, Console, TerraformConsole
 from .lesson_consoles_more import CommvaultConsole, EngineConsole, MonitoringConsole, _answer, _pairs, _rows, _words
