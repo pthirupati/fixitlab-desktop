@@ -277,7 +277,7 @@ def _shell_action(state: dict, raw: str) -> dict:
             parts = parts[1:]
             if not parts:
                 return res
-        text = nmap_ext.run_shell(" | ".join(parts), files, initial)
+        text = nmap_ext.run_shell(" | ".join(parts), files, initial, state)
     except NmapError as exc:
         return {"ok": False, "error": str(exc)}
     log = state.setdefault("shell_log", [])

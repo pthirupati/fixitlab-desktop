@@ -13,7 +13,9 @@ Sources:
          143771 MiB total and 3201 MHz memory clock are what `nvidia-smi` prints in outputs users have posted publicly
          (GitHub NVIDIA/cuda-samples issue 311, NVIDIA developer forums); no SXM datasheet states them.
   B300   https://docs.nvidia.com/reference-architectures/hgx-ai-factory/components (288 GB HBM3e). The GB300 MiB total
-         is not confirmed (the nominal 288 x 1024 is used).
+         is not confirmed (the nominal 288 x 1024 is used). The MIG guide's GB300 table (checked
+         2026-12-29) is for the 252 GB GB300 of DGX Station (1g.31gb ... 7g.251gb); no table was found for the GB300 of an
+         NVL72 tray, so the 288 GB profile names used for it here are unconfirmed.
   PCI    https://github.com/pciutils/pciids pci.ids: 10de:2330 H100 SXM5, 2335 H200 SXM, 3182 "GB110 [B300 SXM6 AC]",
          31c2 "GB110 [GB300]", 1af1 "GA100 [A100 NVSwitch]", 22a3 "GH100 [H100 NVSwitch]"
   MEM CLK V100 PCIe brief PB-08744-001 (877), A100 80GB PCIe brief (1512), L40S brief (9001); A100 SXM (1593) and H100 SXM

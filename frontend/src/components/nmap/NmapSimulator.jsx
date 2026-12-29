@@ -274,6 +274,7 @@ export default function NmapSimulator({
   const [sudo, setSudo] = useState(false)
   const [scanning, setScanning] = useState(false)
   const [lastScan, setLastScan] = useState(null)
+  const [shellOut, setShellOut] = useState(null)        // {command, text} of the last ping/cat/grep line
   const [tab, setTab] = useState('output') // output | ports | topology | details | scans
   const [outputMode, setOutputMode] = useState('normal')
   const [menuOpen, setMenuOpen] = useState(null)
@@ -439,6 +440,7 @@ export default function NmapSimulator({
     clearStream()
     setScanning(true)
     setError('')
+    setShellOut(null)
     setLastScan(null)      // clear the previous result so the stream reads as a fresh run
     setProgressLines(['Starting Nmap 7.94SVN ...'])
     setScanProgress(0)
@@ -449,6 +451,12 @@ export default function NmapSimulator({
         setError(res.error || res.message || 'Scan rejected')
         setScanning(false)
         clearStream()
+      } else if (typeof res?.shell_output === 'string') {
+        // ping, cat, grep and the like answer with text, not with a scan
+        setShellOut({ command, text: res.shell_output })
+        setScanning(false)
+        setProgressLines([])
+        load()
       } else if (res?.scan) {
         // The engine has already recorded discovery; now defer the DISPLAY,
         // streaming the process feel paced to the backend-authoritative duration.
@@ -478,6 +486,7 @@ export default function NmapSimulator({
     setScanning(false)
     setProgressLines([])
     setScanProgress(0)
+    setShellOut(null)
     setPortFilter('')
     try { await nmapApi.action(sessionId, 'reset', {}) } catch { /* ignore */ }
     setLastScan(null)
@@ -826,7 +835,13 @@ export default function NmapSimulator({
           ))}
         </div>
 
-        {!lastScan && !scanning && tab !== 'scans' ? (
+        {shellOut && !scanning && tab === 'output' && (
+          <div className="nm-console overflow-auto whitespace-pre-wrap mb-3" data-testid="nmap-shell-output">
+            {`$ ${shellOut.command}\n${shellOut.text}`}
+          </div>
+        )}
+
+        {!lastScan && !shellOut && !scanning && tab !== 'scans' ? (
           <div className="nm-card p-10 text-center text-sm" style={{ color: 'var(--nm-muted)' }}>
             <Radar size={26} className="mx-auto mb-2 opacity-50" />
             Build a scan above and press <b>Scan</b> to discover the network.

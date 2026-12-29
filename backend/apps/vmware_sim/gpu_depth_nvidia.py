@@ -303,6 +303,110 @@ def c_nvbandwidth(S, args, stdin, env):
     return sh.ok("\n".join(out))
 
 
+BWTEST_DIRECTIONS = {"--htod": "Host to Device", "--dtoh": "Device to Host", "--dtod": "Device to Device"}
+
+
+@_nvidia("bandwidthTest")
+def c_bandwidth_test(S, args, stdin, env):
+    usage = "usage: bandwidthTest [--device=all|N] [--htod] [--dtoh] [--dtod] [--memory=pinned|pageable] [--mode=quick]"
+    opts = dict(a.partition("=")[::2] for a in args)
+    if any(k not in (*BWTEST_DIRECTIONS, "--device", "--memory", "--mode") for k in opts):
+        return sh.fail(usage, 1)
+    memory, mode, device = opts.get("--memory", "pinned"), opts.get("--mode", "quick"), opts.get("--device", "0")
+    if memory not in ("pinned", "pageable") or mode != "quick":
+        return sh.fail(usage, 1)
+    if gpu_smi.nvml_error(S):
+        return sh.fail("bandwidthTest: no CUDA-capable device is usable; check nvidia-smi", 1)
+    picked = list(S["gpus"]) if device == "all" else gpu_smi.pick(S, device)
+    if not picked or any(g["off_bus"] for g in picked):
+        return sh.fail(f"bandwidthTest: invalid device {device}", 1)
+    out = ["[CUDA Bandwidth Test] (SIMULATED: nothing is copied; figures follow the trained PCIe link and the model)",
+           "Running on...", ""] + [f" Device {g['idx']}: {M.sku_of(g)['name']}" for g in picked] + ["", " Quick Mode"]
+    for flag, label in BWTEST_DIRECTIONS.items():
+        if any(k in opts for k in BWTEST_DIRECTIONS) and flag not in opts:
+            continue
+        if flag == "--dtod":
+            mb = sum(1_300_000.0 if M.sku_of(g)["arch"] != "Volta" else 700_000.0 for g in picked)
+        else:
+            mb = sum(h2d(g) * 1000 * (1.0 if memory == "pinned" else 0.6) for g in picked)
+        out += ["", f" {label} Bandwidth, {len(picked)} Device(s)", f" {memory.upper()} Memory Transfers",
+                "   Transfer Size (Bytes)\tBandwidth(MB/s)", f"   33554432\t\t\t{mb:.1f}"]
+    M.note(S, "bandwidthtest", "ok" if all(g["pcie"]["w_cur"] == g["pcie"]["w_max"] for g in picked) else "slow")
+    out += ["", "Result = PASS", "",
+            "NOTE: CUDA samples are not meant for performance measurements. nvbandwidth is the tool for that."]
+    return sh.ok("\n".join(out))
+
+
+# ── Nsight Systems ──────────────────────────────────────────────────────────────────────────────────────────────────────
+NSYS_USAGE = ("usage: nsys --version | nsys profile [-o <name>] [--trace=cuda,nvtx,osrt] <application> [args]\n"
+              "       nsys stats <report.nsys-rep>")
+NSYS_TRACES = ("cuda", "nvtx", "osrt", "nccl", "cublas", "cudnn", "mpi", "opengl")
+
+
+@_nvidia("nsys")
+def c_nsys(S, args, stdin, env):
+    if args in (["--version"], ["-v"]):
+        return sh.ok("NVIDIA Nsight Systems (SIMULATED command line)")
+    reports = S.setdefault("nsys_reports", {})
+    if args[:1] == ["stats"]:
+        path = sh.norm(S, args[1]) if len(args) == 2 else ""
+        r = reports.get(path)
+        if r is None or path not in S["fs"]:
+            return sh.fail(f"nsys stats: cannot open report {args[1] if len(args) == 2 else ''}\n{NSYS_USAGE}", 1)
+        M.note(S, "nsys-stats", path)
+        out = [f"Report of: {r['cmd']} (exit status {r['rc']})",
+               "SIMULATED summary: times come from the model's clocks and links, not from a trace.", ""]
+        if not r["gpus"]:
+            return sh.ok("\n".join(out + ["No CUDA activity was recorded in this report."]))
+        out += [" ** CUDA GPU Kernel Summary:", "", " GPU  SM clock (MHz)  Total Time (ms)  Instances  Name"]
+        out += [f" {i:<4} {clock:<15} {ms:<16.1f} 1000       simulated_kernel" for i, clock, ms, _ in r["gpus"]]
+        out += ["", " ** CUDA GPU MemOps Summary (by time):", "", " GPU  Total Time (ms)  Name"]
+        out += [f" {i:<4} {copy_ms:<16.1f} [CUDA memcpy Host-to-Device]" for i, _, _, copy_ms in r["gpus"]]
+        return sh.ok("\n".join(out))
+    if args[:1] != ["profile"]:
+        return sh.fail(NSYS_USAGE, 1)
+    rest, name = list(args[1:]), ""
+    while rest and rest[0].startswith("-"):
+        flag = rest.pop(0)
+        if flag in ("-o", "--output") and rest:
+            name = rest.pop(0)
+        elif flag.startswith("--output="):
+            name = flag.partition("=")[2]
+        elif flag in ("-t", "--trace") and rest or flag.startswith("--trace="):
+            traces = flag.partition("=")[2] if "=" in flag else rest.pop(0)
+            if any(t not in NSYS_TRACES for t in traces.split(",")):
+                return sh.fail(f"nsys profile: unknown trace source in '{traces}'", 1)
+        else:
+            return sh.fail(f"nsys profile: unsupported option '{flag}'\n{NSYS_USAGE}", 1)
+    if not rest or rest[0].rsplit("/", 1)[-1] == "nsys":
+        return sh.fail("nsys profile: no application to profile\n" + NSYS_USAGE, 1)
+    if S.get("nsys_running"):
+        return sh.fail("nsys profile: a collection is already running", 1)
+    S["nsys_running"] = True
+    try:
+        app = sh.run_stage(S, rest, stdin, env, True)
+    finally:
+        S.pop("nsys_running", None)
+    if app.code == 127:
+        return sh.fail(app.err or f"nsys profile: {rest[0]}: command not found", 127)
+    rows = []
+    if app.code == 0 and not gpu_smi.nvml_error(S):
+        for g in S["gpus"]:
+            if g["off_bus"]:
+                continue
+            clock = g["locked_clocks"] or M.sku_of(g)["boost"]
+            rows.append((g["idx"], clock, round(800.0 * M.sku_of(g)["boost"] / clock, 1), round(4000.0 / h2d(g), 1)))
+    stem = name or f"report{len(reports) + 1}"
+    path = sh.norm(S, stem if stem.endswith(".nsys-rep") else stem + ".nsys-rep")
+    problem = sh.write_file(S, path, "(simulated Nsight Systems report: read it with nsys stats)")
+    if problem:
+        return sh.fail(problem, 1)
+    reports[path] = {"cmd": " ".join(rest), "rc": app.code, "gpus": rows}
+    M.note(S, "nsys-profile", rest[0])
+    text = app.out + f"Generating '{path}' (SIMULATED)\n"
+    return sh.R(text, app.err, app.code)
+
+
 def hpl_tflops(S: dict) -> float:
     """SIMULATED Rmax: each card gives a fixed figure scaled by the clock its power limit and clock lock allow."""
     total = 0.0
