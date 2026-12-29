@@ -106,7 +106,7 @@ def main(retire: bool) -> int:
         if slug not in by_slug:
             new_dir = SCEN / slug
             new_dir.mkdir(exist_ok=True)
-            old = dict(by_slug[TEMPLATE_SLUG][1], slug=slug)
+            old = dict(by_slug[TEMPLATE_SLUG][1], slug=slug, is_free=False)  # a new lab never inherits the free flag
             path = new_dir / "scenario.yaml"
         else:
             path, old = by_slug[slug]
