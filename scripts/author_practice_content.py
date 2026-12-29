@@ -38,7 +38,7 @@ NAMES = {
     "azure": "Microsoft Azure", "baremetal": "Bare Metal & IPMI", "commvault": "Commvault", "database": "Database",
     "datacenter": "Data Center", "dellemc": "Dell EMC PowerMax", "devops": "DevOps",
     "devsecops-supplychain": "DevSecOps Supply Chain", "docker": "Docker", "gcp": "Google Cloud", "gitops": "GitOps",
-    "gpu": "GPU & NVIDIA", "grafana": "Grafana", "html": "HTML & Web Servers", "java": "Java",
+    "gpu": "NVIDIA GPU & CUDA", "grafana": "Grafana", "html": "HTML & Web Servers", "java": "Java",
     "kubernetes": "Kubernetes", "linux": "Linux", "mysql": "MySQL", "netapp": "NetApp ONTAP",
     "networking": "Networking", "nmap": "Nmap", "nodejs": "Node.js", "openstack": "OpenStack",
     "opentelemetry": "OpenTelemetry", "peoplesoft": "PeopleSoft", "postgresql": "PostgreSQL",

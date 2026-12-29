@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import TechIcon from '../components/marketing/TechIcon'
+import GpuTrackPanel from '../components/layout/GpuTrackPanel'
 import FxPanel from '../ui/FxPanel'
 import FxStatCard from '../ui/FxStatCard'
 import ScrollReveal from '../ui/ScrollReveal'
@@ -488,6 +489,8 @@ export default function TechnologyDetail() {
           </div>
         </div>
       </ScrollReveal>
+
+      <GpuTrackPanel slug={tech.slug} onShowLabs={() => showCategory('General')} />
 
       {/* Stats — depth (topics + difficulty mix) instead of duplicate catalog counts */}
       {hasScenarios && (

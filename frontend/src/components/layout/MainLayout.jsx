@@ -3,7 +3,7 @@ import { useAuthStore } from '../../store/authStore'
 import { useThemeStore } from '../../store/themeStore'
 import {
   Home, LayoutDashboard, Target, Trophy, User, Menu, X, Bookmark, Layers, Sun, Moon, History, Award, Search, Mic2, FolderKanban, Cpu, BookOpen,
-  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText, Ticket, Boxes,
+  Terminal, Monitor, Wrench, PanelLeftClose, PanelLeftOpen, FileText, Ticket, Boxes, Route,
 } from '../../ui/eagerIcons'
 import { useState, useEffect, useRef } from 'react'
 import api from '../../api/client'
@@ -17,6 +17,9 @@ const navItems = [
   { path: '/', icon: Home, label: 'Home' },
   { path: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { path: '/technologies', icon: Layers, label: 'Technologies' },
+  { path: '/technologies/gpu', icon: Cpu, label: 'NVIDIA GPU' },
+  { path: '/technologies/amd', icon: Cpu, label: 'AMD GPU' },
+  { path: '/journeys', icon: Route, label: 'Learning Paths' },
   { path: '/scenarios', icon: Target, label: 'Scenarios' },
   { path: '/tutorials', icon: BookOpen, label: 'Tutorials' },
   { path: '/projects', icon: FolderKanban, label: 'Projects' },
@@ -43,7 +46,16 @@ const helpLinks = [
   { path: '/privacy', label: 'Privacy' },
 ]
 
+/** The one current section: the longest entry the address sits under, so "NVIDIA GPU" wins over "Technologies". */
+function activeNavPath(items, pathname) {
+  return items
+    .map((item) => item.path)
+    .filter((path) => path === pathname || (path !== '/' && path !== '/dashboard' && pathname.startsWith(`${path}/`)))
+    .sort((a, b) => b.length - a.length)[0]
+}
+
 function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavClick, collapsed = false, onToggleCollapsed }) {
+  const current = activeNavPath(navVisible, location.pathname)
   return (
     <>
       <div className={`shrink-0 pt-[18px] pb-4 flex items-center gap-2 ${collapsed ? 'flex-col px-2' : 'justify-between px-3.5'}`}>
@@ -65,7 +77,7 @@ function SidebarContent({ navVisible, location, user, theme, toggleTheme, onNavC
 
       <nav className="flex-1 min-h-0 overflow-y-auto px-2.5 space-y-0.5" aria-label="Main navigation">
         {navVisible.map(({ path, icon: Icon, label }) => {
-          const active = location.pathname === path || (path !== '/' && path !== '/dashboard' && location.pathname.startsWith(path))
+          const active = path === current
           return (
             <Link
               key={path}
