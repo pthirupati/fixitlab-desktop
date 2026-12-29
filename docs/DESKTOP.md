@@ -28,6 +28,12 @@ Engines, console routes, data models, API roots and lab counts are listed in [en
 - `backend/tests/test_recovery.py`: every console across a restart, damaged state, cleanup, backup and restore, wrong requests. `test_upgrade_recovery.py` opens state written by earlier releases (`tools/make_upgrade_fixtures.py`).
 - `tests/e2e/desktop/`: browser journeys against the served app, run by the Full checks workflow.
 
+## Gaps in recovery and between engines
+Found while writing the journey tests; none of them is covered by a test that expects otherwise.
+- The terminal-to-console bridges (`backend/apps/labs/provisioner/simulation/*_bridge.py`, for example a disk hot-added in vCenter and not yet rescanned) and injected chaos faults (`chaos_engine.py`) are kept in the cache only, for two hours. They outlive a restart of the app but not an app update, and are not in `SimDocument`.
+- 1.2.0 kept GPU and data-centre lab state in the cache only, so a lab of those kinds that was open during an update from 1.2.0 started again. Lessons, progress and the other engines were not affected.
+- The data-centre floor does not reach Kubernetes clusters, so a failed server there does not take a node down.
+
 ## Backup and restore
 Settings → Export backup writes one JSON file: progress, lab history, interview transcripts and reports, certificates, bookmarks, notes and preferences. Resumes and recorded video are not included. Restore only adds what is missing and never changes a record that is already there. Terminal output and recordings beyond 40 MB are left out, oldest sessions first. See `backend/desktop/backup.py` and `backup_history.py`.
 
