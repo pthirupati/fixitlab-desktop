@@ -795,8 +795,8 @@ export default function TutorialDetail() {
                       return (
                         <li key={p.label}>
                           {first
-                            ? <a href={`#section-${first.order}`} className="td-tile block">{inner}</a>
-                            : <div className="td-tile block opacity-70">{inner}</div>}
+                            ? <a href={`#section-${first.order}`} className="td-tile td-tile-stack">{inner}</a>
+                            : <div className="td-tile td-tile-stack">{inner}</div>}
                         </li>
                       )
                     })}
@@ -874,7 +874,7 @@ export default function TutorialDetail() {
                 })}
               </div>
 
-              <div className="mt-10 grid sm:grid-cols-2 gap-3">
+              <div className="mt-10 grid grid-cols-[minmax(0,1fr)] sm:grid-cols-2 gap-3">
                 {curriculum.prev ? (
                   <Link
                     to={`/tutorials/${curriculum.prev.slug}`}
