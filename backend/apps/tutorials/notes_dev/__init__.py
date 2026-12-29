@@ -1,0 +1,159 @@
+"""Hand-written lesson notes for the software, delivery, data and security courses.
+
+One ``<course_slug>.md`` file per course. ``@@ <module number> <title>`` starts a lesson and
+``== <part>`` starts a part of it:
+
+    why       what it is, why it matters, architecture (may hold a flowchart)
+    example   worked example with commands and their output
+    fail      common failures: ``**1. Symptom.**`` then the fix
+    real      how it is used at work
+    quiz      ``? question`` / ``+ right`` / ``- wrong`` / ``= explanation``
+
+The seeder appends each part under its own heading to the matching section of the
+six-section lesson, so section numbers (and saved read progress) do not move.
+A file whose first line is ``@course`` defines a whole new course instead; it also uses
+the parts ``concepts`` (a table) and ``flow`` (a sequenceDiagram).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from functools import lru_cache
+from pathlib import Path
+
+from apps.tutorials.quiz_bank import PASS_SCORE, build_module_quiz
+
+_DIR = Path(__file__).resolve().parent
+
+# part -> (section heading of the generated lesson, sub-heading for the added text)
+_PLACES = {
+    "why": ("Key concepts", "What it is and why it matters"),
+    "example": ("Hands-on walkthrough", "Worked example"),
+    "fail": ("Common pitfalls & fixes", "When it breaks"),
+    "real": ("Key takeaways", "How it is used at work"),
+}
+
+
+def _parse_quiz(text: str) -> list[dict]:
+    questions = []
+    for block in re.split(r"(?m)^\? ", text)[1:]:
+        lines = [x.strip() for x in block.splitlines() if x.strip()]
+        right = [x[2:] for x in lines if x.startswith("+ ")]
+        wrong = [x[2:] for x in lines if x.startswith("- ")]
+        why = " ".join(x[2:] for x in lines if x.startswith("= "))
+        if len(right) != 1 or not wrong or not why:
+            raise ValueError(f"bad quiz question: {lines[0]!r}")
+        options = sorted([right[0], *wrong], key=lambda o: hashlib.sha256((lines[0] + o).encode()).hexdigest())
+        questions.append({"question": lines[0], "options": options,
+                          "answer": options.index(right[0]), "explanation": why})
+    return questions
+
+
+def _parse(path: Path) -> tuple[dict, dict[int, dict]]:
+    text = path.read_text(encoding="utf-8")
+    head: dict[str, str] = {}
+    chunks = re.split(r"(?m)^@@ ", text)
+    if chunks[0].startswith("@course"):
+        head = dict(re.findall(r"(?m)^(\w+): *(.+)$", chunks[0]))
+    lessons = {}
+    for chunk in chunks[1:]:
+        first, _, rest = chunk.partition("\n")
+        number, _, title = first.partition(" ")
+        pieces = re.split(r"(?m)^== (\w+)[ \t]*\n", rest)
+        lesson = {name: body.strip() for name, body in zip(pieces[1::2], pieces[2::2])}
+        lesson["title"] = title.strip()
+        lesson["quiz"] = _parse_quiz(lesson.get("quiz", ""))
+        if int(number) in lessons:
+            raise ValueError(f"{path.name}: lesson {number} appears twice")
+        lessons[int(number)] = lesson
+    return head, lessons
+
+
+@lru_cache(maxsize=1)
+def _files() -> dict[str, tuple[dict, dict[int, dict]]]:
+    return {path.stem: _parse(path) for path in sorted(_DIR.glob("*.md"))}
+
+
+def _quiz(topic: str, title: str, sections: list, authored: list[dict]) -> dict:
+    """The written questions first, topped up to five from the lesson's own content."""
+    quiz = build_module_quiz(topic, title, [row[:4] for row in sections])
+    asked = {q["question"] for q in authored}
+    quiz["questions"] = (authored + [q for q in quiz["questions"] if q["question"] not in asked])[:max(5, len(authored))]
+    quiz["pass_score"] = PASS_SCORE
+    return quiz
+
+
+def apply_notes(spec: dict, sections: list) -> tuple[list, dict[int, dict]]:
+    """(sections with this lesson's notes added, {section index: quiz})."""
+    _, lessons = _files().get(spec.get("course_slug") or "", ({}, {}))
+    lesson = lessons.get(spec.get("module_order") or 0)
+    if not lesson:
+        return sections, {}
+    out = [list(row) for row in sections]
+    for part, (heading, sub) in _PLACES.items():
+        if not lesson.get(part):
+            continue
+        for row in out:
+            if row[0] == heading:
+                row[1] = f"{row[1]}\n\n### {sub}\n\n{lesson[part]}"
+                break
+    quizzes = {}
+    for i, row in enumerate(out):
+        if row[0] == "Practice & assess" and lesson["quiz"]:
+            quizzes[i] = _quiz(spec.get("topic", ""), spec.get("title", ""), out, lesson["quiz"])
+    return [tuple(row) for row in out], quizzes
+
+
+def added_text(course_slug: str, module_order: int) -> list[str]:
+    """The text added to an existing lesson (the completeness gate counts diagrams without it)."""
+    head, lessons = _files().get(course_slug or "", ({}, {}))
+    lesson = {} if head else lessons.get(module_order or 0, {})
+    return [lesson[part] for part in _PLACES if lesson.get(part)]
+
+
+def new_course_specs(base_order: int = 2000) -> list[dict]:
+    """Tutorial seed dicts for the courses that exist only as notes."""
+    specs, order = [], base_order
+    for slug, (head, lessons) in _files().items():
+        if not head:
+            continue
+        total = len(lessons)
+        for number, lesson in sorted(lessons.items()):
+            title = lesson["title"]
+            level = ("beginner", "beginner", "intermediate", "intermediate", "advanced",
+                     "advanced", "expert", "expert")[min(number - 1, 7)]
+            sections = [
+                ("Overview", f"## Overview\n\n{lesson['why']}", "", "", ""),
+                ("Key concepts", f"## Key concepts\n\n{lesson['concepts']}", "", "", ""),
+                ("Hands-on walkthrough", f"## Hands-on walkthrough\n\n{lesson['example']}\n\n{lesson['flow']}", "", "", ""),
+                ("Common pitfalls & fixes", f"## Common pitfalls & fixes\n\n{lesson['fail']}", "", "", ""),
+                ("Practice & assess",
+                 "## Practice & assess\n\nRepeat the worked example in the linked lab, break one setting on purpose, "
+                 "and find it again from the symptom alone. Then take the quiz below; the pass mark is 80%.", "", "", ""),
+                ("Key takeaways", f"## Key takeaways\n\n### How it is used at work\n\n{lesson['real']}\n\n"
+                                  f"**Further reading:** {head['reading']}", "", "", ""),
+            ]
+            spec = {
+                "slug": f"{slug}-m{number:02d}-{re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')[:40].strip('-')}",
+                "title": f"{head['topic']}: {title}",
+                "summary": f"Module {number}/{total} — {title}. {head['summary']}",
+                "topic": head["topic"],
+                "difficulty": "advanced" if level == "expert" else level,
+                "estimated_minutes": 25,
+                "playground_slug": head.get("playground", ""),
+                "scenario_slug": "",
+                "order": order,
+                "course_slug": slug,
+                "course_title": head["title"],
+                "module_order": number,
+                "level_track": level,
+                "seo_title": f"{title} — {head['title']}",
+                "seo_description": f"Module {number} of {head['title']}: {title}.",
+                "seo_keywords": f"{head['topic'].lower()}, {title.lower()}",
+                "sections": sections,
+                "quiz": _quiz(head["topic"], title, sections, lesson["quiz"]),
+            }
+            specs.append(spec)
+            order += 1
+    return specs

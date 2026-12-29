@@ -16,6 +16,7 @@ from django.db import transaction
 from apps.tutorials.completeness import default_linked_lab_slug, enrich_body
 from apps.tutorials.deep_dives import with_deep_dive
 from apps.tutorials.models import Tutorial, TutorialSection
+from apps.tutorials.notes_dev import apply_notes, new_course_specs
 
 
 # Each tutorial is a dict; ``sections`` is a list of (heading, body, code,
@@ -900,6 +901,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  + expanded {len(catalog)} tutorials from course_catalog")
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
+        specs.extend(new_course_specs())
         specs = _filter_specs(specs)
         stale = Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).count()
         if stale:
@@ -910,6 +912,10 @@ class Command(BaseCommand):
             with transaction.atomic():
                 authored = spec.pop("sections", [])
                 sections = _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
+                course_quiz = spec.pop("quiz", None)
+                sections, quizzes = apply_notes(spec, sections)
+                if course_quiz:
+                    quizzes = {i: course_quiz for i, row in enumerate(sections) if row[0] == "Practice & assess"}
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:
@@ -940,12 +946,15 @@ class Command(BaseCommand):
                             code=code,
                             code_language=code_language or "bash",
                             code_caption=code_caption,
+                            quiz_json=quizzes.get(i, {}),
                         )
                         for i, (heading, body, code, code_language, code_caption) in enumerate(sections)
                     ]
                 )
                 # Restore sections key for idempotent re-runs within one process.
                 spec["sections"] = authored
+                if course_quiz:
+                    spec["quiz"] = course_quiz
                 if was_created:
                     created += 1
                 else:
