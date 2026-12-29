@@ -720,6 +720,12 @@ def apply(state: dict, action: str, p: dict) -> dict | None:
     if action == "cli":
         from . import awx_cli
         return awx_cli.run_command(state, str(p.get("command") or ""))
+    if action == "create_schedule":
+        # The short form (a name and a template): a daily schedule that the lab clock really fires.
+        jt = next((t for t in state.get("job_templates") or [] if str(p.get("template")) in (t.get("name"), str(t.get("id")))), None)
+        start = clock(state).strftime("%Y%m%dT020000Z")
+        return _action_schedule_save(state, {"name": p.get("name"), "template_id": (jt or {}).get("id"),
+                                             "rrule": f"DTSTART:{start} RRULE:FREQ=DAILY;INTERVAL=1"})
     if action == "toggle_schedule":
         return _action_schedule_toggle(state, p)
     if action == "delete_schedule":

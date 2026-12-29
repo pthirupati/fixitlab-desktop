@@ -201,7 +201,8 @@ def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
             # HTML comment (``<!-- <main></main> -->`` must not satisfy a "has <main>" test).
             html_parts.append(re.sub(r"<!--.*?-->", "", content, flags=re.S))
         elif low.endswith(".css"):
-            css_parts.append(content)
+            # A rule inside a CSS comment styles nothing, so it must not satisfy a test either.
+            css_parts.append(re.sub(r"/\*.*?(\*/|\Z)", "", content, flags=re.S))
         elif low.endswith((".js", ".mjs", ".cjs")) and base not in {
             "solution.js", "check.js", "test.js", "grader.js",
         }:

@@ -13,7 +13,7 @@ export function composePageSource(files = {}, entrypoint = '') {
   for (const [path, content] of entries) {
     const low = path.toLowerCase()
     if (/\.html?$/.test(low)) html.push(content.replace(/<!--[\s\S]*?-->/g, ''))
-    else if (low.endsWith('.css')) css.push(content)
+    else if (low.endsWith('.css')) css.push(content.replace(/\/\*[\s\S]*?(\*\/|$)/g, ''))
     else if (/\.(js|mjs|cjs)$/.test(low) && !HARNESS.has(low.split('/').pop())) js.push(content)
   }
   const parts = []

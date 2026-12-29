@@ -758,11 +758,13 @@ def apply(state: dict, action: str, p: dict) -> dict | None:
             return _err("Job not found")
         return launch(state, {"template_id": src["template_id"]}, relaunch=src)
     if action == "cancel_job":
-        for j in state.get("jobs") or []:
-            if str(j.get("id")) == str(p.get("job_id")) and j.get("graded_job") and not finished(j):
-                j["status"] = "canceled"
-                j.pop("pending_nodes", None)
-                _event(state, f"Job {j['name']} canceled", "warning")
+        running = [j for j in state.get("jobs") or [] if str(j.get("id")) == str(p.get("job_id")) and j.get("graded_job") and not finished(j)]
+        if not running:
+            return _err("That job is not running, so there is nothing to cancel")
+        for j in running:
+            j["status"] = "canceled"
+            j.pop("pending_nodes", None)
+            _event(state, f"Job {j['name']} canceled", "warning")
         return {"ok": True, "message": "Job canceled"}
     table = {"project_update": _action_project_update, "project_commit_file": _action_project_commit,
              "inventory_variables": _action_inventory_vars, "group_save": _action_group_save, "group_delete": _action_group_delete,

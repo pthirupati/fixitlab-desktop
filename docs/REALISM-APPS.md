@@ -26,17 +26,26 @@ data and AI, PeopleSoft, FDE). The probes that are kept as tests are in `backend
 | prometheus | save a rule whose PromQL does not parse; query a metric nobody exports | Saved as healthy and firing; returned a made-up series | Refused with the parse error; empty result |
 | peoplesoft | sign in as a disabled or unknown operator | "Signed in" | Refused |
 | data-science | unknown cleaning step or column | "applied" | Refused |
+| python | `requests.get` of any address at all | Answered 200 `{"status": "ok"}` | Only hosts the lab serves answer (and `curl` agrees); others raise `ConnectionError` |
+| prometheus, grafana | `mark_fix_applied` on an older ungraded lab | Turned every data source and target healthy and passed the check | Refused as unsupported; the lab checks what was really changed |
+| html, react | a CSS rule inside a comment | Satisfied the test for that rule | Comments are removed before grading, in Run and in Check |
+| prompt-engineering | submit each exercise's own goal text as the prompt | 31 of 150 lessons were completed | Refused: it has to be the learner's prompt |
+| ansible | "Create schedule" in a graded AWX lab | Saved a schedule that could never run | A daily schedule that the lab clock fires |
+| ansible | cancel a finished job; toggle or delete a missing schedule; attach a credential that does not exist | Reported success | Errors |
+| ai-ml | log a run into a missing experiment; register a model from a missing run | Accepted | Refused |
 
 ## Not fixed
 
 | Technology | Action | Why it stays |
 |---|---|---|
 | python | a script reads or writes outside the current directory | The script runs in a sandbox holding a copy of the current directory only; it gets the file system's own error, never a silent success |
-| python | `requests` in the Python package labs | A stand-in package answers 200; wiring it to the simulated network is not built |
+| python | `requests` to a server started inside the lab | The program runs in a sandbox with no network; the call raises and says to use `curl` |
 | python, nodejs | `python3 -m http.server`, `node`, `npm` in the lab terminal | No server process or Node runtime in the terminal; they report that they are unsupported or not found |
 | nodejs, javascript, java | Java and Node labs | Graded in the code editor as JavaScript functions; no JVM is simulated |
 | devsecops-supplychain, devops | test steps inside the pipeline model | Tests are not executed there, only parsed; the lab states that the pipeline is a model |
 | devops | `git clone` of any URL in the plain terminal | No remote hosts are modelled for it; the CI/CD labs have a real repository model |
-| prometheus, grafana | `mark_fix_applied` action of the older ungraded labs | Not offered by any button; an older lab's check still relies on it |
+| prometheus, grafana | older ungraded labs for faults with no console repair | No shipped scenario uses them; their check now says they cannot be completed |
+| ansible | schedules in the older ungraded AWX labs | No clock there; creating one says it is unsupported |
+| prompt-engineering | replies and scoring | Rule-based, no model is called; the console says so |
 | mysql, postgresql | the server is SQLite behind a dialect layer | Version strings say "stand-in"; features it cannot translate are rejected with the engine's error |
 | ansible | `ansible` in a plain terminal | Not installed there; the Ansible and AWX labs run playbooks |

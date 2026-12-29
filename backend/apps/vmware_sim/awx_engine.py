@@ -1796,6 +1796,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "Job template created"}
 
     if action == "attach_credential":
+        if not any((c.get("kind") or "") == "Machine" for c in state.get("credentials") or []):
+            return {"ok": False, "error": "There is no Machine credential to attach: create one first"}
         broken.pop("credential_missing", None)
         _save(session_id, entry)
         return {"ok": True, "message": "Credential attached to template"}
@@ -1838,31 +1840,23 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "Inventory created"}
 
     if action == "create_schedule":
-        name = (payload.get("name") or "Nightly patch").strip()
-        template = payload.get("template") or "Patch Linux"
-        sid = max((s.get("id", 0) for s in state.get("schedules", [])), default=0) + 1
-        state.setdefault("schedules", []).append(
-            {"id": sid, "name": name, "template": template, "enabled": True, "next_run": _now_iso()}
-        )
-        state["events"].insert(0, {"time": _now_iso(), "message": f"Schedule {name} for {template}", "severity": "info"})
-        _save(session_id, entry)
-        return {"ok": True, "message": "Schedule created"}
+        # This lab has no scheduler or clock, so a schedule saved here would never run.
+        return {"ok": False, "error": "Schedules are not supported in this lab: nothing here would ever run them"}
 
-    if action == "toggle_schedule":
+    if action in ("toggle_schedule", "delete_schedule"):
         sid = int(payload.get("schedule_id") or 0)
-        for s in state.get("schedules", []):
-            if s["id"] == sid:
-                s["enabled"] = not s.get("enabled", True)
-                state["events"].insert(0, {"time": _now_iso(), "message": f"Schedule {s['name']} {'enabled' if s['enabled'] else 'disabled'}", "severity": "info"})
+        schedule = next((s for s in state.get("schedules", []) if s["id"] == sid), None)
+        if schedule is None:
+            return {"ok": False, "error": "Schedule not found"}
+        if action == "delete_schedule":
+            state["schedules"].remove(schedule)
+            message = f"Schedule {sid} deleted"
+        else:
+            schedule["enabled"] = not schedule.get("enabled", True)
+            message = f"Schedule {schedule['name']} {'enabled' if schedule['enabled'] else 'disabled'}"
+        state["events"].insert(0, {"time": _now_iso(), "message": message, "severity": "info"})
         _save(session_id, entry)
-        return {"ok": True, "message": "Schedule updated"}
-
-    if action == "delete_schedule":
-        sid = int(payload.get("schedule_id") or 0)
-        state["schedules"] = [s for s in state.get("schedules", []) if s["id"] != sid]
-        state["events"].insert(0, {"time": _now_iso(), "message": f"Schedule {sid} deleted", "severity": "info"})
-        _save(session_id, entry)
-        return {"ok": True, "message": "Schedule deleted"}
+        return {"ok": True, "message": message}
 
     if action == "relaunch_job":
         jid = int(payload.get("job_id") or 0)
@@ -1905,10 +1899,12 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if action == "cancel_job":
         jid = int(payload.get("job_id") or 0)
-        for j in state.get("jobs", []):
-            if j["id"] == jid and j.get("status") in ("running", "pending", "waiting"):
-                j["status"] = "canceled"
-                state["events"].insert(0, {"time": _now_iso(), "message": f"Job {j.get('name')} canceled", "severity": "warning"})
+        running = [j for j in state.get("jobs", []) if j["id"] == jid and j.get("status") in ("running", "pending", "waiting")]
+        if not running:
+            return {"ok": False, "error": "That job is not running, so there is nothing to cancel"}
+        for j in running:
+            j["status"] = "canceled"
+            state["events"].insert(0, {"time": _now_iso(), "message": f"Job {j.get('name')} canceled", "severity": "warning"})
         _save(session_id, entry)
         return {"ok": True, "message": "Job canceled"}
 
