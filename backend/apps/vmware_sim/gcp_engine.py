@@ -890,7 +890,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         try:
             from apps.labs.provisioner.simulation import gcp_bridge
             if company_env.lab_machine(session_id, inst.get("name"), inst.get("internal_ip")):
-                gcp_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 100), trace_id=trace_id)
+                gcp_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 100), trace_id=trace_id,
+                                               vm=inst.get("name", ""))
         except Exception:
             pass
         return {"ok": True, "message": "Disk attached"}
