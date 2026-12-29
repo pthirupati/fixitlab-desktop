@@ -137,6 +137,11 @@ def make_handler(shell) -> Callable:
         if parts[0] in ("then", "do", "done", "fi", "esac", "else", "elif"):
             return fail("", 2)  # the opening keyword already reported the unsupported construct
         refresh(state)
+        lw_sys.sync_daemons(state)
+        if cmd == "systemctl" and "restart" in parts:
+            for unit in lw_sys.PLAIN_DAEMONS:
+                if unit != "sshd" and (unit in parts or f"{unit}.service" in parts):
+                    lw_sys.forget_daemon(state, unit)
         fn = HANDLERS.get(cmd)
         if fn is None:
             return None

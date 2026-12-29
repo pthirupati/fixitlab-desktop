@@ -231,6 +231,7 @@ def _runtime_resets(state, shell) -> None:
     rh = lx(state).get("rh", {})
     if "sysctl" in rh:
         rh["sysctl"]["runtime"] = lw_rhel.sysctl_persisted(state)
+    state.__dict__.pop("sysctl", None)  # values set with `sysctl -w` are gone; the base shell re-reads /etc/sysctl.conf
     # SELinux: /etc/selinux/config decides
     cfg = state.read_file("/etc/selinux/config") or ""
     m = re.search(r"^SELINUX=(\w+)", cfg, re.M)
@@ -282,6 +283,9 @@ def _runtime_resets(state, shell) -> None:
         for k in [k for k, v in d["bulk"].items() if isinstance(v, dict) and v.get("deleted")]:
             d["bulk"].pop(k, None)
     state.processes = [p for p in state.processes if p.pid in (1, 412)]
+    from . import lw_sys
+    lw_sys.sd(state)["pids"] = {}
+    lw_sys.sd(state)["seen"] = {}
     state.pid_counter = 640
     state.current_user = "root"
     state.cwd = "/root"

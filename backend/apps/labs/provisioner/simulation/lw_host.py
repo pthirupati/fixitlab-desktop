@@ -36,7 +36,16 @@ def listeners(state) -> list[dict]:
         pid = (sd.get("pids", {}).get("chronyd") or [702])[0]
         out.append({"proto": "udp", "addr": "127.0.0.1", "port": 323, "pid": pid, "comm": "chronyd", "user": "chrony"})
         out.append({"proto": "udp", "addr": "[::1]", "port": 323, "pid": pid, "comm": "chronyd", "user": "chrony"})
-    for e in lx(state).get("listen", []):
+    declared = lx(state).get("listen", [])
+    for unit, conf, pattern in (("nginx", "/etc/nginx/nginx.conf", r"(?m)^\s*listen\s+(\d+)"),
+                                ("httpd", "/etc/httpd/conf/httpd.conf", r"(?m)^\s*Listen\s+(\d+)")):
+        s_ = svc.get(unit)
+        pids = sd.get("pids", {}).get(unit) or []
+        if not s_ or s_.active != "active" or not pids or any(e.get("unit") == unit or int(e.get("port", 0)) == 80 for e in declared):
+            continue
+        m = re.search(pattern, state.read_file(conf) or "")
+        out.append({"proto": "tcp", "addr": "0.0.0.0", "port": int(m.group(1)) if m else 80, "pid": pids[0], "comm": unit, "user": "root"})
+    for e in declared:
         pid = e.get("pid")
         comm = e.get("comm", "")
         user = e.get("user", "root")
@@ -331,8 +340,16 @@ def cmd_dd(shell, args):
         from .lw_fs import fs_table, mount_of
         fs = fs_table(st)
         mp = mount_of(st, ap(st, out_path))
-        if mp in fs and (fs[mp].get("base_used_kb", 0) + size // 1024) > fs[mp]["size_kb"] * 0.995:
-            return CmdOut(f"dd: error writing '{out_path}': No space left on device\n0+0 records in\n0+0 records out", 1)
+        if mp in fs:
+            from .lw_fs import file_bytes, fs_usage
+            old = st.vfs.get(ap(st, out_path))
+            room = fs_usage(st, mp)[2] * 1024 + (file_bytes(old) if old else 0)
+            if size > room:
+                _new_file(st, out_path, room)
+                full = room // bs
+                partial = 1 if room % bs else 0
+                return CmdOut(f"dd: error writing '{out_path}': No space left on device\n{full + partial}+0 records in\n{full}+{partial} records out\n"
+                              f"{room} bytes ({room / 1e9:.1f} GB, {room / GIB:.1f} GiB) copied, {max(0.3, room / (450 * MIB)):.4g} s, 472 MB/s", 1)
         _new_file(st, out_path, size)
     total = bs * count
     secs = max(0.3, total / (450 * MIB))
