@@ -7,6 +7,12 @@ flowchart LR
   b["browser"] --> web["web server: PIA"] -- "Jolt" --> app["app server: Tuxedo domain"] -- "SQL" --> db[("database")]
   sch["Process Scheduler"] --> db
 ```
+== concepts
+- **Tuxedo** — Oracle's transaction middleware that manages the application server's processes, request queues and load distribution.
+- **Jolt** — The protocol layer through which the web server's Java code calls Tuxedo services on the application server.
+- **PeopleTools** — The development and runtime platform underneath the applications, versioned separately from HCM or Financials.
+- **Metadata-driven design** — Pages, records and PeopleCode are definitions stored in PeopleTools tables, which the servers read and cache.
+- **Domain** — One configured instance of an application server, web server or scheduler that is started and stopped as a unit.
 == example
 ```bash
 $ cd $PS_HOME/appserv
@@ -53,6 +59,12 @@ flowchart TB
   web["PIA"] --> wsl["listener: JSL"] --> q["queues"] --> srv["PSAPPSRV, PSQRYSRV, ..."]
   sch["PSPRCSRV"] --> tbl[("PSPRCSRQST")]
 ```
+== concepts
+- **PSAPPSRV** — The server process that runs component processing and PeopleCode for most online requests.
+- **PSQRYSRV** — An optional process dedicated to query requests, keeping long queries from occupying the main application servers.
+- **PSSAMSRV** — Handles SQL application manager requests, such as some conversational transactions.
+- **Listeners** — The workstation listener accepts Windows development tools, while the Jolt listener accepts requests from the web server.
+- **Server category and process type** — A scheduler's definition controls which process types it runs and how many may run at once.
 == example
 ```bash
 $ ./psadmin -c qstatus -d HRDEV
@@ -98,6 +110,12 @@ A domain's behaviour (database, ports, how many server processes) is set in its 
 flowchart LR
   cfg["psappsrv.cfg"] --> load["configure / load"] --> tux["binary Tuxedo config"] --> boot["boot domain"]
 ```
+== concepts
+- **psappsrv.cfg** — The application server domain's text configuration, organised in sections for database sign-on, listeners and each server type.
+- **Template** — A new domain is created from a size template that sets initial processes and features, then adjusted.
+- **Feature settings** — psadmin's quick-configure menu switches optional parts such as publish/subscribe or query servers on and off.
+- **Min and Max Instances** — The number of a server process started at boot and the ceiling Tuxedo may grow to under load.
+- **Connect ID** — A limited database account used for the first connection, before the operator's credentials are checked.
 == example
 ```bash
 $ cp psappsrv.cfg psappsrv.cfg.before
@@ -145,6 +163,12 @@ Integration Broker moves messages between PeopleSoft and other systems. A servic
 flowchart LR
   ps["publish from PeopleCode"] --> ib["Integration Broker"] --> r["routing"] --> gw["integration gateway"] --> ext["external node"]
 ```
+== concepts
+- **Synchronous and asynchronous** — A synchronous operation waits for the reply; an asynchronous one is queued and processed by publish and subscribe services.
+- **Integration gateway** — A Java web application that receives and sends messages using connectors for protocols such as HTTP or file.
+- **Target connector** — The gateway component chosen for a node or routing that delivers the outbound message.
+- **Dispatchers, brokers and handlers** — Application server processes that pick up asynchronous messages, route them and execute them.
+- **Transformation** — An Application Engine program on a routing that converts a message between the two sides' formats.
 == example
 | Object | Meaning | Check when failing |
 |---|---|---|
@@ -195,6 +219,12 @@ flowchart LR
   u["user profile"] --> role["roles"] --> pl["permission lists"] --> pages["menus, components, pages"]
   u --> row["row security permission list"] --> data["visible rows"]
 ```
+== concepts
+- **User profile** — The sign-on identity, holding the roles, language and links to data such as an employee ID.
+- **Primary permission list** — A single list on the profile that applications use to determine certain data defaults and access.
+- **Component access** — A permission list grants a component along with the modes allowed, such as add, update or display only.
+- **Process security** — A process group on a process definition must be in one of the user's permission lists before the user can run it.
+- **Single sign-on token** — A `PS_TOKEN` cookie lets a trusted PeopleSoft node accept a user already authenticated by another.
 == example
 Read-only queries show what a user holds (table names are delivered ones):
 
@@ -243,6 +273,12 @@ flowchart LR
   run["run control"] --> q["Queued"] --> i["Initiated"] --> p["Processing"] --> s["Success"]
   p --> e["Error / No Success"]
 ```
+== concepts
+- **Run control** — A saved set of parameters for a process, identified per user, so the same job can be run again consistently.
+- **Process definition** — Names the program, its type such as Application Engine or SQR, and who may run it and where.
+- **Jobs and recurrence** — A job groups processes to run in series or parallel, and a recurrence definition repeats it on a schedule.
+- **Application Engine restart** — A program with restart enabled records its progress at commits and can resume instead of starting over.
+- **Distribution** — Settings that decide where output goes and which users or roles may view it in Report Manager.
 == example
 ```bash
 $ cat stuck.sql
@@ -289,6 +325,12 @@ The application server writes a domain log for each day and Tuxedo writes its ow
 flowchart LR
   sym["user symptom + time"] --> web["web log"] --> app["APPSRV log at that time"] --> tux["TUXLOG"] --> db["database alerts"]
 ```
+== concepts
+- **APPSRV log** — A dated log of the domain's server processes, recording sign-ons and errors.
+- **TUXLOG** — Tuxedo's own dated log, covering boot, shutdown and process failures or restarts.
+- **PeopleCode and SQL trace** — Settings that write each statement or line executed for a session, enabled briefly to reproduce a problem.
+- **Core or dump file** — A file written when a server process crashes, which support uses to find the failing call.
+- **Automatic restart** — Tuxedo starts a replacement for a crashed server process, so repeated restarts can hide behind an apparently healthy domain.
 == example
 ```bash
 $ cd $PS_CFG_HOME/appserv/HRDEV/LOGS
@@ -336,6 +378,12 @@ flowchart LR
   sql -- yes --> idx["plan, statistics, index"]
   sql -- no --> srv["server queues, PeopleCode, cache"]
 ```
+== concepts
+- **Domain cache** — A file copy of PeopleTools definitions kept by the server so they are not reread from the database on each request.
+- **Performance Monitor** — The built-in PeopleTools feature that times transactions across tiers and records them for analysis.
+- **SQL trace** — Shows each statement with its duration, which pins a slow page to specific queries.
+- **Optimizer statistics** — The database's knowledge of table size and data distribution, which must be refreshed after large loads.
+- **Temporary tables** — Application Engine programs use dedicated instances of them, and too few for concurrent runs degrades performance.
 == example
 | Symptom | Likely area | Check |
 |---|---|---|
@@ -387,6 +435,12 @@ flowchart LR
   dev -- "project copy" --> tst -- "approved" --> prd
   prd -- "clone" --> tst2["copy"] --> scrub["mask data, repoint integrations, disable schedules and email"] --> use
 ```
+== concepts
+- **Application Designer project** — A named list of definitions that are compared and copied together between databases.
+- **Build** — Copying a record definition does not alter the database; a build creates or alters the physical table or view.
+- **Data Mover** — A PeopleTools utility that exports and imports table data with scripts, used for rows a project copy does not carry.
+- **Change Assistant** — The tool that applies PeopleSoft updates and change packages to environments in a defined sequence.
+- **Masking** — Replacing personal values in a copied database while keeping their format, so testing still works.
 == example
 Post-clone checklist:
 
@@ -439,6 +493,11 @@ A runbook lets the person on call bring the system up, down and back to health i
 flowchart LR
   db["1 database + listener"] --> app["2 application server"] --> sch["3 process scheduler"] --> web["4 web server"] --> smoke["5 sign in and run a test process"]
 ```
+== concepts
+- **Health check** — A repeatable test of each tier that ends with a real transaction, not only a listening port.
+- **Stop order** — Block users and drain batch work before stopping the database, so nothing is cut off mid-transaction.
+- **Change window** — An agreed period with a rollback decision time, communicated to users in advance.
+- **Escalation criteria** — Stated conditions, such as a payroll run at risk, that tell the person on call to involve others at once.
 == example
 ```bash
 $ cat health.sh

@@ -7,6 +7,11 @@ flowchart LR
   f["feature branch"] --> pr["pull request"] --> r{"review + required checks"} --> main["protected main"]
   direct["direct or force push"] -. rejected .-> main
 ```
+== concepts
+- **Default branch** — The branch that new clones check out and that pull requests target unless told otherwise.
+- **Required status checks** — Named checks that must succeed on a pull request's latest commit before it can merge.
+- **Rulesets** — Named rule collections that can target several branches or tags, stack with each other and be switched between active and disabled.
+- **Bypass permission** — Listed people, teams or apps may be allowed past a rule, so keep that list short and reviewed.
 == example
 ```bash
 $ git push origin main
@@ -55,6 +60,11 @@ flowchart LR
   changes -- yes --> push["new commits"] --> checks
   changes -- no --> merge
 ```
+== concepts
+- **Linked issues** — A keyword such as `Fixes #12` in the description closes the issue when the pull request merges into the default branch.
+- **Review states** — A reviewer can comment, approve or request changes; only the last two affect whether required reviews are met.
+- **Merge methods** — A merge commit keeps the branch history, squash condenses it into one commit and rebase replays the commits without a merge commit.
+- **Merge queue** — Tests each queued pull request against the base branch plus those ahead of it before merging.
 == example
 ```bash
 $ gh pr create --title "Round totals to cents" --body "Fixes rounding. Tested with unit tests. Revert to roll back."
@@ -102,6 +112,11 @@ flowchart LR
   lint --> build
   test --> build["build (needs: lint, test)"]
 ```
+== concepts
+- **Events and filters** — `on` names the events, and filters such as `branches` and `paths` narrow when they apply.
+- **Expressions and contexts** — `${{ }}` reads data from contexts such as `github`, `matrix`, `steps` and `needs`.
+- **Job outputs** — A job declares `outputs` so that jobs listing it in `needs` can read them; step outputs alone do not cross jobs.
+- **uses and run** — `uses` calls a packaged action at a given ref, while `run` executes shell commands on the runner.
 == example
 ```bash
 $ cat .github/workflows/ci.yml
@@ -163,6 +178,11 @@ Runners execute jobs: GitHub-hosted ones are fresh machines; self-hosted ones ar
 flowchart LR
   job["job: environment production"] --> gate{"reviewer approves"} --> sec["environment secrets released"] --> run["runner executes"]
 ```
+== concepts
+- **Runner labels** — `runs-on` selects a runner by label; a self-hosted job needs a runner that has every label listed.
+- **Secret scopes** — Secrets can be defined for an organisation, repository or environment, and the environment value wins when names collide.
+- **Variables** — The `vars` context holds non-secret settings, which are not masked and so are unsuitable for credentials.
+- **Deployment protection rules** — An environment can require reviewers, add a wait timer or limit which branches and tags may deploy, subject to plan availability.
 == example
 ```bash
 $ gh secret set DEPLOY_TOKEN --env production < token.txt
@@ -213,6 +233,11 @@ flowchart LR
   caller["repo A workflow"] -- "uses: org/ci/.github/workflows/test.yml@v1" --> shared["reusable workflow"]
   job["a job"] -- "uses: ./.github/actions/setup" --> comp["composite steps"]
 ```
+== concepts
+- **Inputs and secrets** — `workflow_call` declares typed inputs and named secrets, which callers supply with `with` and `secrets`.
+- **Reusable workflow outputs** — The called workflow maps job outputs to workflow outputs, which the caller reads through `needs`.
+- **Composite action metadata** — An `action.yml` with `runs.using: composite` lists steps that execute in the caller's job and workspace.
+- **Pinning a ref** — A full commit SHA is the immutable way to reference shared code; tags and branches can be moved.
 == example
 ```bash
 $ cat .github/workflows/test.yml
@@ -270,6 +295,11 @@ flowchart LR
   m["node 20, 22"] --> j20 & j22
   c["cache keyed by lock file hash"] -.-> j20 & j22
 ```
+== concepts
+- **Matrix context** — Each generated job reads its own values from `matrix`, for example in the runner label or a tool version.
+- **Cache immutability** — An existing cache entry is not overwritten, so new content needs a new key.
+- **Cache scope** — A run can restore caches from its own branch and the default branch, and a pull request also from its base branch.
+- **Cache eviction** — Entries not accessed for more than seven days are removed, and older ones go when the repository exceeds its size limit.
 == example
 ```bash
 $ cat ci.yml
@@ -330,6 +360,11 @@ sequenceDiagram
   J->>C: exchange
   C-->>J: temporary credentials if trust matches
 ```
+== concepts
+- **Issuer** — Tokens for GitHub.com are issued by `https://token.actions.githubusercontent.com`, which the cloud account must be configured to trust.
+- **Audience** — The `aud` claim states who the token is for, and the trust condition should check it.
+- **Subject claim** — Identifies the workflow's origin; repositories created after 15 July 2026 use a format that also embeds owner and repository IDs, such as `repo:acme@123/shop@456:environment:production`.
+- **Credential lifetime** — The cloud returns temporary credentials for one role, so a leaked set stops working on its own.
 == example
 ```bash
 $ cat deploy.yml
@@ -352,7 +387,7 @@ $ cat trust-condition.json
 
 **2. `Not authorized to perform sts:AssumeRoleWithWebIdentity`.**
 
-The subject does not match: with an environment the claim names the environment, not the branch.
+The subject does not match: with an environment the claim names the environment, not the branch. Newer repositories also include owner and repository IDs in it.
 
 **3. Any branch can deploy.**
 
@@ -383,6 +418,11 @@ flowchart LR
   code --> ql["CodeQL"] --> alerts
   push --> sp["secret push protection"]
 ```
+== concepts
+- **Alerts and update pull requests** — Dependabot alerts report known vulnerable dependencies, security updates open fixes for them and version updates keep packages current on a schedule.
+- **Dependency graph** — The inventory GitHub builds from manifests and lock files, on which dependency alerts rely.
+- **CodeQL** — Treats code as a queryable database and reports paths that match vulnerability patterns.
+- **Dependency review** — Shows which dependencies a pull request adds or changes, and can fail the check on vulnerable ones.
 == example
 ```bash
 $ cat .github/dependabot.yml
@@ -437,6 +477,11 @@ flowchart LR
   f -- "web/**" --> web["web pipeline"]
   tag["tag v1.4.0"] --> rel["release job"]
 ```
+== concepts
+- **Branch and tag filters** — `tags: ["v*"]` under `push` runs only for matching tags, which separates releases from ordinary commits.
+- **concurrency group** — Runs sharing a group do not execute at the same time, which prevents two releases racing each other.
+- **Generated release notes** — `--generate-notes` builds notes from merged pull requests and contributors since the previous release.
+- **Change detection job** — A first job that computes which projects changed can feed later jobs, keeping one workflow that always reports.
 == example
 ```bash
 $ cat api.yml
@@ -496,6 +541,11 @@ flowchart LR
   org --> rules["rulesets"]
   org --> log["audit log"]
 ```
+== concepts
+- **Allowed actions policy** — An organisation can permit all actions, only local ones or a selected list.
+- **GITHUB_TOKEN** — A token created for each job, scoped by `permissions` and no longer usable after the job ends.
+- **Audit log** — Records who changed settings, permissions and protections, and when; stream or export it for retention.
+- **Policy inheritance** — Enterprise and organisation settings limit what repositories may choose, so a repository cannot grant itself more than is allowed above.
 == example
 ```bash
 $ gh api orgs/{org}/actions/permissions --jq '{repos: .enabled_repositories, actions: .allowed_actions}'

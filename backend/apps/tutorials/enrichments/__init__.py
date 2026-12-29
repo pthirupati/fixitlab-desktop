@@ -7,9 +7,11 @@ saved read progress does not move); short guides get extra sections ahead of the
 from __future__ import annotations
 
 import pkgutil
+import re
 from functools import lru_cache
 from importlib import import_module
 
+from ..notes_dev import practice_text
 from ..quiz_bank import PASS_SCORE
 from ..track_tutorials import SIMULATOR_NOTE, question, shell_block, table
 from . import ai_infrastructure, gpu_course, gpu_operations, platform_guides
@@ -23,11 +25,24 @@ for _module in sorted(m.name for m in pkgutil.iter_modules(__path__) if m.name.s
         ENTRIES.setdefault(_slug, _entry)
 
 
+def split_explain(text: str) -> tuple[str, str]:
+    """(the introduction, the rest): cut at the first sub-heading, else after the first paragraph."""
+    text = text.strip()
+    cut = re.search(r"(?m)^#{3,4} ", text)
+    if cut and cut.start():
+        return text[:cut.start()].rstrip(), text[cut.start():]
+    paragraphs = text.split("\n\n")
+    take = next((i for i, p in enumerate(paragraphs) if not (p.startswith("#") and "\n" not in p)), 0) + 1
+    return "\n\n".join(paragraphs[:take]), "\n\n".join(paragraphs[take:])
+
+
+def _drawing(entry: Entry) -> str:
+    return f"\n\n### The path, drawn\n\n```text\n{entry.diagram.strip()}\n```" if entry.diagram else ""
+
+
 def _blocks(slug: str, entry: Entry) -> dict[str, str]:
     """Markdown for each part of a lesson, keyed by the part it belongs to."""
-    parts = {"explain": "### How it works\n\n" + entry.explain.strip()}
-    if entry.diagram:
-        parts["explain"] += f"\n\n### The path, drawn\n\n```text\n{entry.diagram.strip()}\n```"
+    parts = {"explain": "### How it works\n\n" + entry.explain.strip() + _drawing(entry)}
     example = ["### Worked example", "", entry.example.strip()]
     if entry.commands:
         example += ["", "#### On your own system", "", "```bash", entry.commands.strip(), "```"]
@@ -78,7 +93,13 @@ def apply(slug: str, title: str, sections: list[dict]) -> list[dict]:
     parts = _blocks(slug, entry)
     homes = {part: next((s for s in sections if any(w in s["heading"].lower() for w in words)), None)
              for part, words in _HOMES}
+    concepts = next((s for s in sections if "key concept" in s["heading"].lower()), None)
     if all(homes.values()):
+        # A course module has nothing else for Key concepts: the explanation is shared between the two sections.
+        if concepts is not None and concepts["body"].strip() == f"## {concepts['heading']}":
+            intro, rest = split_explain(entry.explain)
+            parts["explain"] = intro
+            concepts["body"] = f"{concepts['body'].rstrip()}\n\n### How it works\n\n{rest}{_drawing(entry)}"
         for part, home in homes.items():
             home["body"] = home["body"].rstrip() + "\n\n" + parts[part]
     else:
@@ -89,6 +110,8 @@ def apply(slug: str, title: str, sections: list[dict]) -> list[dict]:
         last = sections[-1:] if sections and "assess" in sections[-1]["heading"].lower() else []
         sections = sections[: len(sections) - len(last)] + added + last
     assess = next((s for s in sections if "assess" in s["heading"].lower() or "quiz" in s["heading"].lower()), None)
+    if assess is not None and assess["body"].strip() == f"## {assess['heading']}":
+        assess["body"] = assess["body"].rstrip() + "\n\n" + practice_text(s for s, _, _ in entry.failures)
     if assess is not None and entry.quiz:
         assess["quiz_json"] = _quiz(entry, title)
     return sections

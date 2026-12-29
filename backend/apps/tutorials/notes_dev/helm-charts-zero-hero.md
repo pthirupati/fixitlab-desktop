@@ -7,6 +7,11 @@ flowchart LR
   repo["repository / OCI registry"] --> chart["chart"] --> rel["release: web, revision 1, 2, 3"] --> objs["cluster objects"]
   vals["values"] --> rel
 ```
+== concepts
+- **Chart layout** — `Chart.yaml` describes the chart, `values.yaml` holds defaults and `templates/` holds the manifests to render.
+- **version and appVersion** — `version` numbers the chart itself; `appVersion` describes the application it installs.
+- **Release name and namespace** — A release is identified by both, so the same chart can be installed several times side by side.
+- **Revisions** — Every install, upgrade and rollback adds a numbered revision; a rollback creates a new one with an earlier configuration.
 == example
 ```bash
 $ helm create web
@@ -56,6 +61,11 @@ Templates are manifests with placeholders filled from values, so one chart serve
 flowchart LR
   v["values.yaml + -f + --set"] --> t["templates/*.yaml with _helpers.tpl"] --> y["rendered YAML"] --> api["API server"]
 ```
+== concepts
+- **Built-in objects** — `.Values`, `.Release`, `.Chart` and `.Capabilities` give templates their data about configuration, the release and the cluster.
+- **Named templates** — A block declared with `define` in `_helpers.tpl` is reused with `include`, whose output can be piped to other functions.
+- **Control structures** — `if`, `with` and `range` add conditions and loops; `with` and `range` change what `.` refers to.
+- **required function** — `required` stops rendering with your message when a value that has no sensible default is missing.
 == example
 ```bash
 $ cat web/templates/cm.yaml
@@ -111,6 +121,11 @@ flowchart LR
   ok -- yes --> apply["apply manifests"] --> post["post-upgrade"]
   ok -- no --> fail["upgrade fails"]
 ```
+== concepts
+- **Hook events** — `pre-` and `post-` hooks exist for install, upgrade, rollback and delete.
+- **Hook weight** — Hooks for the same event run in ascending weight order.
+- **Hook resource ownership** — Hook objects are not tracked as part of the release, so uninstall does not remove them; delete policies or a Job TTL do.
+- **Waiting for completion** — Helm waits for a hook Job to succeed before continuing, within the `--timeout` limit.
 == example
 ```bash
 $ cat web/templates/migrate.yaml
@@ -167,6 +182,11 @@ flowchart LR
   parent["web chart"] --> dep["redis subchart"]
   v["values: redis.enabled, redis.auth..."] --> dep
 ```
+== concepts
+- **Condition and tags** — These switch optional dependencies on or off from values.
+- **Alias** — Installs the same dependency more than once, or under a different values key.
+- **Global values** — Keys under `global` are visible to the parent and every subchart.
+- **update and build** — `helm dependency update` resolves versions and rewrites the lock file; `helm dependency build` downloads what the lock file records.
 == example
 ```bash
 $ cat web/Chart.yaml
@@ -219,9 +239,14 @@ Template logic can break quietly. Unit tests assert on rendered YAML without a c
 flowchart LR
   lint --> unit["helm unittest"] --> dry["server dry-run"] --> install --> ht["helm test"]
 ```
+== concepts
+- **helm lint** — Checks a chart for structural problems and questionable practices before anything is rendered in a cluster.
+- **Test suite** — A YAML file under `tests/` that sets values and asserts properties of the rendered documents.
+- **Snapshot assertion** — Stores rendered output and fails when it changes, so an intended change must be accepted deliberately.
+- **Release test** — A hook resource run by `helm test`; a zero exit status means success.
 == example
 ```bash
-$ helm plugin install https://github.com/helm-unittest/helm-unittest
+$ helm plugin install https://github.com/helm-unittest/helm-unittest.git   # Helm 4: add --verify=false
 $ cat web/tests/deploy_test.yaml
 suite: deployment
 templates: [deployment.yaml]
@@ -272,6 +297,11 @@ flowchart LR
   pkg["helm package"] --> push["helm push oci://"] --> reg --> pull["helm install oci://"]
   sign["signature"] --> reg
 ```
+== concepts
+- **Chart as OCI artifact** — The chart name and version become the repository and tag in the registry.
+- **helm registry login** — Stores credentials used for OCI pushes and pulls.
+- **Provenance file** — `helm package --sign` writes a `.prov` file containing a signed checksum, which `--verify` or `helm verify` checks.
+- **Package contents** — `helm package` includes the chart directory minus what `.helmignore` excludes.
 == example
 ```bash
 $ helm registry login registry.example.com
@@ -320,6 +350,11 @@ A GitOps controller renders the chart from values in Git and keeps the cluster m
 flowchart LR
   git["values-prod.yaml in Git"] --> ctl["Argo CD / Flux"] --> cluster
 ```
+== concepts
+- **HelmRelease** — A Flux object describing which chart, version and values should be installed; the helm controller acts on it.
+- **Source object** — A HelmRepository, OCIRepository or GitRepository tells Flux where the chart comes from.
+- **Remediation** — A HelmRelease can be configured to retry or roll back when an install or upgrade fails.
+- **Values from the cluster** — `valuesFrom` reads values from ConfigMaps or Secrets, keeping sensitive data out of the release file.
 == example
 ```bash
 $ cat release.yaml
@@ -374,6 +409,11 @@ One chart, one values file per environment: differences stay visible and small.
 flowchart LR
   c["chart 0.3.0"] --> dev["values-dev"] --> stg["values-staging"] --> prod["values-prod"]
 ```
+== concepts
+- **Values layering** — Put common settings in chart defaults and only the differences in each environment file.
+- **upgrade --install** — One command that works for a first deployment and every later one, which keeps pipelines simple.
+- **reset-then-reuse-values** — `--reset-then-reuse-values` starts from the new chart's defaults, reapplies the last release's overrides and then merges new ones.
+- **Environment namespaces** — Separate namespaces or clusters keep release names, permissions and quotas apart.
 == example
 ```bash
 $ ls web/env
@@ -419,6 +459,11 @@ Helm stores each revision as a Secret in the namespace. Very large charts and lo
 flowchart LR
   up["upgrades"] --> hist["secrets sh.helm.release.v1.web.vN"] --> limit["1 MiB object limit"]
 ```
+== concepts
+- **Release record** — The chart, values and rendered manifest are compressed and stored together for each revision.
+- **Storage driver** — `HELM_DRIVER` selects where records live; Secrets are the default and ConfigMaps and SQL are alternatives.
+- **History limit** — `helm upgrade` keeps 10 revisions by default, and `--history-max 0` removes the limit.
+- **Wait and timeout** — `--wait` holds until resources are ready, and `--timeout`, five minutes by default, bounds each Kubernetes operation.
 == example
 ```bash
 $ kubectl get secrets -n shop -l owner=helm
@@ -434,7 +479,7 @@ The release record is too big: split the chart or add files to `.helmignore`.
 
 **2. Hundreds of old secrets.**
 
-Set `--history-max`.
+The history limit was removed (`--history-max 0`). Set a positive value; `helm upgrade` defaults to 10.
 
 **3. Upgrades time out.**
 
@@ -463,6 +508,11 @@ Shared charts affect many teams. Governance means owners, versioning rules, revi
 flowchart LR
   pr --> lint --> unit --> pol["policy check on rendered YAML"] --> pub["publish signed version"] --> consumers
 ```
+== concepts
+- **Semantic chart versions** — Incompatible changes raise the major number, new options the minor and fixes the patch.
+- **Library chart** — A chart of type `library` that offers named templates to others and installs nothing itself.
+- **Deprecation** — `deprecated: true` in `Chart.yaml` tells users to move away before the chart stops being maintained.
+- **Rendered-output policy** — Checking the final YAML catches unsafe settings regardless of which value or template produced them.
 == example
 ```bash
 $ helm template web ./web -f web/env/prod.yaml | conftest test -

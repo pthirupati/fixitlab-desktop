@@ -9,6 +9,12 @@ flowchart LR
 ```
 
 Every arrow crossing a boundary is somewhere to check identity, input and logging.
+== concepts
+- **Asset** — What has value and needs protection, such as customer records, signing keys or the ability to move money.
+- **Data flow diagram** — Processes, stores, external parties and the flows between them, drawn so threats can be checked element by element.
+- **Attack surface** — Every point where an attacker can send input or interact, which shrinks when unused services are removed.
+- **Risk rating** — A judgement of likelihood and impact used to order the work.
+- **Defence in depth** — Independent layers of control, so one mistake does not give away the asset.
 == example
 | Threat | Where | Control |
 |---|---|---|
@@ -69,6 +75,12 @@ sequenceDiagram
   A->>I: code + verifier
   I-->>A: ID and access tokens
 ```
+== concepts
+- **Authentication and authorisation** — The first establishes who someone is; the second decides what that identity may do.
+- **Factors** — Something you know, have or are; MFA needs different kinds, not two passwords.
+- **OpenID Connect and OAuth** — OAuth 2.0 delegates access with access tokens, and OpenID Connect adds an ID token describing the sign-in.
+- **SAML** — An older XML-based single sign-on standard still common in enterprise applications.
+- **PKCE** — A one-time verifier that stops a stolen authorisation code being exchanged by someone else.
 == example
 A TOTP code is derived from a shared secret and the time; passkeys (WebAuthn) are bound to the site and resist phishing.
 
@@ -115,6 +127,12 @@ Secrets in code and files spread and never change. A secrets manager stores them
 flowchart LR
   app["app authenticates with workload identity"] --> vault["Vault: policy check + audit"] --> dyn["create database user, 1 hour TTL"] --> db[("database")]
 ```
+== concepts
+- **Secret engine** — A Vault plugin mounted at a path that stores or generates a kind of secret.
+- **Auth method** — The way a client proves identity, such as Kubernetes or AppRole, to receive a token carrying policies.
+- **Policy** — Path rules listing capabilities; Vault denies anything not granted.
+- **Lease** — A time limit on a dynamic secret, after which Vault revokes it unless renewed within its maximum.
+- **Audit device** — A record of requests and responses, with sensitive values hashed by default.
 == example
 In a throwaway dev server only:
 
@@ -172,6 +190,12 @@ sequenceDiagram
   C->>C: check name, dates, chain
   C->>S: finished, encrypted data follows
 ```
+== concepts
+- **Certificate authority chain** — A leaf is signed by an intermediate, which chains to a root already in the client's trust store.
+- **Public and private key** — The certificate publishes the public key; possession of the private key is what the server proves.
+- **TLS 1.3** — The current version, with a shorter handshake and forward secrecy from ephemeral key exchange for certificate-based sessions.
+- **Revocation** — CRLs and OCSP can withdraw a certificate early, but checking varies between clients, so short lifetimes help.
+- **Automated issuance** — The ACME protocol proves control of a name and renews certificates without manual steps.
 == example
 ```bash
 $ openssl s_client -connect example.com:443 -servername example.com </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -enddate
@@ -220,6 +244,12 @@ A container shares the host kernel, so what it may do matters, and so does where
 flowchart LR
   src --> ci["trusted CI"] --> scan --> sign --> reg --> admit{"signature and policy ok?"} --> run["restricted container"]
 ```
+== concepts
+- **Namespaces and cgroups** — Kernel features that limit what a container can see and how much it can consume.
+- **Capabilities** — Root's powers split into separate permissions that can be dropped or added one at a time.
+- **SBOM** — A software bill of materials lists components and versions, so you can tell quickly whether a new flaw affects you.
+- **Signing** — A signature over the image digest lets deployment verify which pipeline or key approved it.
+- **Provenance** — A signed statement of how and from what source an artifact was built.
 == example
 ```bash
 $ docker run --rm --read-only --cap-drop ALL --user 10001 --security-opt no-new-privileges alpine sh -c 'id; touch /x'
@@ -266,6 +296,12 @@ A SIEM collects logs from many systems and runs detection rules across them. Res
 flowchart LR
   logs["auth, endpoint, network, cloud"] --> siem["parse and correlate"] --> alert --> ir["contain"] --> erad["eradicate, recover"] --> learn["improve rules"] --> siem
 ```
+== concepts
+- **Normalisation** — Mapping different log formats to common field names so one rule can cover many sources.
+- **Correlation** — Joining events by user, host or time to find patterns no single event shows.
+- **Detection tuning** — Adjusting a rule's scope and exclusions to reduce noise without losing the behaviour it targets.
+- **Containment** — Actions such as isolating a host or revoking a token that stop spread while preserving evidence.
+- **Chain of custody** — A record of who handled evidence and when, with hashes showing it was not altered.
 == example
 A Sigma rule is a portable description of a detection:
 
@@ -321,6 +357,12 @@ flowchart LR
 ```
 
 A WAF is a safety net, not a fix for vulnerable code.
+== concepts
+- **Signature and rate rules** — One matches known attack patterns in a request; the other counts requests per client over time.
+- **Volumetric, protocol and application attacks** — They exhaust bandwidth, connection state and server work respectively, and need different defences.
+- **Anycast** — One address announced from many sites spreads traffic, including attack traffic, across them.
+- **Caching at the edge** — Content served by the CDN never reaches the origin, which absorbs part of a flood.
+- **False positive** — A legitimate request blocked by a rule, the main cost to measure before enforcing.
 == example
 ```bash
 $ cat ratelimit.conf
@@ -373,6 +415,12 @@ Customers need assurance without auditing you themselves. SOC 2 is an attestatio
 flowchart LR
   risk["risk assessment"] --> ctrl["controls"] --> evid["evidence over time"] --> audit["auditor tests samples"] --> fix["corrective actions"] --> risk
 ```
+== concepts
+- **Control** — A safeguard or process that reduces a stated risk and can be tested.
+- **Trust services criteria** — Security, availability, processing integrity, confidentiality and privacy; SOC 2 always includes security.
+- **Statement of Applicability** — The ISO 27001 document listing which Annex A controls apply and why others are excluded.
+- **Control owner** — The named person accountable for operating the control and producing its evidence.
+- **Scope** — The systems, people and locations covered, which a reader must check before relying on a report or certificate.
 == example
 | Control | Evidence | Frequency |
 |---|---|---|
@@ -422,6 +470,12 @@ Defences that were never exercised are assumptions. Running a known technique ag
 flowchart LR
   t["technique, e.g. T1053 scheduled task"] --> run --> p{"prevented?"} --> l{"logged?"} --> a{"alerted?"} --> gap["fix the first 'no'"]
 ```
+== concepts
+- **MITRE ATT&CK** — A public catalogue of adversary tactics and techniques that gives both teams a shared vocabulary.
+- **Rules of engagement** — The written authorisation, targets, time window, limits and stop contact for the exercise.
+- **Atomic test** — A small, repeatable action that exercises one technique and has a defined cleanup.
+- **Telemetry gap** — Activity that leaves no record, which no rule can detect until collection is added.
+- **Retest** — Running the same technique after a fix to prove the gap is closed.
 == example
 With authorisation, on a test host, create and detect a persistence entry:
 
@@ -470,9 +524,16 @@ Manual review cannot keep up with frequent releases. Pipelines can run secret, c
 flowchart LR
   pr --> s["secrets"] --> sast --> sca["dependencies"] --> iac["IaC scan"] --> img["image scan"] --> gate{"policy"} --> deploy
 ```
+== concepts
+- **SAST and DAST** — Static analysis reads source code; dynamic testing probes a running application.
+- **Software composition analysis** — Compares declared dependencies with vulnerability databases.
+- **Secret scanning** — Searches commits and history for credentials; a found secret must be rotated, not only deleted.
+- **OIDC federation** — Pipeline jobs exchange a signed identity token for short-lived cloud credentials, so no long-lived key is stored.
+- **Gate policy** — A written rule for which severities block, plus how exceptions are approved and when they expire.
 == example
 ```bash
 $ cat security.yml
+on: [pull_request]
 permissions: {contents: read}
 jobs:
   scan:
@@ -482,7 +543,6 @@ jobs:
       - run: pip install bandit pip-audit
       - run: bandit -r app
       - run: pip-audit -r requirements.txt
-$ echo $?
 ```
 
 Give the job read-only permission, and pin third-party actions to a full commit hash in real pipelines: a tag can be moved.

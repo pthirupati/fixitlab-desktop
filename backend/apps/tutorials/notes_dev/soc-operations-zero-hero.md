@@ -7,6 +7,12 @@ flowchart LR
   alerts --> t1["Tier 1: triage"] -- escalate --> t2["Tier 2: investigate and contain"] -- escalate --> t3["Tier 3: hunt, forensics, engineering"]
   t3 -- improved rules --> alerts
 ```
+== concepts
+- **Event, alert and incident** — An event is something recorded, an alert is a rule asking for attention, and an incident is confirmed or likely harm needing response.
+- **Case management** — The system of record holding evidence, actions, owner and status for each investigation.
+- **Handover** — A written summary of open cases and watch items passed between shifts.
+- **Escalation criteria** — Defined conditions that send a case upward, so the decision does not depend on an analyst's confidence.
+- **SOAR** — Automation that enriches alerts and runs routine actions, freeing analysts for judgement.
 == example
 A ticket a second analyst can act on without asking questions:
 
@@ -61,6 +67,12 @@ flowchart LR
   d --> bt["close with reason"]
   d --> fp["tune the rule"]
 ```
+== concepts
+- **Enrichment** — Adding context such as the asset owner, account type and prior cases before judging an alert.
+- **Severity and priority** — Severity describes the detected behaviour; priority also weighs who and what it touched.
+- **False negative** — Real malicious activity that raised no alert, found by hunting or testing rather than in the queue.
+- **Alert fatigue** — Persistent noise leads analysts to skim, which is when a real case is closed by mistake.
+- **Deduplication** — Grouping repeated alerts for the same entity into one case avoids parallel investigations.
 == example
 ```bash
 $ awk '/Failed password/ {for(i=1;i<=NF;i++) if($i=="from") c[$(i+1)]++} END {for(ip in c) print c[ip], ip}' auth.log | sort -rn | head -3
@@ -110,6 +122,12 @@ flowchart TB
   v -- yes --> close["close, note travel or new device"]
   v -- no --> c["contain: revoke sessions, reset, require MFA"] --> scope["check mail rules, new devices, other logins"] --> rec["recover and report"]
 ```
+== concepts
+- **Trigger** — The condition that starts a playbook, so analysts know which one applies.
+- **Decision point** — A question with a defined branch for each answer, placed before any disruptive action.
+- **Preconditions** — The access and approvals a step requires, checked before an incident rather than during one.
+- **Session revocation** — Ending existing tokens and sessions, because a password reset alone may leave an attacker signed in.
+- **Automation candidate** — A frequent, well-understood, reversible step that is safe to script.
 == example
 A runbook step states the command, the expected result and the undo:
 
@@ -157,6 +175,12 @@ Threat intelligence is information about attackers: indicators such as addresses
 flowchart LR
   feeds --> dedup["normalise, score, expire"] --> siem["match against logs"] --> hit{"match"} --> inv["investigate in context"]
 ```
+== concepts
+- **Indicator of compromise** — An observable such as a domain or hash that suggests known malicious activity.
+- **TTPs** — Tactics, techniques and procedures: how an attacker operates, which is costlier for them to change than indicators.
+- **Confidence and expiry** — Each indicator carries how much it is trusted and when to stop matching it.
+- **STIX and TAXII** — Standard formats and a transport for exchanging threat intelligence between tools.
+- **Traffic Light Protocol** — Labels such as TLP:AMBER state how far shared information may be passed on.
 == example
 ```bash
 $ cat bad_ips.txt
@@ -206,6 +230,12 @@ flowchart LR
   ep["endpoint agent: process tree"] --> siem
   net["network sensor: flows, DNS, TLS names"] --> siem --> c["correlate by host and time"]
 ```
+== concepts
+- **Process lineage** — Parent and child relationships with command lines show how a program came to run.
+- **Telemetry and detection** — Endpoint tools record activity continuously and raise alerts on behaviour, not only on known files.
+- **Flow records** — Summaries of who talked to whom, when and how much, cheaper to retain than full packets.
+- **Packet capture** — Full traffic bytes for detailed analysis, usually collected briefly or at key points.
+- **Host isolation** — A response action that cuts the machine off from others to stop lateral movement.
 == example
 A process tree is often the clearest evidence:
 
@@ -255,6 +285,12 @@ Phishing remains a common way in. Analysis checks who really sent the message, w
 flowchart LR
   rep["user report"] --> hdr["headers: SPF, DKIM, DMARC"] --> url["links and attachments"] --> scope["who received, who clicked"] --> act["delete, block, reset"]
 ```
+== concepts
+- **SPF** — DNS record listing which servers may send for the envelope sender's domain.
+- **DKIM** — A signature verified with a public key in DNS, showing the signed content was not changed since a domain signed it.
+- **DMARC** — Requires SPF or DKIM to pass in alignment with the visible From domain and tells receivers what to do otherwise.
+- **Look-alike domain** — A registered name that resembles yours through swapped characters or extra words.
+- **Defanging** — Writing addresses as `hxxp://bad[.]example` in notes so nobody clicks them by accident.
 == example
 ```bash
 $ grep -i -E '^(from|reply-to|return-path|authentication-results)' -A1 report.eml
@@ -305,6 +341,12 @@ flowchart LR
   lead --> biz["business owner, legal, privacy"]
   lead --> out["regulators and customers when required"]
 ```
+== concepts
+- **Severity declaration** — Naming a level early sets who joins and how often updates go out, and it can be changed later.
+- **Out-of-band channel** — A way to talk that does not depend on the accounts or network under suspicion.
+- **Audience** — Responders need technical detail, leaders need impact and decisions, and customers need what affects them.
+- **Need to know** — Limiting details protects the investigation and the people named in it.
+- **Decision log** — Who decided what, when and on which information, which matters for later review.
 == example
 ```bash
 $ cat update-02.txt
@@ -352,6 +394,12 @@ Mean time to detect runs from the start of malicious activity to detection; mean
 flowchart LR
   s["activity starts"] -- "time to detect" --> d["detected"] -- "time to contain" --> c["contained"] --> r["recovered"]
 ```
+== concepts
+- **Dwell time** — How long an attacker was present before discovery.
+- **Time to acknowledge** — The delay between an alert firing and someone taking it, which reveals queue and staffing problems.
+- **Median and percentiles** — The middle case and the slow tail describe skewed durations better than one average.
+- **Definitions** — Each metric needs a stated start and stop event, or figures from different months are not comparable.
+- **False positive rate** — The share of alerts that needed no action, tracked per rule to guide tuning.
 == example
 ```bash
 $ cat cases.csv
@@ -406,6 +454,12 @@ flowchart LR
   see -- no --> fix["add logging or rule"] --> run
   see -- yes --> doc["record coverage"]
 ```
+== concepts
+- **Red and blue teams** — One performs the technique and the other reports what they observed, sharing results as they go.
+- **Test case** — A technique, the exact action, the expected telemetry and the expected alert, written before running it.
+- **Detection coverage** — A map of which techniques are prevented, alerted, only logged or invisible.
+- **Emulation plan** — A sequence of techniques modelled on a relevant threat actor rather than picked at random.
+- **Detection as code** — Rules kept in version control with sample events that tests replay after every change.
 == example
 With written permission, on a test host, simulate password guessing (T1110) with harmless failures:
 
@@ -453,6 +507,12 @@ Design starts from what must be protected and which attacks matter, then chooses
 flowchart LR
   risk["crown jewels and threats"] --> uc["detection use cases"] --> logs["required log sources"] --> platform["SIEM / SOAR"] --> people["coverage hours and on-call"] --> measure
 ```
+== concepts
+- **Use case** — A specific threat scenario with its data, detection logic, owner and response.
+- **Log source onboarding** — Collecting, parsing and checking the time and fields of a source before rules rely on it.
+- **Retention tiers** — Recent data kept searchable and older data archived cheaply, set by investigation and legal needs.
+- **Coverage model** — In-house, managed or follow-the-sun arrangements that decide who acts at night.
+- **SIEM and SOAR** — The SIEM stores and correlates events; SOAR orchestrates the response steps across other tools.
 == example
 | Use case | Data needed | Response |
 |---|---|---|

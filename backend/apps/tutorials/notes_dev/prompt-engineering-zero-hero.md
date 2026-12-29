@@ -8,6 +8,12 @@ flowchart LR
 ```
 
 The model does not look facts up. It produces likely text, so it can state wrong things fluently.
+== concepts
+- **Context window** — The combined budget for instructions, documents, conversation history and the generated reply.
+- **Sampling parameters** — Temperature reshapes the probabilities and top-p limits the choice to the most likely tokens, where the API offers them.
+- **Training cutoff** — A model's built-in knowledge ends at some date, so newer facts must be supplied in the prompt.
+- **Stateless requests** — In a plain completion or messages call the model remembers nothing; the application resends the history each turn.
+- **Hallucination** — Output that reads as fact but is unsupported, most likely where the training data was thin or the question assumes something false.
 == example
 ```bash
 $ pip install tiktoken
@@ -53,6 +59,12 @@ flowchart LR
   ex["2 to 5 varied examples"] --> p
   input["new input"] --> p --> model --> out["output in the shown format"]
 ```
+== concepts
+- **Task instruction** — A sentence stating what to do, for whom and in what form, which examples support but do not replace.
+- **Example diversity** — Covering different phrasings, lengths and edge cases keeps the model from imitating one surface pattern.
+- **Delimiters** — Tags or clear headings separate examples from the real input, so neither is mistaken for the other.
+- **Label set** — A closed list of allowed answers with a short meaning for each makes results comparable and checkable.
+- **Held-out inputs** — Test with cases that are not among the examples, or the score only shows that the model can copy.
 == example
 ```text
 Classify the ticket as one of: access, network, disk, other.
@@ -102,6 +114,12 @@ For multi-step problems, asking the model to work through the steps before answe
 flowchart LR
   q["problem + constraints"] --> think["work through steps"] --> ans["answer in a marked place"] --> check["verify in code where possible"]
 ```
+== concepts
+- **Decomposition** — Splitting a job into separate calls, such as extract then judge, lets each step be checked on its own.
+- **Reasoning tokens** — Models with built-in reasoning spend extra output on it, which is usually billed and adds delay.
+- **Effort controls** — Some APIs let you set how much the model reasons, a more direct lever than wording.
+- **Answer marker** — A fixed tag or final line that code can extract regardless of how long the working is.
+- **Self-check** — Asking the model to verify its result against stated criteria can catch slips but is not a substitute for tests.
 == example
 ```text
 A backup of 900 GB runs over a 1 Gbit/s link with 80% efficiency.
@@ -146,6 +164,12 @@ The system prompt sets role, rules and context for the whole conversation. It gu
 flowchart LR
   in["user input"] --> f1["input checks"] --> m["model with system prompt"] --> f2["output checks"] --> perm["permissions on tools and data"] --> action
 ```
+== concepts
+- **System and user roles** — The operator's standing instructions go in the system prompt, and each request arrives as a user turn.
+- **Grounding rule** — Telling the model which sources to rely on and what to say when they are silent reduces invented answers.
+- **Indirect injection** — Hostile instructions can arrive inside web pages, emails or tool results, not only from the person typing.
+- **Output filtering** — Checks in code or by a separate classifier can block disallowed content before it reaches a user.
+- **Least privilege** — Give the assistant only the tools and data the task needs, so a successful trick achieves little.
 == example
 ```text
 You help employees of Acme with IT questions.
@@ -194,6 +218,12 @@ flowchart LR
   v -- no --> retry["retry with the error, limited times"]
   v -- yes --> use
 ```
+== concepts
+- **JSON Schema** — A description of allowed fields, types and required values that both the API and your validator can use.
+- **Constrained output** — Provider features that force replies to match a schema, though refusals and truncation can still produce something else.
+- **Enum fields** — Restricting a value to a listed set removes spelling variants that downstream code would have to handle.
+- **Nullable fields** — Letting the model return null for missing information avoids pushing it to invent a value.
+- **Bounded retry** — Feed the validation error back a fixed number of times, then fail visibly or hand over to a person.
 == example
 ```bash
 $ cat check.py
@@ -245,6 +275,12 @@ flowchart LR
   docs --> chunk --> emb["embed"] --> idx[("vector / keyword index")]
   q["question"] --> search --> idx --> top["top passages the user may see"] --> prompt --> model --> ans["answer with citations"]
 ```
+== concepts
+- **Chunking** — Documents are split into passages small enough to retrieve precisely yet large enough to stand alone.
+- **Embedding** — A vector representing a passage's meaning, so texts with different words but similar intent sit close together.
+- **Hybrid search** — Keyword matching finds exact names and error codes that vector search can miss, and vice versa.
+- **Re-ranking** — A second, more careful model orders the candidates before only the best go into the prompt.
+- **Citations** — Passage identifiers carried into the answer let a reader verify each claim at its source.
 == example
 A tiny keyword retriever shows the idea:
 
@@ -306,6 +342,12 @@ sequenceDiagram
   P->>M: tool result
   M-->>P: answer
 ```
+== concepts
+- **Tool definition** — A name, description and JSON Schema for parameters, all of which the model reads and which use tokens.
+- **Tool result** — Your program returns output tied to the specific call, and the model treats it as input for the next step.
+- **Agent loop** — Call the model, run what it asks, return results and repeat until it answers or a limit is reached.
+- **Idempotency** — Write tools should be safe if requested twice, for example by taking a request ID.
+- **Parallel calls** — Some models request several independent tools at once, and every one needs its own result returned.
 == example
 ```text
 tool: disk_usage
@@ -352,6 +394,12 @@ flowchart LR
   cmp -- yes --> ship
   cmp -- no --> revise
 ```
+== concepts
+- **Evaluation set** — A versioned collection of inputs with expected outcomes, including hard and adversarial cases.
+- **Code grader** — A deterministic check such as equality, a pattern or schema validation; prefer it wherever it fits.
+- **Model grader** — A second model scores open-ended output against a rubric and must itself be validated.
+- **Baseline** — The current version's scores, against which every proposed change is compared case by case.
+- **Held-back cases** — Examples never used while writing the prompt, which reveal tuning that only fits the visible set.
 == example
 ```bash
 $ cat eval.py
@@ -406,6 +454,12 @@ flowchart LR
   route -- yes --> small["small model"] --> ans
   route -- no --> large["larger model"] --> ans
 ```
+== concepts
+- **Input and output pricing** — APIs usually charge per token with output priced higher than input, so long replies matter.
+- **Prompt caching** — Some providers reuse a repeated prefix at lower cost and delay, which favours putting stable content first.
+- **Time to first token** — The wait before output begins, felt more by users than the total generation time in a chat.
+- **Batch processing** — Work that need not be immediate can be submitted in bulk, often at a discount.
+- **Data retention** — Check what the provider and your own logs keep, for how long and who can read it.
 == example
 ```bash
 $ python3 -c '
@@ -453,6 +507,12 @@ flowchart LR
   git["prompt in Git"] --> ev["evaluation gate"] --> canary["5% of traffic"] --> mon["quality, errors, cost"] --> full["100%"]
   mon -- worse --> back["previous version"]
 ```
+== concepts
+- **Prompt as an artifact** — The template lives in version control with its variables, reviewed like any other change.
+- **Release bundle** — Prompt, model, parameters and tool definitions are versioned together because changing any one changes behaviour.
+- **Canary release** — A small share of traffic uses the new version while its errors and quality are compared with the old.
+- **Rollback** — Returning to the previous bundle is a configuration change that needs no new prompt writing.
+- **Drift** — Inputs change over time even when nothing is deployed, so sample live traffic and re-score it.
 == example
 ```bash
 $ git log --oneline -2 prompts/triage.md

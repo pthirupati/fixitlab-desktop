@@ -6,6 +6,11 @@ The inventory answers one question: which machines, in which groups, reached how
 flowchart LR
   inv["inventory: web, db, prod:children"] --> pat["host pattern: web:!web-03"] --> ssh["SSH to each host"] --> mod["module runs, returns JSON"]
 ```
+== concepts
+- **Control node and managed nodes** — Ansible runs on the control node and connects to each managed node, over SSH by default for Linux. No Ansible agent is installed there, but most modules need Python on the target.
+- **Host patterns** — `all`, a group name, `web:db` for a union, `web:&prod` for an intersection and `web:!web-03` for an exclusion select who is targeted. Quote patterns containing `!` or `&` so your shell leaves them alone.
+- **Modules and idempotency** — Modules such as `ansible.builtin.package` compare the current state with the requested one and report `ok` or `changed`. Prefer them to `command` and `shell`, which run whatever you give them every time.
+- **Privilege escalation** — Connecting and becoming root are separate steps: `-u` picks the login user and `-b` (become) escalates, using sudo by default.
 == example
 ```bash
 $ cat inventory.ini
@@ -73,6 +78,11 @@ flowchart TB
   t2 --> t3["task: start service"] --> end1["end of play: handlers run once"]
   h --> end1
 ```
+== concepts
+- **Play** — A play maps a host pattern to an ordered list of tasks, with settings such as `become` and `gather_facts`. A playbook is a list of one or more plays.
+- **Task execution order** — With the default linear strategy, every host finishes a task before the next task starts. A host that fails a task is dropped from the rest of the play while the others continue.
+- **Handler ordering** — Notified handlers run in the order they are defined under `handlers`, not the order in which they were notified.
+- **Check and diff mode** — `--check` asks modules to predict changes without making them, and `--diff` shows the before and after of files and templates. Modules without check mode support are skipped.
 == example
 ```bash
 $ cat web.yml
@@ -143,6 +153,11 @@ flowchart TB
   r --> h["handlers/main.yml"]
   r --> tp["templates/ and files/"]
 ```
+== concepts
+- **Role entry points** — Ansible loads `main.yml` from `tasks`, `handlers`, `defaults`, `vars` and `meta` automatically, so only the directories a role needs have to exist.
+- **Defaults and vars** — `defaults/main.yml` is the role's public interface and loses to almost every other source. `vars/main.yml` sits much higher and suits constants callers should not override casually.
+- **Import and include** — `import_role` is processed when the playbook is parsed, while `include_role` is processed when the task runs, so it can depend on a loop or a runtime value.
+- **Role dependencies** — `meta/main.yml` can list roles that must run first. Keep the list short, because hidden dependencies make the execution order hard to follow.
 == example
 ```bash
 $ ansible-galaxy role init roles/nginx
@@ -199,6 +214,11 @@ flowchart LR
   extra["-e extra vars (highest)"] --> j
   j --> file["rendered file on the host"]
 ```
+== concepts
+- **group_vars and host_vars** — Files in these directories, named after a group or a host and placed beside the inventory or playbook, are loaded automatically. A host-specific value beats a group value.
+- **Facts** — `setup` gathers facts at the start of a play and exposes them in `ansible_facts`. Values computed during the run can be added with `set_fact` or captured with `register`.
+- **Jinja2 filters** — Filters transform values inside a template, for example `default()` for a fallback, `join(',')` for lists and `to_nice_yaml` for structured output.
+- **Magic variables** — `inventory_hostname`, `groups` and `hostvars` are supplied by Ansible and let one host's template refer to the other hosts in the inventory.
 == example
 ```bash
 $ ansible web-01 -i inventory.ini -m ansible.builtin.setup -a "filter=ansible_os_family"
@@ -258,6 +278,11 @@ flowchart LR
   pw["vault password from a secret store"] --> run
   api["cloud API"] --> plug["inventory plugin"] --> run
 ```
+== concepts
+- **Encrypted files and strings** — `ansible-vault encrypt` protects a whole file, while `ansible-vault encrypt_string` produces one encrypted value to paste into an otherwise readable YAML file.
+- **Vault IDs** — A vault ID labels a password, for example `prod@prompt`, so that different environments can use different passwords in the same run.
+- **Encryption scope** — Vault protects data at rest in the repository. Once decrypted during a run, the value can still be exposed by a task's output or by a file it is written to.
+- **Inventory plugins** — A plugin configuration file names the plugin, filters the results and builds groups from attributes with `keyed_groups`. `ansible-inventory --graph` shows what it produced.
 == example
 ```bash
 $ ansible-vault create group_vars/web/vault.yml
@@ -314,6 +339,11 @@ flowchart TB
   ok -- yes --> a["always: re-enable in load balancer"]
   r --> a
 ```
+== concepts
+- **when expressions** — `when` takes a raw Jinja2 expression without `{{ }}`. A list of conditions is joined with a logical and.
+- **Loop variable** — Each pass of `loop` sets `item`; `loop_control` can rename it with `loop_var` to avoid clashes, or shorten the output with `label`.
+- **Registered results** — `register` saves a task's result, including `changed` and, for commands, `rc` and `stdout`, so later conditions can act on it.
+- **changed_when and failed_when** — These override how Ansible judges a task, which matters for commands whose exit code or output does not follow the usual convention.
 == example
 ```bash
 $ cat upgrade.yml
@@ -375,6 +405,11 @@ Much of what you need already exists. A collection packages modules, plugins and
 flowchart LR
   req["requirements.yml with versions"] --> gal["ansible-galaxy install"] --> path["collections/ and roles/"] --> play["playbook uses namespace.collection.module"]
 ```
+== concepts
+- **Fully qualified collection name** — `namespace.collection.module` states exactly which code runs and avoids two collections supplying the same short name.
+- **ansible-core and the community package** — `ansible-core` contains the engine and `ansible.builtin`; the larger `ansible` package adds a curated set of collections on top.
+- **Requirements file** — One `requirements.yml` can list both `roles:` and `collections:`, each with a source and version, and is reviewed like any other dependency manifest.
+- **Search path** — Collections are looked up in the configured collections path and roles on the roles path. `ansible-galaxy collection list` shows which copy and version would be found.
 == example
 ```bash
 $ cat requirements.yml
@@ -430,6 +465,11 @@ flowchart LR
   cred["Credential (write-only to users)"] --> jt
   user["user with execute permission"] --> jt --> job["job run in an execution environment, output kept"]
 ```
+== concepts
+- **Project** — A project points at the source repository that holds the playbooks, and syncing it fetches a revision into the controller.
+- **Execution environment** — A container image holding ansible-core, collections and Python dependencies, so a job runs with the same software on every controller node.
+- **Role-based access** — Permissions are granted on individual objects such as templates and inventories, so a team can execute a job without being able to edit it.
+- **Workflow template** — Chains several job templates with branches for success and failure, for example provision, then configure, then verify.
 == example
 A job template is a saved combination of project, playbook, inventory and credential. Launching it through the API:
 
@@ -477,6 +517,11 @@ A typo found in production is expensive. A pipeline can check syntax, lint for r
 flowchart LR
   pr["pull request"] --> s["--syntax-check"] --> l["ansible-lint"] --> m["test run on a disposable host, twice"] --> merge["merge"]
 ```
+== concepts
+- **Syntax check** — `--syntax-check` parses the playbook and its static imports without contacting hosts. It cannot catch wrong values or logic errors.
+- **ansible-lint profiles** — Profiles such as `basic`, `safety` and `production` apply increasingly strict rule sets, so a repository can tighten them over time.
+- **Idempotence test** — Running the same playbook twice against one host and requiring no changes the second time catches tasks that act on every run.
+- **Molecule scenario** — A scenario describes how to create a test instance, apply the role, verify the result and destroy the instance.
 == example
 ```bash
 $ ansible-playbook web.yml --syntax-check
@@ -527,6 +572,11 @@ flowchart LR
   v -- no --> stop["play stops"]
   v -- yes --> t["batch 2: 10%"] --> rest["remaining hosts"]
 ```
+== concepts
+- **serial batches** — `serial` sets how many hosts go through the whole play together, as a number, a percentage or a growing list.
+- **forks** — `forks` caps how many hosts are processed in parallel; a batch smaller than the fork count is limited by the batch size.
+- **Failure threshold** — `max_fail_percentage` aborts the play when the share of failed hosts in a batch exceeds the value, so it has to be exceeded and not merely reached.
+- **Delegation and run_once** — `delegate_to` runs a task somewhere else on behalf of the current host, such as calling a load balancer, and `run_once` runs it a single time per batch.
 == example
 ```bash
 $ cat rolling.yml

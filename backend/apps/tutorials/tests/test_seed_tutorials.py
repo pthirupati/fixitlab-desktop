@@ -29,23 +29,6 @@ class SeedTutorialsTest(TestCase):
             ["Overview", "Key concepts", "Hands-on walkthrough",
              "Common pitfalls & fixes", "Practice & assess", "Key takeaways"],
         )
-        takeaways = t.sections.filter(heading="Key takeaways").first()
-        self.assertIsNotNone(takeaways)
-        self.assertIn("further reading", (takeaways.body or "").lower())
-
-    def test_course_module_has_exactly_two_diagrams(self):
-        call_command("seed_tutorials")
-        # A course whose lessons are still generated: written lessons choose their own diagrams.
-        t = Tutorial.objects.filter(course_slug="terraform-iac-zero-hero").order_by("module_order").first()
-        self.assertIsNotNone(t)
-        self.assertEqual(t.sections.count(), 6)
-        blob = "\n".join(s.body or "" for s in t.sections.all())
-        # Exactly one architecture (flowchart) diagram + one sequenceDiagram, no dupes.
-        self.assertEqual(blob.count("```mermaid"), 2, "should have exactly 2 diagrams")
-        self.assertEqual(blob.count("flowchart"), 1)
-        self.assertEqual(blob.count("sequenceDiagram"), 1)
-        overview = t.sections.filter(heading="Overview").first()
-        self.assertIn("Terraform", overview.body)
 
     def test_extra_tutorial_has_sections(self):
         call_command("seed_tutorials")

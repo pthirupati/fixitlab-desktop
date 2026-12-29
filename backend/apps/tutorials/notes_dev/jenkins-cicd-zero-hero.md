@@ -8,6 +8,11 @@ flowchart LR
   c --> a1["agent label=linux"]
   c --> a2["agent label=windows"]
 ```
+== concepts
+- **Executor** — A slot on a node that runs one build at a time.
+- **Build queue** — Work waiting for a free executor on a node that matches its requirements.
+- **SSH and inbound agents** — With SSH the controller connects to the agent; an inbound agent opens the connection to the controller itself.
+- **Workspace** — The directory on an agent where a job's files are checked out and built, which may persist between builds.
 == example
 ```bash
 $ curl -s -u "$USER:$TOKEN" 'https://ci.example.com/computer/api/json?tree=computer[displayName,offline]'
@@ -51,6 +56,11 @@ A Jenkinsfile in the repository makes the build reviewable and versioned with th
 flowchart LR
   scm["checkout"] --> b["stage Build"] --> t["stage Test"] --> d["stage Deploy (main only)"] --> p["post: always report"]
 ```
+== concepts
+- **stages and steps** — A stage is a named phase shown in the UI; its steps are the actions that do the work.
+- **Declarative and scripted** — Declarative uses a `pipeline` block with a set structure; scripted pipelines are freer Groovy inside `node` blocks.
+- **environment directive** — Sets variables for the whole pipeline or one stage, and can bind credentials with `credentials()`.
+- **input step** — Pauses for a person's decision; place it so that it does not hold an executor while waiting.
 == example
 ```bash
 $ cat Jenkinsfile
@@ -109,6 +119,11 @@ flowchart LR
   lib["library repo: vars/standardBuild.groovy"] --> a["service A Jenkinsfile"]
   lib --> b["service B Jenkinsfile"]
 ```
+== concepts
+- **Library layout** — `vars/` holds global steps, `src/` holds Groovy classes and `resources/` holds files read with `libraryResource`.
+- **Trusted and untrusted libraries** — Global libraries configured as trusted run outside the Groovy sandbox; folder-level ones run inside it.
+- **call method** — Defining `call` in `vars/name.groovy` lets a pipeline invoke the file as `name()`.
+- **Version selection** — A branch, tag or commit after `@` chooses the library code; a default version applies when none is given.
 == example
 ```bash
 $ cat vars/standardBuild.groovy
@@ -132,7 +147,7 @@ Jobs track the default branch. Pin versions.
 
 **2. `No such library resource`.**
 
-Wrong layout: steps go in `vars/`, classes in `src/`.
+The file requested with `libraryResource` is not at that path under `resources/`.
 
 **3. Script approval errors.**
 
@@ -161,6 +176,11 @@ Jenkins stores credentials encrypted and hands them to a step only while it runs
 flowchart LR
   store["credential id"] --> bind["withCredentials"] --> env["variables inside the block"] --> gone["removed after"]
 ```
+== concepts
+- **Credential types** — Secret text, username with password, SSH private key and secret file are bound in different ways.
+- **Credential ID** — The stable name pipelines use, so the value can be rotated without editing any Jenkinsfile.
+- **System and Global scope** — System credentials are for Jenkins itself, such as connecting agents; Global ones are available to jobs.
+- **Log masking** — Exact bound values are replaced with asterisks in console output; transformed copies are not recognised.
 == example
 ```bash
 $ cat deploy.groovy
@@ -197,6 +217,12 @@ Masking is best effort; a script can encode a secret and print it, so control wh
 - A label
 - A stage name
 = Only jobs in that folder see it.
+? What happens to a bound variable after the withCredentials block ends?
++ It is no longer set for later steps
+- It stays set for the rest of the build
+- It is written to the workspace for the next stage
+- It becomes a global environment variable
+= The binding lasts only for the block.
 
 @@ 5 Multibranch and PR builds
 == why
@@ -206,6 +232,11 @@ A multibranch pipeline scans a repository and creates a job for each branch and 
 flowchart LR
   push["webhook"] --> scan["branch indexing"] --> jobs["main, feature-x, PR-12"]
 ```
+== concepts
+- **Branch source** — The plugin that knows how to discover branches and pull requests on a particular Git host.
+- **Organisation folder** — Scans a whole organisation or group and creates multibranch projects for repositories that qualify.
+- **Change variables** — `CHANGE_TARGET` names the branch a pull request will merge into, useful in `when` conditions.
+- **Orphaned item strategy** — Decides how long jobs for deleted branches are kept.
 == example
 ```bash
 $ cat Jenkinsfile
@@ -251,6 +282,11 @@ Starting a fresh container for each build gives a clean, defined toolset and sca
 flowchart LR
   job --> plug["Kubernetes plugin"] --> pod["agent pod: jnlp + tool containers"] --> done["pod deleted"]
 ```
+== concepts
+- **Pod template** — Describes the containers, volumes and resources of the agent pod that is created for a build.
+- **jnlp container** — Runs the inbound agent that connects the pod to the controller.
+- **Per-stage agent** — `agent none` at the top with an agent in each stage lets stages use different images.
+- **Ephemeral workspace** — A deleted container or pod takes its files with it, so save results before the build ends.
 == example
 ```bash
 $ cat Jenkinsfile
@@ -298,6 +334,11 @@ flowchart LR
   build --> test --> report["junit"] --> gate{"failures?"}
   gate -- no --> arch["archive + fingerprint"] --> deploy
 ```
+== concepts
+- **Unstable and failed** — A test report with failures marks a build `UNSTABLE`, which is distinct from `FAILURE` and can be handled separately.
+- **Archived artifacts** — Files saved with the build record and downloadable later.
+- **Fingerprint** — A checksum that lets Jenkins track which builds produced or used a file.
+- **Stash** — A small, temporary bundle passed between stages of one run; large files belong in an artifact repository.
 == example
 ```bash
 $ cat stages.groovy
@@ -348,6 +389,11 @@ flowchart LR
   casc["jenkins.yaml (CasC)"] --> new["new controller"]
   bk --> new
 ```
+== concepts
+- **Secrets directory** — Holds the keys Jenkins uses to encrypt stored credentials, so the configuration files are of limited use without it.
+- **Job history** — Build records and logs grow fastest; decide separately how much of them must survive a loss.
+- **Quiet down** — Stops new builds from starting so that a copy can be taken from a calmer controller.
+- **Restore test** — Starting a copy from the backup on an isolated host shows whether it is complete, without letting it run real jobs.
 == example
 ```bash
 $ tar --exclude='workspace' --exclude='caches' -czf jenkins-home.tgz -C /var/lib/jenkins .
@@ -393,6 +439,11 @@ Plugins provide most features and most vulnerabilities. Fewer plugins, kept curr
 flowchart LR
   inv["installed plugins"] --> adv["security advisories"] --> upd["test upgrade on staging"] --> prod
 ```
+== concepts
+- **LTS line** — The long-term support releases change less often than weekly ones and receive selected fixes.
+- **Plugin dependencies** — Installing one plugin can bring in several others, each part of the attack surface.
+- **Script Security** — Sandboxes pipeline and library Groovy and requires administrator approval for methods outside the allowed set.
+- **Administrative monitors** — Warnings on the management page that include published security problems in installed versions.
 == example
 ```bash
 $ cat plugins.txt
@@ -440,6 +491,11 @@ flowchart LR
   folders["folders + roles"] --> c1
   c1 --> mon["queue length, agent health, disk"]
 ```
+== concepts
+- **Folders** — Group jobs by team and give each group its own credentials and permissions.
+- **Authorisation strategy** — Matrix-based or role-based rules decide who can view, build or configure.
+- **Job DSL and seed jobs** — Job definitions written as code, so they can be reviewed and recreated.
+- **Health metrics** — A metrics plugin can expose queue size, busy executors and build durations to a monitoring system.
 == example
 ```bash
 $ cat jenkins.yaml

@@ -9,6 +9,12 @@ flowchart LR
   v1 --> r1["requirements A"]
   v2 --> r2["requirements B"]
 ```
+== concepts
+- **Indentation** — Leading whitespace defines blocks, so it is part of the syntax rather than style.
+- **Core collections** — Lists keep order, dictionaries map keys to values and sets hold unique items with fast membership tests.
+- **Comprehension** — A compact expression that builds a list, set or dictionary by looping and filtering.
+- **Interpreter path** — `sys.executable` shows which Python is running, the quickest way to diagnose a wrong environment.
+- **Virtual environment layout** — `.venv` has its own `bin` and `site-packages` and points to a base interpreter; recreate it rather than copy it.
 == example
 ```bash
 $ python3 -m venv .venv
@@ -60,6 +66,12 @@ Operations scripts read configuration, parse tool output and run commands. Using
 flowchart LR
   cmd["subprocess.run([...])"] --> out["stdout as JSON"] --> parse["json.loads"] --> act["decide"] --> file["write file atomically"]
 ```
+== concepts
+- **pathlib.Path** — An object for file paths with methods for joining, reading, writing and globbing that replaces string concatenation.
+- **Context manager** — A `with` block closes files and releases resources even when an exception is raised.
+- **json.load and json.loads** — The first reads from a file object and the second from a string; `dump` and `dumps` mirror them.
+- **CalledProcessError and TimeoutExpired** — The exceptions `subprocess.run` raises for a checked failure and for exceeding the time limit.
+- **Atomic replace** — `Path.replace` renames over the target in one step when both are on the same filesystem.
 == example
 ```bash
 $ cat report.py
@@ -116,6 +128,12 @@ flowchart LR
   page -- yes --> get
   st -- no --> err["raise_for_status"]
 ```
+== concepts
+- **Session** — Reuses connections and keeps shared headers and authentication across requests.
+- **Timeout meaning** — The value limits connecting and each wait for data, not the total duration of a large download.
+- **Idempotent methods** — GET, PUT and DELETE are designed to be repeatable; by default urllib3's `Retry` does not replay POST or PATCH after an error status.
+- **Backoff** — Increasing delays between attempts give a struggling service room, and `Retry-After` states a wait the server wants.
+- **Rate limiting** — APIs cap requests per period and commonly answer 429, or 403 on some services, when the cap is reached.
 == example
 ```bash
 $ cat repos.py
@@ -173,6 +191,12 @@ Boto3 is the AWS SDK for Python. It turns console tasks into code you can review
 flowchart LR
   code["script"] --> sess["Session: profile, region"] --> cli["client('ec2')"] --> pag["paginator"] --> api["AWS API, checked by IAM"]
 ```
+== concepts
+- **Client and resource** — A client maps closely to the service's API operations; a resource is a higher-level object interface that AWS no longer extends.
+- **Credential chain** — Boto3 searches a fixed order of sources, so an environment variable can override the profile you expected.
+- **ClientError** — The exception for errors returned by AWS, with the error code in `e.response["Error"]["Code"]`.
+- **Waiter** — A helper that polls until a resource reaches a state, such as an instance running.
+- **DryRun** — Many EC2 operations accept it to check permissions without acting, reporting the outcome as an error code.
 == example
 ```bash
 $ cat untagged.py
@@ -225,6 +249,12 @@ Sometimes you need to run a few commands on a few hosts from code. Paramiko impl
 flowchart LR
   script --> fab["fabric Connection"] --> ssh["SSH with key"] --> host["run command"] --> res["stdout, exit code"]
 ```
+== concepts
+- **Connection** — Fabric's object for one host, opening the SSH session when first needed and reading your SSH config.
+- **Result** — What `run` returns, holding stdout, stderr and the exit code.
+- **Host key policy** — Paramiko's `SSHClient` rejects unknown hosts by default, but a Fabric `Connection` is set to add them automatically unless you change its client's policy.
+- **Gateway** — A connection through a bastion host, given in code or taken from `ProxyJump` or `ProxyCommand` in SSH config.
+- **Group** — Fabric runs one command on several connections, serially or with threads, and reports failures per host.
 == example
 ```bash
 $ pip install fabric
@@ -245,9 +275,9 @@ web-02 41%
 
 No usable key. Check the SSH agent or `key_filename`.
 
-**2. Unknown host key errors.**
+**2. Unknown host keys go unnoticed.**
 
-Verify and record the key. Automatically accepting any key allows interception.
+A Fabric `Connection` accepts them by default. Load verified keys and set a rejecting policy on `c.client`; accepting any key allows interception.
 
 **3. A `sudo` command hangs.**
 
@@ -278,6 +308,12 @@ flowchart LR
   val -- no --> e422["422 with details"]
   val -- yes --> fn["your function"] --> json["JSON response"]
 ```
+== concepts
+- **Path operation** — A function bound to an HTTP method and path by a decorator such as `@app.get`.
+- **Pydantic model** — A class whose typed fields define, validate and document a request or response body.
+- **Response model** — A declared output type filters and validates what is returned, preventing accidental exposure of internal fields.
+- **Dependency injection** — `Depends` supplies shared things such as authentication or a database session to the functions that need them.
+- **ASGI server** — FastAPI is the application; a server such as Uvicorn listens on the port and runs it.
 == example
 ```bash
 $ cat main.py
@@ -344,6 +380,12 @@ flowchart LR
   logic["pure logic"] --> unit["fast tests"]
   io["API or shell calls"] --> fake["fake or monkeypatch"] --> unit
 ```
+== concepts
+- **Test discovery** — pytest collects files named `test_*.py` or `*_test.py` and the test functions inside them.
+- **Fixture** — A function that provides prepared state to any test naming it as a parameter, with cleanup after `yield`.
+- **monkeypatch** — Temporarily replaces attributes or environment variables and restores them after the test.
+- **parametrize** — Runs one test function over a table of inputs and expected results.
+- **pytest.raises** — Asserts that a block raises a given exception, which tests the failure path.
 == example
 ```bash
 $ cat clean.py
@@ -399,6 +441,12 @@ A tool used by others needs a version, declared dependencies and an entry point.
 flowchart LR
   src --> meta["pyproject.toml"] --> wheel --> img["image: slim base + wheel"] --> run["non-root container"]
 ```
+== concepts
+- **pyproject.toml** — The standard file declaring the build backend, project metadata and dependencies.
+- **Wheel and sdist** — A wheel is a built package ready to install; a source distribution must be built first.
+- **Editable install** — `pip install -e .` makes the environment use your working source, so changes apply without reinstalling.
+- **Image layers** — Each instruction can add a cached layer, so copy rarely changing dependency files before application code.
+- **Exec form** — A JSON-array `ENTRYPOINT` runs the program directly, so it receives stop signals instead of a shell.
 == example
 ```bash
 $ cat pyproject.toml
@@ -461,6 +509,12 @@ flowchart LR
   loop --> t3["check C (done, handle)"]
   sem["semaphore limits concurrency"] --> loop
 ```
+== concepts
+- **Coroutine** — The object returned by calling an `async def` function; it runs only when awaited or scheduled as a task.
+- **Event loop** — The scheduler that resumes each task when its I/O is ready, one at a time on a single thread.
+- **TaskGroup** — From Python 3.11, it runs related tasks and cancels the rest if one fails.
+- **gather** — Returns results in argument order, and `return_exceptions=True` collects failures instead of raising the first.
+- **to_thread** — Runs a blocking function in a worker thread so the loop stays responsive.
 == example
 ```bash
 $ cat ports.py
@@ -526,6 +580,12 @@ flowchart LR
   dry -- no --> show["print plan, exit 0"]
   dry -- yes --> do["change, report, exit code"]
 ```
+== concepts
+- **argparse** — The standard library parser that produces help text, type conversion and usage errors from declarations.
+- **Subcommands** — `add_subparsers` groups actions such as `list` and `prune` under one tool with their own options.
+- **Exit codes** — Zero means success and non-zero failure, which is how shells and pipelines decide what happens next.
+- **Idempotence** — Running the tool again after success should change nothing, which makes retries safe.
+- **Configuration precedence** — A documented order, commonly flags over environment variables over a file, avoids surprising behaviour.
 == example
 ```bash
 $ cat prune.py

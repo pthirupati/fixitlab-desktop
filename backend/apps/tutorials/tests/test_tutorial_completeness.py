@@ -9,33 +9,16 @@ from apps.tutorials.models import Tutorial, TutorialSection
 
 
 class TutorialCompletenessTest(TestCase):
-    def test_enrich_body_flat_first_section_adds_offline_blocks(self):
-        # A flat/standalone lesson's first section carries the full top-up.
-        body = enrich_body("Linux", "Linux Basics", "Short lesson.", is_first=True)
-        self.assertIn("```mermaid", body)
-        self.assertIn("| What to check | Command / signal | Why it matters |", body)
-        self.assertIn("> [!NOTE]", body)
-        self.assertIn("```bash", body)
-        self.assertNotIn("Core concept", body)
-        self.assertNotIn("Check solution", body)
-
-    def test_enrich_body_is_targeted_by_heading(self):
-        # Overview carries the diagram + hero image; NOT the shell block.
-        overview = enrich_body("Kubernetes", "K8s", "See the diagram.", heading="Overview")
-        self.assertIn("```mermaid", overview)
+    def test_enrich_body_adds_the_picture_and_no_text(self):
+        overview = enrich_body("Kubernetes", "K8s", "## Overview\n\nWritten.", heading="Overview")
         self.assertIn("![", overview)
-        self.assertNotIn("```bash", overview)
-
-        # The walkthrough carries the shell block; NOT a duplicate architecture diagram.
-        walk = enrich_body("Kubernetes", "K8s", "Run the commands.", heading="Hands-on walkthrough")
-        self.assertIn("```bash", walk)
-        self.assertNotIn("```mermaid", walk)
-        self.assertNotIn("![", walk)
-
-        # Key takeaways gets no diagram/image/table — just a callout if it lacks one.
-        take = enrich_body("Kubernetes", "K8s", "Remember these.", heading="Key takeaways")
-        self.assertNotIn("```mermaid", take)
-        self.assertNotIn("![", take)
+        for body, heading, first in (("Run the commands.", "Hands-on walkthrough", False),
+                                     ("Remember these.", "Key takeaways", False)):
+            self.assertEqual(enrich_body("Kubernetes", "K8s", body, heading=heading, is_first=first), body)
+        flat = enrich_body("Linux", "Linux Basics", "Short lesson.", is_first=True)
+        self.assertEqual(flat.split("![")[0].strip(), "Short lesson.")
+        old = "Kept.\n\n## Architecture, commands & reference\n\n| generated |"
+        self.assertEqual(enrich_body("Linux", "Linux Basics", old, heading="Key takeaways"), "Kept.")
 
     def test_generated_quiz_requires_80_percent(self):
         quiz = build_module_quiz("Linux", "Linux Basics")
@@ -52,49 +35,28 @@ class TutorialCompletenessTest(TestCase):
         )
         TutorialSection.objects.create(tutorial=tutorial, order=1, heading="Intro", body="Too thin")
         gaps = validate_tutorial(tutorial).gaps
-        self.assertIn("missing Mermaid/diagram block", gaps)
+        self.assertIn("missing code or command block", gaps)
         self.assertIn("missing linked lab/scenario_slug", gaps)
 
-    def test_check_tutorial_completeness_passes_rich_lesson(self):
-        from apps.tutorials.management.commands.section_content import build_module_sections
-        from apps.tutorials.completeness import validate_tutorial
-
-        course = {
-            "course_slug": "kubernetes-platform-zero-hero",
-            "course_title": "Kubernetes Platform Engineering: Zero to Hero",
-            "topic": "Kubernetes",
-            "playground_slug": "kubernetes",
-            "scenario_slug": "academy-kubernetes-001-learn-pods",
-            "_module_order": 1,
-        }
-        sections = build_module_sections(course, "Pods, Deployments, and Services", "beginner")
+    def test_check_tutorial_completeness_passes_written_lesson(self):
         tutorial = Tutorial.objects.create(
-            slug="rich",
-            title="Kubernetes: Pods, Deployments, and Services",
-            topic="Kubernetes",
-            summary="Rich",
-            course_slug=course["course_slug"],
-            module_order=1,
-            scenario_slug=course["scenario_slug"],
+            slug="rich", title="Kubernetes: Pods", topic="Kubernetes", summary="Rich",
+            course_slug="kubernetes-platform-zero-hero", module_order=1,
+            scenario_slug="academy-kubernetes-001-learn-pods",
         )
-        for i, (heading, body, code, lang, caption) in enumerate(sections):
-            TutorialSection.objects.create(
-                tutorial=tutorial,
-                order=i,
-                heading=heading,
-                body=enrich_body("Kubernetes", tutorial.title, body, heading=heading, is_first=(i == 0)),
-                code=code,
-                code_language=lang or "bash",
-                code_caption=caption,
-            )
-        # The lean lesson has exactly 6 sections and passes the gate.
-        self.assertEqual(tutorial.sections.count(), 6)
+        headings = ("Overview", "Key concepts", "Hands-on walkthrough", "Common pitfalls & fixes",
+                    "Practice & assess", "Key takeaways")
+        for i, heading in enumerate(headings):
+            body = f"## {heading}\n\n" + "A pod shares one network namespace between its containers. " * 3
+            if heading == "Hands-on walkthrough":
+                body += "\n\n```bash\n$ kubectl get pods\nweb 1/1 Running\n```"
+            TutorialSection.objects.create(tutorial=tutorial, order=i, heading=heading, body=body)
         self.assertEqual(validate_tutorial(tutorial).gaps, [])
         call_command("check_tutorial_completeness", "--all")
+        tutorial.sections.filter(order=1).update(body="## Key concepts")
+        self.assertIn("empty section: Key concepts", validate_tutorial(tutorial).gaps)
 
     def test_gate_rejects_legacy_bloat_and_duplicate_diagrams(self):
-        from apps.tutorials.completeness import validate_tutorial
-
         tutorial = Tutorial.objects.create(
             slug="bloated",
             title="Old Bloated Module",
@@ -104,7 +66,7 @@ class TutorialCompletenessTest(TestCase):
             module_order=2,
             scenario_slug="academy-kubernetes-001-learn-pods",
         )
-        # Two legacy section headings + two flowcharts (duplicate arch diagrams).
+        # Two legacy section headings.
         TutorialSection.objects.create(
             tutorial=tutorial, order=0, heading="Interactive simulations",
             body="```mermaid\nflowchart LR\n a-->b\n```",
@@ -115,4 +77,3 @@ class TutorialCompletenessTest(TestCase):
         )
         gaps = validate_tutorial(tutorial).gaps
         self.assertTrue(any("legacy 20-section bloat" in g for g in gaps), gaps)
-        self.assertTrue(any("architecture (flowchart)" in g for g in gaps), gaps)

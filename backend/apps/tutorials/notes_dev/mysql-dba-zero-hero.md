@@ -6,6 +6,11 @@ MySQL is a server process (`mysqld`) that applications reach over TCP (port 3306
 flowchart LR
   c["client"] -- "socket or 3306" --> m["mysqld: thread per connection"] --> e["InnoDB"] --> d["datadir + redo log + binlog"]
 ```
+== concepts
+- **Socket or TCP** — On Linux the client uses the Unix socket when the host is `localhost`, while `-h 127.0.0.1` forces a TCP connection.
+- **Option files** — Settings for server and client are read from files such as `my.cnf`, in groups like `[mysqld]` and `[client]`.
+- **System and status variables** — `SHOW VARIABLES` reports how the server is configured; `SHOW STATUS` reports counters about what it has been doing.
+- **Error log** — The server writes startup, shutdown and crash messages there, so it is the first place to look when `mysqld` will not start.
 == example
 ```bash
 $ systemctl is-active mysql
@@ -54,6 +59,12 @@ InnoDB, the default engine, gives transactions, row locks and crash recovery. Th
 flowchart LR
   db["database (utf8mb4)"] --> t1["table ENGINE=InnoDB"] --> pk["clustered primary key"]
 ```
+== concepts
+- **Schema** — In MySQL `DATABASE` and `SCHEMA` are synonyms: one namespace for tables, views and routines.
+- **Storage engine** — The layer that stores and retrieves a table's rows; it is chosen per table and determines transaction and locking behaviour.
+- **Collation** — The rules for comparing and sorting text in a character set; `utf8mb4_0900_ai_ci`, the 8.0 default, ignores case and accents.
+- **Clustered index** — The primary key B-tree holds the full row, and every secondary index entry carries the primary key to find it.
+- **Strict SQL mode** — With it enabled, out-of-range or too-long values raise errors instead of being silently adjusted.
 == example
 ```bash
 $ mysql -p shop
@@ -99,6 +110,12 @@ An index lets MySQL find rows without scanning. A composite index serves conditi
 flowchart LR
   q["WHERE customer_id=? AND created_at>?"] --> idx["index (customer_id, created_at)"] --> rows["few rows"]
 ```
+== concepts
+- **Composite index order** — Put columns tested for equality before the column used for a range, because lookups stop narrowing after the first range condition.
+- **Covering index** — When the index holds every column a query needs, InnoDB answers from the index alone and `EXPLAIN` shows `Using index`.
+- **Selectivity** — An index helps most when a value matches a small share of rows; a flag with two values rarely narrows enough.
+- **Optimizer statistics** — Row and cardinality estimates drive plan choice, and `ANALYZE TABLE` refreshes them after large data changes.
+- **EXPLAIN ANALYZE** — It reports actual row counts and timing next to the estimates, which shows where the planner guessed wrong.
 == example
 ```bash
 $ mysql -p shop
@@ -150,6 +167,12 @@ The source writes changes to the binary log; replicas copy and apply them. Async
 flowchart LR
   src["source: binlog"] --> io["replica receiver thread"] --> relay["relay log"] --> sql["applier thread"] --> data["replica data"]
 ```
+== concepts
+- **Binary log format** — Row-based logging, the default, records the changed rows rather than the SQL text, so replicas apply the same result.
+- **GTID** — A global transaction identifier lets a replica work out which transactions it lacks without tracking file names and positions.
+- **Relay log** — The replica's local copy of received events, which separates fetching them from applying them.
+- **Semi-sync timeout** — If no replica acknowledges within the configured time, the source falls back to asynchronous replication and continues.
+- **Read-only replica** — `super_read_only` blocks writes even from administrative accounts, while replication itself still applies changes.
 == example
 On a replica with GTID enabled (MySQL 8.0.23+ syntax):
 
@@ -198,16 +221,23 @@ A dump gives a logical copy at one moment; the binary logs record every change a
 flowchart LR
   dump["dump + its binlog position"] --> restore --> replay["replay binlog up to before the DROP"] --> data
 ```
+== concepts
+- **Logical backup** — `mysqldump` writes SQL that recreates objects and rows; it is portable between versions but slow to reload at scale.
+- **Physical backup** — A copy of the data files made by a tool that understands InnoDB, which restores faster but is tied to compatible versions.
+- **Binary log coordinates** — The file name and position recorded with a dump tell you where replay must start, passed as `--start-position`.
+- **Binary log retention** — `binlog_expire_logs_seconds` (default 30 days) controls when old logs are purged, which bounds how far you can roll forward.
+- **RPO and RTO** — How much data you may lose and how long recovery may take; copying logs off the server often shrinks the first.
 == example
 ```bash
 $ mysqldump --single-transaction --source-data=2 --routines --triggers shop > shop.sql
 $ grep -m1 'CHANGE REPLICATION SOURCE' shop.sql
 $ mysql -e 'SHOW BINARY LOGS'
-$ mysql shop_check < shop.sql
-$ mysqlbinlog --stop-datetime='2026-03-02 14:04:59' binlog.000007 | mysql
+$ mysql -h scratch -e 'CREATE DATABASE shop'
+$ mysql -h scratch shop < shop.sql
+$ mysqlbinlog --start-position=157 --stop-datetime='2026-03-02 14:04:59' binlog.000007 | mysql -h scratch
 ```
 
-`--single-transaction` gives a consistent InnoDB snapshot without locking writes (avoid schema changes during it). `--source-data` is 8.0.26+; older releases use `--master-data`. Replay into a scratch server first: events for all databases in that log are applied.
+`--single-transaction` gives a consistent InnoDB snapshot without locking writes (avoid schema changes during it). `--source-data` is 8.0.26+; older releases use `--master-data`. Start replay at the position recorded in the dump (157 is an example), or changes already in the dump are applied again. Replay into a scratch server first: events for all databases in that log are applied.
 == fail
 **1. Restore gives inconsistent data.**
 
@@ -244,6 +274,12 @@ Each account should be able to do only its job, from only the hosts it connects 
 flowchart LR
   role["role app_rw: SELECT, INSERT, UPDATE, DELETE on shop.*"] --> u["user shop_app@10.0.%"]
 ```
+== concepts
+- **Account identity** — `'user'@'host'` is matched on both parts, and each such account has its own password and privileges.
+- **Privilege levels** — Grants can apply globally (`*.*`), to a schema, to a table or to individual columns.
+- **Roles** — A named set of privileges that is granted to accounts, so a permission change is made once.
+- **REVOKE** — It removes specific privileges from an account or role without dropping it.
+- **Authentication plugin** — The method that verifies the password; `caching_sha2_password` is the default from MySQL 8.0.
 == example
 ```bash
 mysql> CREATE ROLE app_rw;
@@ -293,6 +329,12 @@ flowchart LR
   bp -- yes --> fast["memory"]
   bp -- no --> disk["disk read"] --> bp
 ```
+== concepts
+- **Buffer pool hit** — A logical read request served from memory; only misses become physical reads from the data files.
+- **Dirty pages and flushing** — Changed pages are written to disk later in the background, after the change is already safe in the redo log.
+- **Redo log capacity** — `innodb_redo_log_capacity` (8.0.30 and later) sets how much redo may accumulate before flushing has to speed up.
+- **Commit durability** — `innodb_flush_log_at_trx_commit=1`, the default, flushes redo to disk at every commit; other values trade safety for speed.
+- **Per-connection memory** — Sort, join and read buffers are allocated as sessions need them, so many busy connections add up beyond the buffer pool.
 == example
 ```bash
 mysql> SHOW VARIABLES LIKE 'innodb_buffer_pool_size';
@@ -339,6 +381,12 @@ flowchart LR
   p -- "writes (hostgroup 10)" --> src
   p -- "reads (hostgroup 20)" --> rep
 ```
+== concepts
+- **Hostgroup** — A numbered set of backend servers that rules and users point to, such as one for writes and one for reads.
+- **Query rules** — Rules are evaluated in `rule_id` order, and `apply=1` stops processing once a rule matches.
+- **Configuration layers** — The admin interface holds MEMORY (edited), RUNTIME (in use) and DISK (persisted) copies of the settings.
+- **Multiplexing** — ProxySQL can share a backend connection among many clients, but disables that for a session holding state such as an open transaction.
+- **Monitor module** — It checks backends and their `read_only` value, which lets replication hostgroups move a server after promotion.
 == example
 On the admin interface (port 6032):
 
@@ -387,6 +435,12 @@ The Performance Schema records what statements and waits cost; the `sys` schema 
 flowchart LR
   server --> ps["performance_schema"] --> sys["sys views"] --> dash["dashboard / alerts"]
 ```
+== concepts
+- **Statement digest** — Queries are normalised by replacing literal values, so all executions of one shape are totalled together.
+- **sys schema** — A set of views and procedures that turn Performance Schema tables into readable units and rankings.
+- **Wait events** — Instrumented waits on file I/O, locks and mutexes show what a statement was doing when it was not running on CPU.
+- **Metadata lock** — A lock that protects a table's definition; a pending `ALTER` queued for it makes later queries on that table wait too.
+- **Threads_running** — The number of threads actively executing, a better sign of overload than the count of open connections.
 == example
 ```bash
 mysql> SELECT query, exec_count, total_latency FROM sys.statement_analysis LIMIT 3;
@@ -433,6 +487,12 @@ flowchart LR
   n1["node 1"] <--> n2["node 2"] <--> n3["node 3"] <--> n1
   app --> r["router sends writes to one node"] --> n1
 ```
+== concepts
+- **Quorum** — A group proceeds only while a majority of members can communicate, which prevents two halves accepting different writes.
+- **Certification** — Each transaction's row changes are checked against concurrent ones, and the later conflicting transaction is rolled back.
+- **Single-primary mode** — Group Replication's default: one member accepts writes and another is elected automatically if it fails.
+- **State transfer** — A new or long-absent node is brought up to date by replaying missed transactions or copying the whole dataset.
+- **Flow control** — A member that falls behind causes writers to be slowed, so one weak node can reduce cluster throughput.
 == example
 ```bash
 mysql> SELECT member_host, member_state, member_role FROM performance_schema.replication_group_members;

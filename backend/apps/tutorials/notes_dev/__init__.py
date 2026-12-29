@@ -3,16 +3,17 @@
 One ``<course_slug>.md`` file per course. ``@@ <module number> <title>`` starts a lesson and
 ``== <part>`` starts a part of it:
 
-    why       what it is, why it matters, architecture (may hold a flowchart)
-    example   worked example with commands and their output
-    fail      common failures: ``**1. Symptom.**`` then the fix
-    real      how it is used at work
+    why       what it is and why it matters (may hold a flowchart)    -> Overview
+    concepts  the terms this module needs                             -> Key concepts
+    example   worked example with commands and their output           -> Hands-on walkthrough
+    fail      common failures: ``**1. Symptom.**`` then the fix       -> Common pitfalls & fixes
+    real      how it is used at work                                  -> Key takeaways
     quiz      ``? question`` / ``+ right`` / ``- wrong`` / ``= explanation``
 
-The seeder appends each part under its own heading to the matching section of the
-six-section lesson, so section numbers (and saved read progress) do not move.
+A course module of the catalog is nothing but these parts under the six section headings, so
+section numbers (and saved read progress) do not move.
 A file whose first line is ``@course`` defines a whole new course instead; it also uses
-the parts ``concepts`` (a table) and ``flow`` (a sequenceDiagram).
+the part ``flow`` (a sequenceDiagram).
 """
 
 from __future__ import annotations
@@ -26,13 +27,21 @@ from apps.tutorials.quiz_bank import PASS_SCORE, build_module_quiz
 
 _DIR = Path(__file__).resolve().parent
 
-# part -> (section heading of the generated lesson, sub-heading for the added text)
+# part -> (section heading, sub-heading for the text)
 _PLACES = {
-    "why": ("Key concepts", "What it is and why it matters"),
+    "why": ("Overview", ""),
+    "concepts": ("Key concepts", ""),
     "example": ("Hands-on walkthrough", "Worked example"),
     "fail": ("Common pitfalls & fixes", "When it breaks"),
     "real": ("Key takeaways", "How it is used at work"),
 }
+
+
+def practice_text(symptoms) -> str:
+    """The Practice & assess body: this module's own failures, to reproduce and diagnose."""
+    listed = "\n".join(f"- {symptom}" for symptom in symptoms)
+    return ("### Your turn\n\nBring about each of these on purpose in a lab, then work back to the cause "
+            f"from the symptom alone:\n\n{listed}\n\nThen take the quiz; the pass mark is 80%.")
 
 
 def _parse_quiz(text: str) -> list[dict]:
@@ -96,8 +105,13 @@ def apply_notes(spec: dict, sections: list) -> tuple[list, dict[int, dict]]:
             continue
         for row in out:
             if row[0] == heading:
-                row[1] = f"{row[1]}\n\n### {sub}\n\n{lesson[part]}"
+                title = f"### {sub}\n\n" if sub else ""
+                row[1] = f"{row[1]}\n\n{title}{lesson[part]}"
                 break
+    symptoms = [symptom for symptom, _ in _failures(lesson.get("fail", ""))]
+    for row in out:
+        if row[0] == "Practice & assess" and symptoms:
+            row[1] = f"{row[1]}\n\n{practice_text(symptoms)}"
     quizzes = {}
     for i, row in enumerate(out):
         if row[0] == "Practice & assess" and lesson["quiz"]:
@@ -119,13 +133,6 @@ def add_notes(specs: list[dict]) -> dict[str, dict[str, dict]]:
         if found:
             quizzes[spec["slug"]] = {sections[i][0]: quiz for i, quiz in found.items()}
     return quizzes
-
-
-def added_text(course_slug: str, module_order: int) -> list[str]:
-    """The text added to an existing lesson (the completeness gate counts diagrams without it)."""
-    head, lessons = _files().get(course_slug or "", ({}, {}))
-    lesson = {} if head else lessons.get(module_order or 0, {})
-    return [lesson[part] for part in _PLACES if lesson.get(part)]
 
 
 def _failures(text: str) -> list[tuple[str, str]]:
