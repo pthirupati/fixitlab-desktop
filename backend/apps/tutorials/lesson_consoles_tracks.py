@@ -34,6 +34,7 @@ class DockerHostConsole(EngineConsole):
     """The graded Docker labs' host: its own shell, daemon and files."""
 
     programs, module, login = None, "docker_engine", None
+    keeps_sudo = True  # the engine refuses service control without sudo, as a real host does
 
     def run(self, command):
         res = self.act("cli", line=command)

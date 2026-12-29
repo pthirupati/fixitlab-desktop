@@ -74,6 +74,23 @@ def both(*checks):
     return check
 
 
+def ran(env, pattern: str) -> bool:
+    """The learner ran a command matching `pattern`, successfully, on this machine."""
+    rx = re.compile(r"(?:^|&&|\|\||;|\|)\s*(?:sudo\s+)?(?:" + pattern + ")")
+    return any(entry["code"] == 0 and rx.search(entry["cmd"]) for entry in env.history)
+
+
+def after(check, *needs: tuple):
+    """`check` counts only once the analysis behind it was done on this machine: an answer typed in from elsewhere
+    proves nothing.  Each need is (command regex, the words that name it to the learner)."""
+    def done(env):
+        for pattern, name in needs:
+            if not ran(env, pattern):
+                return False, f"Look before you answer: run {name} on this machine first."
+        return check(env)
+    return done
+
+
 def engine_state(env, console: str) -> dict:
     """The engine's state behind a lesson console."""
     con = env.consoles[console]
