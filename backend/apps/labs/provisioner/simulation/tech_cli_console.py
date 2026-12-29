@@ -123,7 +123,7 @@ def routes(slug: str) -> dict:
         out.update(dict.fromkeys(set(META[slug]["commands"]) - _OWN_SHELL, _workbench))
     if openstack.has_lab(slug):
         out["openstack"] = _openstack
-    if slug in netapp:
+    if slug in netapp or slug.startswith("ontap-"):              # the older ontap-* labs have the same console
         out.update(dict.fromkeys(ONTAP, _ontap))
     if nmap.has_lab(slug):
         out.update({"nmap": _nmap, "record": _nmap})
