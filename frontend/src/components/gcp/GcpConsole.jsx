@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { gcpApi } from '../../api/gcp'
 import LabChromeBar from '../lab/LabChromeBar'
+import ManagedCluster from '../aws/ManagedCluster'
 import {
   LogIn, Cloud, Server, Network, Shield, HardDrive, Plus, AlertTriangle,
   Terminal, Play, Square, RotateCw, Settings2, Link2, Unlink,
@@ -608,6 +609,17 @@ export default function GcpConsole({
   )
 
   const renderContent = () => {
+    // A Kubernetes lab's cluster: one cluster shared with the lab terminal, kept on the server.
+    if (nav === 'gke' && state?.managed_k8s) {
+      return (
+        <ManagedCluster managed={state.managed_k8s} onRefresh={refresh}
+          onAction={async (op, params) => {
+            const res = await gcpApi.action(sessionId, 'managed_k8s', { op, params })
+            await refresh()
+            return res
+          }} />
+      )
+    }
     if (detail) {
       return (
         <CloudResourceDetail key={`${detail.collection}/${detail.name}`} provider="gcp" collection={detail.collection} name={detail.name}

@@ -31,11 +31,12 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
   const [selected, setSelected] = useState(dvsList[0]?.name || '')
   const [mtu, setMtu] = useState(String(dvsList[0]?.mtu || 1500))
   const [teaming, setTeaming] = useState(dvsList[0]?.teaming || 'loadbalance_srcmac')
-  const dvs = dvsList.find(v => v.name === selected)
+  // Falls back to the first switch once the selected one has been deleted.
+  const dvs = dvsList.find(v => v.name === selected) || dvsList[0]
   const vmkHosts = hosts.filter(h => (h.vmks || []).length > 0)
 
   const save = () => {
-    onAction('update_dvs', { dvs_name: selected, mtu: parseInt(mtu, 10), teaming })
+    onAction('update_dvs', { dvs_name: dvs.name, mtu: parseInt(mtu, 10), teaming })
   }
 
   return (
@@ -44,7 +45,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
       <div className="vm-panel-body space-y-3">
         <div>
           <label className="block text-[10px] text-[#8fa5b8] mb-1 uppercase">Distributed switch</label>
-          <select value={selected} onChange={e => { setSelected(e.target.value); const d = dvsList.find(v => v.name === e.target.value); setMtu(String(d?.mtu || 1500)) }} className="vm-input !pl-3 w-full">
+          <select value={dvs?.name || ''} onChange={e => { setSelected(e.target.value); const d = dvsList.find(v => v.name === e.target.value); setMtu(String(d?.mtu || 1500)) }} className="vm-input !pl-3 w-full">
             {dvsList.map(v => <option key={v.id} value={v.name}>{v.name}</option>)}
           </select>
         </div>
@@ -72,7 +73,10 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
                 <option value="failover_explicit">Failover explicit</option>
               </select>
             </div>
-            <button type="button" disabled={acting} onClick={save} className="vm-btn vm-btn-blue text-xs">Apply DVS settings</button>
+            <div className="flex gap-2">
+              <button type="button" disabled={acting} onClick={save} className="vm-btn vm-btn-blue text-xs">Apply DVS settings</button>
+              <button type="button" disabled={acting} onClick={() => onAction('remove_vswitch', { vswitch_id: dvs.id })} className="vm-btn vm-btn-red text-xs">Delete distributed switch</button>
+            </div>
           </>
         )}
         {vmkHosts.length > 0 && (

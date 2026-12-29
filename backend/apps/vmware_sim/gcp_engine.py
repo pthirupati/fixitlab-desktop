@@ -21,6 +21,7 @@ from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
+from . import k8s_managed_console
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -266,10 +267,14 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         _save(session_id, entry)
     state = copy.deepcopy(entry["state"])
     _decorate_state(state, entry.get("scenario_slug") or scenario_slug)
+    # A Kubernetes lab's GKE cluster lives in that lab's state: show it here in place of this project's sample records.
+    managed = k8s_managed_console.view(session_id, "gke", entry.get("scenario_slug") or scenario_slug)
+    if managed:
+        state["gke_clusters"], state["goal"] = [], {}
     try:
         from apps.labs.provisioner.simulation.server_identity import sync_gcp_instance
         primary = state["instances"][0] if state.get("instances") else None
-        if primary:
+        if primary and not managed:
             sync_gcp_instance(session_id, primary, machine_types=MACHINE_TYPES)
     except Exception:
         pass
@@ -279,6 +284,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
         "state": state,
         "goal": state.get("goal", {}),
         "events": state.get("events", []),
+        "managed_k8s": managed,
     }
 
 
@@ -421,6 +427,12 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if action in ("clear_failure", "inject_failure") and state.get("graded"):
         from .graded_labs import GRADED_REFUSAL
         return {"ok": False, "error": GRADED_REFUSAL}
+
+    if action == "managed_k8s":
+        return k8s_managed_console.action(session_id, "gke", payload)
+    if action in ("create_gke_cluster", "resize_gke_node_pool", "gke_update_pool", "gke_master_networks", "gke_kubectl") \
+            and k8s_managed_console.view(session_id, "gke"):
+        return {"ok": False, "error": "This lab's GKE cluster is managed on the Kubernetes Engine page or with `gcloud container` in the lab terminal"}
 
     if action == "login":
         state["session"] = {"logged_in": True, "user": payload.get("user") or "admin@fixitlab.io"}
@@ -1411,6 +1423,9 @@ def run_command(session_id: str, command: str) -> dict:
     import shlex
 
     raw = (command or "").strip()
+    managed = k8s_managed_console.shell(session_id, "gke", raw)
+    if managed is not None:
+        return managed
     if not raw:
         return _gc_error("Command name argument expected. " + _GCLOUD_HINT)
 

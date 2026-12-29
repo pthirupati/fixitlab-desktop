@@ -103,9 +103,10 @@ export function buildHostMenu(host, onAction, acting) {
     {
       label: 'Connection', icon: 'RefreshCw', children: [
         { label: 'Connect', icon: 'RefreshCw', onClick: () => onAction('reconnect_host', { host_id: id }), disabled: connected || acting },
-        { label: 'Disconnect', icon: 'RefreshCw', onClick: () => onAction('__disconnect_host__', host), disabled: !connected || acting },
+        { label: 'Disconnect', icon: 'RefreshCw', onClick: () => onAction('disconnect_host', { host_id: id }), disabled: !connected || acting },
       ],
     },
+    { label: 'Remove from Inventory', icon: 'Trash2', onClick: () => onAction('remove_host', { host_id: id }), disabled: (connected && !inMaint) || acting, color: '#D9534F' },
     {
       label: 'Power', icon: 'Power', children: [
         { label: 'Power On', icon: 'Power', onClick: () => onAction('__host_power_on__', host), disabled: acting },

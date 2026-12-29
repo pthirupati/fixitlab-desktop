@@ -41,6 +41,7 @@ import {
   hasDedicatedConsoleSlug,
   isKubernetesVmwareScenario,
   companionChipsFromConsoles,
+  managedCloudOf,
 } from '../utils/scenarioConsoles'
 import {
   LazyAwsLabOverlay,
@@ -2051,6 +2052,7 @@ export default function LabRunner() {
     // Terraform labs are graded on their own modelled account inside the workspace IDE; a separate AWS console would show unrelated state.
     || scenario?.aws_link === true
     || consolesInclude(scenario?.consoles, 'aws')
+    || managedCloudOf(scenario) === 'aws'
   )
   // Companion MAAS/LXD only when entitled to baremetal OR to the owning lab tech
   // (ai-infra / terraform / vyos). Scenario flags alone used to open unpaid consoles.
@@ -2085,10 +2087,10 @@ export default function LabRunner() {
     )
   )
   const showHostedAzureLink = !hasTicketConsoles && !isAzureLab && canAzureConsole && (
-    hostPlatform === 'azure' || techSlugLc === 'azure'
+    hostPlatform === 'azure' || techSlugLc === 'azure' || managedCloudOf(scenario) === 'azure'
   )
   const showHostedGcpLink = !hasTicketConsoles && !isGcpLab && canGcpConsole && (
-    hostPlatform === 'gcp' || techSlugLc === 'gcp'
+    hostPlatform === 'gcp' || techSlugLc === 'gcp' || managedCloudOf(scenario) === 'gcp'
   )
   // When a dedicated console is primary, keep a visible "Lab console" chip so
   // learners never wonder where the GUI went (VMware-parity affordance).

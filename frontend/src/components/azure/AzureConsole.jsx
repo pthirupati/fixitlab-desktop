@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { azureApi } from '../../api/azure'
 import LabChromeBar from '../lab/LabChromeBar'
+import ManagedCluster from '../aws/ManagedCluster'
 import {
   LogIn, Cloud, Server, Network, Shield, HardDrive, Plus, AlertTriangle,
   Terminal, Play, Square, RotateCw, Maximize2, Link2, Unlink, KeyRound,
@@ -758,6 +759,17 @@ export default function AzureConsole({
   )
 
   const renderContent = () => {
+    // A Kubernetes lab's cluster: one cluster shared with the lab terminal, kept on the server.
+    if (nav === 'aks' && state?.managed_k8s) {
+      return (
+        <ManagedCluster managed={state.managed_k8s} onRefresh={refresh}
+          onAction={async (op, params) => {
+            const res = await azureApi.action(sessionId, 'managed_k8s', { op, params })
+            await refresh()
+            return res
+          }} />
+      )
+    }
     if (detail) {
       return (
         <CloudResourceDetail key={`${detail.collection}/${detail.name}`} provider="azure" collection={detail.collection} name={detail.name}

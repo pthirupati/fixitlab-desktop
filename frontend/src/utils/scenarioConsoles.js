@@ -145,3 +145,12 @@ export function isKubernetesVmwareScenario(scenario) {
 export function hasDedicatedConsoleSlug(scenario) {
   return /^(otel|mesh)-/.test(String(scenario?.slug || ''))
 }
+
+/**
+ * The cloud whose console shows a managed Kubernetes lab's cluster ('aws', 'azure', 'gcp' or ''). By slug, because the
+ * lab session payload has no `consoles`.
+ */
+export function managedCloudOf(scenario) {
+  const provider = /^k8s-(eks|aks|gke)-/.exec(String(scenario?.slug || ''))?.[1]
+  return { eks: 'aws', aks: 'azure', gke: 'gcp' }[provider] || ''
+}

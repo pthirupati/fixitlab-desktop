@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { labExitPath } from '../../utils/labExit'
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router-dom'
 import { vmwareApi } from '../../api/vmware'
@@ -79,22 +79,17 @@ function UsageBar({ pct, color = '#2D7CFF' }) {
   )
 }
 
-/* ─── Simulated sparkline chart ─────────────────────────────────────── */
-function PerfChart({ cpuPct = 30, memPct = 50, perfHistory = null }) {
+/* ─── Performance chart: the samples the engine recorded, one every 20 s ─ */
+function PerfChart({ perfHistory = null }) {
   const W = 560, H = 120
-  const cpuPts = useMemo(() => {
-    if (perfHistory?.cpu?.length >= 2) return perfHistory.cpu
-    return Array.from({ length: 20 }, (_, i) => cpuPct + Math.sin(i * 0.6) * 10 + (((i * 17 + cpuPct * 3) % 17) - 8) * 0.5)
-  }, [cpuPct, perfHistory?.cpu])
-  const memPts = useMemo(() => {
-    if (perfHistory?.mem?.length >= 2) return perfHistory.mem
-    return Array.from({ length: 20 }, (_, i) => memPct + Math.sin(i * 0.4) * 8 + (((i * 13 + memPct * 5) % 13) - 6) * 0.5)
-  }, [memPct, perfHistory?.mem])
-  const toSvg = (pts) => pts.map((v, i) => `${(i / 19) * W},${H - (v / 100) * H}`).join(' ')
+  const cpu = perfHistory?.cpu || []
+  const mem = perfHistory?.mem || []
+  if (cpu.length < 2 && mem.length < 2) return <p className="text-[#8FA5B8] text-[11px] m-0">No samples yet</p>
+  const toSvg = (pts) => pts.map((v, i) => `${(i / Math.max(1, pts.length - 1)) * W},${H - (Math.min(100, v) / 100) * H}`).join(' ')
   return (
     <svg width="100%" viewBox={`0 0 ${W} ${H}`} className="block">
-      <polyline points={toSvg(cpuPts)} fill="none" stroke="#4c9be8" strokeWidth="1.5" />
-      <polyline points={toSvg(memPts)} fill="none" stroke="#9b59b6" strokeWidth="1.5" />
+      <polyline points={toSvg(cpu)} fill="none" stroke="#4c9be8" strokeWidth="1.5" />
+      <polyline points={toSvg(mem)} fill="none" stroke="#9b59b6" strokeWidth="1.5" />
     </svg>
   )
 }
@@ -823,6 +818,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
   const [showCreateClusterModal, setShowCreateClusterModal] = useState(false)
   // New-fidelity resource modals.
   const [showAddHostModal, setShowAddHostModal] = useState(false)
+  const [addHostCluster, setAddHostCluster] = useState(null)
   const [showResourcePoolModal, setShowResourcePoolModal] = useState(false)
   const [showVappModal, setShowVappModal] = useState(false)
   const [showDatastoreClusterModal, setShowDatastoreClusterModal] = useState(false)
@@ -837,7 +833,6 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
   const [tasksOpen, setTasksOpen] = useState(true)
   const [labTasksOpen, setLabTasksOpen] = useState(true)
   const [monSub, setMonSub] = useState('performance')
-  const [monRange, setMonRange] = useState('1H')
   const [consoleVm, setConsoleVm] = useState(null)
   const [vcAuth, setVcAuth] = useState(() => isVcenterAuthenticated())
   // Credentials hint near the simulator — dismissible, remembered per session.
@@ -1067,8 +1062,8 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       case '__rename__': selVm(payload); setShowEditVmModal(true); break
       case '__move_vm__': setVmToast({ message: `Use Migrate… to move ${payload.name} to another host or datastore`, kind: 'info' }); break
       case '__ft_on__': setVmToast({ message: 'Fault Tolerance requires a second host with a dedicated FT logging NIC', kind: 'info' }); break
-      case '__assign_tag__': setVmToast({ message: 'Tag assigned (Category: Environment)', kind: 'success' }); break
-      case '__remove_tag__': setVmToast({ message: 'Tag removed', kind: 'success' }); break
+      case '__assign_tag__':
+      case '__remove_tag__': setVmToast({ message: 'Tags are not simulated in this lab. Nothing was changed.', kind: 'info' }); break
       case '__add_permission__':
         setSelectedNode({ type: 'admin', id: 'admin' }); setActiveTab('summary')
         break
@@ -1094,14 +1089,13 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
       // ── host sentinels ──
       case '__new_resource_pool__': setShowResourcePoolModal(true); break
       case '__new_vapp__': setShowVappModal(true); break
-      case '__disconnect_host__': runAction('reconnect_host', { host_id: payload.id }); break // toggles connection (sim only reconnects)
-      case '__host_power_on__': setVmToast({ message: `${payload.name} is already powered on`, kind: 'info' }); break
-      case '__host_shutdown__': runAction('enter_maintenance', { host_id: payload.id }); break
+      case '__host_power_on__': setVmToast({ message: payload.status === 'connected' ? `${payload.name} is already powered on` : 'Powering on a host is not simulated. Use Connection > Connect.', kind: 'info' }); break
+      case '__host_shutdown__': setVmToast({ message: 'Shutting down a host is not simulated. Use Maintenance Mode to take it out of service.', kind: 'info' }); break
       case '__host_reboot__': runAction('reboot_host', { host_id: payload.id }); break
       case '__attach_host_profile__': runAction('attach_host_profile', { host: payload.name || payload.id, name: `Profile-${payload.name || payload.id}` }); break
       case '__host_settings__': setSelectedNode({ type: 'host', id: payload.id }); setActiveTab('configure'); break
       // ── datacenter sentinels ──
-      case '__add_host__': setShowAddHostModal(true); break
+      case '__add_host__': setAddHostCluster(null); setShowAddHostModal(true); break
       case '__new_cluster__': setShowCreateClusterModal(true); break
       case '__new_folder_host__': setFolderModalType('host'); break
       case '__new_folder_vm__': setFolderModalType('vm'); break
@@ -1199,6 +1193,15 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
   const resourcePools = inv.resource_pools || []
   const vapps = inv.vapps || []
   const datastoreClusters = inv.datastore_clusters || []
+  const selectedClusterDc = selectedNode.type === 'cluster' ? (inv.datacenters || []).find(d => d.id === selectedNode.id) : null
+  const selectedCluster = selectedClusterDc
+    ? (selectedClusterDc.clusters || []).find((c, i) => (selectedNode.clusterId ? (c.id || c.name) === selectedNode.clusterId : i === 0))
+    : null
+  const clusterName = selectedCluster?.name || inv.cluster || 'Cluster-01'
+  const listedHosts = new Set((selectedClusterDc?.clusters || []).flatMap(c => c.hosts || []))
+  const clusterMembers = selectedCluster
+    ? hosts.filter(h => (h.datacenter_id || 'dc-prod') === selectedClusterDc.id && ((selectedCluster.hosts || []).includes(h.id) || (!selectedNode.clusterId && !listedHosts.has(h.id))))
+    : []
   const folders = inv.folders || []
   const licensing = inv.licensing || {}
   const linkedMode = summary.linked_mode || inv.linked_mode
@@ -1430,7 +1433,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
             <span className="text-[#4a5a6d] text-[9px]">›</span>
             <span className="text-[#8fa5b8]">{inv.datacenter || 'DC-Prod'}</span>
             <span className="text-[#4a5a6d] text-[9px]">›</span>
-            <span className="text-white">{selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || selectedDc?.name || (selectedNode.type === 'cluster' ? (inv.cluster || 'Cluster-01') : selectedNode.type === 'admin' ? 'Administration' : 'Inventory')}</span>
+            <span className="text-white">{selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || selectedDc?.name || (selectedNode.type === 'cluster' ? clusterName : selectedNode.type === 'admin' ? 'Administration' : 'Inventory')}</span>
           </div>
 
           <div className="vm-object-bar"
@@ -1446,7 +1449,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
             {selectedHost && <StatusIcon status={selectedHost.status} size={12} />}
             {selectedDs && <StatusIcon status={selectedDs.accessible ? 'connected' : 'disconnected'} size={12} />}
             <span className="text-[15px] font-bold text-white">
-              {selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || (selectedNode.type === 'cluster' ? (inv.cluster || 'Cluster-01') : 'Select an object')}
+              {selectedVm?.name || selectedHost?.name || selectedDs?.name || selectedNet?.name || selectedTemplate?.name || (selectedNode.type === 'cluster' ? clusterName : 'Select an object')}
             </span>
             {selectedVm && (
               <span className="vm-state-badge bg-[rgba(93,184,93,.12)] text-[#5DB85D]">
@@ -1540,17 +1543,31 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
               {/* ── CLUSTER ──────────────────────────────────────── */}
               {selectedNode.type === 'cluster' && activeTab === 'summary' && (
                 <div className="space-y-3" data-testid="cluster-summary">
-                  <ContentPanel title={inv.cluster || 'Cluster-01'}>
+                  <ContentPanel title={clusterName}>
                     <InfoRow label="Hosts" value={`${summary.hosts_connected} connected of ${summary.hosts_total}`} />
+                    {selectedCluster && <InfoRow label="Hosts in this cluster" value={clusterMembers.map(h => h.name).join(', ') || 'None'} />}
                     <InfoRow label="vSphere HA" value={<span className={summary.cluster_ha ? 'text-[#2db52d]' : 'text-[#e0412b]'}>{summary.cluster_ha ? 'Turned ON' : 'Turned OFF'}</span>} />
                     <InfoRow label="vSphere DRS" value={<span className={summary.cluster_drs ? 'text-[#2db52d]' : 'text-[#8fa5b8]'}>{summary.cluster_drs ? 'Turned ON' : 'Turned OFF'}</span>} />
                     <InfoRow label="Virtual machines" value={`${summary.vms_on} powered on of ${summary.vms_total}`} />
                     <p className="text-[11px] text-[#8fa5b8] m-0 mt-2">Open the Configure tab to change vSphere HA, VM overrides and DRS.</p>
+                    {selectedCluster && (
+                      <div className="flex gap-2 mt-2">
+                        <button type="button" disabled={acting} className="vm-btn text-[11px]"
+                          onClick={() => { setAddHostCluster({ id: selectedCluster.id, datacenter_id: selectedNode.id }); setShowAddHostModal(true) }}>Add host…</button>
+                        <button type="button" disabled={acting || clusterMembers.length > 0} className="vm-btn vm-btn-red text-[11px]"
+                          title={clusterMembers.length ? 'Remove the hosts from this cluster first' : undefined}
+                          onClick={() => runAction('delete_cluster', { datacenter_id: selectedNode.id, cluster_id: selectedCluster.id, name: selectedCluster.name })
+                            .then(() => setSelectedNode({ type: 'datacenter', id: selectedNode.id }))
+                            .catch(() => {})}>Delete cluster</button>
+                      </div>
+                    )}
                   </ContentPanel>
                 </div>
               )}
               {selectedNode.type === 'cluster' && activeTab === 'configure' && (
-                <VmwareClusterConfigurePanel inv={inv} hosts={hosts} vms={vms} datastores={datastores} onAction={runAction} acting={acting} />
+                selectedNode.clusterId
+                  ? <p className="text-[12px] text-[#8fa5b8]">vSphere HA and DRS are modelled for the first cluster only.</p>
+                  : <VmwareClusterConfigurePanel inv={inv} hosts={hosts} vms={vms} datastores={datastores} onAction={runAction} acting={acting} />
               )}
 
               {/* ── VCENTER / PLATFORM ───────────────────────────── */}
@@ -1589,7 +1606,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   <InfoRow label="VMs" value={String(vms.filter(v => hosts.some(h => h.id === v.host_id && (h.datacenter_id || 'dc-prod') === selectedNode.id)).length)} />
                   <InfoRow label="Clusters" value={String((datacenters.find(d => d.id === selectedNode.id)?.clusters || []).length)} />
                   <div className="flex flex-wrap gap-2 mt-3">
-                    <button type="button" onClick={() => setShowAddHostModal(true)} className="vm-btn vm-btn-blue text-xs">Add Host…</button>
+                    <button type="button" onClick={() => { setAddHostCluster(null); setShowAddHostModal(true) }} className="vm-btn vm-btn-blue text-xs">Add Host…</button>
                     <button type="button" onClick={() => setShowCreateClusterModal(true)} className="vm-btn text-xs">New Cluster…</button>
                     <button type="button" onClick={() => setShowResourcePoolModal(true)} className="vm-btn text-xs">New Resource Pool…</button>
                     <button type="button" onClick={() => setShowVappModal(true)} className="vm-btn text-xs">New vApp…</button>
@@ -1709,7 +1726,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                       ))}
                     </tbody>
                   </table>
-                  <button type="button" onClick={() => setShowAddHostModal(true)} className="vm-btn vm-btn-blue text-[11px] mt-3">Add Host…</button>
+                  <button type="button" onClick={() => { setAddHostCluster(null); setShowAddHostModal(true) }} className="vm-btn vm-btn-blue text-[11px] mt-3">Add Host…</button>
                 </ContentPanel>
               )}
               {selectedNode.type === 'datacenter' && activeTab === 'vms' && (
@@ -1820,9 +1837,9 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                           <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-[#4c9be8]" /> Consumed host CPU</span>
                           <span className="flex items-center gap-1"><span className="inline-block w-3 h-0.5 bg-[#9b59b6]" /> Consumed host memory</span>
                         </div>
-                        <PerfChart cpuPct={selectedHost.cpu_pct} memPct={selectedHost.mem_pct} perfHistory={selectedHost.perf_history} />
+                        <PerfChart perfHistory={selectedHost.perf_history} />
                         <div className="flex justify-between text-[10px] text-[#8fa5b8] mt-1">
-                          <span>60 min ago</span><span>Now</span>
+                          <span>About 7 min ago</span><span>Now (one sample every 20 s)</span>
                         </div>
                       </ContentPanel>
                     </div>
@@ -1856,7 +1873,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                     </div>
                   </ContentPanel>
                   <ContentPanel title="Performance charts">
-                    <PerfChart cpuPct={selectedHost.cpu_pct} memPct={selectedHost.mem_pct} />
+                    <PerfChart perfHistory={selectedHost.perf_history} />
                   </ContentPanel>
                   <ContentPanel title="Alarms">
                     {activeAlarms.length === 0 ? (
@@ -2246,14 +2263,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                   )}
                   {monSub === 'performance' && (
                   <>
-                  <div className="flex gap-1.5 flex-wrap mb-2">
-                    {['Real-time', '1H', '1D', '1W', '1M'].map(r => (
-                      <button key={r} type="button" onClick={() => setMonRange(r)}
-                        className={`px-3.5 py-1.5 rounded-md text-[11.5px] font-semibold border ${monRange === r ? 'border-[#2D7CFF] bg-[rgba(45,124,255,.12)] text-[#5b9bf5]' : 'border-[#2D3A4A] bg-[#243447] text-[#8FA5B8]'}`}>
-                        {r}
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-[11px] text-[#8fa5b8] m-0 mb-2">Real-time: one sample every 20 s. Longer historical intervals are not simulated.</p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <ContentPanel title="CPU usage">
                     {selectedVm.power !== 'poweredOn' ? (
@@ -2263,7 +2273,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         <div className="flex justify-between items-center mb-2">
                           <span className="text-sm font-bold text-[#4c9be8]">{selectedVm.cpu_pct}%</span>
                         </div>
-                        <PerfChart cpuPct={selectedVm.cpu_pct} memPct={0} perfHistory={selectedVm.perf_history ? { cpu: selectedVm.perf_history.cpu, mem: [] } : null} />
+                        <PerfChart perfHistory={{ cpu: selectedVm.perf_history?.cpu }} />
                       </>
                     )}
                   </ContentPanel>
@@ -2275,7 +2285,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
                         <div className="flex justify-between items-center mb-2">
                           <span className="text-sm font-bold text-[#9b59b6]">{selectedVm.mem_pct}%</span>
                         </div>
-                        <PerfChart cpuPct={0} memPct={selectedVm.mem_pct} perfHistory={selectedVm.perf_history ? { cpu: [], mem: selectedVm.perf_history.mem } : null} />
+                        <PerfChart perfHistory={{ mem: selectedVm.perf_history?.mem }} />
                       </>
                     )}
                   </ContentPanel>
@@ -2893,7 +2903,7 @@ export default function VMwareSimulator({ embedded = false, sessionId: sessionId
           onClose={() => setShowCreateClusterModal(false)} onAction={runAction} />
       )}
       {showAddHostModal && (
-        <AddHostModal datacenters={datacenters}
+        <AddHostModal cluster={addHostCluster} datacenters={datacenters}
           onClose={() => setShowAddHostModal(false)} onAction={runAction} />
       )}
       {showResourcePoolModal && (

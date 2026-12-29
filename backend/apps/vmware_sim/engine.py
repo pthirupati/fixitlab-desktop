@@ -18,7 +18,7 @@ import django
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
-from . import fabric, fabric_dell, vmware_labs, vmware_ops
+from . import fabric, fabric_dell, vmware_labs, vmware_lifecycle, vmware_ops, vmware_perf
 from .vsphere_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 logger = logging.getLogger(__name__)
@@ -415,34 +415,6 @@ def _enrich_inventory(state: dict) -> None:
         # Every VM has a virtual CD/DVD drive (empty / Client Device by default).
         if not vm.get("cdroms"):
             vm["cdroms"] = [_make_cdrom(f"{vm['id']}-cdrom0")]
-
-
-def _tick_performance(state: dict) -> None:
-    """Advance live-ish performance samples for charts."""
-    for host in state.get("hosts", []):
-        if host.get("status") == "connected" and not host.get("maintenance"):
-            if not state.get("load_model"):  # a derived-load lab shows the load its VMs actually generate
-                host["cpu_pct"] = max(5, min(95, int((host.get("cpu_pct") or 35) + (random.random() - 0.5) * 5)))
-            host["mem_pct"] = max(10, min(95, int((host.get("mem_pct") or 50) + (random.random() - 0.5) * 4)))
-            host["storage_pct"] = max(10, min(95, int((host.get("storage_pct") or 40) + (random.random() - 0.5) * 3)))
-        hist = host.setdefault("perf_history", {"cpu": [], "mem": []})
-        hist["cpu"] = (hist.get("cpu") or [])[-19:] + [host.get("cpu_pct", 0)]
-        hist["mem"] = (hist.get("mem") or [])[-19:] + [host.get("mem_pct", 0)]
-    for vm in state.get("vms", []):
-        if vm.get("power") == "poweredOn":
-            if not state.get("load_model"):
-                vm["cpu_pct"] = max(1, min(99, int((vm.get("cpu_pct") or 20) + (random.random() - 0.5) * 6)))
-            vm["mem_pct"] = max(1, min(99, int((vm.get("mem_pct") or 50) + (random.random() - 0.5) * 4)))
-            vm["disk_io_mbps"] = max(0, int((vm.get("disk_io_mbps") or 5) + (random.random() - 0.5) * 8))
-            nics = vm.get("nics") or []
-            link_down = bool(vm.get("network_disconnected")) or (bool(nics) and not any(n.get("connected", True) for n in nics))
-            # A VM with no connected adapter pushes no traffic (the old `or 10` seed made a dead NIC "recover" on the first tick).
-            vm["net_mbps"] = 0 if link_down else max(0, int((vm.get("net_mbps") or 10) + (random.random() - 0.5) * 10))
-            hist = vm.setdefault("perf_history", {"cpu": [], "mem": [], "disk": [], "net": []})
-            hist["cpu"] = (hist.get("cpu") or [])[-19:] + [vm.get("cpu_pct", 0)]
-            hist["mem"] = (hist.get("mem") or [])[-19:] + [vm.get("mem_pct", 0)]
-            hist["disk"] = (hist.get("disk") or [])[-19:] + [vm.get("disk_io_mbps", 0)]
-            hist["net"] = (hist.get("net") or [])[-19:] + [vm.get("net_mbps", 0)]
 
 
 def _base_inventory() -> dict:
@@ -972,6 +944,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
         state = _base_inventory()
         _apply_scenario_preset(state, scenario_slug)
         _enrich_inventory(state)
+        vmware_perf.calibrate(state)
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state, "created_at": _now_iso()}
         _save_session(key, entry)
     else:
@@ -1003,7 +976,8 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     vmware_labs.refresh(state)
     if na_state is not None:
         fab_mod.finish_view(state, na_state)
-    _tick_performance(state)
+    if vmware_perf.derive(entry["state"], state):
+        _save_session(str(session_id), entry)
     slug_now = entry.get("scenario_slug") or scenario_slug
     lab_tasks = vmware_labs.task_results(state, slug_now)
     if lab_tasks is not None:
@@ -1178,6 +1152,18 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         _gf = _fabric_for(entry.get("scenario_slug"))
         if _gf:
             _gf.refresh(str(session_id), vm_entry=entry)
+    refused = vmware_lifecycle.refusal(state, action, payload)
+    if refused:
+        return refused
+    changed = vmware_lifecycle.handle(state, action, payload)
+    if changed is not None:
+        if changed.pop("dirty", False):
+            target = changed.pop("target")
+            events.append(_event(changed["message"], "warning", target))
+            tasks.insert(0, _task(changed.pop("task"), target))
+            _save_session(str(session_id), entry)
+        return changed
+
     ops_result = vmware_ops.dispatch(entry, action, payload)
     if ops_result is not None:
         if ops_result.get("ok"):
@@ -3237,10 +3223,11 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         }
         state["hosts"].append(host)
         _enrich_inventory(state)
-        # Attach to the target datacenter's first cluster if present.
+        # Attach to the chosen cluster, or the target datacenter's first cluster if present.
         for dc in state.get("datacenters", []):
             if dc.get("id") == dc_id and dc.get("clusters"):
-                dc["clusters"][0].setdefault("hosts", []).append(host_id)
+                cluster = next((c for c in dc["clusters"] if c.get("id") == payload.get("cluster_id")), dc["clusters"][0])
+                cluster.setdefault("hosts", []).append(host_id)
                 break
         if state.get("host_missing"):
             state["host_missing"] = False

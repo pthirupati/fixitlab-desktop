@@ -9,6 +9,7 @@ import { SERVICE_KEYS } from './layout/serviceNav'
 import '../../styles/aws-sim.css'
 
 import ConsoleHome from './pages/ConsoleHome'
+import ManagedCluster from './ManagedCluster'
 import Ec2Dashboard from './pages/ec2/Ec2Dashboard'
 import InstanceList from './pages/ec2/InstanceList'
 import InstanceDetail from './pages/ec2/InstanceDetail'
@@ -45,6 +46,9 @@ export default function AwsConsole({ embedded = false }) {
   const darkMode = useAwsStore((s) => s.darkMode)
   const flash = useAwsStore((s) => s.flash) || []
   const dismissFlash = useAwsStore((s) => s.dismissFlash)
+  const managedK8s = useAwsStore((s) => s.managedK8s)
+  const managedK8sCall = useAwsStore((s) => s.managedK8sCall)
+  const refreshLab = useAwsStore((s) => s.refreshLab)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cloudShellOpen, setCloudShellOpen] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
@@ -84,6 +88,9 @@ export default function AwsConsole({ embedded = false }) {
           {flash.length > 0 && (
             <div style={{ padding: '12px 20px 0' }}><Flash items={flash} onDismiss={dismissFlash} /></div>
           )}
+          {managedK8s && service === 'eks' ? (
+            <ManagedCluster managed={managedK8s} onAction={managedK8sCall} onRefresh={() => refreshLab()} />
+          ) : (
           <Routes>
             <Route index element={<Navigate to="console/home" replace />} />
             <Route path="console/home" element={<ConsoleHome />} />
@@ -159,6 +166,7 @@ export default function AwsConsole({ embedded = false }) {
 
             <Route path="*" element={<Navigate to="console/home" replace />} />
           </Routes>
+          )}
           <footer style={{ padding: '16px 20px', borderTop: '1px solid var(--aws-border-light)', fontSize: 12, color: 'var(--aws-text-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span>FixitLab simulated AWS console: a training model, not Amazon Web Services. AWS and service names belong to their owners.</span>
             <span style={{ display: 'flex', gap: 16 }}>

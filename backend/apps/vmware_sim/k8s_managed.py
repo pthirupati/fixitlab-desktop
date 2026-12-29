@@ -13,6 +13,7 @@ import json
 import re
 from typing import Any
 
+from . import k8s_managed_net as NET
 from . import k8s_model as M
 
 PROVIDERS = {"eks": "Amazon EKS", "aks": "Azure AKS", "gke": "Google GKE"}
@@ -65,6 +66,9 @@ def api_error(state: dict) -> str:
     cloud = state["cloud"]
     if not cloud["cluster"] or not cloud["connected"]:
         return "The connection to the server localhost:8080 was refused - did you specify the right host or port?"
+    unreachable = NET.endpoint_error(cloud["provider"], cloud["cluster"])
+    if unreachable:
+        return unreachable
     if not permission(state):
         return {"eks": "error: You must be logged in to the server (Unauthorized)",
                 "aks": f'Error from server (Forbidden): User "{cloud["caller"]}" cannot list resources: no Azure role assignment grants it',
@@ -136,9 +140,11 @@ def sync_nodes(state: dict) -> None:
         name = M.name_of(node)
         if name not in wanted or node["status"]["nodeInfo"]["kubeletVersion"] != "v" + PATCH[wanted[name][1]["version"]]:
             _remove_node(state, name)
+    used = {a["address"] for n in M.listing(state, "Node") for a in n["status"].get("addresses", []) if a["type"] == "InternalIP"}
     for index, (name, (pname, pool)) in enumerate(wanted.items(), start=1):
         if M.get(state, "Node", "", name) is not None:
             continue
+        subnets = NET.node_subnets(provider, cloud["cluster"], pool)
         cpu, mem = SIZES[provider][pool["size"]]
         labels = {label: pname, "node.kubernetes.io/instance-type": pool["size"], **pool.get("labels", {})}
         node = k8s_world.add_node(state, name, cpu, mem, labels=labels, taints=[dict(t) for t in pool.get("taints", [])],
@@ -146,6 +152,11 @@ def sync_nodes(state: dict) -> None:
         node["metadata"]["_t"] = int(state.get("clock", 0))
         node["metadata"]["creationTimestamp"] = k8s_api.iso(node["metadata"]["_t"])
         node["status"]["nodeInfo"]["kubeletVersion"] = "v" + PATCH[pool["version"]]
+        if subnets:
+            chosen = subnets[index % len(subnets)]
+            address = NET.free_address(chosen["cidr"], used)
+            used.add(address)
+            node["status"]["addresses"][0]["address"] = address
     k8s_ctl.reconcile(state)
 
 
@@ -349,13 +360,13 @@ def _aws(state: dict, words: list[str], f: dict) -> str:
     if verb == "create-cluster":
         name = _need(f, "name")
         role = _need(f, "role-arn")
-        _need(f, "resources-vpc-config")
+        vpc = _need(f, "resources-vpc-config")
         if cloud["cluster"]:
             raise CloudError("this lab holds one cluster")
         if not role.startswith(ROLE_PREFIX):
             raise CloudError(f"An error occurred (InvalidParameterException): {role} is not a role of account {ACCOUNT}")
         create_cluster(state, name, _version(f.get("kubernetes-version", VERSIONS[1])), region, roleArn=role,
-                       subnets=_kv(f["resources-vpc-config"].replace("subnetIds=", "subnetIds=", 1)).get("subnetIds", ""))
+                       resourcesVpcConfig=NET.eks_config(vpc))
         return json.dumps({"cluster": {"name": name, "version": cloud["cluster"]["version"], "status": "CREATING"}}, indent=2)
     name = f.get("cluster-name") or (words[3] if verb == "wait" and len(words) > 3 else None) or f.get("name", "")
     if verb == "wait":
@@ -372,13 +383,19 @@ def _aws(state: dict, words: list[str], f: dict) -> str:
         state["kube_context"] = arn
         return f"Added new context {arn} to /home/lab/.kube/config"
     _cluster(cloud, name)
+    if verb == "update-cluster-config":
+        c = cloud["cluster"]
+        current = c.get("resourcesVpcConfig") or NET.eks_config("subnetIds=subnet-0a1,subnet-0b2")
+        c["resourcesVpcConfig"] = NET.eks_config(_need(f, "resources-vpc-config"), current)
+        return json.dumps({"update": {"type": "EndpointAccessUpdate", "status": "Successful"}}, indent=2)
     if verb == "create-nodegroup":
         _need(f, "node-role")
-        _need(f, "subnets")
+        listed = [s for s in re.split(r"[,\s]+", _need(f, "subnets")) if s] + [w for w in words[2:] if w.startswith("subnet-")]
+        subnets = NET.eks_subnets(listed)
         scale = _kv(f.get("scaling-config", "minSize=1,maxSize=2,desiredSize=2"))
         _add_pool(state, _need(f, "nodegroup-name"), _count(scale.get("desiredSize", "2"), 1),
                   _size("eks", f.get("instance-types", "")), cloud["cluster"]["version"],
-                  min=_count(scale.get("minSize", "1")), max=_count(scale.get("maxSize", "3")))
+                  min=_count(scale.get("minSize", "1")), max=_count(scale.get("maxSize", "3")), subnets=subnets)
         return json.dumps({"nodegroup": {"nodegroupName": f["nodegroup-name"], "status": "CREATING"}}, indent=2)
     if verb == "list-nodegroups":
         return json.dumps({"nodegroups": list(cloud["pools"])}, indent=2)
@@ -464,9 +481,14 @@ def _az(state: dict, words: list[str], f: dict) -> str:
         name = _need(f, "name", "n")
         if cloud["cluster"]:
             raise CloudError("this lab holds one cluster")
-        create_cluster(state, name, _version(f.get("kubernetes-version", VERSIONS[1])), f.get("location", "eastus"), resourceGroup=group)
-        _add_pool(state, "nodepool1", _count(f.get("node-count", f.get("c", "3")), 1), _size("aks", f.get("node-vm-size", "")),
-                  cloud["cluster"]["version"], mode="System")
+        count, size = _count(f.get("node-count", f.get("c", "3")), 1), _size("aks", f.get("node-vm-size", ""))
+        plugin = f.get("network-plugin", "azure")
+        if plugin not in ("azure", "kubenet"):
+            raise CloudError("error: --network-plugin is azure or kubenet")
+        create_cluster(state, name, _version(f.get("kubernetes-version", VERSIONS[1])), f.get("location", "eastus"), resourceGroup=group,
+                       networkPlugin=plugin, vnetSubnet=NET.aks_subnet(f.get("vnet-subnet-id", "aks-subnet")),
+                       apiServerAccessProfile=NET.aks_profile(f))
+        _add_pool(state, "nodepool1", count, size, cloud["cluster"]["version"], mode="System")
         return json.dumps({"name": name, "provisioningState": "Succeeded", "kubernetesVersion": cloud["cluster"]["version"]}, indent=2)
     if verb == "nodepool":
         action = words[2] if len(words) > 2 else ""
@@ -505,6 +527,11 @@ def _az(state: dict, words: list[str], f: dict) -> str:
     c = _cluster(cloud, name)
     if c.get("resourceGroup") != group:
         raise CloudError(f"(ResourceGroupNotFound) cluster {name} is not in resource group {group}")
+    if verb == "update":
+        if "api-server-authorized-ip-ranges" not in f:
+            raise CloudError("az aks update: this lab supports --api-server-authorized-ip-ranges")
+        c["apiServerAccessProfile"] = NET.aks_profile(f, c.get("apiServerAccessProfile"))
+        return json.dumps({"name": name, "provisioningState": "Succeeded", "apiServerAccessProfile": c["apiServerAccessProfile"]}, indent=2)
     if verb == "show":
         return json.dumps({**c, "agentPoolProfiles": [{"name": k, **v} for k, v in cloud["pools"].items()]}, indent=2)
     if verb == "get-credentials":
@@ -565,8 +592,10 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
             raise CloudError("ERROR: a cluster name is required")
         if cloud["cluster"]:
             raise CloudError("this lab holds one cluster")
-        create_cluster(state, name, _version(f.get("cluster-version", VERSIONS[1])), where)
-        _add_pool(state, "default-pool", _count(f.get("num-nodes", "3"), 1), _size("gke", f.get("machine-type", "")), cloud["cluster"]["version"])
+        count, size = _count(f.get("num-nodes", "3"), 1), _size("gke", f.get("machine-type", ""))
+        create_cluster(state, name, _version(f.get("cluster-version", VERSIONS[1])), where, **NET.gke_network(f),
+                       masterAuthorizedNetworksConfig=NET.gke_authorized(f))
+        _add_pool(state, "default-pool", count, size, cloud["cluster"]["version"])
         return f"Created [{name}]."
     c = _cluster(cloud, name)
     if verb == "describe":
@@ -578,6 +607,9 @@ def _gcloud(state: dict, words: list[str], f: dict) -> str:
         return f"Fetching cluster endpoint and auth data.\nkubeconfig entry generated for {name}."
     if verb == "update":
         pool = f.get("node-pool", "default-pool")
+        if {"enable-master-authorized-networks", "no-enable-master-authorized-networks", "master-authorized-networks"} & set(f):
+            c["masterAuthorizedNetworksConfig"] = NET.gke_authorized(f, c.get("masterAuthorizedNetworksConfig"))
+            return f"Updated [{name}]."
         if "enable-autoscaling" in f:
             _pool(cloud, pool)["autoscale"] = _limits(f, "min-nodes", "max-nodes")
         elif "no-enable-autoscaling" in f:
@@ -618,19 +650,34 @@ def run(ctx: Any, tokens: list[str]) -> None:
     words, flags = parse(tokens[1:])
     try:
         ctx.out.say(RUNNERS[program](state, words, flags))
-    except CloudError as exc:
+    except (CloudError, NET.NetworkError) as exc:
         ctx.out.fail(str(exc), 1)
         return
     ctx.note("cloud", words[1] if len(words) > 1 else "", "", " ".join(words))
 
 
 def public(state: dict) -> dict | None:
-    """The provider's view of the cluster, for the console."""
+    """The provider's view of the cluster, for the consoles."""
     cloud = state.get("cloud")
     if not cloud:
         return None
-    return {"provider": cloud["provider"], "title": PROVIDERS[cloud["provider"]], "cluster": cloud["cluster"],
+    cluster = cloud["cluster"]
+    version = int(cluster["version"].split(".")[1]) if cluster else 0
+    nodes = []
+    for node in M.listing(state, "Node") if cluster else []:
+        labels = node["metadata"].get("labels") or {}
+        nodes.append({"name": M.name_of(node), "pool": labels.get(_pool_label(cloud["provider"]), ""),
+                      "version": node["status"]["nodeInfo"]["kubeletVersion"],
+                      "address": next((a["address"] for a in node["status"].get("addresses", []) if a["type"] == "InternalIP"), "")})
+    workloads = [{"namespace": M.ns_of(d), "name": M.name_of(d), "replicas": d["spec"].get("replicas", 1),
+                  "ready": (d.get("status") or {}).get("readyReplicas", 0)}
+                 for d in (M.listing(state, "Deployment") if cluster else []) if M.ns_of(d) != "kube-system"]
+    return {"provider": cloud["provider"], "title": PROVIDERS[cloud["provider"]], "cluster": cluster,
             "pools": [{"name": k, **v} for k, v in cloud["pools"].items()], "addons": list(cloud["addons"]),
             "access": [{"principal": cloud["identity"], "level": "admin", "policies": ["cluster creator"]}]
             + [{"principal": k, **v} for k, v in cloud["access"].items()],
-            "updates": list(cloud["updates"][-10:])}
+            "updates": list(cloud["updates"][-10:]), "network": NET.network(cloud["provider"]),
+            "endpoint_error": NET.endpoint_error(cloud["provider"], cluster) if cluster else "",
+            "connected": cloud["connected"], "nodes": nodes, "workloads": workloads, "workstation_ip": NET.WORKSTATION_IP,
+            "options": {"versions": list(VERSIONS), "sizes": list(SIZES[cloud["provider"]]),
+                        "upgrades": [v for v in VERSIONS if int(v.split(".")[1]) == version + 1]}}

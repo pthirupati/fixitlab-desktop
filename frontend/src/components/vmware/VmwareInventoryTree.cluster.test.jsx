@@ -23,3 +23,21 @@ describe('Inventory tree: cluster node', () => {
     expect(setActiveTab).toHaveBeenLastCalledWith('summary')
   })
 })
+
+describe('Inventory tree: several clusters', () => {
+  it('shows each cluster with its own hosts and selects the second one by id', () => {
+    const setSelectedNode = vi.fn()
+    const dc = { id: 'dc-prod', name: 'DC-Prod', clusters: [{ id: 'cluster-01', name: 'Cluster-01', hosts: ['host-01'] }, { id: 'cluster-02', name: 'Edge', hosts: ['host-02'] }] }
+    const hosts = [{ id: 'host-01', name: 'esxi-01', status: 'connected' }, { id: 'host-02', name: 'esxi-02', status: 'connected' }]
+    render(
+      <VmwareInventoryTree inv={{}} hosts={hosts} vms={[]} datastores={[]} networks={[]} datacenters={[dc]}
+        filterLabel={() => true} selectedNode={{ type: 'datacenter', id: 'dc-prod' }}
+        setSelectedNode={setSelectedNode} setActiveTab={vi.fn()} />,
+    )
+    fireEvent.click(screen.getByText('DC-Prod').closest('[role="button"]').querySelector('span[role="button"]'))
+    fireEvent.click(screen.getByText('Edge'))
+    expect(setSelectedNode).toHaveBeenLastCalledWith({ type: 'cluster', id: 'dc-prod', clusterId: 'cluster-02' })
+    expect(screen.getByText('esxi-02')).toBeTruthy()
+    expect(screen.queryByText('esxi-01')).toBeNull()
+  })
+})

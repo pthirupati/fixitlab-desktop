@@ -508,6 +508,7 @@ function seedState() {
     // Terraform labs: the account is the server's projection of what `terraform apply` created (not a graded AWS lab).
     labMirrored: false,
     labHydrated: false,
+    managedK8s: null, // the EKS cluster of a Kubernetes lab, owned by the server
     labBlock: null,
     labExtras: { reachAnalyses: [], ssmLog: [], policySimulations: [], accessChecks: [] },
   }
@@ -878,6 +879,7 @@ export const useAwsStore = create(
         try {
           const resp = await awsSimApi.getState(sid, scenarioSlug)
           if (_labSync.sessionId !== sid || !resp) return false
+          set({ managedK8s: resp.managed_k8s || null })
           const authoritative = Boolean(resp.graded || resp.state?.terraform_managed)
           if (authoritative) get()._applyServerState(resp, { force: !get().labHydrated })
           else set({ labHydrated: true, labGraded: false, labMirrored: false })
@@ -897,7 +899,15 @@ export const useAwsStore = create(
         else get().pushFlash('error', res.error)
         return res
       },
-      disarmLabSync: () => { labSyncDisarm() },
+      // A change to the EKS cluster of a Kubernetes lab. The server runs it on that lab's cluster and answers with the result.
+      managedK8sCall: async (op, params) => {
+        const sid = _labSync.sessionId
+        if (!sid) return { ok: false, error: 'This is available inside a lab session.' }
+        const res = await awsSimApi.callAction(sid, 'managed_k8s', { op, params })
+        await get().refreshLab()
+        return res.ok ? res.data : { ok: false, error: res.error }
+      },
+      disarmLabSync: () => { labSyncDisarm(); set({ managedK8s: null }) },
       isLabSyncArmed: () => Boolean(_labSync.sessionId),
       _syncAction: (action, payload) => { labSyncEnqueue(action, payload) },
 
@@ -2461,7 +2471,7 @@ export const useAwsStore = create(
       // every mount, never something a stale persisted blob should carry).
       partialize: (s) => {
         const {
-          flash: _flash, labSessionId: _labSessionId, labGraded: _lg, labMirrored: _lm, labHydrated: _lh, labBlock: _lb, labExtras: _le, ...rest
+          flash: _flash, labSessionId: _labSessionId, labGraded: _lg, labMirrored: _lm, labHydrated: _lh, labBlock: _lb, labExtras: _le, managedK8s: _mk, ...rest
         } = s
         return rest
       },

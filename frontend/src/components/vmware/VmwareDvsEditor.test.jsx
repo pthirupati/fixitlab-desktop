@@ -39,3 +39,12 @@ describe('VmwareDvsEditor', () => {
     expect(screen.queryByTestId('vmk-table')).toBeNull()
   })
 })
+
+describe('Deleting a distributed switch', () => {
+  it('sends remove_vswitch for the selected switch', () => {
+    const onAction = vi.fn()
+    render(<VmwareDvsEditor vswitches={[{ id: 'vsw-02', name: 'dvSwitch-Prod', type: 'distributed', mtu: 1500 }]} onAction={onAction} />)
+    fireEvent.click(screen.getByText('Delete distributed switch'))
+    expect(onAction).toHaveBeenCalledWith('remove_vswitch', { vswitch_id: 'vsw-02' })
+  })
+})
