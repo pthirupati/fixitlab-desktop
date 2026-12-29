@@ -588,6 +588,7 @@ class RHELShell:
             "flux": self._cmd_flux,
             "az": self._cmd_az,
             "gcloud": self._cmd_gcloud,
+            "gsutil": self._cmd_gsutil,
             "mysql": self._cmd_mysql,
             "psql": self._cmd_psql,
             "python3": self._cmd_python3,

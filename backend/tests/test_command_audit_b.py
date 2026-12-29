@@ -18,6 +18,7 @@ SLUGS = (
     "academy-azure-028-observability-load-balancer-3",  # no `az network lb rule`
     "gcp-bucket-public-exposure",  # `gcloud storage buckets <verb>` without a bucket was an unknown group
     "xt-awx-tf-limit-and-bucket",  # no terraform in the terminal of an AWX + Terraform lab
+    "gcp-vm-sa-storage-access",  # no gsutil in the terminal
 )
 
 
