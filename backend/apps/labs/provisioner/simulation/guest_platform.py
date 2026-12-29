@@ -214,7 +214,10 @@ def _apply(shell, event: dict) -> None:
         if kept and event.get("disk"):
             restore_disk(state, kept, event["disk"])
         elif kept:
+            adapters = state.network_ifs
             restore(state, kept)
+            if event["engine"] != "vmware":  # a cloud restores the system disk; the adapters stay as they are now
+                state.network_ifs = adapters
 
 
 def _add_disk(state, name: str, size_gb: int, rescan: bool = False) -> None:

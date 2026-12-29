@@ -27,6 +27,11 @@ class Case(GuestCase):
         self.assertEqual(response.status_code, status, response.content)
         return response.json()["error"]
 
+    def sign_in(self, console: str, user: str) -> None:
+        response = self.client.post(self.url(console) + "action/", {"action": "login", "payload": {"user": user}},
+                                    format="json")
+        self.assertEqual(response.status_code, 200, response.content)
+
     def running_aws(self) -> list[dict]:
         return [i for i in self.open("aws")["state"]["instances"] if i["state"] == "running"]
 
@@ -81,7 +86,7 @@ class DirectoryRoleTests(Case):
     def test_an_operator_operates_but_does_not_delete_and_an_administrator_does(self):
         self.account("ravi", "AWS Operators")
         instance = self.running_aws()[0]
-        self.act("aws", "login", {"user": "ravi"})
+        self.sign_in("aws", "ravi")
         self.act("aws", "stop_instance", {"instance_id": instance["id"]})
         self.assertIn("needs a AWS administrator", self.refused("aws", "terminate_instance", {"instance_id": instance["id"]}))
         self.account_add("ravi", "AWS Admins")
@@ -94,7 +99,7 @@ class DirectoryRoleTests(Case):
     def test_an_account_without_a_platform_role_only_looks(self):
         self.account("meera")
         instance = self.running_aws()[0]
-        self.act("aws", "login", {"user": "meera"})
+        self.sign_in("aws", "meera")
         self.assertIn("no AWS role", self.refused("aws", "stop_instance", {"instance_id": instance["id"]}))
 
     def workspace(self, action: str, **payload):
@@ -231,7 +236,7 @@ class NetworkAndRestoreTests(Case):
         shell = self.login("app-prod-01")
         self.act("datacenter", "unplug_cable", {"asset_id": "srv-r05-u10"})
         self.assertIn("off the network", self.shell().run("ssh root@app-prod-01"))
-        self.assertNotIn("UP", shell.run("ip addr show eth0").split("\n")[0])
+        self.assertIn("state DOWN", shell.run("ip addr show eth0"))
         self.act("datacenter", "plug_cable", {"asset_id": "srv-r05-u10"})
         self.assertIsNone(company_env.outage(self.sid, "app-prod-01"))
 
@@ -296,15 +301,14 @@ class CloudBackupDataTests(Case):
         self.assertEqual([d["name"] for d in found["databases"]], ["postgres", "billing"])
 
     def test_a_deleted_volume_comes_back(self):
-        state = self.open("openstack")["state"]
-        volume = next(v for v in state["volumes"] if v["status"] == "available")["name"]
-        self.act("openstack", "login", {"user": "admin"})
+        self.open("aws")
+        volume = self.act("aws", "create_volume", {"size_gb": 12})["volume_id"]
         self.commvault()
-        point = self.backup("openstack", "volume", volume)
-        self.act("openstack", "delete_volume", {"volume_id": volume})
-        self.assertNotIn(volume, [v["name"] for v in self.open("openstack")["state"]["volumes"]])
+        point = self.backup("aws", "disk", volume)
+        self.act("aws", "delete_volume", {"volume_id": volume})
+        self.assertNotIn(volume, [v["id"] for v in self.open("aws")["state"]["volumes"]])
         self.restore(point)
-        self.assertIn(volume, [v["name"] for v in self.open("openstack")["state"]["volumes"]])
+        self.assertIn(volume, [v["id"] for v in self.open("aws")["state"]["volumes"]])
 
     def test_a_policy_backs_up_on_schedule_and_keeps_only_its_retention(self):
         volume = self.open("aws")["state"]["volumes"][0]["id"]
