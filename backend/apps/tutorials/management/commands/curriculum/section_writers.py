@@ -1012,19 +1012,16 @@ def _concepts_table(items: list[tuple[str, str]], module: str, topic: str = "", 
     """A skimmable 'at a glance' table of the concepts, with a how-to-verify column."""
     if items:
         default_check = _INSPECT_CMD.get(_topic_key(topic, course_slug), "")
-        found = []
-        for name, desc in items[:4]:
-            # Pull a `code` token from the description as the "how to check", if present.
+        checks = []
+        for _, desc in items[:4]:
+            # A `code` token from the description is the most direct "how to check".
             code = re.search(r"`([^`]+)`", desc)
-            check = f"`{code.group(1)}`" if code else default_check
-            found.append((name, desc.split(".")[0].strip(), check))
-        # The check column appears only when every row has something real to put in it.
-        if all(check for _name, _line, check in found):
-            rows = ["| Concept | In one line | How to check / where it lives |", "|---|---|---|"]
-            rows += [f"| {name} | {line} | {check} |" for name, line, check in found]
-        else:
-            rows = ["| Concept | In one line |", "|---|---|"]
-            rows += [f"| {name} | {line} |" for name, line, _check in found]
+            checks.append(f"`{code.group(1)}`" if code else default_check)
+        columns = ["Concept", "In one line"] + (["How to check / where it lives"] if any(checks) else [])
+        rows = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+        for (name, desc), check in zip(items[:4], checks):
+            cells = [name, desc.split(".")[0].strip(), check or "-"][: len(columns)]
+            rows.append("| " + " | ".join(cells) + " |")
         return "\n".join(rows)
     return (
         "| Term | What it means | How to verify |\n"

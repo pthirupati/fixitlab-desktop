@@ -105,6 +105,22 @@ def apply_notes(spec: dict, sections: list) -> tuple[list, dict[int, dict]]:
     return [tuple(row) for row in out], quizzes
 
 
+def add_notes(specs: list[dict]) -> dict[str, dict[str, dict]]:
+    """Add the notes to the specs in place; return {slug: {section heading: quiz}} to store."""
+    quizzes: dict[str, dict[str, dict]] = {}
+    for n, spec in enumerate(specs):
+        if spec.get("quiz"):  # a new course: already complete, brings its own quiz
+            specs[n] = {k: v for k, v in spec.items() if k != "quiz"}
+            quizzes[spec["slug"]] = {"Practice & assess": spec["quiz"]}
+            continue
+        sections, found = apply_notes(spec, spec.get("sections") or [])
+        if found or sections != spec.get("sections", []):
+            specs[n] = {**spec, "sections": sections}
+        if found:
+            quizzes[spec["slug"]] = {sections[i][0]: quiz for i, quiz in found.items()}
+    return quizzes
+
+
 def added_text(course_slug: str, module_order: int) -> list[str]:
     """The text added to an existing lesson (the completeness gate counts diagrams without it)."""
     head, lessons = _files().get(course_slug or "", ({}, {}))
