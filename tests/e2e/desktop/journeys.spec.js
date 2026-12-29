@@ -1,0 +1,95 @@
+// @ts-check
+const { test, expect } = require('@playwright/test');
+
+const REG = 'registry.local:5000';
+
+test.beforeAll(async ({ request }) => {
+  const setup = await request.post('/api/desktop/setup/', { data: { setup_complete: true, lab_runtime: 'simulation' } });
+  expect(setup.ok()).toBeTruthy();
+});
+
+// Everything the page throws is a failure of the journey, not just what the journey looks at.
+let pageErrors = [];
+test.beforeEach(async ({ page }) => {
+  pageErrors = [];
+  page.on('pageerror', (error) => pageErrors.push(error.message));
+});
+test.afterEach(() => expect(pageErrors).toEqual([]));
+
+async function open(page, path) {
+  await page.goto(path);
+  const skip = page.getByRole('button', { name: 'Skip for now' });
+  const main = page.locator('main, [data-testid="k8s-workspace"]').first();
+  await expect(skip.or(main).first()).toBeVisible();
+  if (await skip.isVisible()) await skip.click();
+}
+
+test('own cluster: build and deploy, open it in the browser, edit, release again', async ({ page }) => {
+  await open(page, '/kubernetes');
+  const input = page.getByTestId('k8s-terminal-input');
+  const output = page.getByTestId('k8s-terminal-output');
+  const run = async (line, expected) => {
+    await input.fill(line);
+    await input.press('Enter');
+    await expect(output).toContainText(expected);
+    await expect(input).toBeEnabled();
+  };
+  await run(`docker build -t ${REG}/web:v1 static-site && docker push ${REG}/web:v1 && kubectl apply -f static-site/k8s/`,
+    'service/web created');
+
+  const openSite = async (text) => {
+    await page.getByRole('button', { name: 'Lab Browser' }).click();
+    const browser = page.getByTestId('k8s-lab-browser');
+    await expect(async () => {
+      await browser.locator('button[title*="LoadBalancer"]').first().click({ timeout: 2000 });
+      await expect(page.frameLocator('iframe[title="Deployed application"]').locator('h1')).toHaveText(text, { timeout: 3000 });
+    }).toPass({ timeout: 45_000 });
+  };
+  await openSite('Hello from my cluster');
+
+  await page.getByTestId('k8s-dock-manifest').click();
+  await page.getByRole('button', { name: 'static-site/html/index.html' }).click();
+  const editor = page.getByTestId('k8s-manifest-text');
+  await expect(editor).toHaveValue(/Hello from my cluster/);
+  await editor.fill((await editor.inputValue()).replace('Hello from my cluster', 'Second release'));
+  await page.getByTestId('k8s-manifest-editor').getByRole('button', { name: 'Save' }).click();
+  await page.getByTestId('k8s-dock-terminal').click();
+  await run(`docker build -t ${REG}/web:v2 static-site && docker push ${REG}/web:v2`, 'v2: digest');
+  await run(`kubectl set image deployment/web web=${REG}/web:v2`, 'deployment.apps/web image updated');
+  await openSite('Second release');
+
+  // The cluster is still there after leaving and coming back.
+  await open(page, '/dashboard');
+  await open(page, '/kubernetes');
+  await run('kubectl get deployment web', '2/2');
+});
+
+test('lesson: run the command, have the server check it, and keep the result', async ({ page }) => {
+  await open(page, '/tutorials/learn/linux-permissions');
+  await expect(page.getByText(/^0 of \d+ steps verified/)).toBeVisible();
+  const command = page.getByRole('textbox', { name: 'Command' });
+  await command.fill('chmod 750 /opt/deploy/deploy.sh');
+  await command.press('Enter');
+  await expect(page.getByRole('log', { name: 'Terminal output' })).toContainText('chmod 750');
+  const step = page.locator('li', { hasText: 'Put in terminal' }).or(page.locator('li', { hasText: 'Show a hint' }));
+  const buttons = step.getByRole('button', { name: 'Check my work' });
+  // The step this command completes is found by checking; the others answer with what is still missing.
+  for (let i = 0; i < await buttons.count(); i += 1) {
+    await buttons.nth(i).click();
+    await expect(buttons.nth(i)).toBeEnabled();
+  }
+  await expect(page.getByText(/^[1-9]\d* of \d+ steps verified/)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(/^[1-9]\d* of \d+ steps verified/)).toBeVisible();
+});
+
+test('security lab: start it, have the check refuse the untouched lab', async ({ page }) => {
+  await open(page, '/scenarios/cyr-alert-triage');
+  await page.getByRole('button', { name: /Start Lab|Launch Again|Resume Lab/ }).first().click();
+  await expect(page).toHaveURL(/\/lab\//);
+  const checked = page.waitForResponse((r) => r.url().includes('/validate/'));
+  await page.getByRole('button', { name: /^Check( Solution)?$/ }).first().click();
+  expect((await (await checked).json()).passed).toBe(false);
+  await expect(page.getByText('Validation failed. Keep trying!').first()).toBeVisible();
+  await expect(page).toHaveURL(/\/lab\//);
+});

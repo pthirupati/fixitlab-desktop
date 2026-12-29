@@ -208,7 +208,12 @@ def load(env_id, engine: str):
     blob, version = row
     if version > spec.schema_version:
         return None
-    data = json.loads(blob)
+    try:
+        data = json.loads(blob)
+    except ValueError:
+        # A damaged row can never be read again: keeping it would fail this environment on every request.
+        logger.warning("simulator store: saved %s state for %s is unreadable; starting it again", engine, env_id)
+        return None
     if version < spec.schema_version and spec.upgrade:
         data = spec.upgrade(data, version)
         blob = json.dumps(data, default=str)
