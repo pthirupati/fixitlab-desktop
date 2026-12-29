@@ -62,6 +62,7 @@ export function DNSManager() {
         <span style={{ flex: 1 }} />
         <button type="button" className="winos-btn primary" disabled={busy || !labAction} onClick={addRecord}>New Host (A)…</button>
       </div>
+      {!live.length && sel === 'lab.local' && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}><Globe size={13} /> DNS</div>
@@ -136,6 +137,7 @@ export function HyperV() {
           New…
         </button>
       </div>
+      {!hypervVms?.length && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 150 }}>
           <div className="winos-tree-row sel"><Box size={13} /> SERVER01</div>

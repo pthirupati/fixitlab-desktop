@@ -106,6 +106,7 @@ export function NetToolsPanel({ tools, busy, onPing, onTrace, onIperf }) {
   return (
     <div className="dc-net-phase3">
       <div className="dc-twin-title"><Router size={13} /> Traffic tools</div>
+      <div className="dc-muted mb-1">Simulated: no packet is sent. Port traffic figures and iperf speeds are illustrative, not measured.</div>
       <div className="dc-cli-row">
         <input className="dc-input dc-cli-input" value={host} onChange={(e) => setHost(e.target.value)} />
         <button type="button" disabled={busy} className="dc-btn-outline dc-btn-xs"

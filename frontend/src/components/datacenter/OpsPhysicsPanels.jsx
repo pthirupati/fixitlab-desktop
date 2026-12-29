@@ -6,6 +6,7 @@ export function BusAnimPanel({ buses }) {
   const list = buses || []
   return (
     <div className="dc-bus-anim">
+      <div className="dc-muted">Simulated bus traffic: the figures are illustrative, not measured.</div>
       {list.map((b) => (
         <div key={b.id} className="dc-bus-anim-row">
           <div className="dc-bus-anim-meta">

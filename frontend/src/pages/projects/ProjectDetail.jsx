@@ -5,13 +5,11 @@ import toast from 'react-hot-toast'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { projectApi } from '../../api/projects'
-import { useAuthStore } from '../../store/authStore'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
 
 export default function ProjectDetail() {
   const { slug } = useParams()
   const navigate = useNavigate()
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
   const [project, setProject] = useState(null)
   const [loading, setLoading] = useState(true)
   const [starting, setStarting] = useState(false)
@@ -34,10 +32,6 @@ export default function ProjectDetail() {
   }, [slug])
 
   const startProject = async () => {
-    if (!isAuthenticated) {
-      navigate('/login', { state: { from: `/projects/${slug}` } })
-      return
-    }
     if (!project?.id || starting) return
     setStarting(true)
     try {
