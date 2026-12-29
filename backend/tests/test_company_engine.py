@@ -1,5 +1,7 @@
 """Changes in one console reaching the company view and the consoles that depend on it."""
 
+import uuid
+
 from django.test import override_settings
 
 from apps.itsm import company
@@ -92,3 +94,17 @@ class SecurityGroupTests(SimStoreTestCase):
             "group_id": "sg-0a1b2c3db000002", "protocol": "TCP", "from_port": 22, "to_port": 22,
             "source": "172.31.0.0/16"})["ok"])
         self.assertIsNone(attempt())
+
+
+@override_settings(CACHES=LOCMEM)
+class GpuServerResourceTests(SimStoreTestCase):
+    def test_the_gpu_server_is_listed_with_the_other_engines(self):
+        from apps.vmware_sim import gpu_engine
+        from apps.vmware_sim.gpu_labs import LABS
+
+        for slug in sorted(LABS.labs):
+            with self.subTest(slug=slug):
+                state = gpu_engine._ensure(str(uuid.uuid4()), slug)["state"]
+                [row] = gpu_engine._resources({"state": state})
+                self.assertEqual((row["kind"], row["name"]), ("server", gpu_engine.node_summary(state)["hostname"]))
+                self.assertIn(row["status"], ("up", "degraded"))
