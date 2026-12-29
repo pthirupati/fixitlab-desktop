@@ -130,20 +130,23 @@ def pieces(command: str) -> list[str]:
     command = command.strip()
     if "\n" in command or "'" in command or '"' in command or "$(" in command or "<<" in command:
         return [] if USAGE.search(command) and "\n" not in command else [command]
+    if USAGE.search(command):
+        return []
     command = re.split(r"\s->|\s→|\.\s+(?=[A-Z])|\s+(?:shows|lists|names|stops at|then|until|and then)\s", command)[0]
     out = []
-    for part in re.split(r"(?<!\\);", command) if ";" in command else [command]:
+    # "a; b", "(1) a (2) b" and "docker x prune, docker y prune" are several commands on one line
+    for part in re.split(r"(?<!\\);|\s\(\d\)\s|,\s+(?=(?:docker|kubectl|systemctl) )", command):
         part = re.sub(r"\s+\([^()]*\)\s*\.?$", "", part.strip()).rstrip(",")
         if part.endswith(".") and not part.endswith(" ."):
             part = part[:-1]
-        if part and is_command(part) and not USAGE.search(part) and not PROSE.search(part):
+        if part and is_command(part) and not PROSE.search(part):
             out.append(part)
     return out
 
 
 def from_text(text: str, split_commands) -> list[str]:
     found = []
-    text = str(text or "")
+    text = re.sub(r"\.?\s+Press Check this task[^\n]*", "", str(text or ""))
     for block in _FENCE.findall(text):
         found += [c for c in split_commands(block) if is_command(program(c) and c.split("\n")[0])]
     text = _FENCE.sub("\n", text)
@@ -249,7 +252,17 @@ class Devices:
         return " ".join(said.split())[:200] if DEVICE_REFUSAL.search(said) else ""
 
     def accepts(self, line: str) -> bool:
-        return any(not self.refusal(name, line) for name in self.names)
+        """Whether some device takes it, at the exec prompt or inside the configuration mode it belongs to."""
+        for name in self.names:
+            for context in ((), ("configure terminal",), ("configure terminal", "router ospf 1")):
+                for step in context:
+                    self.refusal(name, step)
+                refused = self.refusal(name, line)
+                if context:
+                    self.refusal(name, "end")
+                if not refused:
+                    return True
+        return False
 
 
 def server_shell_takes(runner, sid, data, line: str) -> bool:
@@ -264,6 +277,18 @@ def server_shell_takes(runner, sid, data, line: str) -> bool:
         if code == 200 and body.get("ok") is not False and not NOT_UNDERSTOOD.search(said):
             return True
     return False
+
+
+def guest_takes(runner, sid, data, line: str) -> bool:
+    """vSphere labs run guest commands in the VM's console, not in the lab terminal."""
+    from tests.labsim.harness import console_url
+    if data.get("_tech") != "vmware":
+        return False
+    url = console_url("", sid)
+    runner.client.call("get", url)
+    code, body = runner.client.call("post", url + "action/", {"action": "guest_exec", "payload": {"vm_name": "web-prod-01", "command": line}})
+    said = " ".join(map(str, body.get("lines") or []))
+    return code == 200 and bool(body.get("handled")) and not NOT_UNDERSTOOD.search(said)
 
 
 def audit(runner, scenario, data) -> dict:
@@ -313,7 +338,7 @@ def audit(runner, scenario, data) -> dict:
                 if bad and devices and devices.accepts(line):
                     bad = None
                 if bad and (console_refusal(runner, sid, practice.console_for(scenario, data), line) == ""
-                            or server_shell_takes(runner, sid, data, line)):
+                            or server_shell_takes(runner, sid, data, line) or guest_takes(runner, sid, data, line)):
                     result["console_only"].append(line)
                     bad = None
                 if bad:

@@ -32,6 +32,8 @@ class ReadingLabTextTests(SimpleTestCase):
         self.assertEqual(pieces("kubectl get pods -n shop; fix the ConfigMap"), ["kubectl get pods -n shop"])
         self.assertEqual(pieces("kubectl get deploy cart -n shop -> READY 2/2"), ["kubectl get deploy cart -n shop"])
         self.assertEqual(pieces("dnf updateinfo summary|list|info"), [])
+        self.assertEqual(pieces("usermod -aG render,video ..."), [])
+        self.assertEqual(pieces("docker rm -f a (2) docker rm -f b"), ["docker rm -f a", "docker rm -f b"])
         self.assertEqual(pieces("ipmitool sel list shows DIMM_B2 errors"), ["ipmitool sel list"])
 
     def test_walkthrough_backticks_and_fences(self):
