@@ -191,6 +191,7 @@ def snapshot_engine(engine: UnifiedSimulationEngine) -> dict:
         "mounts": st.mounts,
         # Base-shell runtime (unit PIDs and start times, journal, unmounted volumes) and live kernel settings.
         "rt": st.__dict__.get("rt"),
+        "sel": st.__dict__.get("sel"),
         "sysctl": getattr(st, "sysctl", None),
         "swaps": st.swaps,
         # Git repos (branches/commits/staging) — must survive cross-worker
@@ -385,6 +386,8 @@ def restore_engine(data: dict) -> UnifiedSimulationEngine | None:
     st.selinux_mode = data.get("selinux_mode", st.selinux_mode)
     if data.get("rt") is not None:
         st.__dict__["rt"] = data["rt"]
+    if data.get("sel") is not None:
+        st.__dict__["sel"] = data["sel"]
     if data.get("sysctl") is not None:
         st.sysctl = data["sysctl"]
     if isinstance(data.get("swaps"), dict):

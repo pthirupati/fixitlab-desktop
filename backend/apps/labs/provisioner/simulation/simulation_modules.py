@@ -3141,14 +3141,25 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                 "final_message: ImageDev GPU image cloud-init finished in 42.1 seconds"
             )
         if low.startswith("ipmitool"):
+            from . import bmc_sel
+            words = line.split()
+            if "sel" in words:
+                text, rc = bmc_sel.command(shell.state, words[words.index("sel") + 1:])
+                shell.state.last_exit_code = rc
+                return CmdOut(text, rc)
+            if "chassis status" in low:
+                return f"System Power         : {engine._power_state}\nPower Overload       : false\nMain Power Fault     : false"
             if "power status" in low:
                 return f"Chassis Power is {engine._power_state}"
             if "power cycle" in low or "power reset" in low:
+                bmc_sel.record(shell.state, "Power Unit", "Power cycle")
                 return "Chassis Power Control: Reset"
             if "power off" in low:
+                bmc_sel.record(shell.state, "Power Unit", "Power off/down")
                 engine._power_state = "off"
                 return "Chassis Power Control: Down/Off"
             if "power on" in low:
+                bmc_sel.record(shell.state, "Power Unit", "Power up")
                 engine._power_state = "on"
                 return "Chassis Power Control: Up/On"
             if "sensor" in low:
@@ -3177,7 +3188,8 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                     "MAC Address             : a4:bb:6d:12:34:56\n"
                     "Default Gateway IP      : 10.64.90.1"
                 )
-            return f"ipmitool: executed ({' '.join(parts[1:]) or 'ok'})"
+            shell.state.last_exit_code = 1
+            return CmdOut(f'fixitlab: "ipmitool {" ".join(parts[1:])}" is not supported in this simulator', 1)
         if "dmidecode" in low:
             # Persona-aware DMI with -t TYPE support (bios/system/baseboard).
             mfr = getattr(shell.state, "dmi_manufacturer", None) or "Dell Inc."

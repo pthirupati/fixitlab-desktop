@@ -24,6 +24,9 @@ where that was not true, what was done, and what remains. The probes are permane
 | Linux terminals | md5sum, sha1sum, sha256sum -c | the option was ignored and the command exited 0 whatever the files held |
 | Linux terminals | grep -f | ignored in the base terminal, refused in graded labs |
 | Linux terminals | backticks inside single quotes | the quoted command ran |
+| Bare metal terminal | ipmitool sel list, info, clear | a placeholder line; now lists power, boot and hardware events |
+| Bare metal terminal | other ipmitool commands | "executed" whatever was typed; now says not supported |
+| AWS CLI | iam list-attached-user-policies and role policies | customer policies shown with an AWS-managed ARN |
 | Linux (graded) | enable a package service | no process or listening socket although curl answered |
 | Linux (graded) | stop, then start sshd or nginx | PID stayed in ps; start reported success and did nothing |
 | Linux (graded) | start without a config file | silent success |

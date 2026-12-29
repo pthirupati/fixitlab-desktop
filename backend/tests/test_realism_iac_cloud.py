@@ -82,3 +82,43 @@ class AwsConsole(TestCase):
         self.assertEqual(next(i for i in after["instances"] if i["id"] == iid)["state"], "terminated")
         self.assertIsNone(next(e for e in after["elasticIps"] if e["allocationId"] == alloc)["associationId"])
         self.assertEqual([v for v in after["volumes"] if v.get("attachedTo") == iid], [])
+
+
+class BareMetalSel(TestCase):
+    def test_the_event_log_records_power_and_boot(self):
+        engine = UnifiedSimulationEngine(scenario_slug="", simulation_type="baremetal")
+        engine.shell.state.session_id = str(uuid.uuid4())
+
+        def out(line):
+            return str(engine._handle_shell(line))  # noqa: SLF001
+
+        self.assertIn("System Boot", out("ipmitool sel list"))
+        out("ipmitool chassis power cycle")
+        self.assertIn("Power cycle", out("ipmitool sel list"))
+        out("reboot")
+        self.assertIn("Restart initiated by OS", out("ipmitool sel elist"))
+        out("ipmitool sel clear")
+        listed = out("ipmitool sel list")
+        self.assertIn("Log area reset/cleared", listed)
+        self.assertNotIn("Power cycle", listed)
+        self.assertIn("not supported", out("ipmitool frobnicate"))
+
+
+class AwsCliPolicies(TestCase):
+    def test_a_customer_policy_keeps_the_account_arn(self):
+        engine = UnifiedSimulationEngine(scenario_slug="", simulation_type="aws")
+        engine.shell.state.session_id = str(uuid.uuid4())
+
+        def out(line):
+            return str(engine._handle_shell(line))  # noqa: SLF001
+
+        sid = engine.shell.state.session_id
+        aws_engine.get_state(sid, "")
+        aws_engine.apply_action(sid, "login", {})
+        aws_engine.apply_action(sid, "create_iam_user", {"name": "probe"})
+        aws_engine.apply_action(sid, "create_iam_policy", {"name": "probe-policy"})
+        aws_engine.apply_action(sid, "attach_user_policy", {"name": "probe", "policy": "probe-policy"})
+        aws_engine.apply_action(sid, "attach_user_policy", {"name": "probe", "policy": "ReadOnlyAccess"})
+        listed = out("aws iam list-attached-user-policies --user-name probe")
+        self.assertRegex(listed, r"arn:aws:iam::\d{12}:policy/probe-policy")
+        self.assertIn("arn:aws:iam::aws:policy/ReadOnlyAccess", listed)
