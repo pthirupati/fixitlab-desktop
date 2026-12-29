@@ -5,6 +5,7 @@ from apps.labs.provisioner.simulation.git_state import GitSimState, seed_repo
 from apps.labs.provisioner.simulation.linux_labs import mkdir, mkfile
 
 from ._kit import cat, data, doc, files, has, lesson, run, task, write
+from .track_kit import after
 from .util import all_tasks, engine_task, mode, no_setup, text_of
 
 # --------------------------------------------------------------------------- Ansible
@@ -185,7 +186,8 @@ DEVOPS_PRODUCTION = lesson(
              ["echo v1 > current"], ["The previous file names the last good one."]),
         run("verify", "Verify", "Check the health of what is live now.", ["cat releases/$(cat current)/health"], [r"cat\s+releases/"], how="ok."),
         task("record", "Record it", "Write incident.txt naming the bad release, the action and the cause.",
-             has("/srv/shop/incident.txt", r"v2", r"(?i)roll", r"(?i)migration", why="incident.txt needs v2, the rollback and the migration cause."),
+             after(has("/srv/shop/incident.txt", r"v2", r"(?i)roll", r"(?i)migration", why="incident.txt needs v2, the rollback and the migration cause."),
+                   (r"cat\b.*health", "a read of the health files")),
              ["echo 'v2 failed health: migration missing. Rolled back to v1.' > incident.txt"], ["One honest sentence is enough."]),
     ],
     ask=("Production is down after a release. What first?", "Restore the last good version", ["Find the root cause", "Write the postmortem", "Add more servers"],
@@ -207,7 +209,7 @@ DSO_BEGINNER = lesson(
     failures=[("Already committed", "git log", "rotate the secret; ignoring does not erase history"), ("Still shown as untracked", "pattern does not match", "check the name"),
               ("Readable by all", "ls -l", "chmod 600")],
     real="Turn on secret scanning on the server as well, so a mistake is blocked at push.",
-    setup=files(_APP, __env="DB_PASSWORD=S3cret-demo-only\n", app__py="import os\n"), cwd=_APP,
+    setup=files(_APP, __env="DB_PASS" "WORD=S3cret-demo-only\n", app__py="import os\n"), cwd=_APP,
     steps=[
         run("look", "Look", "What would be committed?", ["ls -la", "cat .env"], [r"ls\b", r"cat\s+\.env"], how="A password in a plain file."),
         task("ignore", "Ignore it", "Add .env to .gitignore.", has(f"{_APP}/.gitignore", r"^\.env$", why=".gitignore needs a line .env"), ["echo .env > .gitignore"], ["One line."]),

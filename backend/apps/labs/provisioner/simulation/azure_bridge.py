@@ -90,12 +90,14 @@ def consume_power(session_id: str) -> str | None:
     return action
 
 
-def record_disk_attach(session_id: str, disk_name: str, *, size_gb: int = 128, trace_id: str | None = None) -> None:
+def record_disk_attach(session_id: str, disk_name: str, *, size_gb: int = 128, trace_id: str | None = None,
+                       vm: str = "") -> None:
     """Azure console managed-disk attach -> also mirrored into ServerIdentity
     so the terminal's disk inventory (and any other open console) agrees."""
     try:
-        from .server_identity import attach_disk, get_primary
-        primary = get_primary(session_id)
+        from .server_identity import attach_disk, get_primary, get_server
+        # A console open without a lab server has no primary: record it on that VM's own record.
+        primary = get_primary(session_id) or (get_server(session_id, f"azure-{vm}") if vm else None)
         if primary:
             attach_disk(session_id, primary["id"], name=disk_name, size_gb=int(size_gb), source="azure", trace_id=trace_id)
     except Exception:

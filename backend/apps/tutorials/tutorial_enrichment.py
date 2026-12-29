@@ -109,9 +109,10 @@ def _prose_fix_sub(match: re.Match) -> str:
     text = match.group(0)
     lower = text.lower()
     repl = _PROSE_FIX_LOOKUP.get(lower)
-    if repl is not None:
-        return repl
-    return _PROSE_FIX_LOOKUP.get(_WS_RE.sub("", lower), text)
+    if repl is None:
+        repl = _PROSE_FIX_LOOKUP.get(_WS_RE.sub("", lower), text)
+    # A correctly spelled word keeps its capitals ("Authentication-Results").
+    return text if repl.lower() == lower else repl
 
 
 def strip_auto_enrichment(body: str) -> str:
@@ -618,9 +619,23 @@ def topic_illustration(topic: str, title: str = "", course_slug: str = "") -> st
 
 
 def fix_broken_prose(text: str) -> str:
-    """Repair line-wrap hyphenation and glued words from bulk seeding."""
+    """Repair line-wrap hyphenation and glued words from bulk seeding.
+
+    Fenced code is left alone: a command such as ``label ns test istio-injection- istio.io/rev=x``
+    must not be rewritten.
+    """
     if not text:
         return text
+    parts = _FENCE_RE.split(text)
+    # Even items are prose, odd items are the fenced blocks.
+    parts[::2] = [_fix_prose(part) for part in parts[::2]]
+    return "".join(parts)
+
+
+_FENCE_RE = re.compile(r"(?ms)(^```.*?^```)")
+
+
+def _fix_prose(text: str) -> str:
     # configura- tion → configuration (soft hyphen across lines)
     text = _HYPHEN_SPACE_RE.sub(r"\1\2", text)
     text = _HYPHEN_NEWLINE_RE.sub(r"\1\2", text)

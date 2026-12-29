@@ -4,7 +4,8 @@
     make site-manifest        # site/manifest.src.json -> site/manifest.json
 
 Installer checksums are added from the release's SHA256SUMS.txt, so publish the
-release first.
+release first. For a new app version run add_release.py before this: it sets "app"
+and keeps the release it replaces in "versions", which the update screen offers.
 
 `manifest.src.json` (you edit this):
 {
@@ -14,6 +15,7 @@ release first.
           "downloads": {"mac-arm64": "https://.../FixItLab-0.2.0-mac-arm64.dmg",
                         "mac-x64":   "https://.../FixItLab-0.2.0-mac-x64.dmg",
                         "win-x64":   "https://.../FixItLab-0.2.0-win-x64.exe"}},
+  "versions": [ <earlier releases, each like "app">, maintained by add_release.py ],
   "packs": [ <output of make_pack.py> ]
 }
 The key is read from $FIXITLAB_KEY_FILE or ~/.fixitlab-release-keys/manifest-signing.pem.
@@ -30,6 +32,43 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 
 REPO = Path(__file__).resolve().parents[2]
+# The app ignores installers anywhere else (backend/desktop/updater.py).
+RELEASES_PREFIX = "https://github.com/pthirupati/fixitlab-desktop/releases/download/"
+
+
+def _numbers(version) -> tuple:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", str(version)):
+        raise SystemExit(f"Not a release version (X.Y.Z): {version!r}; not signing")
+    return tuple(int(p) for p in str(version).split("."))
+
+
+def releases(manifest: dict) -> list:
+    """"app" (the latest) followed by the earlier releases."""
+    return [r for r in [manifest.get("app"), *(manifest.get("versions") or [])] if r]
+
+
+def check_releases(manifest: dict) -> None:
+    """Refuse to sign a list the app would not offer, or one with a release that cannot be right."""
+    seen = set()
+    for release in releases(manifest):
+        version = release.get("version", "")
+        _numbers(version)
+        if version in seen:
+            raise SystemExit(f"Version {version} is listed twice; not signing")
+        seen.add(version)
+        if release is not manifest.get("app"):
+            if _numbers(version) >= _numbers((manifest.get("app") or {}).get("version")):
+                raise SystemExit(f'"versions" holds earlier releases only, not {version}; not signing')
+            if not release.get("downloads"):
+                raise SystemExit(f"Version {version} has no downloads; not signing")
+        for url in (release.get("downloads") or {}).values():
+            url = str(url)
+            if not url.startswith("https://"):
+                raise SystemExit(f"Refusing to sign a non-https URL: {url}")
+            if not url.startswith(RELEASES_PREFIX) or ".." in url or "%" in url or "\\" in url:
+                raise SystemExit(f"Refusing to sign a download outside this project's releases: {url}")
+            if version not in url.rsplit("/", 1)[-1]:
+                raise SystemExit(f"The installer name does not match version {version}: {url}")
 
 
 def canonical_bytes(manifest: dict) -> bytes:
@@ -65,21 +104,21 @@ def _published_sums(url: str, sums_file: Path | None) -> dict:
 def add_checksums(manifest: dict, sums_file: Path | None = None) -> None:
     """The signature has to cover each installer's bytes: apps refuse a download
     whose checksum is not in the signed list."""
-    app = manifest.get("app") or {}
-    downloads = app.get("downloads") or {}
-    have = app.get("sha256") or {}
     cache: dict = {}
-    for platform, url in downloads.items():
-        if re.fullmatch(r"[0-9a-fA-F]{64}", str(have.get(platform, ""))):
-            continue
-        base, _, name = url.rpartition("/")
-        if base not in cache:
-            cache[base] = _published_sums(url, sums_file)
-        if name not in cache[base]:
-            raise SystemExit(f"No checksum published for {name}; not signing")
-        have[platform] = cache[base][name]
-    if downloads:
-        app["sha256"] = have
+    for release in releases(manifest):
+        downloads = release.get("downloads") or {}
+        have = release.get("sha256") or {}
+        for platform, url in downloads.items():
+            if re.fullmatch(r"[0-9a-fA-F]{64}", str(have.get(platform, ""))):
+                continue
+            base, _, name = url.rpartition("/")
+            if base not in cache:
+                cache[base] = _published_sums(url, sums_file)
+            if name not in cache[base]:
+                raise SystemExit(f"No checksum published for {name}; not signing")
+            have[platform] = cache[base][name]
+        if downloads:
+            release["sha256"] = have
 
 
 def shipped_public_keys() -> list:
@@ -109,7 +148,8 @@ def main(argv=None) -> int:
     if manifest.get("schema") != 1:
         print('Manifest needs "schema": 1', file=sys.stderr)
         return 1
-    for url in [*(manifest.get("app", {}).get("downloads", {}).values()), *(p.get("url", "") for p in manifest.get("packs", []))]:
+    check_releases(manifest)
+    for url in (p.get("url", "") for p in manifest.get("packs", [])):
         if not str(url).startswith("https://"):
             print(f"Refusing to sign a non-https URL: {url}", file=sys.stderr)
             return 1

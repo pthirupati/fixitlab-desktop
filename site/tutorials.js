@@ -13,6 +13,9 @@
   function fail(node, msg) { node.textContent = ''; node.appendChild(el('p', msg || 'Could not load this content. Please reload the page.', 'fine')) }
   function view(name) { document.querySelectorAll('[data-view]').forEach(function (s) { s.hidden = s.dataset.view !== name }) }
 
+  var FIG = window.FXL_FIG, identity = window.FXL_IDENTITY
+  function tint(node, topic) { node.style.setProperty('--c', identity(topic).color); return node }
+
   var LEVELS = ['beginner', 'intermediate', 'advanced', 'expert', 'enterprise']
   var level = function (t) { return t.track || t.level }
   var href = function (course, t) { return '/tutorials?c=' + course.slug + '&t=' + t.slug }
@@ -70,9 +73,13 @@
     function card(course, items, filtered) {
       var done = doneCount(course, saved), total = course.tutorials.length
       var minutes = course.tutorials.reduce(function (a, t) { return a + t.minutes }, 0)
-      var node = el('article', '', 'course')
+      var node = tint(el('article', '', 'course'), course.topic)
+      var cover = link(href(course, items[0]), '', 'cover')
+      cover.tabIndex = -1; cover.setAttribute('aria-hidden', 'true')
+      cover.appendChild(FIG.art(identity(course.topic), course.slug))
+      node.appendChild(cover)
       var next = items.filter(function (t) { return !saved.done[t.slug] })[0] || items[0]
-      add(node, el('p', course.topic, 'topic'), el('h2', course.title),
+      add(node, el('p', course.topic, 'topic'), el('h3', course.title),
         el('p', total + (total === 1 ? ' lesson · ' : ' lessons · ') + (minutes < 90 ? minutes + ' min' : (minutes / 60).toFixed(1) + ' hours'), 'fine'))
       var tags = el('p', '', 'tags')
       LEVELS.forEach(function (l) { if (course.tutorials.some(function (t) { return level(t) === l })) tags.appendChild(badge(l)) })
@@ -109,17 +116,31 @@
         var items = c.tutorials.filter(function (t) {
           return (!lv || level(t) === lv) && (!q || head || (t.title + ' ' + t.summary).toLowerCase().indexOf(q) > -1)
         })
-        if (items.length) { hits.push({ course: c, items: items }); lessons += items.length }
+        if (items.length) { hits.push({ course: c, items: items, named: q && head ? 0 : 1 }); lessons += items.length }
       })
-      // Full courses first, then the shorter topic guides.
+      // Grouped by family; inside a family, full courses first, then the shorter topic guides.
+      var rank = function (h) { return window.FXL_FAMILIES.indexOf(identity(h.course.topic).family) }
       hits.sort(function (a, b) {
-        return /^guides-/.test(a.course.slug) - /^guides-/.test(b.course.slug) || a.course.topic.localeCompare(b.course.topic)
+        return (q ? a.named - b.named : rank(a) - rank(b)) || /^guides-/.test(a.course.slug) - /^guides-/.test(b.course.slug) || a.course.topic.localeCompare(b.course.topic)
       })
       box.textContent = ''
-      var filtered = !!(q || lv)
+      var filtered = !!(q || lv), family = '', grid
+      var jumps = $('families'); jumps.textContent = ''
       hits.forEach(function (h) {
+        var who = identity(h.course.topic)
+        if (q) {
+          if (!grid) box.appendChild(grid = el('div', '', 'coursegrid'))
+        } else if (who.family !== family) {
+          family = who.family
+          var id = 'family-' + family.toLowerCase().replace(/[^a-z]+/g, '-')
+          var group = el('section', '', 'family'); group.id = id
+          grid = el('div', '', 'coursegrid')
+          add(group, el('h2', family), grid)
+          box.appendChild(group)
+          jumps.appendChild(tint(link('#' + id, family), h.course.topic))
+        }
         var c = card(h.course, h.items, filtered)
-        box.appendChild(c.node)
+        grid.appendChild(c.node)
         if (q && lessons <= 40) c.open()
       })
       if (!hits.length) box.appendChild(el('p', 'No tutorials match. Try another word or clear the filters.', 'fine'))
@@ -135,6 +156,23 @@
     levels.addEventListener('change', draw)
     topics.addEventListener('change', draw)
     draw()
+
+    var hero = $('hero-art')
+    if (hero && !hero.firstChild) {
+      var topicsShown = ['GPU', 'Kubernetes', 'AWS', 'Networking', 'PostgreSQL', 'Cybersecurity'], at = 0
+      var chip = el('p', '', 'art-label')
+      var show = function () {
+        var name = topicsShown[at % topicsShown.length]
+        hero.textContent = ''
+        tint(hero, name)
+        chip.textContent = name
+        add(hero, FIG.art(identity(name), name, 'Isometric drawing for ' + name), chip)
+        at++
+      }
+      show()
+      // Rotate the picture unless the reader asked for less motion.
+      if (!FIG.still.matches) setInterval(function () { if (!document.hidden) show() }, 5000)
+    }
   }
 
   /* ── Reader ──────────────────────────────────────────── */
@@ -170,11 +208,17 @@
       })
 
       art.textContent = ''
+      var who = identity(course.topic)
+      tint(document.querySelector('[data-view="read"]'), course.topic)
       var meta = add(el('p', '', 'tags'), badge(level(t)), el('span', t.minutes + ' min read', 'fine'),
         el('span', bodies[slug].length + ' sections', 'fine'), el('span', 'Lesson ' + (at + 1) + ' of ' + course.tutorials.length, 'fine'))
       var complete = el('button', '', 'btn ghost'); complete.type = 'button'
       var sectionText = el('p', '', 'fine'); sectionText.id = 'section-progress'; sectionText.setAttribute('role', 'status')
-      add(art, el('h1', t.title, 'page'), meta, el('p', t.summary, 'intro'), complete, sectionText)
+      var begin = link('#section-1', 'Start reading', 'btn')
+      var copy = add(el('div', '', 'hero-copy'), el('p', course.topic + ' · ' + who.family, 'kicker'), el('h1', t.title, 'page'),
+        el('p', t.summary, 'intro'), meta, add(el('p', '', 'hero-actions'), begin, complete), sectionText)
+      var picture = add(el('div', '', 'hero-art'), FIG.art(who, course.slug, course.topic + ' illustration'), el('p', who.layers[0].name + ' → ' + who.layers[who.layers.length - 1].name, 'art-label'))
+      art.appendChild(add(el('header', '', 'lesson-hero'), copy, picture))
 
       var last = ''
       bodies[slug].forEach(function (s, i) {
@@ -187,10 +231,14 @@
           var li = add(el('li'), link('#' + sec.id, s.heading)); $('sections').appendChild(li)
         }
         window.FXL_MD(sec, s.body)
-        if (s.code) sec.appendChild(window.FXL_CODE(s.code, s.lang, s.caption))
+        enrich(sec, s, t)
         if (s.quiz) sec.appendChild(quizBox(t.slug, s.quiz))
         sec.appendChild(sectionCheck(i + 1))
         art.appendChild(sec)
+        if (i === 0) {
+          art.appendChild(FIG.stack(who.layers, who.color, 'Where this sits: the ' + course.topic + ' layers', t.title + ' ' + t.summary))
+          art.appendChild(FIG.flow(who.flowTitle, who.flow))
+        }
       })
       art.querySelectorAll('figure.code').forEach(copyable)
       art.appendChild(add(el('aside', '', 'practise'), el('b', 'Practise it for real'),
@@ -242,6 +290,125 @@
       if (window.matchMedia('(max-width: 860px)').matches) { $('lessons').open = false; $('onpage').open = false }
       reading(art)
       diagrams(art)
+    })
+  }
+
+  /* ── Turning lesson text into figures and cards ──────── */
+  var CALLOUT = { TIP: 'tip', NOTE: 'note', GOTCHA: 'gotcha', WARNING: 'gotcha', IMPORTANT: 'gotcha', EXAMPLE: 'example' }
+  var LEADS = { 'In plain terms.': ['analogy', 'Picture it'], 'Why it matters.': ['why', 'Why it matters'], 'How it fits together.': ['fits', 'How it fits together'] }
+  var list = function (v) { return Array.isArray(v) ? v : v ? [v] : [] }
+  var named = function (x) {
+    return typeof x === 'string' ? { name: x, detail: '' } : { name: x.name || x.label || x.title || '', detail: x.detail || x.text || x.desc || '' }
+  }
+  function prose(text) { var d = el('div'); window.FXL_MD(d, text); return d }
+  // Code with its expected output. One command reads as a terminal; a script or file stays a code block.
+  function sample(code, lang, output, caption) {
+    var box = document.createDocumentFragment()
+    var term = FIG.transcript(code)
+    if (term) box.appendChild(term)
+    else if (output && code.trim().indexOf('\n') < 0) return FIG.terminal(lang || 'terminal', [{ cmd: code.trim(), out: output }], caption)
+    else box.appendChild(window.FXL_CODE(code, lang, caption))
+    if (output) box.appendChild(FIG.terminal('expected output', [{ out: output }]))
+    return box
+  }
+
+  function enrich(sec, s, t) {
+    var heading = (s.heading || '').toLowerCase()
+    // The body often repeats the section title as its first heading.
+    var first = sec.querySelector('h2 + h3')
+    if (first && first.textContent.trim().toLowerCase() === heading.trim()) first.remove()
+    sec.querySelectorAll(':scope > h3').forEach(function (h) {
+      var next = h.nextElementSibling
+      if (h.textContent === 'Architecture, commands & reference' && (!next || next.tagName === 'H3')) h.remove()
+    })
+
+    sec.querySelectorAll('blockquote.callout').forEach(function (q) {
+      var label = q.querySelector('b')
+      if (label) q.classList.add(CALLOUT[label.textContent] || 'note')
+    })
+    sec.querySelectorAll(':scope > p > strong:first-child').forEach(function (b) {
+      var lead = LEADS[b.textContent]
+      if (!lead || b.previousSibling) return
+      var p = b.parentNode
+      p.classList.add('note-card', lead[0]); b.textContent = lead[1]
+    })
+
+    sec.querySelectorAll('figure.code').forEach(function (f) {
+      var term = FIG.transcript(f.querySelector('code').textContent)
+      if (term) f.replaceWith(term)
+    })
+
+    // "**Name** — what it is" lists become a concept map.
+    if (heading.indexOf('concept') > -1) {
+      var ul = sec.querySelector(':scope > ul')
+      var items = ul ? Array.prototype.slice.call(ul.children) : []
+      if (items.length > 1 && items.length < 13 && items.every(function (li) { return li.firstChild && li.firstChild.nodeName === 'STRONG' })) {
+        ul.replaceWith(FIG.map(t.title, items.map(function (li) {
+          var name = li.firstChild.textContent
+          return { name: name, detail: li.textContent.slice(name.length).replace(/^\s*[—–:-]\s*/, '') }
+        })))
+      }
+    }
+
+    // Numbered walkthrough steps become a timeline.
+    if (heading.indexOf('walkthrough') > -1 || heading.indexOf('hands-on') > -1) {
+      sec.querySelectorAll(':scope > ol').forEach(function (ol) { ol.classList.add('timeline') })
+    }
+
+    if (heading.indexOf('pitfall') > -1 || heading.indexOf('troubleshoot') > -1) failureCards(sec)
+
+    // Richer fields a lesson section may carry.
+    list(s.diagrams || s.diagram).forEach(function (d) {
+      var steps = list(d.steps || d.layers || d.nodes).map(named)
+      if (!steps.length) return
+      var title = d.title || 'How it works'
+      if (d.type === 'layers') sec.appendChild(FIG.stack(steps, '', title, ''))
+      else if (d.type === 'map') sec.appendChild(FIG.map(d.center || title, steps))
+      else sec.appendChild(FIG.flow(title, steps))
+    })
+    list(s.examples).forEach(function (x) {
+      var box = add(el('div', '', 'example'), el('h3', x.title || 'Example'))
+      if (x.text) window.FXL_MD(box, x.text)
+      if (x.code) box.appendChild(sample(x.code, x.lang, x.output, x.caption))
+      else if (x.output) box.appendChild(FIG.terminal('output', [{ out: x.output }], x.caption))
+      sec.appendChild(box)
+    })
+    if (list(s.failures).length) {
+      var grid = el('div', '', 'failures')
+      list(s.failures).forEach(function (f) {
+        var body = el('div')
+        if (f.cause) body.appendChild(add(el('div', '', 'cause'), el('b', 'Cause'), prose(f.cause)))
+        if (f.fix) body.appendChild(add(el('div', '', 'fix'), el('b', 'Fix'), prose(f.fix)))
+        if (f.command) body.appendChild(FIG.terminal('check', [{ cmd: f.command, out: f.output }]))
+        grid.appendChild(failure(add(el('h3'), document.createTextNode(f.symptom || f.title || 'Failure')), body))
+      })
+      sec.appendChild(grid)
+    }
+    if (s.code) sec.appendChild(sample(s.code, s.lang, s.output, s.caption))
+    else if (s.output) sec.appendChild(FIG.terminal('expected output', [{ out: s.output }]))
+  }
+
+  function failure(head, body) {
+    var card = el('article', '', 'failure')
+    add(card, el('p', 'Symptom', 'flag'), head, body)
+    return card
+  }
+  // "**1. symptom**" followed by the fix, repeated: one card each.
+  function failureCards(sec) {
+    var starts = Array.prototype.filter.call(sec.children, function (p) {
+      return p.tagName === 'P' && p.childNodes.length === 1 && p.firstChild.nodeName === 'STRONG' && /^\d+\.\s/.test(p.textContent)
+    })
+    if (!starts.length) return
+    var grid = el('div', '', 'failures')
+    sec.insertBefore(grid, starts[0])
+    starts.forEach(function (p) {
+      var head = el('h3'), body = el('div', '', 'fix'), strong = p.firstChild
+      strong.firstChild.textContent = strong.firstChild.textContent.replace(/^\d+\.\s+/, '')
+      while (strong.firstChild) head.appendChild(strong.firstChild)
+      body.appendChild(el('b', 'Fix'))
+      for (var n = p.nextElementSibling; n && /^(P|UL|OL|FIGURE|PRE)$/.test(n.tagName) && starts.indexOf(n) < 0; n = p.nextElementSibling) body.appendChild(n)
+      p.remove()
+      grid.appendChild(failure(head, body))
     })
   }
 
@@ -323,13 +490,26 @@
     var script = document.createElement('script')
     script.src = '/vendor/mermaid.min.js'
     script.onload = function () {
-      window.mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict', suppressErrorRendering: true })
+      var accent = getComputedStyle(root).getPropertyValue('--c').trim() || '#8f98ff'
+      window.mermaid.initialize({
+        startOnLoad: false, theme: 'base', securityLevel: 'strict', suppressErrorRendering: true,
+        themeVariables: {
+          darkMode: true, background: '#0d1117', primaryColor: '#1c2330', primaryTextColor: '#e6edf3', primaryBorderColor: accent,
+          secondaryColor: '#161b22', tertiaryColor: '#11161f', lineColor: '#8fa1b8', textColor: '#e6edf3',
+          clusterBkg: '#11161f', clusterBorder: '#2b3442', actorBkg: '#1c2330', actorBorder: accent, actorTextColor: '#e6edf3',
+          signalColor: '#b9c8da', signalTextColor: '#e6edf3', fontFamily: 'DM Sans, system-ui, sans-serif',
+        },
+      })
       var chain = Promise.resolve()
       sources.forEach(function (pre, i) {
         chain = chain.then(function () {
-          return window.mermaid.render('mmd-' + i, pre.textContent).then(function (out) {
+          var source = pre.textContent
+          // A long left-to-right chain shrinks to unreadable text in a lesson column, so draw it downwards.
+          if ((source.match(/-->/g) || []).length > 4) source = source.replace(/^(\s*(?:flowchart|graph)\s+)LR/, '$1TB').replace(/direction LR/g, 'direction TB')
+          return window.mermaid.render('mmd-' + i, source).then(function (out) {
             // strict mode output is sanitised by mermaid (DOMPurify)
             var box = el('div', '', 'mermaid-out'); box.innerHTML = out.svg; box.tabIndex = 0
+            box.style.setProperty('--w', (box.firstChild.viewBox.baseVal.width || 0) + 'px')
             box.setAttribute('role', 'img'); box.setAttribute('aria-label', 'Diagram: ' + pre.textContent)
             pre.replaceWith(box)
           }).catch(function () { pre.classList.add('failed') })

@@ -45,7 +45,8 @@ def _clean_deep(text: str) -> str:
     text = (text or "").strip()
     for h in _LEGACY_HEADINGS:
         if text.startswith(h):
-            text = text[len(h):].lstrip("\n").lstrip()
+            # The whole heading line goes: "## Notes — Module" must not leave "— Module" behind.
+            text = text.partition("\n")[2].lstrip()
             break
     return text
 

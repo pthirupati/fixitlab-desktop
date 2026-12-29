@@ -16,6 +16,14 @@ export function updateSignature(res) {
   return parts.join('|')
 }
 
+/** One line about the app update: always names the latest, and a different version waiting to be installed. */
+export function updateDetail(res) {
+  const app = res?.app
+  if (!app?.update_available) return 'New scenarios or app improvements are ready to install.'
+  if (res.downloaded && res.downloaded !== app.latest) return `Version ${res.downloaded} is downloaded and ready to install. The latest is ${app.latest}.`
+  return `Version ${app.latest} is available.`
+}
+
 /**
  * Tells the user when updates exist. Checks on launch, every 30 min, and the moment the
  * computer comes back online. Offline is silent (the Settings page explains it).
@@ -23,6 +31,7 @@ export function updateSignature(res) {
 export default function UpdateBanner() {
   const navigate = useNavigate()
   const [sig, setSig] = useState('')
+  const [detail, setDetail] = useState('')
   const [dismissed, setDismissed] = useState(() => { try { return localStorage.getItem(DISMISS_KEY) || '' } catch { return '' } })
   const toasted = useRef('')
 
@@ -34,6 +43,7 @@ export default function UpdateBanner() {
         if (cancelled) return
         const s = res.any_update ? updateSignature(res) : ''
         setSig(s)
+        setDetail(updateDetail(res))
         if (s && toasted.current !== s && s !== dismissed) {
           toasted.current = s
           toast('A FixItLab update is available', { icon: '⬇️', id: 'fxl-update', duration: 6000 })
@@ -52,7 +62,7 @@ export default function UpdateBanner() {
   return (
     <div role="status" className="fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border border-accent-cyan/40 bg-[#0d1224] shadow-xl p-4">
       <p className="m-0 text-sm font-semibold text-white flex items-center gap-2"><RefreshCw size={14} /> Update available</p>
-      <p className="m-0 mt-1 text-xs text-surface-300">New scenarios or app improvements are ready to install.</p>
+      <p className="m-0 mt-1 text-xs text-surface-300">{detail}</p>
       <div className="flex gap-2 mt-3">
         <button className="btn-primary text-xs" onClick={() => { navigate('/desktop'); dismiss() }}>Review</button>
         <button className="btn-secondary text-xs" onClick={dismiss}>Later</button>

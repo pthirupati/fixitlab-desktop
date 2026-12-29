@@ -950,11 +950,11 @@ def _write_overview(topic: str, module: str, level: str, profile: dict, course_s
     body = (
         f"## Overview\n\n"
         f"This module covers **{module}** — one focused slice of {topic} ({tagline}). "
-        f"By the end you'll be able to explain it in plain English, run the core commands, "
+        f"By the end you'll be able to explain it in your own words, run the core commands, "
         f"and recognise the failures it causes when it's misconfigured.\n\n"
     )
     if analogy:
-        body += f"**In plain terms.** {analogy}\n\n"
+        body += f"**Picture it.** {analogy}\n\n"
     body += f"**Why it matters.** {why}\n\n"
     if arch:
         body += f"**How it fits together.** {arch}\n\n"
@@ -1011,14 +1011,17 @@ _INSPECT_CMD: dict[str, str] = {
 def _concepts_table(items: list[tuple[str, str]], module: str, topic: str = "", course_slug: str = "") -> str:
     """A skimmable 'at a glance' table of the concepts, with a how-to-verify column."""
     if items:
-        default_check = _INSPECT_CMD.get(_topic_key(topic, course_slug), "inspect its status / config")
-        rows = ["| Concept | In one line | How to check / where it lives |", "|---|---|---|"]
-        for name, desc in items[:4]:
-            one_line = desc.split(".")[0].strip()
-            # Pull a `code` token from the description as the "how to check", if present.
+        default_check = _INSPECT_CMD.get(_topic_key(topic, course_slug), "")
+        checks = []
+        for _, desc in items[:4]:
+            # A `code` token from the description is the most direct "how to check".
             code = re.search(r"`([^`]+)`", desc)
-            check = f"`{code.group(1)}`" if code else default_check
-            rows.append(f"| {name} | {one_line} | {check} |")
+            checks.append(f"`{code.group(1)}`" if code else default_check)
+        columns = ["Concept", "In one line"] + (["How to check / where it lives"] if any(checks) else [])
+        rows = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+        for (name, desc), check in zip(items[:4], checks):
+            cells = [name, desc.split(".")[0].strip(), check or "-"][: len(columns)]
+            rows.append("| " + " | ".join(cells) + " |")
         return "\n".join(rows)
     return (
         "| Term | What it means | How to verify |\n"
