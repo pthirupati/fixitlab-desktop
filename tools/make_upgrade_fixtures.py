@@ -35,10 +35,13 @@ class MakeFixtures(TestCase):
     def test_write(self):
         cache.clear()
         user = get_user_model().objects.create_user(username="old", email="old@example.com", password="pass-word-123")
-        out = {"documents": []}
+        out = {"documents": [], "not_durable": []}
 
         def keep(env_id, engine_name, **facts):
-            row = SimDocument.objects.get(env_id=env_id, engine=engine_name)
+            row = SimDocument.objects.filter(env_id=env_id, engine=engine_name).first()
+            if row is None:  # this release kept the engine's state in its cache only; an upgrade did not carry it
+                out["not_durable"].append(engine_name)
+                return
             out["documents"].append({"engine": engine_name, "schema_version": row.schema_version, "data": row.data, **facts})
 
         assert k8s_workspace.run_line(user, "kubectl create namespace before-upgrade")["ok"]
