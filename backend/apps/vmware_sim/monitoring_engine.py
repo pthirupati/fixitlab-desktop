@@ -86,6 +86,38 @@ def _seeded(label: str, base: float, spread: float, t: float, period: float = 30
     return round(base + wobble + jitter, 4)
 
 
+_EXPORTER_PREFIXES = ("node_", "process_", "go_", "prometheus_", "http_", "promhttp_", "probe_", "scrape_", "grafana_", "kube_",
+                      "container_", "pg_", "mysql_", "redis_", "nginx_", "haproxy_", "jvm_", "alertmanager_", "loki_", "tempo_")
+
+_DATASOURCE_HOSTS = {"prometheus", "loki", "tempo", "graphite", "influxdb", "elasticsearch", "mysql", "postgres", "localhost",
+                     "127.0.0.1", "monitoring.amazonaws.com", "management.azure.com"}
+
+
+def _host_port(url: str) -> tuple[str, str]:
+    bare = re.sub(r"^[a-z0-9+]+://", "", str(url or "").strip(), flags=re.I).split("/", 1)[0].rsplit("@", 1)[-1]
+    host, _, port = bare.partition(":")
+    return host.lower(), port
+
+
+def _known_hosts(state: dict) -> set[str]:
+    hosts = set(_DATASOURCE_HOSTS)
+    hosts.update(_host_port(d.get("url"))[0] for d in state["grafana"].get("datasources", []) if d.get("status") == "ok")
+    hosts.update(_host_port(t.get("instance") or (t.get("labels") or {}).get("instance") or t.get("scrape_url"))[0]
+                 for t in state["prometheus"].get("targets", []) if t.get("health") == "up")
+    hosts.update(_host_port(i)[0] for instances in _JOBS.values() for i in instances)
+    return hosts - {""}
+
+
+def _promql_error(expr: str) -> str:
+    from . import monitoring_promql
+
+    try:
+        monitoring_promql.parse(expr)
+    except monitoring_promql.PromQLError as exc:
+        return str(exc)
+    return ""
+
+
 def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
     """Return a list of {metric:{...labels}, value:[t, "v"]} for a base metric."""
     out: list[dict] = []
@@ -108,6 +140,9 @@ def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
             for inst in instances:
                 val = 0 if inst in down else 1
                 emit({"job": job, "instance": inst}, val)
+        # Targets the learner added: the scrape result, so an unreachable one is up == 0.
+        for extra in broken.get("added_targets") or []:
+            emit({"job": extra["job"], "instance": extra["instance"]}, 1 if extra["up"] else 0)
         # Cross-tech: workloads published by the Linux/k8s side for this session
         # (record_workload on the bridge) surface as real `up` series. Fail-closed
         # — only workloads actually recorded appear, and a stopped one is up == 0.
@@ -176,9 +211,10 @@ def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
         for job, instances in _JOBS.items():
             for inst in instances:
                 emit({"job": job, "instance": inst}, _seeded(inst + "scrape", 0.08, 0.03, t))
-    else:
-        # Unknown metric — emit a single generic series so panels still draw.
+    elif metric.startswith(_EXPORTER_PREFIXES):
+        # A metric an exporter of this stack could expose but that is not modelled one by one: a single series.
         emit({"instance": "node-1:9100", "job": "node"}, _seeded(metric, 42, 8, t))
+    # Any other name is not in the TSDB: an empty vector, as Prometheus answers.
     return out
 
 
@@ -1274,7 +1310,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         ds = next((d for d in state["grafana"]["datasources"] if d["uid"] == uid), None)
         if not ds:
             return {"ok": False, "error": "datasource not found"}
-        return {"ok": True, "status": ds.get("status", "ok"), "message": ds.get("message", "")}
+        if ds.get("status", "ok") != "ok":
+            return {"ok": False, "status": ds["status"], "message": ds.get("message", ""), "error": ds.get("message", "")}
+        return {"ok": True, "status": "ok", "message": ds.get("message", "")}
 
     if action == "add_datasource":
         name = (payload.get("name") or "").strip()
@@ -1298,22 +1336,26 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             "cloudwatch": "https://monitoring.amazonaws.com",
             "azure monitor": "https://management.azure.com",
         }
+        target = url or default_urls.get(ds_type, "http://localhost:9090")
+        host = _host_port(target)[0]
+        reachable = host in _known_hosts(state)
         ds = {
             "uid": uid,
             "name": name,
             "type": ds_type,
-            "url": url or default_urls.get(ds_type, "http://localhost:9090"),
+            "url": target,
             "access": payload.get("access") or "proxy",
             "is_default": bool(payload.get("is_default", False)),
-            "status": "ok",
-            "message": "Data source is working",
+            "status": "ok" if reachable else "error",
+            "message": "Data source is working" if reachable else f'Post "{target}": dial tcp: lookup {host}: no such host',
         }
         if ds["is_default"]:
             for d in graf["datasources"]:
                 d["is_default"] = False
         graf.setdefault("datasources", []).append(ds)
         _save_session(str(session_id), entry)
-        return {"ok": True, "message": f"Added data source {name}", "datasource": ds}
+        added = f"Added data source {name}" if reachable else f"Data source {name} saved, but the health check failed: {ds['message']}"
+        return {"ok": True, "message": added, "datasource": ds}
 
     if action == "silence_alert":
         # Add an Alertmanager silence. Like the real thing this suppresses
@@ -1433,14 +1475,21 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         targets = state["prometheus"].setdefault("targets", [])
         if any(t.get("scrape_url") == url for t in targets):
             return {"ok": False, "error": f"Target {url} already exists"}
+        host, port = _host_port(url)
+        instance = f"{host}:{port}" if port else host
+        up = host in _known_hosts(state)
         target = {
             "job": job,
+            "instance": instance,
+            "labels": {"job": job, "instance": instance},
             "scrape_url": url,
-            "health": payload.get("health", "unknown"),
-            "scrape_duration_ms": int(payload.get("scrape_duration_ms") or 0),
-            "last_error": payload.get("last_error") or "",
+            "health": "up" if up else "down",
+            "scrape_duration_ms": 12 if up else 0,
+            "last_error": "" if up else f'Get "{url}": dial tcp: lookup {host}: no such host',
+            "added": True,
         }
         targets.append(target)
+        broken.setdefault("added_targets", []).append({"job": job, "instance": instance, "up": up})
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Added scrape target {url}", "target": target}
 
@@ -1461,6 +1510,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             else:
                 kept.append(t)
         state["prometheus"]["targets"] = kept
+        gone = {t.get("instance") for t in removed}
+        broken["added_targets"] = [a for a in broken.get("added_targets") or [] if a["instance"] not in gone]
         if len(kept) == before:
             return {"ok": False, "error": "target not found"}
         # Keep broken.targets_down in sync so graders don't see a ghost DOWN.
@@ -1486,7 +1537,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         for t in state["prometheus"].setdefault("targets", []):
             t["last_scrape"] = _now_iso()
             t["scrape_duration_ms"] = max(8, int(t.get("scrape_duration_ms") or 15))
-            if t.get("health") != "down":
+            if t.get("health") != "down" and not (t.get("added") and t.get("last_error")):
                 t["health"] = "up"
                 t["last_error"] = ""
         _save_session(str(session_id), entry)
@@ -1516,6 +1567,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         expr = (payload.get("expr") or "up == 0").strip()
         if not name:
             return {"ok": False, "error": "alert name is required"}
+        if _promql_error(expr):
+            return {"ok": False, "error": f"could not parse expression: {_promql_error(expr)}"}
         rules = state["prometheus"].setdefault("alerting_rules", [])
         if any(r.get("name") == name for r in rules):
             return {"ok": False, "error": f"Alert rule '{name}' already exists"}
@@ -1543,6 +1596,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         expr = (payload.get("expr") or "").strip()
         if not name or not expr:
             return {"ok": False, "error": "name and expr are required"}
+        if _promql_error(expr):
+            return {"ok": False, "error": f"could not parse expression: {_promql_error(expr)}"}
         rules = state["prometheus"].setdefault("recording_rules", [])
         if any(r.get("name") == name for r in rules):
             return {"ok": False, "error": f"Recording rule '{name}' already exists"}

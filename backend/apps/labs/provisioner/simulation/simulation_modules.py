@@ -4313,12 +4313,18 @@ def _register_devops(engine: "UnifiedSimulationEngine", shell: RHELShell) -> Non
                 return "NAME\tREADY\tSTATUS\nwebapp\tTrue\tApplied"
             return "error: kubeconfig not configured"
         if low.startswith("mvn ") or low.startswith("./mvnw"):
+            if ("package" in low or "install" in low) and shell.state.read_file("pom.xml") is None:
+                return CmdOut("[ERROR] The goal you specified requires a project to execute but there is no POM in this "
+                              f"directory ({shell.state.cwd}). -> [Help 1]\n[INFO] BUILD FAILURE", 1)
             if "package" in low or "install" in low:
                 return "BUILD SUCCESS\nTotal time: 12.4 s"
             return "Apache Maven 3.9.6"
         if "sonar-scanner" in low or "mvn sonar:" in low:
             return "ANALYSIS SUCCESSFUL\nQuality gate status: PASSED"
         if "jenkins-cli" in low or "java -jar jenkins-cli" in low:
+            jenkins = shell.state.services.get("jenkins")
+            if not jenkins or jenkins.active != "active":
+                return CmdOut("ERROR: java.net.ConnectException: Connection refused (no Jenkins controller is running)", 1)
             return "build scheduled"
         return None
     shell.register_handler(handler)

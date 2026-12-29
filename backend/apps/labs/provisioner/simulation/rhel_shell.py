@@ -187,6 +187,9 @@ class RHELShell:
 
     @property
     def prompt(self) -> str:
+        if self.state.__dict__.get("lx", {}).get("db", {}).get("repl"):
+            from . import db_cli
+            return db_cli.prompt(self.state)
         override = getattr(self, "_prompt_override", None)
         if override is not None:
             return override()
@@ -235,6 +238,11 @@ class RHELShell:
             if hd is not None:
                 return hd
         line = line.strip()
+
+        # At a mysql>, psql or sqlite> prompt the line is SQL, not a shell command.
+        if self.state.__dict__.get("lx", {}).get("db", {}).get("repl"):
+            from . import db_cli
+            return db_cli.repl_line(self, line)
 
         # Lab text tells learners to run `check.sh`: give them the verdict the Check Solution button would give.
         words = line.split()
@@ -589,8 +597,8 @@ class RHELShell:
             "az": self._cmd_az,
             "gcloud": self._cmd_gcloud,
             "gsutil": self._cmd_gsutil,
-            "mysql": self._cmd_mysql,
-            "psql": self._cmd_psql,
+            **{name: self._cmd_database for name in ("mysql", "mariadb", "mysqladmin", "mysqldump", "psql", "pg_isready", "pg_dump",
+                                                    "createdb", "dropdb", "sqlite3")},
             "python3": self._cmd_python3,
             "python": self._cmd_python3,
             "pip3": self._cmd_pip3,
@@ -3364,6 +3372,18 @@ class RHELShell:
         "nfs-server": [("tcp", 2049)],
     }
 
+    def _something_listens(self, st, port: int) -> bool:
+        """Whether an active service or an nginx `listen` line accepts TCP on this port."""
+        for name, svc in st.services.items():
+            if svc.active == "active" and ("tcp", port) in self._SERVICE_PORTS.get(name, []):
+                return True
+        nginx = st.services.get("nginx")
+        if nginx and nginx.active == "active":
+            conf = st.nginx_site_text() + "\n" + (st.read_file("/etc/nginx/nginx.conf") or "")
+            listens = re.findall(r"(?m)^\s*listen\s+(?:\[::\]:|[\d.]+:)?(\d+)", conf)
+            return str(port) in listens or port in (80, 443)
+        return False
+
     def _listening_sockets(self) -> list[tuple[str, int, str]]:
         """Derive (proto, port, process) listeners from services that are active,
         so ss/netstat honestly reflect the running system. sshd is always up."""
@@ -3620,6 +3640,10 @@ class RHELShell:
             st = self.state
         else:
             return f"curl: (6) Could not resolve host: {url}"
+
+        port = re.match(r"(?:[a-z]+://)?[^/:]+:(\d+)", url)
+        if port and not self._something_listens(st, int(port.group(1))):
+            return f"curl: (7) Failed to connect to localhost port {port.group(1)}: Connection refused"
 
         if "localhost" in url or "127.0.0.1" in url or "10.0.0.10" in url or "://" in url:
             nginx = st.services.get("nginx")
@@ -4474,6 +4498,10 @@ class RHELShell:
                 status = "OutOfSync" if "OutOfSync" in app else "Synced"
                 health = "Degraded" if "Degraded" in app else "Healthy"
                 return f"NAME     CLUSTER  STATUS     HEALTH\n{name:<8} in-cluster  {status:<10} {health}"
+            if sub in ("get", "diff", "sync") and not app:
+                self.state.last_exit_code = 1
+                return (f'FATA[0000] rpc error: code = NotFound desc = error getting application: '
+                        f'applications.argoproj.io "{name}" not found')
             if sub in ("get", "diff"):
                 if "OutOfSync" in app:
                     return f"===== {name} =====\nSTATUS: OutOfSync\nHEALTH: Degraded\n*** live ≠ desired (edit /opt/gitops/application.yaml or sync)"
@@ -4495,6 +4523,9 @@ class RHELShell:
             kind = args[1]
             ready = "False" if 'status: "False"' in ks or "reconciliation failed" in ks else "True"
             return f"NAME  READY  MESSAGE\napps  {ready}   {'reconciliation failed' if ready == 'False' else 'Applied revision'}"
+        if args[0] in ("get", "reconcile") and not ks:
+            self.state.last_exit_code = 1
+            return '✗ no Flux objects found on this cluster (Flux is not bootstrapped here)'
         if args[0] == "reconcile":
             if ks and "reconciliation failed" in ks:
                 fixed = ks.replace('status: "False"', 'status: "True"').replace(
@@ -4520,23 +4551,12 @@ class RHELShell:
 
         return gcloud(self, p)
 
-    def _cmd_mysql(self, p: list[str]) -> str:
-        if "-e" in p:
-            idx = p.index("-e")
-            query = p[idx + 1] if idx + 1 < len(p) else "SELECT 1"
-            if "ERROR" in query.upper():
-                return "ERROR 2002 (HY000): Can't connect to local MySQL server"
-            return "1\n1"
-        svc = self.state.services.get("mysqld") or self.state.services.get("mysql")
-        if svc and svc.active != "active":
-            return "ERROR 2002 (HY000): Can't connect to local MySQL server through socket '/var/lib/mysql/mysql.sock'"
-        return "Welcome to the MySQL monitor. Type 'help;' for help.\nmysql>"
+    def _cmd_database(self, p: list[str]) -> str:
+        from . import db_cli
 
-    def _cmd_psql(self, p: list[str]) -> str:
-        svc = self.state.services.get("postgresql")
-        if svc and svc.active != "active":
-            return "psql: error: connection to server on socket \"/var/run/postgresql/.s.PGSQL.5432\" failed"
-        return "psql (15.3)\nType \"help\" for help.\n\npostgres=#"
+        out = db_cli.run(self, p)
+        self.state.last_exit_code = out.code
+        return out
 
     def _cmd_python3(self, p: list[str]) -> str:
         args = p[1:]
@@ -4549,6 +4569,9 @@ class RHELShell:
                 self.state.last_exit_code = 2
                 return "Argument expected for the -c option"
             return self._run_python_source(args[1], "<string>", ["-c", *args[2:]])
+        if args[0] == "-m" and len(args) > 1 and args[1] in ("unittest", "json.tool"):
+            driver = f"import runpy, sys\nsys.argv = {['python3 -m ' + args[1], *args[2:]]!r}\nrunpy.run_module({args[1]!r}, run_name='__main__', alter_sys=False)\n"
+            return self._run_python_source(driver, "<module>", ["-m", *args[1:]])
         if not args[0].startswith("-"):
             source = self.state.read_file(args[0])
             if source is None:
@@ -4579,10 +4602,43 @@ class RHELShell:
         except SyntaxError as exc:
             self.state.last_exit_code = 1
             return "".join(traceback.format_exception_only(SyntaxError, exc)).rstrip()
-        code, out, err, timed_out = run_python({}, driver)
+        # The script sees the files under the current directory, and what it writes or removes there stays that way.
+        files = self._project_files()
+        changes: dict = {}
+        code, out, err, timed_out = run_python(files, driver, changes=changes)
+        root = self.state.cwd.rstrip("/")
+        for rel, content in (changes.get("changed") or {}).items():
+            parent = root
+            for part in rel.split("/")[:-1]:
+                parent += "/" + part
+                if not self.state.is_dir(parent):
+                    self.state._mkdir(parent)
+            self.state.write_file(f"{root}/{rel}", content)
+        for rel in changes.get("deleted") or []:
+            self.state.vfs.pop(f"{root}/{rel}", None)
         self.state.last_exit_code = 124 if timed_out else code
         text = (out or "") + (err or "")
         return (text + "\n^C (stopped after the time limit)" if timed_out else text).rstrip("\n")
+
+    def _project_files(self) -> dict[str, str]:
+        """{relative path: text} of the files under the current directory, for a program run there (bounded)."""
+        root = self.state.cwd.rstrip("/")
+        files: dict[str, str] = {}
+        total = 0
+        if not root:
+            return files  # running from / must not copy the whole machine
+        for path in sorted(self.state.vfs):
+            if not path.startswith(root + "/") or len(files) >= 200:
+                continue
+            node = self.state.vfs[path]
+            if isinstance(node, dict) and node.get("type") != "file":
+                continue
+            content = self.state.read_file(path)
+            if content is None or total + len(content) > 1024 * 1024:
+                continue
+            total += len(content)
+            files[path[len(root) + 1:]] = content
+        return files
 
     def _cmd_pip3(self, p: list[str]) -> str:
         from .catalogs import pip_command

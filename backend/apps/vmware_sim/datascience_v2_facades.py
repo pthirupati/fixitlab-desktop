@@ -564,6 +564,12 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
     if action == "add_clean_step":
         op = (payload.get("op") or payload.get("operation") or "drop_nulls").strip()
         column = payload.get("column") or ""
+        if op not in ("drop_nulls", "fill_nulls", "rename_column"):
+            return {"ok": False, "error": f"Unknown cleaning step '{op}'. Use drop_nulls, fill_nulls or rename_column."}
+        if column and column not in ((state.get("dataset") or {}).get("columns") or []):
+            return {"ok": False, "error": f"Unknown column '{column}'"}
+        if op == "rename_column" and not (column and payload.get("to")):
+            return {"ok": False, "error": "rename_column needs a column and a new name"}
         step = {
             "id": f"cl-{len(state.get('cleaning_steps') or []) + 1}",
             "op": op,

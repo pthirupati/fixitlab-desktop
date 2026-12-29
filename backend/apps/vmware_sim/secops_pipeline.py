@@ -324,6 +324,17 @@ def run_script(ctx: Ctx, script: str, env: dict, step_shell: str = "bash") -> in
     return last_rc if errexit else 0
 
 
+def _syntax_error(fs: dict) -> str:
+    for path in sorted(fs):
+        if not path.endswith(".py"):
+            continue
+        try:
+            compile(fs[path], path, "exec")
+        except (SyntaxError, ValueError) as exc:
+            return f"ERROR collecting {path}: {type(exc).__name__}: {exc.msg if isinstance(exc, SyntaxError) else exc} (line {getattr(exc, 'lineno', '?')})"
+    return ""
+
+
 def _simple(ctx: Ctx, argv: list[str], env: dict) -> int:
     redirect = None
     if ">>" in argv or ">" in argv:
@@ -352,6 +363,10 @@ def _simple(ctx: Ctx, argv: list[str], env: dict) -> int:
         rc = 0
     elif name in TOOLS:
         rc, out = TOOLS[name](ctx, argv, env)
+    elif name in ("pytest", "python", "python3") and "pytest" in " ".join(argv):
+        # The tests are not run here, but code that cannot be imported fails collection, as it does under real pytest.
+        broken = _syntax_error(ctx.fs)
+        rc, out = (2, broken) if broken else (0, "")
     elif name in GENERIC_OK:
         out = ""
         rc = 0

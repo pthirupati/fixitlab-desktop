@@ -1114,11 +1114,13 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
     if act in ("login", "sign_in", "signon"):
         oprid = (payload.get("oprid") or payload.get("user") or "PS").strip() or "PS"
         user = _find_user(world, oprid)
-        if user and user.get("locked"):
+        if not user or not user.get("enabled", True):
+            return {"ok": False, "error": "Your User ID and/or Password are invalid."}
+        if user.get("locked"):
             return {"ok": False, "error": f"Operator {user['oprid']} is locked out — "
                                           "cannot sign in until the account is unlocked."}
         world["session"]["logged_in"] = True
-        world["session"]["oprid"] = (user or {}).get("oprid", oprid)
+        world["session"]["oprid"] = user["oprid"]
         _event(state, f"Operator {world['session']['oprid']} signed in to PIA")
         return {"ok": True, "message": f"Signed in as {world['session']['oprid']}"}
 
