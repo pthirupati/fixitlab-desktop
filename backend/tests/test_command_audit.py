@@ -5,7 +5,7 @@ from pathlib import Path
 
 from django.test import SimpleTestCase
 
-from apps.labs.provisioner.simulation import linux_world
+from apps.labs.provisioner.simulation import linux_labs, linux_world
 from apps.labs.provisioner.simulation.rhel_os import RHELOSState
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 
@@ -47,12 +47,21 @@ class ReadingLabTextTests(SimpleTestCase):
 
 
 class EngineGapTests(SimpleTestCase):
-    def setUp(self):
-        self.shell = RHELShell(RHELOSState())
-        linux_world.install(self.shell)
+    """Both terminals: the plain one and the one of the graded Linux labs."""
 
-    def test_ls_n_shows_numbers_and_sort_z_keeps_nul_records(self):
-        self.shell.run("touch /tmp/a")
-        listed = self.shell.run("ls -ln /tmp/a").split()
-        self.assertEqual(listed[2:4], ["0", "0"])
-        self.assertEqual(self.shell.run(r"printf 'b\0a\0' | sort -z | tr '\0' ','").strip(), "a,b,")
+    def shells(self):
+        plain = RHELShell(RHELOSState())
+        graded = RHELShell(RHELOSState())
+        linux_labs.begin(graded.state, "lx-command-audit")
+        linux_world.install(graded)
+        return {"plain": plain, "graded": graded}
+
+    def test_ls_n_shows_numbers(self):
+        for name, shell in self.shells().items():
+            with self.subTest(name):
+                shell.run("touch /tmp/a")
+                self.assertEqual(shell.run("ls -ln /tmp/a").split()[2:4], ["0", "0"])
+
+    def test_sort_z_keeps_nul_records(self):
+        shell = self.shells()["graded"]
+        self.assertEqual(shell.run(r"printf 'b\0a\0' | sort -z | tr '\0' ','").strip(), "a,b,")

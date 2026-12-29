@@ -1581,7 +1581,8 @@ class RHELShell:
 
     def _cmd_ls(self, p: list[str]) -> str:
         opt = "".join(a[1:] for a in p[1:] if a.startswith("-") and len(a) > 1)
-        long_fmt = "l" in opt
+        numeric = "n" in opt and not any(a.startswith("--") for a in p[1:])    # -n: long listing with id numbers
+        long_fmt = "l" in opt or numeric
         show_all = "a" in opt
         one_per_line = "1" in opt
         paths = [a for a in p[1:] if not a.startswith("-")]
@@ -1605,7 +1606,7 @@ class RHELShell:
                 # `ls -l FILE` shows the file's own long-format line, not its path.
                 if long_fmt:
                     return self._ls_long_line(self.state.resolve_path(path),
-                                              path.rstrip("/").split("/")[-1] or path)
+                                              path.rstrip("/").split("/")[-1] or path, numeric)
                 return path
             self.state.last_exit_code = 2
             return f"ls: cannot access '{path}': No such file or directory"
@@ -1621,18 +1622,28 @@ class RHELShell:
         lines = ["total " + str(max(0, len(entries) * 4))]
         for name in entries:
             if name in (".", ".."):
-                lines.append(f"drwxr-xr-x 2 root root 4096 Jun 14 10:00 {name}")
+                who = "0    0   " if numeric else "root root"
+                lines.append(f"drwxr-xr-x 2 {who} 4096 Jun 14 10:00 {name}")
                 continue
             fp = self.state.resolve_path(path.rstrip("/") + "/" + name)
-            lines.append(self._ls_long_line(fp, name))
+            lines.append(self._ls_long_line(fp, name, numeric))
         return "\n".join(lines)
 
-    def _ls_long_line(self, fp: str, name: str) -> str:
+    def _id_number(self, table: str, name: str) -> str:
+        for line in (self.state.read_file(table) or "").splitlines():
+            fields = line.split(":")
+            if len(fields) > 2 and fields[0] == name:
+                return fields[2]
+        return "0" if name == "root" else name
+
+    def _ls_long_line(self, fp: str, name: str, numeric: bool = False) -> str:
         node = self.state.vfs.get(fp, {})
         is_dir = self.state.is_dir(fp)
         mode = node.get("mode", "755" if is_dir else "644") if isinstance(node, dict) else ("755" if is_dir else "644")
         owner = node.get("owner", "root") if isinstance(node, dict) else "root"
         group = node.get("group", owner) if isinstance(node, dict) else "root"
+        if numeric:
+            owner, group = self._id_number("/etc/passwd", owner), self._id_number("/etc/group", group)
         content = node.get("content", "") if isinstance(node, dict) else ""
         size = 4096 if is_dir else len(content)
         ftype = "d" if is_dir else "-"
