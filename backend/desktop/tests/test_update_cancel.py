@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
+from pathlib import Path
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -38,7 +40,7 @@ class CancelTests(TestCase):
         self.assertIsNone(jobs.cancel("nope"))
 
 
-@override_settings(FIXITLAB_APP_VERSION="1.0.0")
+@override_settings(FIXITLAB_APP_VERSION="1.0.0", DATA_DIR=Path(tempfile.mkdtemp(prefix="fxl-upd-")))
 class DownloadedTests(TestCase):
     def setUp(self):
         self.name = "FixItLab-2.0.0-linux-x64.AppImage"
