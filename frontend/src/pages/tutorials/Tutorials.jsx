@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { BookOpen, Clock, ArrowRight, Layers, Terminal, Search, GraduationCap, ChevronDown, ChevronRight } from 'lucide-react'
-import MarketingPageShell from '../../components/MarketingPageShell'
+import TechHero from '../../components/tutorials/design/TechHero'
+import TechIcon from '../../components/tutorials/design/TechIcon'
+import ArchitectureDiagram from '../../components/tutorials/design/ArchitectureDiagram'
+import FlowExplorer from '../../components/tutorials/design/FlowExplorer'
+import { accentVars, techFor } from '../../components/tutorials/design/techTheme'
 import { FixitPanel } from '../../components/design'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { tutorialApi } from '../../api/tutorials'
@@ -16,11 +20,12 @@ const DIFFICULTY_CLASS = {
   enterprise: 'text-accent-purple bg-accent-purple/10 border-accent-purple/20',
 }
 
-function TutorialCard({ t }) {
+function TutorialCard({ t, pct }) {
   return (
     <Link
       to={`/tutorials/${t.slug}`}
-      className="group tutorial-track-card p-5 flex flex-col hover:border-accent-cyan/40 transition-all hover:shadow-lg hover:shadow-accent-cyan/5"
+      style={accentVars(t.topic)}
+      className="tech-scope group tutorial-track-card p-5 flex flex-col hover:border-accent-cyan/40 transition-all hover:shadow-lg hover:shadow-accent-cyan/5"
     >
       <div className="flex items-center justify-between gap-2 mb-3">
         <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border capitalize ${DIFFICULTY_CLASS[t.difficulty] || DIFFICULTY_CLASS.beginner}`}>
@@ -38,8 +43,8 @@ function TutorialCard({ t }) {
       <p className="text-sm text-surface-400 leading-relaxed flex-1 line-clamp-2">{t.summary}</p>
       <div className="mt-4 pt-3 border-t border-surface-800 flex items-center justify-between text-xs text-surface-500">
         <span className="flex items-center gap-1"><Clock size={12} /> {t.estimated_minutes} min</span>
-        <span className="flex items-center gap-1 text-accent-cyan opacity-0 group-hover:opacity-100 transition-opacity">
-          Start <ArrowRight size={12} />
+        <span className="flex items-center gap-1 font-semibold text-accent-cyan">
+          {pct >= 100 ? 'Review' : pct > 0 ? `Continue · ${pct}%` : 'Start'} <ArrowRight size={12} />
         </span>
       </div>
     </Link>
@@ -49,14 +54,14 @@ function TutorialCard({ t }) {
 function CourseTrack({ course, defaultOpen }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <section className="tutorial-track-card overflow-hidden tutorial-course-header">
+    <section className="tech-scope tutorial-track-card overflow-hidden tutorial-course-header" style={accentVars(course.topic)}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center gap-4 p-5 text-left hover:bg-surface-800/30 transition-colors"
       >
         <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-accent-purple/25 to-accent-cyan/10 border border-accent-purple/25 flex items-center justify-center shrink-0">
-          <Layers size={20} className="text-accent-purple" />
+          <span className="text-accent-cyan"><TechIcon topic={course.topic} /></span>
         </div>
         <div className="flex-1 min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-wider text-accent-purple mb-0.5">{course.topic}</p>
@@ -94,17 +99,17 @@ function CourseTrack({ course, defaultOpen }) {
   )
 }
 
-function TechnologyTrack({ track, defaultOpen }) {
+function TechnologyTrack({ track, defaultOpen, progress }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <section className="tutorial-track-card overflow-hidden tutorial-tech-header">
+    <section className="tech-scope tutorial-track-card overflow-hidden tutorial-tech-header" style={accentVars(track.topic)}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center gap-4 p-5 text-left hover:bg-surface-800/30 transition-colors"
       >
         <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-accent-cyan/20 to-accent-purple/10 border border-accent-cyan/20 flex items-center justify-center shrink-0">
-          <GraduationCap size={20} className="text-accent-cyan" />
+          <span className="text-accent-cyan"><TechIcon topic={track.topic} /></span>
         </div>
         <div className="flex-1 min-w-0">
           <h2 className="font-display font-bold text-white text-lg">{track.topic}</h2>
@@ -116,7 +121,7 @@ function TechnologyTrack({ track, defaultOpen }) {
       </button>
       {open && (
         <div className="px-5 pb-5 pt-0 grid sm:grid-cols-2 lg:grid-cols-3 gap-4 border-t border-surface-800/60">
-          {track.tutorials.map((t) => <TutorialCard key={t.slug} t={t} />)}
+          {track.tutorials.map((t) => <TutorialCard key={t.slug} t={t} pct={progress[t.slug]?.pct || 0} />)}
         </div>
       )}
     </section>
@@ -130,6 +135,8 @@ export default function Tutorials() {
   const [topics, setTopics] = useState([])
   const [query, setQuery] = useState('')
   const [loading, setLoading] = useState(true)
+  const [progress, setProgress] = useState({})
+  const [allTopics, setAllTopics] = useState(false)
   const topicParam = searchParams.get('topic') || ''
   const courseParam = searchParams.get('course') || ''
   const isInterest = useIsInterest()
@@ -155,6 +162,24 @@ export default function Tutorials() {
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
   }, [])
+
+  // Read progress, newest first, for the resume strip and the card labels.
+  useEffect(() => {
+    let cancelled = false
+    Promise.resolve()
+      .then(() => tutorialApi.getProgress())
+      .then((rows) => {
+        if (cancelled) return
+        setProgress(Object.fromEntries((rows || []).map((r) => [r.tutorial_slug, { pct: r.progress_pct, title: r.tutorial_title, topic: r.topic, done: r.completed }])))
+      })
+      .catch(() => {}) // the page works without it
+    return () => { cancelled = true }
+  }, [])
+
+  const resume = Object.entries(progress).filter(([, p]) => !p.done).slice(0, 3)
+  const counts = useMemo(() => Object.fromEntries(curriculum.map((c) => [c.topic, c.tutorial_count])), [curriculum])
+  const tiles = interestsFirst(topics, (t) => isInterest(t))
+  const totalTutorials = curriculum.reduce((n, c) => n + (c.tutorial_count || 0), 0)
 
   const filteredCourses = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -200,12 +225,52 @@ export default function Tutorials() {
 
   return (
     <>
-      <div className="tutorial-page">
-      <MarketingPageShell
-        eyebrow="Learn by doing"
-        title="Technology Tutorials"
-        subtitle="Complete learning paths organized by technology — each tutorial breaks down into topics and subtopics with hands-on practice. Start at lesson 1 and follow the path to mastery."
-      >
+      <div className="tutorial-page max-w-7xl mx-auto px-4 sm:px-6 py-8">
+        <div className="mb-6">
+          <TechHero
+            topic={topicParam || 'Linux'}
+            eyebrow={topicParam || 'Learn by doing'}
+            title={topicParam ? `${topicParam} tutorials` : 'Technology Tutorials'}
+            summary={topicParam
+              ? techFor(topicParam).tagline
+              : 'Learning paths for every technology: see how it fits together, read, practise on a lab machine, then prove it.'}
+          >
+            {!loading && totalTutorials > 0 && (
+              <div className="td-stats">
+                <div className="td-stat"><b>{topicParam ? counts[topicParam] || 0 : totalTutorials}</b>tutorials</div>
+                {!topicParam && <div className="td-stat"><b>{topics.length}</b>technologies</div>}
+                <div className="td-stat"><b>{resume.length}</b>in progress</div>
+              </div>
+            )}
+          </TechHero>
+        </div>
+
+        {topicParam && (
+          <div className="td-overview mb-6">
+            <ArchitectureDiagram topic={topicParam} />
+            <FlowExplorer key={topicParam} topic={topicParam} />
+          </div>
+        )}
+
+        {resume.length > 0 && (
+          <section className="mb-6" aria-label="Continue where you left off">
+            <h2 className="text-sm font-semibold text-surface-200 mb-2">Continue where you left off</h2>
+            <ul className="td-tiles">
+              {resume.map(([slug, p]) => (
+                <li key={slug} className="tech-scope" style={accentVars(p.topic)}>
+                  <Link to={`/tutorials/${slug}`} className="td-tile">
+                    <span className="td-chip-icon"><TechIcon topic={p.topic} size={16} /></span>
+                    <span className="min-w-0">
+                      <span className="td-tile-name truncate">{p.title}</span>
+                      <span className="td-tile-meta">{p.pct}% read</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <div className="mb-8 flex flex-col gap-3">
           <div className="relative w-full sm:max-w-xs">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-surface-500" />
@@ -217,23 +282,33 @@ export default function Tutorials() {
               className="w-full pl-9 pr-3 py-2 rounded-lg bg-surface-900 border border-surface-700 text-sm text-surface-100 placeholder:text-surface-500 focus:border-accent-cyan focus:outline-none focus:ring-2 focus:ring-accent-cyan/20"
             />
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            <Link
-              to="/tutorials"
-              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${!topicParam ? 'border-accent-cyan/50 text-accent-cyan bg-accent-cyan/10' : 'border-surface-700 text-surface-400 hover:text-surface-200'}`}
-            >
+          {topicParam && (
+            <Link to="/tutorials" className="self-start px-3 py-1.5 rounded-full text-xs font-medium border border-surface-700 text-surface-300 hover:text-surface-100">
               All technologies
             </Link>
-            {topics.map((topic) => (
-              <Link
-                key={topic}
-                to={`/tutorials?topic=${encodeURIComponent(topic)}`}
-                className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-colors ${topicParam === topic ? 'border-accent-cyan/50 text-accent-cyan bg-accent-cyan/10' : 'border-surface-700 text-surface-400 hover:text-surface-200'}`}
-              >
-                {topic}
-              </Link>
-            ))}
-          </div>
+          )}
+          {!topicParam && (
+            <nav aria-label="Technologies">
+              <ul className="td-tiles">
+                {(allTopics ? tiles : tiles.slice(0, 18)).map((topic) => (
+                  <li key={topic} className="tech-scope" style={accentVars(topic)}>
+                    <Link to={`/tutorials?topic=${encodeURIComponent(topic)}`} className="td-tile">
+                      <span className="td-chip-icon"><TechIcon topic={topic} size={16} /></span>
+                      <span className="min-w-0">
+                        <span className="td-tile-name">{topic}</span>
+                        <span className="td-tile-meta">{counts[topic] || 0} tutorials</span>
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+              {tiles.length > 18 && (
+                <button type="button" onClick={() => setAllTopics((v) => !v)} aria-expanded={allTopics} className="btn-secondary text-xs mt-3">
+                  {allTopics ? 'Show fewer technologies' : `Show all ${tiles.length} technologies`}
+                </button>
+              )}
+            </nav>
+          )}
         </div>
 
         <FixitPanel className="mb-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4" padding="p-5">
@@ -291,12 +366,11 @@ export default function Tutorials() {
               </div>
             ) : filtered.length > 0 ? (
               interestsFirst(filtered, (t) => isInterest(t.topic)).map((track, i) => (
-                <TechnologyTrack key={track.topic} track={track} defaultOpen={!topicParam || topicParam === track.topic || i === 0} />
+                <TechnologyTrack key={track.topic} track={track} progress={progress} defaultOpen={!topicParam || topicParam === track.topic || i === 0} />
               ))
             ) : null}
           </div>
         )}
-      </MarketingPageShell>
       </div>
     </>
   )
