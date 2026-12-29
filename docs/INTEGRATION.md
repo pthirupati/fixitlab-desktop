@@ -83,14 +83,18 @@ not enabled stopped.
 |---|---|---|---|---|---|---|---|
 | Reboot, reset, power cycle | works | works | works | works | works | works | works (power off and on) |
 | Stop then start | works | works | works | works | works | works | works |
-| SSH session dropped | works | same code, not tested | same | same | same | same | same |
-| CPU and RAM resize | works | works (`nproc`) | works | same code, not tested | works | not possible: hardware change is not modelled | not possible |
-| Disk attach | works (after a rescan) | existing bridge | works | works | existing bridge, not tested | not possible | not possible |
-| Disk detach | works, not tested | existing bridge | works | works | existing bridge, not tested | - | - |
-| NIC or address change | lab VM NIC (existing bridge) | not connected | address events, not tested | same | same | - | - |
-| Snapshot revert | works (guest state of this session) | not connected | not connected | not connected | not connected | - | - |
+| SSH session dropped | works | works | same code, not tested | same | same | same | same |
+| CPU and RAM resize | works | works | works | works | works | not possible: not modelled | not possible |
+| Disk attach | works (after a rescan) | works | works | works | works | not possible | not possible |
+| Disk detach | works | works | works | works | works | - | - |
+| NIC or address change | lab VM NIC only | not connected | address change only, not tested | same | same | - | - |
+| Snapshot revert | works, kept across app restarts | not connected | not connected | not connected | not connected | - | - |
 | Rename | no guest effect, as on a real platform | | | | | | |
-| Delete or terminate | works | works | same code, not tested | works | works | - | - |
+| Delete or terminate | works | works | works | works | works | - | - |
+
+After a platform reboot, runtime `sysctl` settings, `tmpfs` mounts and runtime firewall rules are gone, processes
+have new ids and `dmesg` starts again (tested on vSphere; the code is the same for every platform). The kernel
+changes only if a patched one was waiting.
 
 ## What is still not connected
 
