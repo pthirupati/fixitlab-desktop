@@ -262,7 +262,40 @@ def project_files(state, root: str) -> dict[str, str]:
     return out
 
 
-def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None = None, timeout: int = 10):
+_MAX_PROJECT_FILES = 200
+_MAX_PROJECT_BYTES = 2 * 1024 * 1024
+
+
+def _changed_files(workdir: str, given: dict[str, str], internal: set[str]) -> tuple[dict[str, str], list[str]]:
+    """({new or changed text file: content}, [deleted file]) after a run; the runner's own files are not the learner's."""
+    changed: dict[str, str] = {}
+    present: set[str] = set()
+    total = 0
+    for base, dirs, names in os.walk(workdir):
+        dirs[:] = [d for d in dirs if d not in ("_site", "__pycache__")]
+        for name in names:
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, workdir).replace(os.sep, "/")
+            if rel in internal:
+                continue
+            present.add(rel)
+            if len(present) > _MAX_PROJECT_FILES or os.path.islink(path) or not os.path.isfile(path):
+                continue
+            total += os.path.getsize(path)
+            if total > _MAX_PROJECT_BYTES:
+                continue
+            try:
+                with open(path, encoding="utf-8", newline="") as fh:
+                    content = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if given.get(rel) != content:
+                changed[rel] = content
+    return changed, [rel for rel in given if rel not in present]
+
+
+def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None = None, timeout: int = 10,
+               changes: dict | None = None):
     """(returncode, stdout, stderr, timed_out) of `driver` run inside a throwaway copy of the project."""
     from apps.labs import code_exec
     if not can_run_python():
@@ -293,6 +326,9 @@ def run_python(files: dict[str, str], driver: str, packages=(), env: dict | None
                 workdir, timeout, limit_address_space=True, extra_files=None)
         except code_exec.InProcessExecutionForbidden:
             return 126, "", "the code sandbox is unavailable right now", False
+        if changes is not None:
+            internal = {"_runner.py", *payload}
+            changes["changed"], changes["deleted"] = _changed_files(workdir, files, internal)
         hide = "/work/" if learner_sandbox.portable() else workdir + os.sep
         # The packaged app is its own interpreter; its launcher appends a line of its own to an uncaught traceback.
         err = re.sub(r"^\[PYI-\d+:\w+\][^\n]*(\n|$)", "", err or "", flags=re.M)
