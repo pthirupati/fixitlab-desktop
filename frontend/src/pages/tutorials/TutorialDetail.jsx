@@ -706,7 +706,7 @@ export default function TutorialDetail() {
                         className="block text-[11px] py-2 px-2 rounded border border-accent-cyan/20 bg-accent-cyan/5 text-accent-cyan hover:bg-accent-cyan/10"
                       >
                         <span className="font-medium">{linkedScenario.title || linkedScenario.slug}</span>
-                        <span className="block text-[10px] text-surface-400 mt-0.5">Primary lab for this lesson</span>
+                        <span className="block text-[10px] text-surface-300 mt-0.5">Primary lab for this lesson</span>
                       </Link>
                     )}
                     {(tutorial.related_scenarios || [])
