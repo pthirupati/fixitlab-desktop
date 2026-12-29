@@ -1,9 +1,9 @@
 """What this app downloaded, what stays if it is removed, and removing it to free disk space.
 
 The default scope is what interviews downloaded: local AI models pulled into Ollama (only those recorded as ours) and
-the voice packs. The "all" scope (Settings) adds installed content packs and downloaded app installers. The Ollama
-application, the bundled English recogniser, the content that shipped with the app and models the user already had are
-never removed.
+the voice packs. The "all" scope (Settings) adds installed content packs, downloaded app installers, unfinished downloads
+and the Ollama application when this app installed it. An Ollama the user installed, the bundled English recogniser,
+the content that shipped with the app and models the user already had are never removed.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 KEPT = [
     "The content that came with the app, your progress, notes and interview transcripts",
-    "The Ollama application and any model you had before FixItLab downloaded one",
+    "An Ollama application you installed yourself, and any model you had before FixItLab downloaded one",
     "The built-in English speech recogniser",
 ]
 _STAYS_LLM = "Ollama stays installed. Interviews use the built-in engine until the model is downloaded again."
@@ -31,6 +31,9 @@ _STAYS_SPEECH = "The built-in English recogniser stays. The voice is downloaded 
 _STAYS_PACK = ("Labs already added from this pack and your progress stay. The pack is offered again under Updates; until "
                "it is reinstalled, a content refresh will not reapply its changes.")
 _STAYS_INSTALLER = "The installed app is not affected. An update downloads the installer again."
+_STAYS_PARTIAL = "Nothing else changes. The next download of this file starts from the beginning."
+_STAYS_TOOL = ("Downloaded models stay (remove them first to free their space: Ollama is needed for that). Interviews "
+               "use the built-in engine until Ollama is installed again.")
 
 
 def _size(path: Path) -> int:
@@ -56,8 +59,9 @@ def _installers() -> dict[str, Path]:
     folder = Path(settings.DATA_DIR) / "downloads"
     if not folder.is_dir():
         return {}
+    owned = updater.owned_installers()  # a file someone else put in the folder is not ours to delete
     return {p.name: p for p in sorted(folder.iterdir())
-            if p.is_file() and not p.is_symlink() and updater._INSTALLER_NAME.match(p.name)}
+            if p.is_file() and not p.is_symlink() and p.name in owned}
 
 
 def items(scope: str = "interviews") -> list[dict]:
@@ -69,11 +73,17 @@ def items(scope: str = "interviews") -> list[dict]:
             out.append({"id": f"speech:{pack}", "label": label, "bytes": size, "stays": _STAYS_SPEECH})
     if scope == "all":
         for pack_id, (version, folder) in _installed_packs().items():
-            out.append({"id": f"pack:{pack_id}", "label": f"Content pack {pack_id} {version}", "bytes": _size(folder),
-                        "stays": _STAYS_PACK})
+            out.append({"id": f"pack:{pack_id}", "label": f"Content pack {pack_id} {version}",
+                        "bytes": _size(folder / version), "stays": _STAYS_PACK})
         for name, path in _installers().items():
             out.append({"id": f"installer:{name}", "label": f"Downloaded installer {name}", "bytes": _size(path),
                         "stays": _STAYS_INSTALLER})
+        for name, path in updater.partial_downloads().items():
+            out.append({"id": f"partial:{name}", "label": f"Unfinished download {name}", "bytes": _size(path),
+                        "stays": _STAYS_PARTIAL})
+        if ollama.installed_by_us():
+            out.append({"id": "tool:ollama", "label": "The Ollama application FixItLab installed",
+                        "bytes": _size(ollama.installed_by_us()), "stays": _STAYS_TOOL})
     return out
 
 
@@ -95,9 +105,13 @@ def _remove_pack(pack_id: str) -> None:
         raise ValueError("Unknown download")
     if _busy("pack-install", "catalog-refresh"):
         raise ValueError("Content is being installed or refreshed. Try again when it has finished.")
-    folder = packs[pack_id][1]
-    if folder.is_dir():
-        shutil.rmtree(folder)
+    version, folder = packs[pack_id]
+    if (folder / version).is_dir():
+        shutil.rmtree(folder / version)  # what the app unpacked, nothing beside it
+    try:
+        folder.rmdir()
+    except OSError:
+        pass  # something else is in it, or it is already gone
     remaining = dict(config_store.load()["packs"])
     remaining.pop(pack_id, None)
     config_store.save({"packs": remaining})
@@ -118,6 +132,15 @@ def _remove_installer(name: str) -> None:
         pass  # no record, or an unreadable one: the installer checks refuse a missing file anyway
 
 
+def _remove_partial(name: str) -> None:
+    path = updater.partial_downloads().get(name)
+    if path is None:
+        raise ValueError("Unknown download")
+    if _busy("app-download", "pack-install"):
+        raise ValueError("A download is running. Try again when it has finished.")
+    path.unlink()
+
+
 def remove(ids: list[str], scope: str = "interviews") -> dict:
     removed, failed = [], []
     if any(i.startswith("speech:") for i in ids):
@@ -133,6 +156,10 @@ def remove(ids: list[str], scope: str = "interviews") -> dict:
                 _remove_pack(name)
             elif kind == "installer":
                 _remove_installer(name)
+            elif kind == "partial":
+                _remove_partial(name)
+            elif kind == "tool" and name == "ollama":
+                ollama.uninstall()
             else:
                 raise ValueError("Unknown download")
             removed.append(item)

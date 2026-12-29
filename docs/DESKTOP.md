@@ -44,6 +44,8 @@ The top bar badge is green (Online), red (Offline) or grey (Checking). It polls 
 ## Updates
 - **Scenario packs**: Settings & Updates → Check for updates → Install. Pack SHA-256 and size are verified; the update list is signed and download URLs must be on this project's GitHub Releases.
 - **App updates**: the app downloads the new installer and checks its SHA-256 against the signed update list. macOS (`.app`) and Linux (AppImage) are then swapped by a small helper that restarts the app and rolls back (program and database) if the new version does not start; the log is `logs/update.log` in the data folder. On Windows a copy set up by our installer runs the new one silently, with no roll back (not proven on a real machine). Any copy that cannot replace itself gets the installer opened instead. See `backend/desktop/self_update.py`.
+- **Interrupted downloads** (app installer, content packs, voices) keep the partial file and continue with an HTTP range request; the checksum of the whole file is still checked. Cancel deletes the partial file.
+- **Disk space** (Settings) lists only what the app downloaded or installed: models it pulled, voices, content packs, installers, unfinished downloads and Ollama when the app installed it. Each removal asks first.
 - Manifest: `https://fixitlab-desktop.vercel.app/manifest.json`.
 
 ## Install

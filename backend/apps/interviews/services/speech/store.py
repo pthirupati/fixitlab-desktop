@@ -1,7 +1,6 @@
 """Where voice packs live, whether they are complete, and the one-at-a-time downloader."""
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 import shutil
@@ -10,6 +9,8 @@ import urllib.request
 from pathlib import Path
 
 from django.conf import settings
+
+from desktop import resume
 
 from .packs import LANGUAGE_PACKS, PACKS
 
@@ -104,23 +105,30 @@ def _fetch(url: str, target: Path, size: int, digest: str) -> None:
         raise ValueError("voice packs are only downloaded over https")
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
-    h = hashlib.sha256()
-    got = 0
+    counted = 0
+
+    def progress(got, _total):
+        nonlocal counted
+        with _lock:
+            _state["done"] += got - counted
+        counted = got
+
+    def open_url(request, timeout):
+        return urllib.request.urlopen(request, timeout=timeout)  # noqa: S310 - https checked above
+
     try:
-        with urllib.request.urlopen(url, timeout=60) as response, part.open("wb") as out:  # noqa: S310 - https checked
-            while block := response.read(1 << 18):
-                got += len(block)
-                if got > size:
-                    raise ValueError(f"{target.name}: larger than expected")
-                h.update(block)
-                out.write(block)
-                with _lock:
-                    _state["done"] += len(block)
-        if got != size or h.hexdigest() != digest:
+        found, got = resume.fetch(open_url, url, part, size, progress)
+        if got < size:  # short without saying so: keep it for the next try
+            raise resume.Interrupted(f"{target.name}: {got} of {size} bytes")
+        if found != digest:
             raise ValueError(f"{target.name}: checksum mismatch")
         part.replace(target)
-    finally:
+    except resume.TooLarge as exc:
         part.unlink(missing_ok=True)
+        raise ValueError(f"{target.name}: larger than expected") from exc
+    except ValueError:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def _run(language: str, wanted: list[str]) -> None:

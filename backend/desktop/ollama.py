@@ -416,8 +416,11 @@ def install_ollama(job: Job, url: str | None = None) -> None:
                 raise RuntimeError("Ollama app signature check failed; not installing")
             dest = target / "Ollama.app"
             if dest.exists():
+                if installed_by_us() != dest:  # a broken or half-copied app the learner put there stays theirs
+                    raise RuntimeError(f"{dest} already exists and does not work. Move it away, then install again.")
                 shutil.rmtree(dest)
             shutil.move(str(app), str(dest))
+            _remember_install(dest)
         elif plat == "win32":
             exe = tmpdir / "OllamaSetup.exe"
             download(url, exe, job, "Downloading Ollama")
@@ -429,11 +432,61 @@ def install_ollama(job: Job, url: str | None = None) -> None:
             if sig.stdout.strip() != "Valid" and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
                 raise RuntimeError("Installer signature is not valid; not running it")
             subprocess.run([str(exe), "/SILENT", "/NORESTART"], check=True, timeout=900)  # per-user, no admin
+            _remember_install(_windows_dir())
         else:
             raise RuntimeError("Automatic install is not available on this OS")
     if not find_binary():
         raise RuntimeError("Install finished but Ollama was not found")
     job.finish("Ollama installed")
+
+
+def _windows_dir() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama"
+
+
+def _remember_install(folder: Path) -> None:
+    try:
+        inode = folder.stat().st_ino
+    except OSError:
+        return  # not where expected: ownership is not claimed
+    config_store.save({"installed_tools": {"ollama": f"{inode}|{folder}"}})
+
+
+def installed_by_us() -> Path | None:
+    """The Ollama application folder this app installed, while it is still that same folder."""
+    inode, _sep, text = config_store.load()["installed_tools"].get("ollama", "").partition("|")
+    if not text:
+        return None
+    folder = Path(text)
+    expected = _windows_dir() if sys.platform == "win32" else Path.home() / "Applications" / "Ollama.app"
+    try:
+        same = folder == expected and not folder.is_symlink() and str(folder.stat().st_ino) == inode
+    except OSError:
+        return None
+    return folder if same else None
+
+
+def uninstall() -> None:
+    """Remove the Ollama application, only if this app installed it."""
+    folder = installed_by_us()
+    if folder is None:
+        raise ValueError("Only an Ollama that FixItLab installed can be removed")
+    stop_server_we_started()
+    for _ in range(25):  # give our own server a moment to leave
+        if not running():
+            break
+        time.sleep(0.2)
+    if running():
+        raise ValueError("Ollama is still running. Quit it, then remove it.")
+    if sys.platform == "win32":
+        uninstaller = folder / "unins000.exe"
+        if not uninstaller.is_file():
+            raise ValueError("Ollama's uninstaller was not found. Remove it from Windows Settings, Apps.")
+        subprocess.run([str(uninstaller), "/SILENT", "/NORESTART"], check=True, timeout=900)  # noqa: S603
+    else:
+        shutil.rmtree(folder)
+    config_store.save({"installed_tools": {}, "interview_llm": "auto", "ollama_model": ""})
+    apply_interview_llm()
 
 
 # --------------------------------------------------------------------------- #

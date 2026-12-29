@@ -41,7 +41,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from django.conf import settings
 
-from . import config_store
+from . import config_store, resume
 from .jobs import Cancelled, Job
 from .update_keys import TRUSTED_PUBLIC_KEYS_B64
 
@@ -360,27 +360,32 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
 
     packs_root = Path(settings.SCENARIO_PACKS_DIR)
     packs_root.mkdir(parents=True, exist_ok=True)
+    # Outside the temporary folder, so an interrupted download continues next time.
+    part = partial_dir() / f"{pack_id}-{sha[:12]}.zip.part"
+
+    def progress(got, _total):
+        job.checkpoint()
+        job.update(got * 100 / size * 0.7, f"Downloading… {got // 1024 // 1024} MB")
+
+    job.update(0, f"Downloading {pack.get('title', pack_id)}…")
+    try:
+        digest, got = resume.fetch(_open, url, part, size, progress)  # the signed size is a hard cap
+    except resume.TooLarge as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError("Download is larger than the signed size") from exc
+    except Cancelled:
+        part.unlink(missing_ok=True)
+        raise
+    except (resume.Interrupted, urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
+        raise _interrupted(exc, part) from exc
+    if got != size or digest != sha:
+        part.unlink(missing_ok=True)
+        raise UpdateError("Download failed verification (checksum mismatch); nothing was installed")
+
     with tempfile.TemporaryDirectory(prefix="fxl-pack-", dir=packs_root) as tmp:
         tmpdir = Path(tmp)
         archive = tmpdir / "pack.zip"
-        digest = hashlib.sha256()
-        got = 0
-        job.update(0, f"Downloading {pack.get('title', pack_id)}…")
-        req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
-        with _open(req, 60) as resp, open(archive, "wb") as out:
-            while True:
-                job.checkpoint()
-                chunk = resp.read(1024 * 256)
-                if not chunk:
-                    break
-                got += len(chunk)
-                if got > size:  # the signed size is a hard cap
-                    raise UpdateError("Download is larger than the signed size")
-                digest.update(chunk)
-                out.write(chunk)
-                job.update(got * 100 / size * 0.7, f"Downloading… {got // 1024 // 1024} MB")
-        if got != size or digest.hexdigest() != sha:
-            raise UpdateError("Download failed verification (checksum mismatch); nothing was installed")
+        shutil.move(str(part), str(archive))
 
         job.update(72, "Verifying and unpacking…")
         staging = tmpdir / "unpacked"
@@ -502,44 +507,77 @@ def download_app(job: Job) -> None:
     if not expected:
         raise UpdateError("The update has no published checksum, so it was not downloaded")
     dest = downloads_dir() / name
-    part = dest.with_suffix(dest.suffix + ".part")
-    digest = hashlib.sha256()
-    got = 0
+    part = downloads_dir() / f"{name}.{expected[:12]}.part"
+    for stale in downloads_dir().glob("FixItLab-*.part"):  # a partial copy of an older version is of no use
+        if stale != part and _PART_NAME.match(stale.name):
+            stale.unlink(missing_ok=True)
+
+    def progress(got, total):
+        job.checkpoint()
+        job.update((got * 100 / total * 0.95) if total else 50,
+                   f"Downloading… {got // 1048576} MB" + (f" of {total // 1048576} MB" if total else ""))
+
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "FixItLab-Desktop"})
-        with _open(req, 60) as resp, open(part, "wb") as out:
-            total = int(resp.headers.get("Content-Length") or 0)
-            if total > MAX_INSTALLER_BYTES:
-                raise UpdateError("The installer is larger than expected; download refused")
-            while True:
-                job.checkpoint()
-                chunk = resp.read(1024 * 512)
-                if not chunk:
-                    break
-                got += len(chunk)
-                if got > MAX_INSTALLER_BYTES:
-                    raise UpdateError("The installer is larger than expected; download aborted")
-                digest.update(chunk)
-                out.write(chunk)
-                job.update((got * 100 / total * 0.95) if total else 50, f"Downloading… {got // 1048576} MB" + (f" of {total // 1048576} MB" if total else ""))
+        digest, _got = resume.fetch(_open, url, part, MAX_INSTALLER_BYTES, progress, chunk_size=1024 * 512)
         job.update(96, "Verifying the download…")
-        if digest.hexdigest() != expected:
+        if digest != expected:
             raise UpdateError("The download failed its checksum check and was deleted. Please try again.")
         _mark_downloaded(part, url)
         os.replace(part, dest)
+    except resume.TooLarge as exc:
+        part.unlink(missing_ok=True)
+        raise UpdateError("The installer is larger than expected; download refused") from exc
     except (UpdateError, Cancelled):
         part.unlink(missing_ok=True)
         raise
-    except (urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
-        part.unlink(missing_ok=True)
-        if getattr(exc, "errno", None) == errno.ENOSPC:
-            raise UpdateError("There is not enough free disk space for the download. Free some space and retry.") from exc
-        raise UpdateError(f"The download was interrupted ({exc.__class__.__name__}). Check your connection and retry.") from exc
+    except (resume.Interrupted, urllib.error.URLError, OSError, TimeoutError, http.client.HTTPException) as exc:
+        raise _interrupted(exc, part) from exc
+    older = owned_installers()
+    _remember_installer(name)
     (downloads_dir() / "last.json").write_text(json.dumps({"file": name, "version": res["latest"], "sha256": expected}))
-    for old in downloads_dir().glob("FixItLab-*"):  # keep only the newest installer
-        if old.name != name:
-            old.unlink(missing_ok=True)
+    for old in older - {name}:  # keep only the newest installer this app downloaded
+        (downloads_dir() / old).unlink(missing_ok=True)
     job.finish(f"Version {res['latest']} downloaded and verified")
+
+
+_PART_NAME = re.compile(r"^.+\.[0-9a-f]{12}\.part$")
+
+
+def partial_dir() -> Path:
+    return downloads_dir() / "packs"
+
+
+def partial_downloads() -> dict[str, Path]:
+    """Unfinished downloads of this app, by file name."""
+    found = [p for p in downloads_dir().glob("*.part") if _PART_NAME.match(p.name)]
+    found += partial_dir().glob("*.zip.part")
+    return {p.name: p for p in sorted(found) if p.is_file() and not p.is_symlink()}
+
+
+def owned_installers() -> set[str]:
+    """Installer files this app downloaded. Only these are ever listed for removal or removed."""
+    names: set[str] = set()
+    for record, key in (("owned.json", "installers"), ("last.json", "file")):  # last.json: downloads by 1.4.0
+        try:
+            value = json.loads((downloads_dir() / record).read_text()).get(key)
+        except (OSError, ValueError, AttributeError):
+            continue
+        values = value if isinstance(value, list) else [value]
+        names.update(v for v in values if isinstance(v, str) and _INSTALLER_NAME.match(v))
+    return names
+
+
+def _remember_installer(name: str) -> None:
+    present = {n for n in owned_installers() if (downloads_dir() / n).is_file()}
+    (downloads_dir() / "owned.json").write_text(json.dumps({"installers": sorted(present | {name})}))
+
+
+def _interrupted(exc: Exception, part: Path) -> UpdateError:
+    if getattr(exc, "errno", None) == errno.ENOSPC:
+        part.unlink(missing_ok=True)  # it is what filled the disk
+        return UpdateError("There is not enough free disk space for the download. Free some space and retry.")
+    kept = " Trying again continues where it stopped." if part.is_file() else ""
+    return UpdateError(f"The download was interrupted ({exc.__class__.__name__}). Check your connection and retry.{kept}")
 
 
 def downloaded_version() -> str:
