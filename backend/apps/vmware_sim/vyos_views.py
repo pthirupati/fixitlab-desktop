@@ -135,9 +135,10 @@ class VyosSimStateView(APIView):
         slug = session.scenario.slug if session.scenario_id else (
             request.query_params.get("scenario", "") or ""
         )
-        net = load_networking(session_id, slug)
-        dash = net.to_dashboard()
-        save_networking(session_id, net)  # persist any auto-rollback side effects
+        with sim_store.lock(session_id):
+            net = load_networking(session_id, slug)
+            dash = net.to_dashboard()
+            save_networking(session_id, net)  # persist any auto-rollback side effects
         return Response({"ok": True, "dashboard": dash, "state": net.to_dict()})
 
 
@@ -151,26 +152,27 @@ class VyosSimActionView(APIView):
         if not session:
             return Response({"error": "Lab session not running"}, status=400)
         slug = session.scenario.slug if session.scenario_id else ""
-        net = load_networking(session_id, slug)
-        action = (request.data.get("action") or "").strip().lower()
-        payload = request.data.get("payload") or {}
-        output = ""
-        if action in ("cli", "apply_cli_line", "run"):
-            line = payload.get("line") or payload.get("command") or request.data.get("line") or ""
-            output = apply_cli_line(net, line)
-        elif action == "get_state":
-            pass
-        elif action == "reset":
-            net = NetworkingState(slug)
-        else:
-            return Response({"ok": False, "error": f"Unknown action: {action}"}, status=400)
-        save_networking(session_id, net)
-        return Response({
-            "ok": True,
-            "output": output,
-            "dashboard": net.to_dashboard(),
-            "state": net.to_dict(),
-        })
+        with sim_store.lock(session_id):
+            net = load_networking(session_id, slug)
+            action = (request.data.get("action") or "").strip().lower()
+            payload = request.data.get("payload") or {}
+            output = ""
+            if action in ("cli", "apply_cli_line", "run"):
+                line = payload.get("line") or payload.get("command") or request.data.get("line") or ""
+                output = apply_cli_line(net, line)
+            elif action == "get_state":
+                pass
+            elif action == "reset":
+                net = NetworkingState(slug)
+            else:
+                return Response({"ok": False, "error": f"Unknown action: {action}"}, status=400)
+            save_networking(session_id, net)
+            return Response({
+                "ok": True,
+                "output": output,
+                "dashboard": net.to_dashboard(),
+                "state": net.to_dict(),
+            })
 
 
 class VyosSimReleaseView(APIView):

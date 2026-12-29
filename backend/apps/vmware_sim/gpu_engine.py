@@ -113,6 +113,7 @@ def editable_files(S: dict) -> dict:
     return out
 
 
+@sim_store.locked
 def get_state(session_id, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     S = entry["state"]
