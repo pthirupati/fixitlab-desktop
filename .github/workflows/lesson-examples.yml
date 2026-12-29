@@ -1,0 +1,67 @@
+name: Lesson examples
+
+# Runs the code shown in the written lessons and compares it with the output they print.
+on:
+  push:
+    branches: [main, "debug/**"]
+    paths: ["backend/apps/tutorials/notes_code/**", "tools/check_lesson_examples.py", ".github/workflows/lesson-examples.yml"]
+  pull_request:
+    paths: ["backend/apps/tutorials/notes_code/**", "tools/check_lesson_examples.py", ".github/workflows/lesson-examples.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lesson
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: lesson
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lesson" --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7.4-alpine
+        ports: ["6379:6379"]
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: lesson
+      PGPASSWORD: ci-only-password
+      PGDATABASE: lesson
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Install what the lessons import
+        run: |
+          pip install "django>=5.2,<5.3" djangorestframework fastapi httpx pydantic pyjwt sqlalchemy redis
+          mkdir -p "$RUNNER_TEMP/node" && cd "$RUNNER_TEMP/node"
+          npm init -y >/dev/null
+          npm install --no-fund --no-audit express@5 zod react react-dom jsdom esbuild typescript@5 \
+            @types/node@22 @types/react @types/react-dom @types/express playwright mongosh
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y redis-tools sqlite3 >/dev/null
+      - name: Start MongoDB as a one-node replica set
+        run: |
+          docker run -d --name mongo -p 27017:27017 mongo:8.0 --replSet rs0
+          for i in $(seq 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1})' >/dev/null 2>&1 && break; sleep 2; done
+          docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"127.0.0.1:27017"}]})'
+          sleep 8
+      - name: Run the examples
+        run: |
+          export PATH="$JAVA_HOME_21_X64/bin:$PATH" JAVA_HOME="$JAVA_HOME_21_X64"
+          python tools/check_lesson_examples.py --node-dir "$RUNNER_TEMP/node" --report example-report.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: example-report
+          path: example-report.json

@@ -805,6 +805,14 @@ def _ensure_assessment_section(sections: list) -> list:
     ]
 
 
+def with_artwork(spec: dict, body: str) -> str:
+    """The course illustration every lesson Overview carries."""
+    from apps.tutorials.tutorial_enrichment import topic_illustration
+
+    image = topic_illustration(spec.get("topic", ""), spec.get("title", ""), spec.get("course_slug", ""))
+    return f"{body}\n\n{image}"
+
+
 def _repoint_retired_lab_links() -> int:
     """Point tutorials at a lab that can be started, or at none."""
     from apps.question_bank.models import Scenario
@@ -901,10 +909,12 @@ class Command(BaseCommand):
             self.stdout.write(f"  + expanded {len(catalog)} tutorials from course_catalog")
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
+        from apps.tutorials.notes_code import apply_written, lesson_for
         from apps.tutorials.notes_dev import add_notes, new_course_specs
 
         specs.extend(new_course_specs())
         quizzes = add_notes(specs)
+        quizzes.update(apply_written(specs))
         specs = _filter_specs(specs)
         stale = Tutorial.objects.filter(slug__in=SHALLOW_E3_SLUGS).count()
         if stale:
@@ -914,6 +924,7 @@ class Command(BaseCommand):
             # One short transaction each: the app stays usable while content updates.
             with transaction.atomic():
                 authored = spec.pop("sections", [])
+                written = lesson_for(spec.get("course_slug"), spec.get("module_order")) is not None
                 sections = _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
@@ -935,7 +946,8 @@ class Command(BaseCommand):
                             tutorial=obj,
                             order=i,
                             heading=heading,
-                            body=enrich_body(
+                            # A written lesson is complete: no generated top-up beyond its artwork.
+                            body=(with_artwork(spec, body) if i == 0 else body) if written else enrich_body(
                                 spec.get("topic", ""),
                                 spec.get("title", ""),
                                 body,
