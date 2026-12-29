@@ -1092,6 +1092,7 @@ The stream is opened before the writes, so all of them are seen in order.
 ```mongo
 db.createCollection("job");
 const stream = db.job.watch();
+stream.disableBlockWarnings();
 db.job.insertOne({ _id: 1, state: "new" });
 db.job.updateOne({ _id: 1 }, { $set: { state: "done" } });
 db.job.deleteOne({ _id: 1 });
@@ -1115,6 +1116,7 @@ The token from the first event lets a new stream continue with the second, altho
 ```mongo
 db.createCollection("feed");
 const first = db.feed.watch();
+first.disableBlockWarnings();
 db.feed.insertOne({ _id: "a" });
 db.feed.insertOne({ _id: "b" });
 const seen = first.next();
@@ -1122,6 +1124,7 @@ console.log("first run:", seen.documentKey._id);
 first.close();
 
 const again = db.feed.watch([], { resumeAfter: seen._id });
+again.disableBlockWarnings();
 console.log("after resume:", again.next().documentKey._id);
 again.close();
 ```
@@ -1137,6 +1140,7 @@ A pipeline removes uninteresting events before they are sent. Here only large in
 ```mongo
 db.createCollection("payment");
 const big = db.payment.watch([{ $match: { operationType: "insert", "fullDocument.amount": { $gt: 100 } } }]);
+big.disableBlockWarnings();
 db.payment.insertMany([{ _id: 1, amount: 20 }, { _id: 2, amount: 500 }, { _id: 3, amount: 90 }, { _id: 4, amount: 101 }]);
 console.log(big.next().documentKey._id);
 console.log(big.next().documentKey._id);
