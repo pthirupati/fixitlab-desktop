@@ -176,8 +176,10 @@ class RemainingPlatformCellTests(GuestCase):
         shell = self.login(name)
         before = shell.run("lsblk")
         self.act("openstack", "attach_volume", {"volume_id": volume, "instance_id": name})
+        shell.run(self.SCAN)  # the lab's own server takes it through the disk bridge
         self.assertGreater(len(shell.run("lsblk").splitlines()), len(before.splitlines()))
         self.act("openstack", "detach_volume", {"volume_id": volume})
+        shell.run(self.SCAN)
         self.assertEqual(shell.run("lsblk"), before)
 
     def test_vsphere_disk_removal(self):
