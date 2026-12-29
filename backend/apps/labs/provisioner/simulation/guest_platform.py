@@ -88,10 +88,13 @@ def _apply(shell, event: dict) -> None:
     state, op, at = shell.state, event["op"], event["at"]
     if op == "off":
         state._host_powered_off = True
+        if event.get("removed"):
+            state._machine_removed = True
     elif op == "resume":
         state._host_powered_off = False
         _reconnect(state)
     elif op == "boot":
+        state._machine_removed = False
         state._host_powered_off = False
         _reconnect(state)
         if state.boot_time < at:  # not already booted by the console's own boot sequence

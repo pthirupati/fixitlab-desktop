@@ -6,6 +6,8 @@ from django.core.cache import cache
 from django.test import override_settings
 from rest_framework.test import APIClient
 
+from apps.itsm import company
+from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation import company_env
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.question_bank.models import Scenario
@@ -136,7 +138,8 @@ class InFlightTests(EnvironmentCase):
         self.open("")
         self.act("", "add_disk", {"vm_name": "web-prod-01", "size_gb": 25})
         cache.clear()
-        shell = self.shell()
+        shell = RHELShell(hostname="web-prod-01")  # the VM that was given the disk
+        shell.state.session_id = self.sid
         shell.run("rescan-scsi-bus.sh")
         self.assertIn("25G", shell.run("lsblk"))
 
@@ -146,3 +149,16 @@ class InFlightTests(EnvironmentCase):
         chaos_engine.inject(self.sid, "drop_nic", "eth0")
         cache.clear()
         self.assertEqual([f["target"] for f in chaos_engine.list_faults(self.sid, active_only=True)], ["eth0"])
+
+
+class ProtectionTests(EnvironmentCase):
+    def protection(self) -> dict:
+        return {(p["kind"], p["name"]): p["protected"] for p in company.snapshot(self.user)["protection"]}
+
+    def test_a_cloud_snapshot_protects_the_disk_in_the_company_view(self):
+        LabSession.objects.filter(id=self.sid).update(status="RUNNING")
+        volume = self.open("aws")["state"]["volumes"][0]["id"]
+        self.act("aws", "login", {"user": "admin"})
+        self.assertFalse(self.protection()[("disk", volume)])
+        self.act("aws", "create_snapshot", {"volume_id": volume})
+        self.assertTrue(self.protection()[("disk", volume)])

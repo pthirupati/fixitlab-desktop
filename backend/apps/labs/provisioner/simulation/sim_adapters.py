@@ -94,6 +94,18 @@ def _size(module: str, table: str, name, cpu: str, ram: str) -> dict:
     return {"cpu": row[cpu], "mem_mb": int(row[ram] * 1024)} if cpu in row and ram in row else {}
 
 
+def _protection(idx, data: str, name, protected: bool, how: str) -> None:
+    """Whether a cloud data store has something to recover it from, as its own console has it now. Not a machine: it
+    changes no health, it is what the company's backup view reads."""
+    idx.add("protection", name, "up" if protected else "degraded", data=data, how=how)
+
+
+def _disk_protection(idx, state: dict) -> None:
+    taken = {s.get("source_disk") for s in _rows(state.get("snapshots"))}
+    for disk in _rows(state.get("disks")):
+        _protection(idx, "disk", disk.get("name"), disk.get("name") in taken, "snapshot")
+
+
 def aws(entry) -> list[dict]:
     state, idx = _state(entry), _Index("aws")
     for sn in _rows(state.get("subnets")):
@@ -102,6 +114,16 @@ def aws(entry) -> list[dict]:
         idx.add("firewall", sg.get("name") or sg.get("id"), key=sg.get("id"), rules=len(sg.get("inbound") or []))
     for vol in _rows(state.get("volumes")):
         idx.add("disk", vol.get("id"), size_gb=vol.get("size"), encrypted=vol.get("encrypted"))
+    taken = {s.get("volumeId") for s in _rows(state.get("snapshots"))}
+    for vol in _rows(state.get("volumes")):
+        _protection(idx, "disk", vol.get("id"), vol.get("id") in taken, "EBS snapshot")
+    for bucket in _rows(state.get("s3Buckets")):
+        _protection(idx, "bucket", bucket.get("name"), bool(bucket.get("versioning")), "versioning")
+    rds = (state.get("genericResources") or {}).get("rds") or {}
+    for db in _rows(rds.get("databases")):
+        # A snapshot made in this console belongs to its database by name; none is taken automatically here.
+        held = any(str(db.get("name")) in str(s.get("name")) for s in _rows(rds.get("snapshots")))
+        _protection(idx, "database", db.get("name"), held, "RDS snapshot")
     for inst in _rows(state.get("instances")):
         if inst.get("state") == "terminated":
             continue
@@ -147,6 +169,7 @@ def azure(entry) -> list[dict]:
         idx.add("bucket", sa.get("name"))
     for ra in _rows(state.get("role_assignments")):
         idx.add("user", ra.get("principal"), role=ra.get("role"), scope=ra.get("scope") or "")
+    _disk_protection(idx, state)
     return idx.out
 
 
@@ -171,6 +194,11 @@ def gcp(entry) -> list[dict]:
         idx.add("bucket", bucket.get("name"))
     for bind in _rows(state.get("iam_bindings")):
         idx.add("user", bind.get("member"), role=bind.get("role"), scope=bind.get("role") or "")
+    _disk_protection(idx, state)
+    for bucket in _rows(state.get("buckets")):
+        _protection(idx, "bucket", bucket.get("name"), bool(bucket.get("versioning")), "versioning")
+    for db in _rows(state.get("cloud_sql_instances")):
+        _protection(idx, "database", db.get("name"), bool((db.get("backups") or {}).get("enabled")), "automated backups")
     return idx.out
 
 

@@ -76,9 +76,16 @@ def _by_machine(rows: dict[str, dict]) -> dict[str, dict]:
 
 def _note_machine_events(env_id, engine: str, old: dict, new: dict) -> None:
     found = []
+    gone = {short_name(e.get("name")) for e in outages(env_id) if e.get("removed")}
     for key in list(old) + [k for k in new if k not in old]:
         was, now = old.get(key), new.get(key)
-        if (now or was)["kind"] not in _POWER_KINDS or was is None:
+        if (now or was)["kind"] not in _POWER_KINDS:
+            continue
+        if was is None:
+            # A new machine under the name of one that was deleted: it starts from a boot of its own.
+            if now["status"] != "down" and short_name(now["name"]) in gone:
+                found.append({"engine": engine, "name": now["name"], "uid": str(now["attrs"].get("uid") or ""),
+                              "ip": str(now["attrs"].get("ip") or ""), "op": "boot"})
             continue
         a, b = was["attrs"], (now or was)["attrs"]
         base = {"engine": engine, "name": was["name"], "uid": str(a.get("uid") or ""), "ip": str(a.get("ip") or "")}

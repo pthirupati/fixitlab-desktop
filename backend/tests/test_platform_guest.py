@@ -67,7 +67,7 @@ class VCenterGuestTests(GuestCase):
         self.vm("power_on")
         self.assert_new_boot(shell)
         self.assertEqual(shell.run("nproc"), "6")
-        self.assertIn("11", shell.run("free -g"))
+        self.assertEqual(shell.run("free -g").split("Mem:")[1].split()[0], "12")
         self.vm("power_off")
         self.vm("delete_vm")
         self.assert_off(shell)
@@ -153,7 +153,7 @@ class CloudGuestTests(GuestCase):
         with mock.patch.object(azure_engine, "_now", return_value=time.time() + 600):
             self.open("azure")  # the start completes
         self.act("azure", "resize_vm", {"vm_name": name, "size": "Standard_B2ms"})
-        self.assertIn("7", shell.run("free -g"))
+        self.assertEqual(shell.run("free -g").split("Mem:")[1].split()[0], "8")
         before = shell.run("lsblk")
         self.act("azure", "attach_disk", {"vm_name": name, "disk_name": "disk-data-unattached"})
         attached = shell.run("lsblk")

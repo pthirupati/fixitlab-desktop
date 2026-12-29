@@ -99,6 +99,15 @@ def _findings(rows: list[dict], session_id: str, lab: str) -> list[dict]:
     ]
 
 
+def _protection(rows: list[dict], session_id: str, lab: str) -> list[dict]:
+    """Cloud disks, buckets and databases of a lab, each protected or not."""
+    return [
+        {"id": f"{session_id}:{r['id']}", "name": r["name"], "kind": r["attrs"].get("data", ""), "engine": r["engine"],
+         "how": r["attrs"].get("how", ""), "protected": r["status"] == "up", "lab": lab}
+        for r in rows if r["kind"] == "protection"
+    ]
+
+
 def _activity(session_id: str, lab: str) -> list[dict]:
     """The latest things that changed in a lab, newest first, as its consoles recorded them."""
     from apps.labs.provisioner.simulation.server_identity import consume_events
@@ -137,6 +146,7 @@ def _lab_overlay(user) -> tuple[list, dict]:
             seen.setdefault(name, {**facts, "lab": title})
         labs.append({
             "findings": _findings(rows, sid, title),
+            "protection": _protection(rows, sid, title),
             "activity": _activity(sid, title),
             "session_id": sid,
             "title": title,
@@ -209,6 +219,8 @@ def snapshot(user) -> dict:
             item["memory"] = _series(user, item["name"], "memory", live.get("memory_samples") or []) if running else []
             item["usage_source"] = live.get("usage_source", "") if running else ""
     findings = [f for lab in labs for f in lab.pop("findings")]
+    protection = [p for lab in labs for p in lab.pop("protection")]
     activity = sorted((e for lab in labs for e in lab.pop("activity")), key=lambda e: e["at"], reverse=True)
-    return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "tickets": _open_tickets(user),
+    return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "protection": protection,
+            "tickets": _open_tickets(user),
             "activity": activity[:MAX_ACTIVITY]}

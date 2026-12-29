@@ -181,6 +181,8 @@ class RHELShell:
             elif ps == "on":
                 saw_on = True
 
+        if self.state.__dict__.get("_machine_removed"):
+            saw_off = True  # deleted or terminated on its platform: nothing is left to say "on"
         if saw_off:
             self.state._host_powered_off = True
         elif saw_on:
