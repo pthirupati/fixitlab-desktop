@@ -167,6 +167,7 @@ class JobView(_LoopbackOnly):
 
 
 def _update_status(res: dict) -> Response:
+    self_update.auto_fetch(res)
     job = jobs.latest("app-download")
     return Response({**res, "any_update": updater.any_update_available(res),
                      "failed_version": self_update.failed_version(),

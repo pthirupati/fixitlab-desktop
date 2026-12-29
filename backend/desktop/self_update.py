@@ -391,6 +391,27 @@ def auto_update_on_start() -> None:
         logger.warning("automatic update did not run", exc_info=True)
 
 
+def auto_fetch(res: dict) -> None:
+    """With "update automatically" on, act on a check made while the app is open: download a new app version
+    (installed at the next start) and add new content packs. A download the learner cancelled stays cancelled
+    until the app is opened again."""
+    if res.get("offline") or not config_store.load()["auto_update"]:
+        return
+
+    def cancelled(kind: str) -> bool:
+        job = jobs.latest(kind)
+        return job is not None and job.state == "cancelled"
+
+    app = res.get("app") or {}
+    if (app.get("update_available") and app.get("download_url") and not cancelled("app-download")
+            and updater.downloaded_version() != app.get("latest")):
+        jobs.start("app-download", updater.download_app)
+    for pack in res.get("packs") or []:
+        if pack.get("update_available") and pack.get("compatible") and not cancelled("pack-install"):
+            jobs.start("pack-install", updater.install_pack, pack["id"])
+            break  # one at a time; the next check takes the next pack
+
+
 def failed_version() -> str:
     """The version whose installation was rolled back, until a later update succeeds."""
     try:

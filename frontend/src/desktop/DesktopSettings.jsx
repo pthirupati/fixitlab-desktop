@@ -179,7 +179,7 @@ export default function DesktopSettings() {
         {upd && (
           <label className="flex items-start gap-2 text-sm text-surface-300 mb-1">
             <input type="checkbox" checked={!!upd.auto_update} onChange={(e) => setAutoUpdate(e.target.checked)} />
-            <span>Update automatically: new versions download in the background and {upd.in_place ? 'install the next time FixItLab starts' : 'wait here for you to open the installer'}.</span>
+            <span>Update automatically: new versions download in the background and {upd.in_place ? 'install the next time FixItLab starts' : 'wait here for you to open the installer'}. New content packs are added as they are found.</span>
           </label>
         )}
         {packs.length > 0 && <h3 className="text-sm font-semibold text-white mt-4 mb-2">Scenario &amp; content packs</h3>}
