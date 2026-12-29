@@ -189,7 +189,7 @@ def _apply(shell, event: dict) -> None:
     elif op == "hardware":
         state.set_hardware(cpu=event["cpu"], mem_mb=event["mem_mb"])
     elif op == "ip":
-        state.set_host_ip(event["new_ip"])
+        _set_address(state, event["new_ip"])
     elif op in ("link_down", "link_up"):
         if "eth0" in state.network_ifs:
             state.network_ifs["eth0"]["up"] = op == "link_up"
@@ -197,10 +197,12 @@ def _apply(shell, event: dict) -> None:
         nics = state.__dict__.setdefault("_nic_devs", {})
         if event["nic"] not in nics:
             nics[event["nic"]] = next(f"eth{i}" for i in range(1, 32) if f"eth{i}" not in state.network_ifs)
-        state.set_host_ip(event["nic_ip"], iface=nics[event["nic"]])
+        _set_address(state, event["nic_ip"], nics[event["nic"]])
     elif op == "nic_remove":
         device = state.__dict__.get("_nic_devs", {}).pop(event["nic"], None)
         state.network_ifs.pop(device, None)
+        for kept_addresses in _boot_addresses(state):
+            kept_addresses.pop(device, None)
     elif op == "disk_add":
         _add_disk(state, event["disk"], int(event["size_gb"] or 10), rescan=event["engine"] == "vmware")
     elif op == "disk_remove":
@@ -218,6 +220,24 @@ def _apply(shell, event: dict) -> None:
             restore(state, kept)
             if event["engine"] != "vmware":  # a cloud restores the system disk; the adapters stay as they are now
                 state.network_ifs = adapters
+                for device, data in adapters.items():
+                    for addresses in _boot_addresses(state):
+                        if data.get("addrs"):
+                            addresses[device] = list(data["addrs"])
+
+
+def _boot_addresses(state) -> list[dict]:
+    """Where the guest's network tooling keeps addresses: now, and what a boot brings back. Empty where the guest has
+    no such record yet, and ``network_ifs`` alone says what it has."""
+    lx = state.__dict__.get("lx") or {}
+    records = ((lx.get("net") or {}).get("addrs"), ((lx.get("boot") or {}).get("base_net") or {}).get("addrs"))
+    return [r for r in records if r]
+
+
+def _set_address(state, ip: str, iface: str = "eth0") -> None:
+    state.set_host_ip(ip, iface=iface)
+    for addresses in _boot_addresses(state):
+        addresses[iface] = list(state.network_ifs[iface]["addrs"])
 
 
 def _add_disk(state, name: str, size_gb: int, rescan: bool = False) -> None:

@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import time
 
-from apps.labs.provisioner.simulation import company_env, sim_store
+from apps.labs.provisioner.simulation import company_env, server_identity, sim_store
 
 # (engine, kind) -> where its list is in the console's state, and the field an object is known by.
 OBJECTS = {
@@ -131,6 +131,9 @@ def _restore(state: dict, session_id: str, point: dict) -> dict:
         disk = "" if kind == "instance" else str(restored.get("name" if engine != "aws" else "id"))
         _guest_event(session_id, engine, machine, "revert", f"cv:{point['id']}", disk)
     sim_store.save(str(session_id), engine, entry)
+    if kind == "instance" and engine in DISKS:  # terminals learn power from the server registry
+        sync = getattr(server_identity, "sync_azure_vm" if engine == "azure" else f"sync_{engine}_instance")
+        sync(str(session_id), restored)
     return {"ok": True, "message": f"Restored {engine} {kind} {point['name']} from {point['id']}"}
 
 
