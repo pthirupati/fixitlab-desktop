@@ -131,7 +131,7 @@ def cmd_grep(shell, args: list[str], prog: str = "grep") -> CmdOut:
         o, operands = parse_opts(prog, args, "EFGPivcnolLqsrRhHwxe:f:A:B:C:m:Z", [
             "extended-regexp", "fixed-strings", "ignore-case", "invert-match", "count", "line-number", "only-matching",
             "files-with-matches", "files-without-match", "quiet", "silent", "recursive", "no-filename", "with-filename",
-            "word-regexp", "line-regexp", "regexp=", "after-context=", "before-context=", "context=", "max-count=",
+            "word-regexp", "line-regexp", "regexp=", "file=", "after-context=", "before-context=", "context=", "max-count=",
             "no-messages", "color=", "colour=", "text", "include=", "exclude=", "null", "basic-regexp", "binary-files="])
     except UsageErr as e:
         return fail(e.msg.replace("Try 'grep --help'", "Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help'"), 2)
@@ -140,9 +140,15 @@ def cmd_grep(shell, args: list[str], prog: str = "grep") -> CmdOut:
     if o.get("P"):
         return fail("grep: Perl regular expressions (-P) are not available in this lab terminal; use -E", 2)
     pats = [v for k, v in o["_all"] if k in ("e", "regexp")]
-    if o.get("f"):
-        return fail("grep: -f is not available in this lab terminal", 2)
-    if not pats:
+    from_file = False
+    for k, v in o["_all"]:
+        if k in ("f", "file"):
+            text = st.read_file(ap(st, v))
+            if text is None:
+                return fail(f"grep: {v}: No such file or directory", 2)
+            from_file = True
+            pats.extend(text.splitlines())
+    if not pats and not from_file:
         if not operands:
             return fail("Usage: grep [OPTION]... PATTERNS [FILE]...\nTry 'grep --help' for more information.", 2)
         pats = [operands.pop(0)]

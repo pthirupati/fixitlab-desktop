@@ -201,6 +201,8 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
         # A reboot restarts the clock: boot_time becomes "now" so `uptime` and
         # /proc/uptime report time-since-reboot, not the original session start.
         st.boot_time = time.time()
+        from . import bmc_sel
+        bmc_sel.record(st, "System Boot", "Restart initiated by OS")
         revealed = st.reveal_hidden_disks(after_reboot=True)
         st.reveal_bridge_nic()
         st.recover_from_vmware_reset()

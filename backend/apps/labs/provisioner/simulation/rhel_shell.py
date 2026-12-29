@@ -15,6 +15,7 @@ from . import company_env, guest_platform
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
+from . import svc_runtime
 from .shell_arith import value_of
 from .shell_limits import MAX_EXPANSION, MAX_FIELD_WIDTH, MAX_ITEMS, ShellLimit, bounded
 
@@ -213,6 +214,8 @@ class RHELShell:
                     return dropped
                 guest_platform.refresh_uptime(self.state)
                 self._run_line_hooks()
+                svc_runtime.baseline(self.state)
+                svc_runtime.sync(self.state)
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
@@ -228,6 +231,7 @@ class RHELShell:
         finally:
             if self._depth == 1:
                 self._run_line_hooks()
+                svc_runtime.sync(self.state)
             self._depth -= 1
 
     def _run_line(self, line: str) -> str:
@@ -477,6 +481,7 @@ class RHELShell:
             "md5sum": self._cmd_md5sum,
             "sha1sum": self._cmd_sha1sum,
             "sha256sum": self._cmd_sha256sum,
+            "sha512sum": self._cmd_sha512sum,
             "dig": self._cmd_dig,
             "nslookup": self._cmd_nslookup,
             "host": self._cmd_host,
@@ -547,6 +552,8 @@ class RHELShell:
             "chattr": self._cmd_chattr,
             "lsattr": self._cmd_lsattr,
             "df": self._cmd_df,
+            "fallocate": self._cmd_fallocate,
+            "dd": self._cmd_dd,
             "free": self._cmd_free,
             "uptime": self._cmd_uptime,
             "dmidecode": self._cmd_dmidecode,
@@ -894,8 +901,8 @@ class RHELShell:
 
     def _assignment_value(self, raw: str) -> str:
         """Quote removal and expansion for the right-hand side of ``VAR=value`` (no globbing or word splitting)."""
-        def expand(text: str) -> str:
-            return self._expand_vars(self._expand_command_subst(self._expand_arith(text)))
+        def expand(text: str, quoted: bool = False) -> str:
+            return self._expand_vars(self._expand_command_subst(self._expand_arith(text), quoted))
 
         out, plain, i = [], 0, 0
         while i < len(raw):
@@ -909,7 +916,7 @@ class RHELShell:
                 while close < end and raw[close] != ch:
                     close = self._word_end(raw, close + 1) if raw.startswith("$(", close) else close + 1
                 out.append(expand(self._expand_tilde(raw[plain:i])))
-                out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close]))
+                out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close], True))
                 i = plain = close + 1
                 continue
             i += 1
@@ -1019,7 +1026,7 @@ class RHELShell:
                 return "0"
         return self._ARITH_RE.sub(ev, line)
 
-    def _expand_command_subst(self, line: str) -> str:
+    def _expand_command_subst(self, line: str, inside_double: bool = False) -> str:
         """Resolve ``$(cmd)`` and ``` `cmd` ``` by running the inner command."""
         if "$(" not in line and "`" not in line:
             return line
@@ -1029,16 +1036,19 @@ class RHELShell:
             # Command substitution collapses runs of whitespace/newlines.
             return bounded(" ".join(out.split()))
 
-        # $( ... ) — scan for balanced parentheses, skipping single-quoted spans.
+        # One quote-aware scan: nothing inside single quotes runs; a ' inside double quotes is an ordinary character.
         out = ""
         i = 0
         n = len(line)
+        double = inside_double
         while i < n:
             if line[i] == "\\" and i + 1 < n:
                 out += line[i:i + 2]
                 i += 2
                 continue
-            if line[i] == "'":
+            if line[i] == '"':
+                double = not double
+            if line[i] == "'" and not double:
                 j = line.find("'", i + 1)
                 if j == -1:
                     out += line[i:]
@@ -1061,13 +1071,15 @@ class RHELShell:
                 out = bounded(out + run_inner(inner))
                 i = j + 1
                 continue
+            if line[i] == "`":  # backtick form (no nesting)
+                j = line.find("`", i + 1)
+                if j != -1:
+                    out = bounded(out + run_inner(line[i + 1:j]))
+                    i = j + 1
+                    continue
             out += line[i]
             i += 1
-        line = out
-        # Backtick form (no nesting).
-        if "`" in line:
-            line = re.sub(r"`([^`]*)`", lambda m: run_inner(m.group(1)), line)
-        return line
+        return out
 
     def _expand_vars(self, line: str) -> str:
         """Substitute ``$VAR`` / ``${VAR}`` from the environment.
@@ -1504,7 +1516,13 @@ class RHELShell:
             if err:
                 self.state.last_exit_code = 1
                 return err
+        if payload and not target.startswith(("/dev/", "/proc/", "/sys/")) and svc_runtime.applies(self.state)                 and svc_runtime.free_kb(self.state, target) <= 0:
+            self.state.last_exit_code = 1
+            return "bash: echo: write error: No space left on device"
         self.state.write_file(target, payload, append=append)
+        if target.startswith("/proc/sys/"):
+            key = self.state.resolve_path(target)[len("/proc/sys/"):].replace("/", ".")
+            self._sysctl_store()[key] = payload.strip()
         after = getattr(self, "_after_write", None)
         if after is not None:
             after(target, snap)
@@ -1869,10 +1887,17 @@ class RHELShell:
                 home = p[i + 1]
                 i += 1
             i += 1
+        if home is None and "-M" not in p and "-r" not in p:
+            home = f"/home/{name}"
         ok, err = self.state.add_user(name, home=home, shell=shell)
         if not ok:
             self.state.last_exit_code = 1
             return err
+        user = self.state.users[name]
+        if home and "-M" not in p and not self.state.is_dir(user.home):
+            self.state._mkdir(user.home)
+            self.state.vfs[user.home].update({"owner": name, "group": name, "mode": "700"})
+        svc_runtime.note(self.state, "useradd", "useradd", f"new user: name={name}, UID={user.uid}, home={user.home}")
         return ""
 
     def _cmd_userdel(self, p: list[str]) -> str:
@@ -1881,8 +1906,12 @@ class RHELShell:
         name = p[-1]
         if name not in self.state.users or name == "root":
             return f"userdel: user '{name}' does not exist"
+        home = self.state.users[name].home
         del self.state.users[name]
         self.state.sync_passwd_files()
+        if "-r" in p and home.startswith("/home/"):
+            self._remove_path(home)
+        svc_runtime.note(self.state, "userdel", "userdel", f"delete user '{name}'")
         return ""
 
     def _cmd_usermod(self, p: list[str]) -> str:
@@ -2037,6 +2066,19 @@ class RHELShell:
             self.state.last_exit_code = 5
             return f"Unit {unit}.service could not be found."
 
+        if action in ("start", "restart", "reload-or-restart", "try-restart", "enable") and svc.loaded == "masked":
+            self.state.last_exit_code = 1
+            if action == "enable":
+                return f"Failed to enable unit: Unit file /etc/systemd/system/{unit}.service is masked."
+            return f"Failed to start {unit}.service: Unit {unit}.service is masked."
+
+        if action in ("start", "restart", "reload-or-restart") and (failure := self._sshd_config_failure(unit)):
+            svc.active = svc.sub_state = "failed"
+            self.state.last_exit_code = 1
+            return failure
+
+        svc_runtime.sync(self.state)
+
         if action == "status":
             dot = "●" if svc.active in ("active", "inactive") else "×"
             if svc.active == "active":
@@ -2045,7 +2087,8 @@ class RHELShell:
                 active = "failed (Result: exit-code)"
             else:
                 active = "inactive (dead)"
-            pid = 891 if svc.active == "active" else None
+            pid, since = svc_runtime.unit_info(self.state, unit)
+            stamped = f"{svc_runtime.stamp(since, '%a %Y-%m-%d %H:%M:%S')} UTC; {svc_runtime.ago(since)}"
             main = f"   Main PID: {pid} ({unit})\n" if pid else ""
             # Real systemctl status shows a CGroup process tree under the unit.
             tree = ""
@@ -2058,7 +2101,7 @@ class RHELShell:
             return (
                 f"{dot} {unit}.service - {svc.description}\n"
                 f"   Loaded: {svc.loaded} (/usr/lib/systemd/system/{unit}.service; {svc.enabled}; preset: enabled)\n"
-                f"   Active: {active} since Fri 2026-06-14 10:00:00 UTC; 1h ago\n"
+                f"   Active: {active} since {stamped}\n"
                 f"{main}"
                 f"{tree}"
             )
@@ -2113,6 +2156,8 @@ class RHELShell:
                 return failure
             svc.active = "active"
             svc.sub_state = "running"
+            if action != "reload":
+                svc_runtime.restarted(self.state, unit)
             self._publish_workload(unit)
             return ""
         if action == "enable":
@@ -2147,7 +2192,7 @@ class RHELShell:
             return f"Removed \"/etc/systemd/system/{unit}.service\"."
         if action == "is-active":
             self.state.last_exit_code = 0 if svc.active == "active" else 3
-            return svc.active if svc.active == "active" else "inactive"
+            return svc.active
         if action == "is-enabled":
             self.state.last_exit_code = 0 if svc.enabled == "enabled" else 1
             return svc.enabled
@@ -2181,7 +2226,7 @@ class RHELShell:
                 "ActiveState": svc.active,
                 "SubState": svc.sub_state,
                 "UnitFileState": svc.enabled,
-                "MainPID": "891" if svc.active == "active" else "0",
+                "MainPID": str(svc_runtime.unit_info(self.state, unit)[0]),
             }
             found = self._find_unit_file(unit)
             if found is not None:
@@ -2202,6 +2247,14 @@ class RHELShell:
         if action == "list-dependencies":
             return f"{unit}.service\n● ├─system.slice\n● └─sysinit.target"
         return f"Unknown operation '{action}'."
+
+    def _sshd_config_failure(self, unit: str) -> str | None:
+        if unit != "sshd" or self.state.read_file("/etc/ssh/sshd_config") is not None:
+            return None
+        svc_runtime.note(self.state, unit, "sshd[%d]" % self.state.pid_counter,
+                         "/etc/ssh/sshd_config: No such file or directory")
+        return ("Job for sshd.service failed because the control process exited with error code.\n"
+                "See \"systemctl status sshd.service\" and \"journalctl -xeu sshd.service\" for details.")
 
     # systemd searches these in order; the first hit wins (/etc overrides /usr).
     UNIT_DIRS = ("/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system")
@@ -2316,11 +2369,12 @@ class RHELShell:
         return "Usage: service name action"
 
     def _cmd_ps(self, p: list[str]) -> str:
+        svc_runtime.sync(self.state)
         header = "USER       PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND"
         lines = [header]
         for proc in self.state.processes:
             lines.append(
-                f"{proc.user:<10}{proc.pid:>5} {proc.cpu:4.1f} {proc.mem:4.1f}  12345  6789 ?        Ss   10:00   0:00 {proc.command}"
+                f"{proc.user:<10}{proc.pid:>5} {proc.cpu:4.1f} {proc.mem:4.1f}  12345  6789 ?        Ss   {svc_runtime.start_time(self.state, proc.pid)}   0:00 {proc.command}"
             )
         return "\n".join(lines)
 
@@ -2360,7 +2414,14 @@ class RHELShell:
             pid = int(p[-1])
         except ValueError:
             return f"kill: {p[-1]}: arguments must be process or job IDs"
+        if not any(pr.pid == pid for pr in self.state.processes):
+            self.state.last_exit_code = 1
+            return f"bash: kill: ({pid}) - No such process"
         self.state.processes = [pr for pr in self.state.processes if pr.pid != pid]
+        signal = next((a.lstrip("-").upper() for a in p[1:-1] if a.startswith("-") and a != "-s"), None)
+        if signal is None:
+            signal = p[p.index("-s") + 1].upper() if "-s" in p[1:-1] else "TERM"
+        svc_runtime.killed(self.state, [pid], signal)
         return ""
 
     def _cmd_killall(self, p: list[str]) -> str:
@@ -2375,6 +2436,7 @@ class RHELShell:
             self.state.last_exit_code = 1
             return f"{name}: no process found"
         self.state.processes = [pr for pr in self.state.processes if pr not in matched]
+        svc_runtime.killed(self.state, [pr.pid for pr in matched], "9" if "-9" in p else "TERM")
         return ""
 
     def _cmd_top(self, p: list[str]) -> str:
@@ -2697,17 +2759,50 @@ class RHELShell:
         # (recursive), -q (quiet), -n (line numbers), -E (ERE — no-op here).
         flags = set()
         args: list[str] = []
-        for tok in p[1:]:
-            if tok.startswith("-") and len(tok) > 1 and not tok[1].isdigit():
-                for ch in tok[1:]:
+        explicit: list[str] = []          # patterns given by -e / -f
+        have_explicit = False
+        words = iter(p[1:])
+        for tok in words:
+            if tok.startswith("--file=") or tok.startswith("--regexp="):
+                kind, value = ("f" if tok[2] == "f" else "e"), tok.split("=", 1)[1]
+            elif tok.startswith("-") and len(tok) > 1 and not tok[1].isdigit() and not tok.startswith("--"):
+                kind = value = None
+                for pos, ch in enumerate(tok[1:], 1):
+                    if ch in "ef":
+                        kind, value = ch, tok[pos + 1:] or next(words, None)
+                        break
                     flags.add(ch)
+                if kind is None:
+                    continue
+                if value is None:
+                    self.state.last_exit_code = 2
+                    return f"grep: option requires an argument -- '{kind}'"
+            elif tok.startswith("--"):
+                continue
             else:
                 args.append(tok)
-        if not args:
+                continue
+            have_explicit = True
+            if kind == "e":
+                explicit.append(value)
+                continue
+            listed = self.state.read_file(value)
+            if listed is None:
+                self.state.last_exit_code = 2
+                return f"grep: {value}: No such file or directory"
+            explicit.extend(listed.splitlines())
+        if not args and not have_explicit:
             return "Usage: grep [OPTION]... PATTERN [FILE]..."
-        pattern = args[0]
+        patterns = explicit if have_explicit else [args.pop(0)]
+        if "F" in flags:
+            patterns = [re.escape(x) for x in patterns]
+        if "x" in flags:
+            patterns = [rf"^(?:{x})$" for x in patterns]
+        elif "w" in flags:
+            patterns = [rf"(?<!\w)(?:{x})(?!\w)" for x in patterns]
+        pattern = patterns[0] if len(patterns) == 1 else "|".join(f"(?:{x})" for x in patterns) or "(?!)"
         stdin_lines = self._stdin_lines()
-        targets = args[1:]
+        targets = args
         if not targets and stdin_lines is None:
             targets = [self.state.cwd]
         recursive = "r" in flags or "R" in flags
@@ -2928,9 +3023,80 @@ class RHELShell:
             used = int(size_k * 0.03)
             avail = size_k - used
             extra.append(f"{info['device']:<32} {size_k:>10} {used:>8} {avail:>10}   3% {mp}")
-        if extra:
-            return base + "\n" + "\n".join(extra)
-        return base
+        rows = (base.split("\n") + extra)
+        for i, row in enumerate(rows[1:], 1):
+            cols = row.split()
+            if len(cols) != 6 or cols[0] == "tmpfs":
+                continue
+            delta = svc_runtime.usage_delta_kb(self.state, cols[5])
+            if not delta:
+                continue
+            size = int(cols[1])
+            used = max(0, min(size, int(cols[2]) + delta))
+            percent = -(-used * 100 // size) if size else 0
+            rows[i] = f"{cols[0]:<32} {size:>10} {used:>8} {size - used:>10}  {percent}% {cols[5]}"
+        if any(a.startswith("-") and "h" in a for a in p[1:]):
+            rows = [rows[0].replace("1K-blocks", "     Size").replace("Available", "Avail")] + [
+                self._human_df(row) for row in rows[1:]]
+        wanted = [a for a in p[1:] if not a.startswith("-")]
+        if wanted:
+            mount = svc_runtime._mount_of(self.state, self.state.resolve_path(wanted[0]))
+            rows = rows[:1] + [r for r in rows[1:] if r.split()[-1:] == [mount]]
+        return "\n".join(rows)
+
+    @staticmethod
+    def _human_df(row: str) -> str:
+        cols = row.split()
+        if len(cols) != 6:
+            return row
+
+        def human(kb: str) -> str:
+            value, unit = float(kb), "K"
+            for unit_next in "MGT":
+                if value < 1024:
+                    break
+                value, unit = value / 1024, unit_next
+            return "0" if not value else f"{value:.1f}{unit}" if value < 10 else f"{round(value)}{unit}"
+
+        return f"{cols[0]:<32} {human(cols[1]):>10} {human(cols[2]):>8} {human(cols[3]):>10} {cols[4]:>4} {cols[5]}"
+
+    def _cmd_fallocate(self, p: list[str]) -> str:
+        sizes = [p[i + 1] for i, a in enumerate(p[:-1]) if a in ("-l", "--length")]
+        names = [a for a in p[1:] if not a.startswith("-") and a not in sizes]
+        size = self._byte_size(sizes[0]) if sizes else None
+        if size is None or not names:
+            self.state.last_exit_code = 1
+            return "fallocate: no length argument specified or invalid length"
+        if size // 1024 > svc_runtime.free_kb(self.state, names[0]):
+            self.state.last_exit_code = 1
+            return "fallocate: fallocate failed: No space left on device"
+        self.state._write_large_file(self.state.resolve_path(names[0]), size)
+        return ""
+
+    def _cmd_dd(self, p: list[str]) -> str:
+        args = dict(a.split("=", 1) for a in p[1:] if "=" in a)
+        block, count = self._byte_size(args.get("bs", "512")), args.get("count", "")
+        if "of" not in args or block is None or not count.isdigit():
+            self.state.last_exit_code = 1
+            return "dd: this terminal needs of=FILE bs=SIZE count=N"
+        target, size = self.state.resolve_path(args["of"]), block * int(count)
+        room = svc_runtime.free_kb(self.state, target) * 1024
+        written = min(size, room)
+        if not target.startswith("/dev/"):
+            self.state._write_large_file(target, written)
+        records = written // block
+        lines = [f"{records}+0 records in", f"{records}+0 records out", f"{written} bytes copied"]
+        if written < size:
+            self.state.last_exit_code = 1
+            lines.insert(0, f"dd: error writing '{args['of']}': No space left on device")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _byte_size(text: str) -> int | None:
+        match = re.fullmatch(r"(\d{1,12})([kKmMgGtT]?)(i?B)?", text)
+        if not match:
+            return None
+        return int(match[1]) * 1024 ** " KMGT".index(match[2].upper() or " ")
 
     def _cmd_free(self, p: list[str]) -> str:
         # Base figures in KiB, derived from the seeded RAM (default 16 GiB) so
@@ -3110,6 +3276,18 @@ class RHELShell:
         return ""
 
     def _cmd_su(self, p: list[str]) -> str:
+        if "-c" in p[1:-1]:
+            at = p.index("-c")
+            names = [a for a in p[1:at] if not a.startswith("-")]
+            target, previous = (names[0] if names else "root"), self.state.current_user
+            if target not in self.state.users:
+                self.state.last_exit_code = 1
+                return f"su: user {target} does not exist"
+            self.state.current_user = target
+            try:
+                return self.run(p[at + 1])
+            finally:
+                self.state.current_user = previous
         user = p[-1].lstrip("-") if len(p) > 1 else "root"
         if not self.state.set_prompt_user(user):
             return f"su: user {user} does not exist"
@@ -3127,16 +3305,20 @@ class RHELShell:
         elif "--unit" in p:
             unit = p[p.index("--unit") + 1].replace(".service", "")
         host = self.state.hostname
+        svc_runtime.sync(self.state)
+        booted = svc_runtime.stamp(self.state.boot_time)
+        recorded = [(u, f"{svc_runtime.stamp(ts)} {host} {ident}: {msg}")
+                    for ts, u, ident, msg in svc_runtime.rt(self.state)["journal"]]
         kernel_only = "-k" in p or "--dmesg" in p
 
         if kernel_only:
             return "\n".join(
-                f"Jun 14 10:00:0{i} {host} kernel: {msg}"
-                for i, msg in enumerate([
+                f"{booted} {host} kernel: {msg}"
+                for msg in [
                     f"Linux version {self.state.kernel}",
                     "Command line: BOOT_IMAGE=/vmlinuz root=/dev/mapper/rhel-root ro",
                     "systemd[1]: Reached target Multi-User System.",
-                ])
+                ]
             )
 
         if unit:
@@ -3145,49 +3327,53 @@ class RHELShell:
                 # journalctl on an unknown unit prints a hint, not an error.
                 return f"-- No entries --"
             lines = [
-                f"Jun 14 10:00:00 {host} systemd[1]: Starting {svc.description}...",
+                f"{booted} {host} systemd[1]: Starting {svc.description}...",
             ]
             if svc.active == "failed":
                 lines += [
-                    f"Jun 14 10:00:01 {host} {unit}[891]: {unit}: main process exited, code=exited, status=1/FAILURE",
-                    f"Jun 14 10:00:01 {host} systemd[1]: {unit}.service: Failed with result 'exit-code'.",
-                    f"Jun 14 10:00:01 {host} systemd[1]: Failed to start {svc.description}.",
+                    f"{booted} {host} {unit}[891]: {unit}: main process exited, code=exited, status=1/FAILURE",
+                    f"{booted} {host} systemd[1]: {unit}.service: Failed with result 'exit-code'.",
+                    f"{booted} {host} systemd[1]: Failed to start {svc.description}.",
                 ]
             elif svc.active == "active":
                 lines += [
-                    f"Jun 14 10:00:00 {host} {unit}[891]: Server startup complete.",
-                    f"Jun 14 10:00:00 {host} systemd[1]: Started {svc.description}.",
+                    f"{booted} {host} {unit}[891]: Server startup complete.",
+                    f"{booted} {host} systemd[1]: Started {svc.description}.",
                 ]
             else:
-                lines.append(f"Jun 14 10:00:00 {host} systemd[1]: {unit}.service: Deactivated successfully.")
+                lines.append(f"{booted} {host} systemd[1]: {unit}.service: Deactivated successfully.")
+            mine = [line for u, line in recorded if u == unit]
+            if mine:
+                lines = ([] if any("Starting" in line for line in mine) else lines) + mine
             out = self._journal_tail(lines, p)
             if "-f" in p or "--follow" in p:
                 extra = [
-                    f"Jun 14 10:01:00 {host} {unit}[891]: follow tick 1",
-                    f"Jun 14 10:01:01 {host} {unit}[891]: follow tick 2",
-                    f"Jun 14 10:01:02 {host} {unit}[891]: follow tick 3",
+                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 1",
+                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 2",
+                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 3",
                 ]
                 return out + ("\n" if out else "") + "\n".join(extra)
             return out
 
         # No -u: a system-wide view (journalctl / -b / -xe / --no-pager).
         lines = [
-            f"Jun 14 10:00:00 {host} kernel: Linux version {self.state.kernel}",
-            f"Jun 14 10:00:00 {host} systemd[1]: Reached target Basic System.",
-            f"Jun 14 10:00:00 {host} systemd[1]: Started OpenSSH server daemon.",
-            f"Jun 14 10:00:00 {host} systemd[1]: Reached target Multi-User System.",
-            f"Jun 14 10:00:01 {host} systemd[1]: Startup finished in 2.431s (kernel) + 4.102s (userspace).",
+            f"{booted} {host} kernel: Linux version {self.state.kernel}",
+            f"{booted} {host} systemd[1]: Reached target Basic System.",
+            f"{booted} {host} systemd[1]: Started OpenSSH server daemon.",
+            f"{booted} {host} systemd[1]: Reached target Multi-User System.",
+            f"{booted} {host} systemd[1]: Startup finished in 2.431s (kernel) + 4.102s (userspace).",
         ]
         for name, svc in self.state.services.items():
             if svc.active == "failed":
-                lines.append(f"Jun 14 10:00:01 {host} systemd[1]: Failed to start {svc.description}.")
+                lines.append(f"{booted} {host} systemd[1]: Failed to start {svc.description}.")
+        lines += [line for _u, line in recorded]
         out = self._journal_tail(lines, p)
         if "-f" in p or "--follow" in p:
             # Follow stream: a few extra lines for paced WS delivery.
             extra = [
-                f"Jun 14 10:01:00 {host} systemd[1]: journal follow tick 1",
-                f"Jun 14 10:01:01 {host} systemd[1]: journal follow tick 2",
-                f"Jun 14 10:01:02 {host} systemd[1]: journal follow tick 3",
+                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 1",
+                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 2",
+                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 3",
             ]
             return out + ("\n" if out else "") + "\n".join(extra)
         return out
@@ -3244,6 +3430,7 @@ class RHELShell:
                     self.state.network_ifs[dev] = {"up": True, "addrs": []}
                 if addr not in self.state.network_ifs[dev]["addrs"]:
                     self.state.network_ifs[dev]["addrs"].append(addr)
+                    svc_runtime.rt(self.state).setdefault("added_addrs", {}).setdefault(dev, []).append(addr)
                 return ""
             if rest and rest[0] in ("del", "delete") and len(rest) >= 2:
                 addr = rest[1]
@@ -3280,8 +3467,12 @@ class RHELShell:
 
         # ── route (r, ro, route) ──
         if obj in ("r", "ro", "route"):
-            return ("default via 10.0.0.1 dev eth0 proto static\n"
-                    "10.0.0.0/24 dev eth0 proto kernel scope link src 10.0.0.10")
+            routes = []
+            primary = self.state.network_ifs.get("eth0") or {}
+            if primary.get("up", True) and primary.get("addrs", True):
+                routes = ["default via 10.0.0.1 dev eth0 proto static",
+                          "10.0.0.0/24 dev eth0 proto kernel scope link src 10.0.0.10"]
+            return "\n".join(routes)
 
         # ── neigh / arp table (n, ne, neigh) ──
         if obj in ("n", "ne", "neigh", "neighbor", "neighbour"):
@@ -3425,7 +3616,8 @@ class RHELShell:
             state = "LISTEN" if proto == "tcp" else "UNCONN"
             local = f"0.0.0.0:{port}"
             peer = "0.0.0.0:*"
-            pid = next((pr.pid for pr in self.state.processes if proc in pr.command), 891)
+            pid = svc_runtime.unit_info(self.state, proc)[0] or next(
+                (pr.pid for pr in self.state.processes if proc in pr.command), 891)
             proc_col = f'users:(("{proc}",pid={pid},fd=3))' if show_proc else ""
             lines.append(
                 f"{proto:<6} {state:<7} {'0':<7} {'0':<11} {local:>19}      {peer:<15}  {proc_col}".rstrip()
@@ -3643,7 +3835,8 @@ class RHELShell:
         elif "localhost" in url or "127.0.0.1" in url:
             st = self.state
         else:
-            return f"curl: (6) Could not resolve host: {url}"
+            host = url.split("://", 1)[-1].split("/", 1)[0].split(":", 1)[0]
+            return f"curl: (6) Could not resolve host: {host}"
 
         port = re.match(r"(?:[a-z]+://)?[^/:]+:(\d+)", url)
         if port and not self._something_listens(st, int(port.group(1))):
@@ -4027,6 +4220,7 @@ class RHELShell:
             newly = state.install_package(names[0])
             for extra in names[1:]:
                 newly += [x for x in state.install_package(extra) if x not in newly]
+            svc_runtime.note(state, "dnf", "dnf", "Installed: " + " ".join(names))
             # newly may differ from plan if two names shared a dep; render `plan`.
             return self._render_transaction(plan)
 
@@ -4098,6 +4292,7 @@ class RHELShell:
             removed.append(key)
         if not removed:
             return "No match for argument: " + " ".join(names) + "\nNo packages marked for removal."
+        svc_runtime.note(self.state, "dnf", "dnf", "Removed: " + " ".join(removed))
         return ("Dependencies resolved.\nRemoving:\n" + "\n".join(f" {n}" for n in removed)
                 + f"\nRemove  {len(removed)} Package(s)\nRemoved:\n  "
                 + "\n  ".join(removed) + "\nComplete!")
@@ -4932,14 +5127,46 @@ class RHELShell:
         return ""
 
     def _cmd_crontab(self, p: list[str]) -> str:
+        user = self.state.current_user
+        if "-u" in p[1:-1]:
+            user = p[p.index("-u") + 1]
+        path = f"/var/spool/cron/{user}"
+        current = self.state.read_file(path)
         if "-l" in p:
-            return self.state.read_file(f"/var/spool/cron/{self.state.current_user}") or "no crontab for user"
-        return "crontab: installing new crontab"
+            if current is None:
+                self.state.last_exit_code = 1
+                return f"no crontab for {user}"
+            return current.rstrip("\n")
+        if "-r" in p:
+            if current is None:
+                self.state.last_exit_code = 1
+                return f"no crontab for {user}"
+            self._remove_path(path)
+            return ""
+        if "-e" in p:
+            self.state.last_exit_code = 1
+            return "crontab: editing is not available in this terminal; install a file with `crontab FILE` or `... | crontab -`"
+        source = next((a for a in p[1:] if not a.startswith("-") and a != user), None)
+        table = self.state.read_file(source) if source else getattr(self, "_stdin", None)
+        if table is None:
+            self.state.last_exit_code = 1
+            return f"crontab: {source}: No such file or directory" if source else "crontab: usage error: file name or - expected"
+        self.state.write_file(path, table.rstrip("\n") + "\n")
+        svc_runtime.note(self.state, "crond", "crontab", f"({user}) REPLACE ({user})")
+        return ""
 
     def _cmd_firewall(self, p: list[str]) -> str:
         line = " ".join(p)
         fw = self.state.firewall
         permanent = "--permanent" in line
+        daemon = self.state.services.get("firewalld")
+        running = daemon is None or daemon.active == "active"
+        if "--state" in line:
+            self.state.last_exit_code = 0 if running else 252
+            return "running" if running else "not running"
+        if not running:
+            self.state.last_exit_code = 252
+            return "FirewallD is not running"
         if "--list-all" in line:
             return fw.list_all(permanent=permanent)
         if "--reload" in line:
@@ -5340,6 +5567,7 @@ class RHELShell:
         device, mountpoint = args[0], args[1]
         dev = self.state.find_block_device(device)
         if dev is None:
+            self.state.last_exit_code = 32
             return f"mount: {device}: can't find in /etc/fstab or block devices"
         if not dev.fstype:
             return (f"mount: {mountpoint}: wrong fs type, bad option, bad superblock on {dev.name},\n"
@@ -5351,6 +5579,9 @@ class RHELShell:
             "device": dev.name, "fstype": dev.fstype,
             "size_kb": self.state.lvm._size_to_kb(dev.size),
         }
+        if svc_runtime.applies(self.state):
+            svc_runtime.show(self.state, self.state.resolve_path(mountpoint), dev.name)
+            svc_runtime.rt(self.state).setdefault("manual_mounts", []).append(mountpoint)
         return ""
 
     def _mount_from_fstab(self) -> None:
@@ -5389,6 +5620,8 @@ class RHELShell:
                 if dev:
                     dev.mountpoint = ""
                 del self.state.mounts[mp]
+                if svc_runtime.applies(self.state):
+                    svc_runtime.hide(self.state, mp, info["device"])
                 return ""
         dev = self.state.find_block_device(target)
         if dev and dev.mountpoint:
@@ -6013,6 +6246,13 @@ class RHELShell:
         for data in self.state.network_ifs.values():
             for a in data.get("addrs", []):
                 iface_addrs.append(a)
+
+        links = [d for name, d in self.state.network_ifs.items() if name != "lo"]
+        own = {a.split("/")[0] for a in iface_addrs}
+        if links and not any(d.get("up", True) for d in links) and host not in ("localhost", "::1") \
+                and not host.startswith("127.") and host not in own:
+            self.state.last_exit_code = 2
+            return "ping: connect: Network is unreachable"
 
         from .reachability import resolve_icmp_target, _platform_of
         local_plat = (getattr(self.state, "host_platform", None) or "").lower()
@@ -6699,7 +6939,7 @@ class RHELShell:
         self.state.last_exit_code = 0
         return ""
 
-    def _cmd_sysctl(self, p: list[str]) -> str:
+    def _sysctl_store(self) -> dict:
         store = getattr(self.state, "sysctl", None)
         if store is None:
             store = {
@@ -6710,7 +6950,18 @@ class RHELShell:
                 "net.ipv4.tcp_syncookies": "1",
                 "vm.max_map_count": "65530",
             }
+            conf = self.state.read_file("/etc/sysctl.conf") or ""
+            for line in conf.splitlines():
+                key, sep, value = line.partition("=")
+                if sep and not key.lstrip().startswith("#"):
+                    store[key.strip()] = value.strip()
             self.state.sysctl = store
+        for key, value in store.items():
+            self.state.write_file("/proc/sys/" + key.replace(".", "/"), value + "\n")
+        return store
+
+    def _cmd_sysctl(self, p: list[str]) -> str:
+        store = self._sysctl_store()
         args = [a for a in p[1:] if not a.startswith("-")]
         if "-a" in p or "--all" in p:
             return "\n".join(f"{k} = {v}" for k, v in store.items())
@@ -6721,6 +6972,7 @@ class RHELShell:
                     # what the key was before it was changed by hand: a boot goes back to it
                     self.state.__dict__.setdefault("_sysctl_undo", {}).setdefault(k.strip(), store.get(k.strip()))
                     store[k.strip()] = v.strip()
+                    self._sysctl_store()
                     return f"{k.strip()} = {v.strip()}"
             return ""
         if not args:
@@ -6768,7 +7020,10 @@ class RHELShell:
 
     def _hash_targets(self, p: list[str], algo, label: str) -> str:
         import hashlib
-        files = [a for a in p[1:] if not a.startswith("-")]
+        files = [a for a in p[1:] if not a.startswith("-") or a == "-"]
+        flags = [a for a in p[1:] if a.startswith("-") and a != "-"]
+        if any(a == "--check" or (not a.startswith("--") and "c" in a) for a in flags):
+            return self._check_sums(files, flags, algo, label)
         if not files and self._stdin_lines() is not None:
             data = (getattr(self, "_stdin", "") or "").encode()
             return f"{algo(data).hexdigest()}  -"
@@ -6782,6 +7037,46 @@ class RHELShell:
             out.append(f"{algo(content.encode()).hexdigest()}  {f}")
         return "\n".join(out)
 
+    def _check_sums(self, lists: list[str], flags: list[str], algo, label: str) -> str:
+        """`<sum> -c LIST`: every listed file is hashed again; any mismatch or unreadable file exits 1."""
+        status, quiet = "--status" in flags, "--quiet" in flags
+        width = algo().digest_size * 2
+        line_re = re.compile(rf"^([0-9a-fA-F]{{{width}}}) [ *](.+)$")
+        out: list[str] = []
+        failed = False
+        for name in lists or ["-"]:
+            text = (getattr(self, "_stdin", "") or "") if name == "-" else self.state.read_file(name)
+            if text is None:
+                out.append(f"{label}: {name}: No such file or directory")
+                failed = True
+                continue
+            matched = [m for m in (line_re.match(row.rstrip("\r")) for row in text.splitlines()) if m]
+            if not matched:
+                out.append(f"{label}: {'standard input' if name == '-' else name}: no properly formatted checksum lines found")
+                failed = True
+                continue
+            bad = unreadable = 0
+            for m in matched:
+                digest, target = m.group(1).lower(), m.group(2)
+                content = self.state.read_file(target)
+                if content is None:
+                    unreadable += 1
+                    if not status:
+                        out += [f"{label}: {target}: No such file or directory", f"{target}: FAILED open or read"]
+                elif algo(content.encode()).hexdigest() != digest:
+                    bad += 1
+                    if not status:
+                        out.append(f"{target}: FAILED")
+                elif not (status or quiet):
+                    out.append(f"{target}: OK")
+            if unreadable and not status:
+                out.append(f"{label}: WARNING: {unreadable} listed file{'s' if unreadable > 1 else ''} could not be read")
+            if bad and not status:
+                out.append(f"{label}: WARNING: {bad} computed checksum{'s' if bad > 1 else ''} did NOT match")
+            failed = failed or bool(bad or unreadable)
+        self.state.last_exit_code = 1 if failed else 0
+        return "\n".join(out)
+
     def _cmd_md5sum(self, p: list[str]) -> str:
         import hashlib
         return self._hash_targets(p, hashlib.md5, "md5sum")
@@ -6789,6 +7084,10 @@ class RHELShell:
     def _cmd_sha1sum(self, p: list[str]) -> str:
         import hashlib
         return self._hash_targets(p, hashlib.sha1, "sha1sum")
+
+    def _cmd_sha512sum(self, p: list[str]) -> str:
+        import hashlib
+        return self._hash_targets(p, hashlib.sha512, "sha512sum")
 
     def _cmd_sha256sum(self, p: list[str]) -> str:
         import hashlib
@@ -6813,6 +7112,10 @@ class RHELShell:
             return host_ips[name]
         if re.match(r"^\d+\.\d+\.\d+\.\d+$", name):
             return name
+        resolv = self.state.read_file("/etc/resolv.conf")
+        servers = [ln.split()[1] for ln in (resolv or "").splitlines() if ln.startswith("nameserver") and len(ln.split()) > 1]
+        if resolv is not None and not [s for s in servers if s != "0.0.0.0"]:
+            return None
         # A handful of well-known public names resolve deterministically so DNS
         # lookups in labs succeed offline.
         known = {
@@ -7073,6 +7376,8 @@ class RHELShell:
         # _reboot_from_shell after running the boot sequence; doing it here too
         # keeps the bare-shell (no-engine) path correct and is idempotent.
         self.state.boot_time = time.time()
+        if svc_runtime.applies(self.state):
+            svc_runtime.boot(self.state)
         self._notify_guest_power("reboot")
         return "__REBOOT__"
 
@@ -7084,6 +7389,8 @@ class RHELShell:
         if "-r" in p:
             self.state.boot_time = time.time()
             self.state._host_powered_off = False
+            if svc_runtime.applies(self.state):
+                svc_runtime.boot(self.state)
             self._notify_guest_power("reboot")
             return "__REBOOT__"
         self.state._host_powered_off = True

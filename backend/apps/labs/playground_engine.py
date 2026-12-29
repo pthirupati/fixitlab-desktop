@@ -33,6 +33,7 @@ import re
 import sqlite3
 import threading
 import time
+from types import SimpleNamespace
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
@@ -469,8 +470,38 @@ def _rest_http_api(
     return 404, {"error": f"REST API: unknown path {path}"}
 
 
+class _WorldTerminal:
+    """Terminal over one of the full in-memory technology worlds used by the labs, so actions in the Docker and
+    Kubernetes playgrounds have the same consequences they have there (ports, volumes, scheduling, events)."""
+
+    def __init__(self, prompt: str, execute):
+        self.shell = SimpleNamespace(prompt=prompt)
+        self._execute = execute
+
+    def _handle_shell(self, line: str) -> str:
+        return self._execute(line) if line.strip() else ""
+
+
+def _docker_terminal() -> _WorldTerminal:
+    from apps.vmware_sim import docker_cli, docker_labs
+
+    state = docker_labs.base_world("playground")
+    return _WorldTerminal("deploy@docker-host:~$ ", lambda line: docker_cli.run_line(state, line)["out"])
+
+
+def _kubernetes_terminal() -> _WorldTerminal:
+    from apps.vmware_sim import k8s_workspace
+
+    entry = k8s_workspace._new_entry("playground")  # noqa: SLF001 - in memory, never persisted
+    return _WorldTerminal("student@control-plane:~$ ", lambda line: k8s_workspace._run(entry, line)["output"])  # noqa: SLF001
+
+
 def _new_engine(definition: dict) -> Any:
     kind = definition["kind"]
+    if kind == "terminal" and definition.get("sim_type") == "docker":
+        return _docker_terminal()
+    if kind == "terminal" and definition.get("sim_type") == "kubernetes":
+        return _kubernetes_terminal()
     if kind == "terminal":
         # Imported lazily so importing this module never drags in the whole
         # simulation stack (keeps Django startup / migrations light).

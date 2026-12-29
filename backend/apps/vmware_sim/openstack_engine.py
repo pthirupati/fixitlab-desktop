@@ -377,9 +377,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if action == "delete_instance":
         ident = payload.get("instance_id") or payload.get("name") or ""
         before = len(state.get("instances", []))
+        doomed = _find_instance(state, ident)
         state["instances"] = [i for i in state.get("instances", []) if i.get("id") != ident and i.get("name") != ident]
         if len(state["instances"]) == before:
             return {"ok": False, "error": "Instance not found"}
+        gone = {ident} | {i.get("id") for i in [doomed] if i}
+        for vol in state.get("volumes", []):
+            if vol.get("attached_to") in gone:  # Cinder detaches the volumes of a deleted server
+                vol.update({"status": "available", "attached_to": None, "device": None})
+        for fip in state.get("floating_ips", []):
+            if fip.get("instance") in gone:
+                fip.update({"status": "DOWN", "instance": None})
         _event(state, f"Deleted instance {ident}", "warning")
         _save(session_id, entry)
         return {"ok": True, "message": "Instance deleted"}
@@ -608,7 +616,7 @@ def _fmt_table(headers: list[str], rows: list[list[str]]) -> str:
 
 _CLI_HELP = """Supported commands:
   openstack server list|show|create|delete|start|stop|reboot|resize
-  openstack volume list|show|create
+  openstack volume list|show
   openstack server add volume <server> <volume> [--device DEV]
   openstack server remove volume <server> <volume>
   openstack network list

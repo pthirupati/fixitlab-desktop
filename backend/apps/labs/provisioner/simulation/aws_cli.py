@@ -223,6 +223,12 @@ def _policy_arn(c, p):
     return f"arn:aws:iam::{'aws' if aws else c.account}:policy/{p['name']}"
 
 
+def _attached(c, names):
+    """Attached policies with their real ARNs: a customer policy lives in this account, only AWS's own under `aws`."""
+    mine = {p["name"]: p for p in c.state.get("iamPolicies") or []}
+    return [{"PolicyName": n, "PolicyArn": _policy_arn(c, mine[n]) if n in mine else f"arn:aws:iam::aws:policy/{n}"} for n in names]
+
+
 def iam_get_user(c):
     name = c.one("user-name")
     if not name:
@@ -913,10 +919,10 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("iam", "get-policy-version"): lambda c: {"PolicyVersion": {"Document": _policy_by_arn(c).get("document"), "VersionId": "v1", "IsDefaultVersion": True}},
     ("iam", "create-policy"): iam_create_policy,
     ("iam", "attach-user-policy"): iam_attach_user_policy,
-    ("iam", "list-attached-user-policies"): lambda c: {"AttachedPolicies": [
-        {"PolicyName": p, "PolicyArn": f"arn:aws:iam::aws:policy/{p}"} for p in _find(c, "iamUsers", c.one("user-name", True), "user").get("policies") or []]},
-    ("iam", "list-attached-role-policies"): lambda c: {"AttachedPolicies": [
-        {"PolicyName": p, "PolicyArn": f"arn:aws:iam::aws:policy/{p}"} for p in _find(c, "iamRoles", c.one("role-name", True), "role").get("policies") or []]},
+    ("iam", "list-attached-user-policies"): lambda c: {"AttachedPolicies": _attached(
+        c, _find(c, "iamUsers", c.one("user-name", True), "user").get("policies") or [])},
+    ("iam", "list-attached-role-policies"): lambda c: {"AttachedPolicies": _attached(
+        c, _find(c, "iamRoles", c.one("role-name", True), "role").get("policies") or [])},
     ("iam", "create-access-key"): iam_create_access_key, ("iam", "list-access-keys"): iam_list_access_keys,
     ("iam", "update-access-key"): iam_update_access_key, ("iam", "delete-access-key"): iam_delete_access_key,
 
