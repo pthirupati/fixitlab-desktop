@@ -14,9 +14,6 @@ from apps.notifications.email import send_email
 from apps.progress.models import UserScenarioProgress
 from apps.progress.services import compute_current_streak, record_attempt_started
 from apps.question_bank.models import Scenario, Technology
-from apps.tutorials.course_diagrams import command_sequence_diagram, course_architecture_diagram
-from apps.tutorials.management.commands.course_catalog import all_course_definitions
-from apps.tutorials.management.commands.curriculum.section_writers import _worked_for
 
 
 class LearnerRecordTests(TestCase):
@@ -115,10 +112,3 @@ class TutorialContentTests(TestCase):
                 self.assertIn('["', line)
         seq = command_sequence_diagram(['python -c "import a; a.b()"'], "Python")
         self.assertNotIn(";", seq)
-
-    def test_courses_teach_their_own_tool(self):
-        topics = {c["topic"]: c.get("course_slug", "") for c in all_course_definitions()}
-        for topic, tool in (("Pulumi", "pulumi"), ("Packer", "packer"), ("Helm", "helm"),
-                            ("Podman", "podman"), ("ArgoCD", "argocd")):
-            commands = [c for _n, c, _o in _worked_for(topic, topics[topic])]
-            self.assertTrue(commands[0].startswith(tool), f"{topic}: {commands[0]}")

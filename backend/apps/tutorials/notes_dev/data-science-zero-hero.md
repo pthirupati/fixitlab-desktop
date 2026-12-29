@@ -7,6 +7,11 @@ flowchart LR
   a["shape (3, 4)"] --> op["a * b"]
   b["shape (4,) broadcast across rows"] --> op --> r["shape (3, 4)"]
 ```
+== concepts
+- **shape and ndim** — `shape` gives the length of each axis and `ndim` the number of axes; most array errors come from a shape that is not what you assumed.
+- **dtype** — Every element shares one data type, such as `int64` or `float32`, which fixes memory use and how arithmetic rounds or overflows.
+- **Broadcasting** — Shapes are aligned from the right, and two dimensions are compatible when they are equal or one of them is 1.
+- **Boolean indexing** — `latency[latency > 50]` selects the elements where a condition holds and returns a copy, unlike a basic slice.
 == example
 ```bash
 $ python3 -c '
@@ -59,6 +64,11 @@ flowchart LR
   o["orders"] --> m{"merge on customer_id"}
   c["customers"] --> m --> g["groupby region"] --> s["sum"]
 ```
+== concepts
+- **Series and DataFrame** — A Series is one labelled column and a DataFrame is a set of columns sharing an index. Operations align on those labels.
+- **Join types** — `inner` keeps matching keys only, `left` and `right` keep one side, and `outer` keeps everything, filling the gaps with missing values.
+- **groupby** — Splits rows by key, applies a calculation to each group and combines the results. Missing keys are dropped unless `dropna=False`.
+- **Selection with loc and iloc** — `loc` selects by label or boolean mask and `iloc` by integer position.
 == example
 ```bash
 $ cat join.py
@@ -81,7 +91,7 @@ The unmatched customer stays visible because of `how="left"` and `dropna=False`.
 
 Duplicate keys on both sides. Use `validate=`.
 
-**2. `SettingWithCopyWarning` or a change that does not stick.**
+**2. A change that does not stick, with `SettingWithCopyWarning` (pandas 2) or `ChainedAssignmentError` (pandas 3).**
 
 Chained indexing. Use `df.loc[mask, "col"] = value`.
 
@@ -115,6 +125,11 @@ flowchart LR
   q --> d["spread: histogram / box"]
   q --> r["relation: scatter"]
 ```
+== concepts
+- **Figure and Axes** — A Figure is the whole image and each Axes is one plot inside it; calling methods on an explicit `ax` avoids drawing on the wrong one.
+- **Histogram bins** — The number of bins changes the story: too few hide structure and too many show noise, so try several.
+- **Logarithmic scale** — A log axis shows ratios and keeps both small and very large values readable. Say so in the label, and note that zero cannot be plotted on it.
+- **Colour and accessibility** — Do not rely on colour alone to separate series; vary markers or line styles and label directly where possible.
 == example
 ```bash
 $ cat plot.py
@@ -170,6 +185,11 @@ flowchart LR
   test --> tr["transform with training statistics"] --> pred["predict"]
   fit --> tr
 ```
+== concepts
+- **Estimators and transformers** — Estimators learn with `fit`; transformers also offer `transform`, and predictors offer `predict`.
+- **ColumnTransformer** — Applies different preparation to different columns, such as scaling numbers and one-hot encoding categories, inside one pipeline.
+- **Cross-validation** — Passing the whole pipeline to `cross_val_score` refits the preprocessing inside each fold, so the held-out part stays unseen.
+- **Stratified split** — `stratify=y` keeps the class proportions similar in the training and test sets.
 == example
 ```bash
 $ cat model.py
@@ -227,6 +247,11 @@ flowchart LR
   raw --> f3["amount vs user's usual"]
   f1 & f2 & f3 --> model
 ```
+== concepts
+- **One-hot encoding** — Turns a category into one column per value, so a model does not read an artificial order into arbitrary codes.
+- **Cyclical features** — Hour 23 and hour 0 are neighbours; encoding time of day as sine and cosine preserves that.
+- **Target leakage** — A column that is derived from the outcome, or filled in after it, makes validation scores look far better than real performance.
+- **Training and serving skew** — Computing a feature one way in the notebook and another way in production degrades predictions without raising any error.
 == example
 ```bash
 $ cat feat.py
@@ -259,7 +284,7 @@ Decide deliberately how to fill them, inside the pipeline.
 == real
 Document each feature's definition so training and serving compute it identically.
 == quiz
-? Why shift() before the rolling mean?
+? Why shift() before the expanding mean?
 + So a row only sees earlier values
 - To sort the data
 - To remove duplicates
@@ -282,6 +307,11 @@ flowchart LR
   cm --> r["recall = TP/(TP+FN)"]
   pred --> grp["same metrics per group"]
 ```
+== concepts
+- **Confusion matrix** — Counts true positives, false positives, false negatives and true negatives, from which most classification metrics are derived.
+- **F1 score** — The harmonic mean of precision and recall, which is low when either one is low.
+- **Decision threshold** — Lowering it usually finds more real cases at the price of more false alarms; choose it on validation data, not on the test set.
+- **Overfitting** — A model that memorises training noise scores well there and poorly on new data.
 == example
 ```bash
 $ python3 -c '
@@ -329,6 +359,11 @@ After twenty runs nobody remembers which settings produced the good one. Record 
 flowchart LR
   run["training run"] --> log["params, metrics, data hash, commit, model file"] --> store[("tracking server")] --> cmp["compare and pick"]
 ```
+== concepts
+- **Run and experiment** — A run is one execution with its parameters, metrics and files; an experiment groups related runs for comparison.
+- **Artifacts** — Files such as the model, plots and feature lists are stored with the run that produced them.
+- **Model registry** — Gives a chosen model a name and numbered versions, so deployment refers to a specific version instead of a file path.
+- **Environment capture** — Library versions affect results and whether a saved model loads at all, so record them next to the code commit.
 == example
 ```bash
 $ cat track.py
@@ -379,6 +414,11 @@ Notebooks are good for exploring and poor for running unattended: cells run out 
 flowchart LR
   nb["notebook exploration"] --> mod["functions in a package"] --> test["tests"] --> job["scheduled job or API"] --> mon["monitor inputs and outputs"]
 ```
+== concepts
+- **Entry point** — A script or function with explicit inputs and outputs that a scheduler can call without anyone opening an editor.
+- **Input validation** — Checking columns, types, ranges and row counts at the start stops bad data before it becomes a confident wrong answer.
+- **Safe reruns** — A job that overwrites its own output partition can be retried after a failure without duplicating results.
+- **Batch and online serving** — Batch scoring writes predictions on a schedule; an online service answers per request and adds latency and availability requirements.
 == example
 ```bash
 $ jupyter nbconvert --to script analysis.ipynb
@@ -422,6 +462,11 @@ Data has owners, permitted uses and legal limits. Governance records what exists
 flowchart LR
   src --> cls["classify: public, internal, personal"] --> acc["access by role"] --> mask["mask or pseudonymise"] --> use --> del["delete at retention end"]
 ```
+== concepts
+- **Data catalogue** — A searchable list of datasets with their meaning, owner and sensitivity.
+- **Lineage** — The record of where data came from and which transformations and reports depend on it.
+- **Data minimisation** — Collect and keep only what the stated purpose needs, which also limits the damage a leak can do.
+- **Retention** — Each dataset has a period after which it is deleted or properly anonymised, including derived copies.
 == example
 ```bash
 $ python3 -c '
@@ -467,6 +512,11 @@ A company needs one trusted number for revenue, not five. Platforms move raw dat
 flowchart LR
   apps["source systems"] --> ing["ingest"] --> raw["raw layer"] --> clean["cleaned"] --> marts["business tables"] --> bi["dashboards and ML"]
 ```
+== concepts
+- **Warehouse, lake and lakehouse** — A warehouse holds modelled tables, a lake holds raw files cheaply, and a lakehouse adds table features such as transactions on top of lake storage.
+- **ELT** — Data is loaded in raw form and transformed inside the platform, where the transformations are versioned and tested.
+- **Facts and dimensions** — Fact tables record events such as orders; dimension tables describe the customers, products and dates used to slice them.
+- **Partitioning** — Storing a table in parts, commonly by date, lets a query that filters on that column skip the rest.
 == example
 A transformation is SQL plus a test:
 

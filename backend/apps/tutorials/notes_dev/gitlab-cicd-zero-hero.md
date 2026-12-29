@@ -7,6 +7,11 @@ flowchart TB
   g["group: acme"] --> sg["subgroup: payments"] --> p["project: shop"]
   p --> r["repository"] & mr["merge requests"] & ci["pipelines"] & reg["registry"]
 ```
+== concepts
+- **Namespace** — The user or group path that a project lives under, which forms part of its URL.
+- **Roles** — Guest, Planner, Reporter, Developer, Maintainer and Owner carry increasing permissions on a group or project.
+- **Merge request** — The place where a branch is discussed, tested and approved before it is merged.
+- **Visibility levels** — Private, internal and public control who can see a project without being added to it.
 == example
 ```bash
 $ git clone git@gitlab.example.com:acme/payments/shop.git
@@ -53,6 +58,11 @@ The pipeline is described in one file: jobs grouped into stages. Jobs in a stage
 flowchart LR
   b["build"] --> t1["unit"] & t2["lint"] --> d["deploy"]
 ```
+== concepts
+- **Stages** — Stages run in order, and by default a failure stops the later ones.
+- **rules** — Clauses are evaluated in order when the pipeline is created, and the first match decides whether and how the job is added.
+- **Hidden jobs and extends** — A job whose name starts with a dot does not run but can be reused through `extends`.
+- **Predefined variables** — Values such as `CI_COMMIT_SHA` and `CI_PIPELINE_SOURCE` describe the run and can be used in rules and scripts.
 == example
 ```bash
 $ cat .gitlab-ci.yml
@@ -113,6 +123,11 @@ flowchart LR
   gl["GitLab"] -- "job" --> r["runner (tags: docker)"] --> ex{"executor"}
   ex --> sh["shell"] & dk["docker"] & k8s["kubernetes"]
 ```
+== concepts
+- **Runner scope** — Runners can serve the whole instance, a group or a single project.
+- **Tags** — A job's tags must all be present on the runner that takes it.
+- **Concurrency** — `concurrent` in `config.toml` limits how many jobs that runner installation processes at once.
+- **Protected runner** — Accepts jobs only from protected branches and tags.
 == example
 ```bash
 $ sudo gitlab-runner register --url https://gitlab.example.com --token "$RUNNER_TOKEN" --executor docker --docker-image alpine:latest
@@ -160,6 +175,11 @@ Declaring an environment gives a record of what is deployed where, with history 
 flowchart LR
   main --> stg["environment: staging (auto)"] --> prod["environment: production (manual, protected)"]
 ```
+== concepts
+- **Deployment record** — Each successful job with an `environment` records the commit and job, forming that environment's history.
+- **Deployment tier** — Marks an environment as production, staging, testing, development or other, independent of its name.
+- **Protected environment** — Limits who may deploy and can require approvals; it depends on the paid tiers.
+- **Rollback** — Re-running an earlier successful deployment job restores that version of the code, but not data changes.
 == example
 ```bash
 $ cat deploy.yml
@@ -210,6 +230,11 @@ Each project has a registry, and jobs receive credentials for it, so build and p
 flowchart LR
   job --> build["build image"] --> push["$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"] --> deploy
 ```
+== concepts
+- **Image path** — `$CI_REGISTRY_IMAGE` resolves to the project's own registry repository, so copied jobs keep pushing to the right place.
+- **Job token** — `CI_JOB_TOKEN` and the registry credentials are valid only while the job runs.
+- **Cleanup policy** — Removes old tags on a schedule according to name patterns, age and how many to keep.
+- **Service container** — `services` starts a companion container, such as the Docker daemon or a test database, beside the job.
 == example
 ```bash
 $ cat build.yml
@@ -259,6 +284,11 @@ GitLab ships CI templates for static analysis, secret and dependency scanning. C
 flowchart LR
   pipeline --> sast & secrets & deps --> report["merge request widget / report"] --> approve{"approval rules"}
 ```
+== concepts
+- **SAST** — Analyses source code for insecure patterns using analysers chosen for the languages detected.
+- **Secret detection** — Searches repository content and commits for credentials.
+- **Report artifacts** — Scanners publish structured reports that GitLab reads to show findings.
+- **Approval and scan policies** — Higher tiers can require scans to run and require extra approval when new findings appear.
 == example
 ```bash
 $ cat .gitlab-ci.yml
@@ -306,6 +336,11 @@ flowchart LR
   mr1 --> t1["main + mr1"] --> t2["main + mr1 + mr2"] --> merge
   br["branch"] --> ra["review app"] --> stop["stopped on merge"]
 ```
+== concepts
+- **Merged results pipeline** — Tests a temporary merge of the source and target branches, not just the source branch.
+- **Merge train queue** — Requests are merged in order, and removing a failed one restarts the pipelines behind it.
+- **Dynamic environment** — A name built from a variable such as `review/$CI_COMMIT_REF_SLUG` creates one environment per branch.
+- **Stop action** — The job named in `on_stop`, with `action: stop`, tears the environment down.
 == example
 ```bash
 $ cat review.yml
@@ -360,6 +395,11 @@ A change in one project may need another to run, for example rebuilding a servic
 flowchart LR
   lib["library pipeline"] -- trigger --> svc["service pipeline"] --> status["strategy: depend"]
 ```
+== concepts
+- **Upstream and downstream** — The pipeline that triggers is upstream and the one it creates is downstream; each links to the other.
+- **Trigger job** — A job with `trigger` runs no script of its own.
+- **Parent-child pipeline** — `trigger:include` starts a downstream pipeline inside the same project, a way to split a large configuration.
+- **Job token allowlist** — A project lists which other projects' job tokens may access it, limiting cross-project reach.
 == example
 ```bash
 $ cat trigger.yml
@@ -409,6 +449,11 @@ Geo keeps a secondary GitLab site in step with the primary for faster access els
 flowchart LR
   p["primary site"] -- "database and repository replication" --> s["secondary (read only)"] -. promote .-> np["new primary"]
 ```
+== concepts
+- **Primary and secondary** — Writes belong to the primary; a secondary serves reads and forwards pushes to the primary.
+- **Replication lag** — The amount of data not yet copied, which is what a sudden failover can lose.
+- **Promotion** — A deliberate step that turns a secondary into the primary; prevent the old primary from accepting writes.
+- **Backup versus replica** — A replica follows changes, including mistakes, while a backup preserves an earlier point in time.
 == example
 ```bash
 $ sudo gitlab-backup create
@@ -453,6 +498,11 @@ Running GitLab yourself means upgrades, capacity and health are yours. Upgrades 
 flowchart LR
   check["health checks, backup"] --> stop["upgrade to required stop"] --> mig["wait for background migrations"] --> next
 ```
+== concepts
+- **Puma and Sidekiq** — Puma serves web and API requests; Sidekiq processes background jobs.
+- **Gitaly** — The service that performs Git operations and owns repository storage.
+- **Required upgrade stop** — A version that must be installed and allowed to finish its migrations before going further.
+- **Reference architectures** — GitLab's published sizing guides for a given load, a better starting point than guesswork.
 == example
 ```bash
 $ sudo gitlab-ctl status

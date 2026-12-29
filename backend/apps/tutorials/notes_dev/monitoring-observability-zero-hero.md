@@ -9,6 +9,12 @@ flowchart LR
   svc --> t["traces: where the time went"]
   m --> al["alert"] --> t --> l
 ```
+== concepts
+- **Time series** — A metric name plus one set of label values, sampled repeatedly; it is cheap to store but cannot tell you about any single request.
+- **Structured logging** — Writing each event as named fields, for example JSON, so it can be filtered by field instead of parsed with fragile patterns.
+- **Span and trace** — A span is one timed operation; a trace is the tree of spans that share a trace ID as a request crosses services.
+- **Correlation ID** — Putting the trace or request ID into log lines lets you move from a slow trace to the exact messages it produced.
+- **Percentile** — The p99 latency is the value that 99% of requests stay under, which exposes the slow tail that a mean hides.
 == example
 Four golden signals for a web service: latency, traffic, errors, saturation.
 
@@ -58,6 +64,12 @@ flowchart LR
   cfg["scrape_configs"] --> p["Prometheus"] -- "GET /metrics" --> t["targets"]
   p --> db["time series database"] --> q["PromQL"] --> g["Grafana / rules"]
 ```
+== concepts
+- **Scrape job and target** — A job is a named group of targets with the same purpose, and each scraped endpoint becomes a series set labelled `job` and `instance`.
+- **Metric types** — Counters only increase (or reset to zero), gauges move both ways, and histograms count observations into buckets.
+- **Instant and range vectors** — `up` returns the latest sample per series, while `up[5m]` returns every sample in the window, which functions such as `rate` require.
+- **Aggregation operators** — `sum`, `avg` and `max` combine series, and `by` or `without` chooses which labels survive the combination.
+- **Histogram quantiles** — `histogram_quantile()` estimates a percentile from bucket rates, so its precision depends on where the bucket boundaries lie.
 == example
 ```bash
 $ cat prometheus.yml
@@ -108,6 +120,12 @@ A dashboard is for answering a question quickly. Variables let one dashboard ser
 flowchart LR
   var["variable $instance = label_values(up, instance)"] --> panel["panel query uses instance=~\"$instance\""] --> ds["data source"]
 ```
+== concepts
+- **Data source** — The configured connection to a backend such as Prometheus or Loki; every panel query runs against one in its own query language.
+- **Query variable** — A drop-down whose options come from the data source, so new instances appear without editing the dashboard.
+- **Multi-value and Include All** — These options let one selection stand for many values, which Grafana formats as a pattern for Prometheus regex matchers.
+- **Panel units and thresholds** — Declaring the unit and the warning levels on a panel lets a reader judge a number without knowing how it was produced.
+- **Provisioning** — Grafana can load data sources and dashboards from files at startup, which makes them reviewable and reproducible.
 == example
 Create a query variable named `instance` with `label_values(up{job="web"}, instance)`, then use it:
 
@@ -156,6 +174,12 @@ flowchart LR
   r -- page --> pd["pager"]
   r -- ticket --> sl["chat or ticket"]
 ```
+== concepts
+- **Routing tree** — Alerts enter at the top route and descend into the first matching child, unless `continue: true` lets them match later siblings too.
+- **group_wait, group_interval, repeat_interval** — They set the delay before a new group's first notification, the delay before reporting changes to that group, and how often an unchanged one is sent again.
+- **Inhibition** — A rule that mutes target alerts while a source alert is firing and chosen labels are equal, such as service alerts on a dead node.
+- **Silence** — A temporary mute defined by label matchers with a start and end time; Prometheus keeps evaluating the rule while it applies.
+- **Pending state** — An alert whose expression is true but has not yet held for its `for` duration is pending and is not sent to Alertmanager.
 == example
 ```bash
 $ cat alertmanager.yml
@@ -212,6 +236,12 @@ flowchart LR
   sli["SLI: good / total"] --> slo["SLO 99.9%"] --> budget["budget 0.1%"] --> burn["burn rate = error ratio / 0.001"]
   burn --> page{"high over 1h and 5m?"}
 ```
+== concepts
+- **SLI** — The measured ratio of good events to all valid events, which forces you to define what counts as good.
+- **SLO window** — The period the target applies to, commonly a rolling 28 or 30 days, so one bad hour ages out instead of resetting on the first of the month.
+- **SLA** — A contractual promise with consequences for missing it; it is normally looser than the internal SLO so there is warning before a breach.
+- **Multiwindow alert** — Requiring both a long and a short window to exceed the burn threshold shows that the problem is significant and still happening.
+- **Error budget policy** — A written agreement on what changes when the budget runs low, such as pausing risky releases in favour of reliability work.
 == example
 99.9% over 30 days allows 43.2 minutes of total failure. A burn rate of 14.4 spends 2% of the budget in one hour.
 
@@ -269,6 +299,12 @@ flowchart LR
 ```
 
 Promtail, the older agent, has been replaced by Grafana Alloy.
+== concepts
+- **Log stream** — All lines sharing one exact set of labels; Loki stores each stream's lines together in compressed chunks.
+- **Stream selector** — The `{job="nginx"}` part of a LogQL query, required first, which decides how much data has to be read at all.
+- **Line filters** — Operators `|=`, `!=`, `|~` and `!~` keep or drop lines by substring or regular expression before any parsing happens.
+- **Metric queries** — Functions such as `rate` and `count_over_time` turn matching lines into time series that can be graphed or alerted on.
+- **Structured metadata** — Values such as a request ID can be attached to individual log lines without becoming indexed labels.
 == example
 ```bash
 $ logcli query --limit=2 '{job="nginx"} |= " 500 "'
@@ -313,6 +349,11 @@ flowchart LR
   app["app + OTel SDK"] -- OTLP --> col["Collector"] --> prom["metrics backend"]
   col --> tempo["trace backend"]
 ```
+== concepts
+- **Instrumentation** — Zero-code agents cover common libraries, while the API lets you add spans and metrics for your own business operations.
+- **Resource attributes** — Key-value pairs such as `service.name` and `service.version` that describe what emitted the telemetry and travel with all of it.
+- **Context propagation** — The caller passes the trace ID and parent span ID in request headers, by default the W3C `traceparent` header.
+- **Collector pipeline** — Receivers accept data, processors change or batch it, and exporters send it on, with a separate pipeline per signal type.
 == example
 ```bash
 $ pip install opentelemetry-distro opentelemetry-exporter-otlp
@@ -358,6 +399,12 @@ During an incident people think badly. A runbook states what to check and do; an
 flowchart LR
   a["alert"] --> ack["acknowledge"] --> sev{"severity"} --> mit["mitigate: roll back, fail over, scale"] --> ver["verify with user-facing signal"] --> rev["blameless review"]
 ```
+== concepts
+- **Severity levels** — A short agreed scale based on user impact that decides who is called and how often updates are due.
+- **Incident commander** — The person who coordinates, decides and delegates, and ideally does not also type the fix.
+- **Mitigation** — An action that removes user impact, such as a rollback or failover, even while the underlying defect is still unexplained.
+- **Timeline** — A timestamped record of observations, decisions and changes kept during the incident, which the review is built from.
+- **Escalation path** — A named next contact and a time limit, so a responder who is stuck does not have to decide whom to wake.
 == example
 A runbook entry short enough to use at 3 a.m.:
 
@@ -406,6 +453,12 @@ Running out of disk, memory or connections is usually visible weeks earlier in t
 flowchart LR
   use["usage over weeks"] --> trend["trend and peaks"] --> lim["hard limit"] --> date["date it will be hit"] --> act["order or scale before lead time"]
 ```
+== concepts
+- **Saturation** — How close a resource is to its limit, including work already waiting for it, such as run queues or pool waiters.
+- **Headroom** — The spare capacity kept above the expected peak to absorb bursts and the loss of one node or zone.
+- **Lead time** — The delay between deciding to add capacity and having it in service, which sets how early the warning must come.
+- **Subquery** — The `[7d:5m]` form evaluates an expression repeatedly over a range so that an over-time function can summarise it.
+- **Recording rule** — A query computed on a schedule and stored as a new series, which keeps long-range capacity graphs fast.
 == example
 ```bash
 $ cat capacity.promql
@@ -456,6 +509,12 @@ flowchart LR
   sm["ServiceMonitor"] -. tells what to scrape .-> p
   logs["agent DaemonSet"] --> loki["log store"]
 ```
+== concepts
+- **Service discovery** — Prometheus asks the Kubernetes API for pods, services and endpoints, so targets change as workloads do.
+- **ServiceMonitor and PodMonitor** — Prometheus Operator resources that describe which services or pods to scrape, selected by labels.
+- **Requests and limits** — Requests are what the scheduler reserves and limits are the enforced ceiling; graph usage against both.
+- **Node agent DaemonSet** — One collector pod per node reads the container log files and adds pod, namespace and container labels.
+- **Event retention** — Kubernetes Events are API objects that the API server discards after one hour by default.
 == example
 ```bash
 $ kubectl top pod -n shop

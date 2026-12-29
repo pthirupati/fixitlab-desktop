@@ -6,6 +6,12 @@ PostgreSQL runs a server (the postmaster) that forks one backend process per con
 flowchart LR
   c["client: psql or app"] -- "port 5432" --> pm["postmaster"] --> be["one backend per connection"] --> sb["shared buffers"] --> d["data directory + WAL"]
 ```
+== concepts
+- **Cluster** — One data directory and one running instance, sharing roles and a port across all its databases.
+- **Role** — The single concept for users and groups; a role with the `LOGIN` attribute can connect.
+- **Configuration files** — `postgresql.conf` holds server settings and `pg_hba.conf` authentication rules; `ALTER SYSTEM` writes overrides to `postgresql.auto.conf`.
+- **Reload and restart** — Most settings apply on reload, but some such as `max_connections` need a restart; `pg_settings.context` tells you which.
+- **Meta-commands** — Backslash commands such as `\d` and `\l` are interpreted by psql itself, and `-E` shows the SQL behind them.
 == example
 ```bash
 $ pg_isready -h localhost -p 5432
@@ -58,6 +64,12 @@ The database is the last place that can stop bad data. A schema namespaces objec
 flowchart LR
   cust["customers (id PK, email UNIQUE)"] -- "1 to many" --> ord["orders (customer_id FK, total_cents CHECK >= 0)"]
 ```
+== concepts
+- **search_path** — The list of schemas searched for unqualified names, which decides which table a query actually reaches.
+- **Identity column** — The standard SQL way to generate keys from a sequence; `GENERATED ALWAYS` rejects hand-supplied values unless overridden.
+- **jsonb** — A binary JSON type that can be indexed, suited to variable attributes but not a replacement for columns you constrain or join on.
+- **CHECK constraint** — A condition every new or updated row must not make false; a NULL result passes, so add `NOT NULL` where needed.
+- **Foreign key index** — PostgreSQL does not create one on the referencing column, so add it to keep joins and parent deletes fast.
 == example
 ```bash
 $ psql shop
@@ -112,6 +124,12 @@ flowchart LR
   s --> seq["Seq Scan"]
   s --> idx["Index Scan / Bitmap Scan"]
 ```
+== concepts
+- **B-tree** — The default index type, supporting equality, ranges and ordered retrieval on its leading columns.
+- **GIN and BRIN** — GIN suits values with many elements such as jsonb or full text; BRIN is tiny and suits very large tables stored in column order.
+- **Partial index** — An index with a `WHERE` clause covering only the rows queries care about, such as unprocessed orders.
+- **Cost and rows** — Plan costs are in arbitrary planner units, so compare estimated with actual row counts to find mistakes.
+- **Index-only scan** — When the index holds all needed columns and the visibility map marks pages all-visible, the table need not be read.
 == example
 ```bash
 $ psql shop
@@ -170,6 +188,12 @@ sequenceDiagram
   A->>R: COMMIT
   B->>R: UPDATE proceeds
 ```
+== concepts
+- **ACID** — Atomicity, consistency, isolation and durability: the guarantees that make a commit all-or-nothing and permanent.
+- **Isolation levels** — Read Committed takes a new snapshot per statement; Repeatable Read and Serializable keep one for the transaction and may raise errors you must retry.
+- **SELECT FOR UPDATE** — Locks the selected rows until commit, so a read-then-write sequence cannot be overtaken.
+- **SKIP LOCKED** — Lets several workers take different rows from a queue table without waiting on each other.
+- **Savepoint** — A marker inside a transaction that can be rolled back to without abandoning the earlier statements.
 == example
 ```bash
 $ psql shop
@@ -222,6 +246,12 @@ flowchart LR
   app["writes"] --> p["primary"] -- "WAL stream" --> s["standby (read only)"]
   reads["reporting reads"] --> s
 ```
+== concepts
+- **WAL** — Every change is logged before the data files are updated, which serves both crash recovery and replication.
+- **Replication slot** — A record on the primary of how far a consumer has read, preventing needed WAL from being removed.
+- **Synchronous replication** — With `synchronous_standby_names` set, commits wait for a standby; `synchronous_commit` sets how far the record must have got.
+- **Logical replication** — Publishes row changes of selected tables, which works across major versions, unlike physical streaming.
+- **Promotion** — `pg_ctl promote` or `pg_promote()` ends recovery and makes the standby a writable primary on a new timeline.
 == example
 On the standby host, with an empty data directory and a replication role on the primary:
 
@@ -277,6 +307,12 @@ flowchart LR
   wal["archived WAL"] --> r --> t["stop at recovery_target_time"]
   dump["pg_dump file"] --> one["restore one database or table"]
 ```
+== concepts
+- **Dump formats** — Plain SQL is loaded with `psql`, while custom (`-Fc`) and directory formats work with `pg_restore` and allow selective restore.
+- **Base backup** — A physical copy of the whole cluster taken while it runs; recovery always starts from one.
+- **WAL archiving** — `archive_command` copies each completed segment elsewhere, and it must report success only when the copy is safe.
+- **Recovery target** — A time, transaction or named restore point at which replay stops, followed by the configured action such as pause or promote.
+- **Timeline** — Each recovery that ends in promotion starts a new WAL history, so earlier archives are not overwritten.
 == example
 ```bash
 $ pg_dump -Fc -f shop.dump shop
@@ -325,6 +361,12 @@ flowchart LR
 ```
 
 In transaction mode a server connection is assigned only for one transaction, which saves the most and breaks features that rely on session state.
+== concepts
+- **Pool mode** — Session mode holds a server connection until the client leaves, transaction mode until commit, statement mode for one statement.
+- **default_pool_size** — The server connections allowed per user and database pair, so several pairs multiply the total.
+- **max_client_conn** — The number of client connections PgBouncer accepts, far larger than the server pool behind it.
+- **auth_file and auth_query** — PgBouncer authenticates clients itself, from a file of users or by asking the database.
+- **PAUSE and RESUME** — Admin commands that hold client queries while server connections are released, useful during a database restart.
 == example
 ```bash
 $ cat /etc/pgbouncer/pgbouncer.ini
@@ -378,6 +420,12 @@ flowchart LR
   u["UPDATE / DELETE"] --> dead["dead tuples"] --> av["autovacuum"] --> free["space reused"]
   long["old open transaction"] -. blocks cleanup .-> av
 ```
+== concepts
+- **Dead tuple** — A row version no transaction can need any more, still occupying space until vacuum processes it.
+- **Visibility map** — Marks pages whose rows are visible to everyone, letting vacuum skip them and index-only scans avoid the table.
+- **Autovacuum trigger** — A table qualifies when dead rows exceed a base threshold plus the scale factor times its size.
+- **Freezing** — Vacuum marks old rows as permanently visible so the 32-bit transaction ID counter can safely wrap around.
+- **Cost delay** — Vacuum pauses after a budget of work to limit I/O impact; raising the limit lets it keep pace on busy systems.
 == example
 ```bash
 $ psql shop
@@ -430,6 +478,12 @@ flowchart LR
   pg --> s["pg_stat_statements: cost per query"]
   a & t & s --> m["exporter and dashboards"]
 ```
+== concepts
+- **pg_stat_activity** — One row per server process with its state, current query, transaction start and what it is waiting on.
+- **Wait events** — `wait_event_type` and `wait_event` show whether a session is blocked on a lock, I/O, the client or something internal.
+- **Cumulative counters** — Scans, tuples and blocks accumulate in the statistics views, so rates come from differences between samples.
+- **Query normalisation** — `pg_stat_statements` replaces constants with placeholders and totals calls of the same shape.
+- **Slow query log** — `log_min_duration_statement` records statements over a threshold together with their actual text.
 == example
 `pg_stat_statements` must be in `shared_preload_libraries` (restart), then `CREATE EXTENSION pg_stat_statements;`.
 
@@ -484,6 +538,12 @@ flowchart TB
   p3["node3: Patroni + replica"] <--> dcs
   lb["HAProxy: health check asks who is leader"] --> p1
 ```
+== concepts
+- **Distributed configuration store** — A consensus service holding the cluster state and the leader key, which expires unless renewed.
+- **TTL and heartbeat** — The leader refreshes its lock every loop; if it cannot before the time limit, the others hold a new election.
+- **REST API** — Each Patroni exposes endpoints such as `/primary` and `/replica`, which load balancers use as health checks.
+- **Watchdog** — A device that resets the node if Patroni stops responding, guarding against two writable primaries.
+- **pg_rewind** — Resynchronises a former primary by copying only the blocks changed since the histories diverged.
 == example
 ```bash
 $ patronictl -c /etc/patroni.yml list

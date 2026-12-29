@@ -1,11 +1,16 @@
 @@ 1 DevOps culture and DORA metrics
 == why
-DevOps removes the wall between people who write software and people who run it: one team, shared goals, automation in between. DORA research gives four widely used measures of delivery: deployment frequency, lead time for changes, change failure rate and time to restore service.
+DevOps removes the wall between people who write software and people who run it: one team, shared goals, automation in between. DORA research gives five measures of delivery: change lead time, deployment frequency, failed deployment recovery time, change fail rate and deployment rework rate.
 
 ```mermaid
 flowchart LR
   idea["change"] --> commit --> deploy["production"] --> feedback["metrics and incidents"] --> idea
 ```
+== concepts
+- **Throughput measures** — Change lead time, deployment frequency and failed deployment recovery time (formerly time to restore service) describe how quickly changes and fixes reach users.
+- **Instability measures** — Change fail rate and deployment rework rate, the share of deployments that are unplanned responses to production incidents, describe how often releases cause trouble.
+- **Shared ownership** — The team that builds a service also carries its running costs and alerts, so operational pain feeds back into design.
+- **Feedback loop** — Shorter cycles from commit to production signal mean mistakes are found while the change is still fresh in someone's mind.
 == example
 Lead time and failure rate from a deployment record:
 
@@ -35,17 +40,17 @@ They describe a delivery system and get gamed when used on people.
 
 **3. Deployments increase and so do outages.**
 
-Speed without tests and rollback. Watch all four measures together.
+Speed without tests and rollback. Watch speed and stability measures together.
 == real
 A team picks its worst measure, finds the biggest delay or failure cause, and fixes that first.
 == quiz
-? Which is one of the four DORA measures?
-+ Change failure rate
+? Which is one of the DORA delivery measures?
++ Change fail rate
 - Lines of code
 - Number of meetings
 - Server count
-= The others are deployment frequency, lead time and time to restore.
-? Why watch the four together?
+= The others are change lead time, deployment frequency, failed deployment recovery time and deployment rework rate.
+? Why watch the measures together?
 + Speed and stability can otherwise be traded against each other
 - Only one is measurable
 - They are the same number
@@ -65,6 +70,11 @@ flowchart LR
     d["main"] --> r["release/2.x"] --> h["hotfix, then merge back"]
   end
 ```
+== concepts
+- **Trunk-based development** — Everyone integrates into one main branch at least daily, with any side branches lasting hours or a day or two.
+- **Release branch** — A branch kept for a shipped version so that it can receive fixes while main moves on.
+- **Cherry-pick** — Copies the change from a chosen commit onto another branch as a new commit, the usual way to backport a fix.
+- **Feature flag** — A runtime switch that lets unfinished work merge without being visible to users.
 == example
 ```bash
 $ git switch -c add-retry main
@@ -113,6 +123,11 @@ A pipeline turns source into a versioned artifact the same way every time. The a
 flowchart LR
   src["commit"] --> build --> test --> scan --> push["registry / package repo"] --> deploy
 ```
+== concepts
+- **Artifact** — The output of a build, such as a container image or package, identified by version and checksum or digest.
+- **Immutability** — A published version is never overwritten; a change produces a new version, so every environment means the same thing by that name.
+- **Lock file** — Records the exact resolved versions of direct and indirect dependencies.
+- **Retention policy** — Rules for which artifacts are kept, because anything that might need to be rolled back to must still exist.
 == example
 ```bash
 $ cat Jenkinsfile
@@ -122,7 +137,10 @@ pipeline {
   stages {
     stage('Test')  { steps { sh 'make test' } }
     stage('Build') { steps { sh 'docker build -t $TAG .' } }
-    stage('Push')  { when { branch 'main' } steps { sh 'docker push $TAG' } }
+    stage('Push') {
+      when { branch 'main' }
+      steps { sh 'docker push $TAG' }
+    }
   }
 }
 $ docker image ls registry.example.com/shop --format '{{.Tag}} {{.ID}}'
@@ -166,6 +184,11 @@ flowchart LR
   code["files in Git"] --> plan["plan: desired vs real"] --> review --> apply --> cloud["resources"]
   state[("state file")] <--> plan
 ```
+== concepts
+- **Declarative configuration** — You state which resources should exist and the tool works out the order and the API calls from their references.
+- **State** — Terraform's record mapping each declared resource to a real object, used to decide what to create, change or destroy.
+- **Provider** — A plugin that translates resource declarations into calls to one platform's API. `.terraform.lock.hcl` records the provider versions selected.
+- **Module** — A reusable group of resources with input variables and outputs, so environments share one definition.
 == example
 ```bash
 $ cat main.tf
@@ -219,6 +242,11 @@ flowchart LR
 ```
 
 Immutable images are the alternative: build a new image and replace servers instead of changing them.
+== concepts
+- **Desired state** — A declaration such as "this package is present and this service is running", which the tool checks before acting.
+- **Inventory** — The list of managed machines and their groups, which decides where each piece of configuration applies.
+- **Convergence** — Repeated runs bring every machine back to the declared state, correcting small manual changes to managed items.
+- **Validate before replace** — Checking a new configuration file with the service's own tool keeps a typo from taking the service down.
 == example
 ```bash
 $ cat base.yml
@@ -272,6 +300,11 @@ A container packages an application with its dependencies so it runs the same ev
 flowchart LR
   df["Dockerfile"] --> img["image"] --> reg["registry"] --> k["Kubernetes Deployment"] --> pods["replicated pods behind a Service"]
 ```
+== concepts
+- **Image and container** — An image is a read-only package of files and metadata; a container is a running instance of it with its own writable layer.
+- **Layers and cache** — Dockerfile instructions that change files create layers, and unchanged earlier steps can be reused from the build cache.
+- **Deployment** — A Kubernetes object that keeps a set number of identical pods and replaces them gradually when the template changes.
+- **Service** — A stable virtual address and DNS name in front of pods that come and go, selected by labels.
 == example
 ```bash
 $ cat Dockerfile
@@ -327,6 +360,11 @@ flowchart LR
   ok -- yes --> keep
   ok -- no --> rb["roll back"]
 ```
+== concepts
+- **Metrics, logs and traces** — Metrics show how much and how often, logs record individual events and traces follow one request across services.
+- **Golden signals** — Latency, traffic, errors and saturation are a practical first set to watch for any user-facing service.
+- **Readiness probe** — Tells Kubernetes whether a pod should receive traffic, which is a narrower question than whether its answers are correct.
+- **Release verification** — A pipeline step that compares error rate and latency after a deployment with agreed limits and rolls back when they are exceeded.
 == example
 ```bash
 $ kubectl rollout status deploy/shop --timeout=120s
@@ -376,6 +414,11 @@ flowchart LR
   budget -- remaining --> ship["ship features"]
   budget -- exhausted --> harden["reliability work first"]
 ```
+== concepts
+- **SLI and SLO** — An indicator is a measured ratio such as successful requests over all requests; the objective is the target for it over a period.
+- **Error budget** — The unreliability the objective still allows: a 99.9% target over 30 days leaves about 43 minutes of full outage.
+- **Incident roles** — A commander coordinates, others investigate and someone owns communication, so that these jobs do not compete.
+- **Blameless review** — A written account of what happened and why the actions made sense at the time, ending in owned follow-up work.
 == example
 During an incident, record a timeline as you go:
 
@@ -389,7 +432,7 @@ $ cat incident-214.md
 10:30 resolved
 ```
 
-From this: time to detect 7 minutes (bad release at 09:55), time to restore 14 minutes from the alert until the signal recovered.
+From this: time to detect 7 minutes (bad release at 09:55), time to restore 12 minutes from the alert until the signal recovered.
 == fail
 **1. The same manual fix every week.**
 
@@ -427,6 +470,11 @@ flowchart LR
   dev["developer"] --> portal["template or portal"] --> repo["repo + pipeline + deploy + dashboards"]
   plat["platform team"] --> portal
 ```
+== concepts
+- **Golden path** — A supported, documented route for a common task, such as creating a service, that already includes pipeline, monitoring and security defaults.
+- **Internal developer portal** — A front end, such as one built with Backstage, for the catalogue of services, templates and documentation. It is one part of a platform, not the whole.
+- **Software catalogue** — A record of each service, its owner and its dependencies, which answers who to call.
+- **Cognitive load** — The amount a team must understand to ship; a platform earns its place by reducing it.
 == example
 A service template turns a request into a working repository. The platform's contract can be a small file:
 
@@ -478,6 +526,11 @@ Regulated organisations must show who changed what, that it was tested and who a
 flowchart LR
   pr["reviewed PR"] --> ci["tests and scans"] --> art["signed artifact"] --> gate{"approval for high risk"} --> prod["deploy"] --> rec[("audit record")]
 ```
+== concepts
+- **Change types** — ITIL distinguishes standard (pre-authorised), normal (assessed and approved) and emergency changes, each with its own path.
+- **Separation of duties** — The person who writes a change cannot be the only one who approves it for production.
+- **Attestation** — A signed statement about an artifact, such as how it was built or which tests passed, that a deployment gate can verify.
+- **Traceability** — From a running version you can follow links back to the artifact, commit, review and request that produced it.
 == example
 ```bash
 $ git log -1 --pretty='%h %an %s'

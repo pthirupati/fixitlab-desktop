@@ -8,6 +8,11 @@ flowchart LR
 ```
 
 Shifting left adds early checks; it does not remove the later ones.
+== concepts
+- **Threat modelling** — Before building, ask what you are protecting, who might attack it and how; STRIDE is one checklist for the how.
+- **Defence in depth** — Several independent controls are used because any single check will miss something.
+- **Signal quality** — A check that developers trust has few false positives and says how to fix the problem.
+- **Shared responsibility** — The team writing the code owns its findings, while security specialists supply tools, guidance and escalation.
 == example
 ```bash
 $ pip install pre-commit
@@ -61,6 +66,11 @@ flowchart LR
   f -- yes --> block["comment and fail"]
   f -- no --> pass
 ```
+== concepts
+- **Data flow analysis** — Many analysers trace untrusted input from where it enters (source) to where it is used dangerously (sink).
+- **Severity and confidence** — Severity estimates the harm if the finding is real; confidence estimates how likely it is to be real. Triage using both.
+- **Baseline** — A recorded set of existing findings that lets the pipeline fail only on newly introduced ones.
+- **Suppression comment** — A narrow, explained marker such as `# nosec B608` silences one finding without switching the rule off everywhere.
 == example
 ```bash
 $ cat app.py
@@ -109,6 +119,11 @@ Most of an application is other people's code. Software composition analysis com
 flowchart LR
   lock["lock file"] --> sca["scanner"] --> db[("advisories / CVE")] --> report["affected package, fixed version"] --> upgrade["upgrade and test"]
 ```
+== concepts
+- **CVE and advisory** — A CVE is an identifier for one disclosed vulnerability; an advisory adds affected version ranges and fixed releases.
+- **CVSS** — A scoring system for technical severity. It does not by itself say whether your use of the package is exploitable.
+- **Exploitation signals** — EPSS estimates the likelihood of exploitation and CISA's KEV catalogue lists flaws known to be exploited, both useful for ordering the work.
+- **Malicious packages** — Typosquatted or hijacked packages are a different risk from accidental bugs, so review new dependencies as well as scanning them.
 == example
 ```bash
 $ cat requirements.txt
@@ -159,6 +174,11 @@ flowchart LR
   gate -- yes --> fail
   gate -- no --> push --> rescan["scheduled rescan of the registry"]
 ```
+== concepts
+- **Operating system and language packages** — Scanners read the distribution's package database and application dependency files, then match each against the relevant advisories.
+- **Multi-stage build** — Compilers and build tools stay in an early stage and only the runtime files are copied into the final image.
+- **Rebuild to patch** — Fix containers by building and deploying a new image, not by upgrading packages inside a running one.
+- **Exit code gate** — `--exit-code 1` turns selected findings into a failed job; without it Trivy reports and succeeds by default.
 == example
 ```bash
 $ trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 python:3.8
@@ -204,6 +224,11 @@ Keys committed to a repository are found by attackers quickly, and Git history k
 flowchart LR
   commit --> hook["pre-commit scan"] --> push["host push protection"] --> hist["CI scan of history"] --> resp["revoke, replace, then clean up"]
 ```
+== concepts
+- **Pattern and entropy rules** — Known token formats are matched precisely, while randomness measures catch unfamiliar secrets at the cost of more false positives.
+- **Push protection** — The Git host rejects a push that contains a recognised secret, before it enters the shared history.
+- **Rotation** — Issue a new credential, move consumers to it and disable the old one; a tested procedure makes this quick during a leak.
+- **Secret manager** — Applications fetch values at run time from a controlled store that records access, so nothing needs to be committed.
 == example
 ```bash
 $ gitleaks detect --source . --redact -v
@@ -254,6 +279,11 @@ flowchart LR
 ```
 
 Only test systems you have written permission to test.
+== concepts
+- **Passive and active scanning** — Passive checks only observe requests and responses; active checks send attack payloads.
+- **Authenticated scanning** — Giving the scanner a test account and session handling lets it reach the pages where most functionality lives.
+- **Broken access control** — One user reading or changing another's data is often missed by automated tools because they do not know who should own what.
+- **Scope and rules of engagement** — A written agreement on targets, time window, forbidden actions and contacts.
 == example
 ```bash
 $ docker run --rm -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t https://staging.example.com
@@ -303,6 +333,11 @@ flowchart LR
   sign --> reg["registry"] --> verify{"verify at deploy"} --> run
   sbom --> search["find affected services when a CVE lands"]
 ```
+== concepts
+- **SPDX and CycloneDX** — The two widely used SBOM formats, both machine readable so inventories can be queried.
+- **Provenance** — A signed record of which builder produced an artifact, from which source and with what inputs; SLSA defines levels of assurance for it.
+- **Keyless signing** — A short-lived certificate bound to an OIDC identity replaces a long-lived private key, and the signature is logged in Rekor.
+- **Sign the digest** — Signing `image@sha256:...` ties the signature to exact content, while a tag could later point somewhere else.
 == example
 ```bash
 $ syft registry.example.com/shop:1.4.0 -o cyclonedx-json > sbom.json
@@ -353,6 +388,11 @@ flowchart LR
   d -- yes --> reject
   d -- no --> allow
 ```
+== concepts
+- **Rego rule** — A rule builds a set of messages when all conditions in its body are true; an empty `deny` set means nothing was objected to.
+- **Input document** — The JSON being judged, such as a manifest or a Terraform plan, available as `input`.
+- **Gatekeeper** — An admission controller that uses OPA to enforce policies on objects as they are created in Kubernetes.
+- **Decision and enforcement** — OPA returns a decision; the calling tool decides whether to block, warn or only record it.
 == example
 ```bash
 $ cat policy.rego
@@ -407,6 +447,11 @@ Scanning cannot see what happens after deployment. Falco watches system calls an
 flowchart LR
   k["kernel events (eBPF)"] --> f["Falco engine"] --> rules["rules"] --> out["stdout, webhook, SIEM"] --> resp["investigate, isolate"]
 ```
+== concepts
+- **System call events** — Falco observes what processes ask the kernel to do, such as executing programs and opening files.
+- **Rule condition** — A filter over event fields such as process name, container image and file path, with an output template and a priority.
+- **Macros and lists** — Named pieces of conditions that keep rules readable and make local exceptions easier to maintain.
+- **Detection, not prevention** — Falco reports behaviour; stopping it needs a response tool or a separate enforcement control.
 == example
 ```bash
 $ kubectl exec -it deploy/shop -- sh
@@ -451,6 +496,11 @@ Tools alone do not reduce risk. A programme sets minimum controls, ownership, ti
 flowchart LR
   std["baseline standard"] --> paved["built into shared pipelines"] --> data["findings in one place"] --> sla["fix deadlines by severity"] --> report["trend to leadership"] --> std
 ```
+== concepts
+- **Security baseline** — The minimum controls every repository and service must have, stated so that compliance can be checked.
+- **Remediation SLA** — The time allowed to fix a finding, set by severity and exposure and tracked until it is closed.
+- **Coverage** — The share of known assets on which each control actually runs, which is meaningless without an asset inventory.
+- **Maturity model** — A framework such as OWASP SAMM helps assess current practice and choose the next improvement.
 == example
 ```bash
 $ cat findings.csv

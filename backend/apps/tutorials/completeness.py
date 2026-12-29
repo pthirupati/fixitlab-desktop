@@ -15,26 +15,14 @@ from pathlib import Path
 from typing import Iterable
 
 from apps.tutorials import authored_ops
-from apps.tutorials.notes_dev import added_text
 from .quiz_bank import quiz_for_tutorial
-from .tutorial_enrichment import (
-    ENRICHMENT_HEADER,
-    architecture_diagram,
-    fix_broken_prose,
-    reference_table,
-    shell_practice_block,
-    strip_auto_enrichment,
-    topic_illustration,
-)
+from .tutorial_enrichment import fix_broken_prose, strip_auto_enrichment, topic_illustration
 
 MERMAID_RE = re.compile(r"```mermaid\b", re.I)
 CODE_RE = re.compile(r"```(?!mermaid\b)[a-zA-Z0-9_+-]*\n", re.I)
 TABLE_RE = re.compile(r"^\s*\|.+\|\s*$\n^\s*\|?[\s:|-]+\|", re.M)
 CALLOUT_RE = re.compile(r"^\s*>\s*\[!(NOTE|TIP|WARNING|DANGER|GOTCHA)\]", re.I | re.M)
-SHELL_RE = re.compile(r"```(bash|shell|sh)\b", re.I)
 IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]+\)")
-FLOWCHART_RE = re.compile(r"```mermaid\s*\n\s*flowchart\b", re.I)
-SEQUENCE_RE = re.compile(r"```mermaid\s*\n\s*sequenceDiagram\b", re.I)
 # A ``$``-prefixed command line inside a bash block, with at least one following
 # non-command line == a shell block that carries expected output.
 SHELL_WITH_OUTPUT_RE = re.compile(
@@ -96,81 +84,44 @@ def has_quiz(tutorial) -> bool:
     return False
 
 
+def _words_in(body: str, heading: str) -> int:
+    """Words of a section, not counting its own heading line or pictures."""
+    text = IMAGE_RE.sub("", (body or "").strip())
+    return len(text.removeprefix(f"## {heading}").split())
+
+
 def validate_tutorial(tutorial) -> TutorialCompleteness:
-    """Validate a tutorial against the lean six-section structure.
+    """Every lesson needs written text, a code block, a five-question quiz and a lab.
 
-    Course modules (``course_slug`` set) are held to the full new contract:
-    exactly six sections, exactly one architecture (flowchart) diagram + one
-    sequenceDiagram, a shell block with expected output, a 5-question quiz, a
-    linked lab, and >=2 callouts — and they FAIL if the old 20-section bloat or
-    duplicate diagrams are present.
-
-    Flat/standalone tutorials (no ``course_slug``) keep the looser contract: the
-    required rich blocks must appear somewhere in the lesson.
+    Course modules (``course_slug`` set) also keep the lean six-section structure.
+    Diagrams, tables and callouts are not required: a gate that demands them gets
+    them generated, and generated filler is what made lessons wrong.
     """
     sections = list(tutorial.sections.all())
     blob = _section_blob(sections)
-    lower = blob.lower()
     headings = " ".join((s.heading or "").lower() for s in sections)
-    is_course_module = bool(tutorial.course_slug)
     gaps: list[str] = []
 
-    # Written notes may add their own diagrams; the limit is on the generated lesson.
-    generated = blob
-    for text in added_text(tutorial.course_slug, tutorial.module_order):
-        generated = generated.replace(text, "")
-    mermaid_count = len(MERMAID_RE.findall(generated))
-    flowcharts = len(FLOWCHART_RE.findall(generated))
-    sequences = len(SEQUENCE_RE.findall(generated))
-
-    # ── Diagrams ──────────────────────────────────────────────────────────
-    if mermaid_count == 0:
-        gaps.append("missing Mermaid/diagram block")
-    # Fully written lessons draw as many diagrams as the subject needs.
-    if is_course_module and tutorial.slug not in authored_ops.lessons():
-        if flowcharts != 1:
-            gaps.append(f"expected exactly 1 architecture (flowchart) diagram, found {flowcharts}")
-        if sequences != 1:
-            gaps.append(f"expected exactly 1 sequenceDiagram, found {sequences}")
-        if mermaid_count > 2:
-            gaps.append(f"duplicate/extra diagrams: {mermaid_count} Mermaid blocks (max 2: 1 arch + 1 sequence)")
-
-    # ── Shell walkthrough with expected output ────────────────────────────
-    has_shell = SHELL_RE.search(blob) or any(
-        (s.code_language or "").lower() in {"bash", "shell", "sh"} and (s.code or "").strip()
-        for s in sections
-    )
-    if not has_shell:
-        gaps.append("missing shell command block")
-    elif is_course_module and not SHELL_WITH_OUTPUT_RE.search(blob):
-        gaps.append("shell block has no expected output ($-prefixed command + output)")
-
-    if len(CALLOUT_RE.findall(blob)) < 2:
-        gaps.append("fewer than 2 callouts")
+    if not CODE_RE.search(blob) and not any((s.code or "").strip() for s in sections):
+        gaps.append("missing code or command block")
     if not has_quiz(tutorial):
         gaps.append("missing 5-question quiz")
     if not tutorial.scenario_slug:
         gaps.append("missing linked lab/scenario_slug")
 
-    # ── Section structure ─────────────────────────────────────────────────
-    if is_course_module:
+    if tutorial.course_slug:
         # Reject the old 20-section bloat.
         legacy_hits = [h for h in LEGACY_SECTION_HEADINGS if h in headings]
         if len(legacy_hits) >= 2:
             gaps.append(f"legacy 20-section bloat detected (headings: {', '.join(legacy_hits[:4])}…)")
         if len(sections) > 8:
             gaps.append(f"too many sections ({len(sections)}); lean lesson is 6 (+ optional quiz)")
-        # Require all six lean sections by heading.
         for key, aliases in REQUIRED_SECTION_HINTS.items():
             if not any(alias in headings for alias in aliases):
                 gaps.append(f"missing required lesson section: {key}")
-        # A comparison table belongs in Key concepts.
-        if not TABLE_RE.search(blob):
-            gaps.append("missing comparison table (Key concepts)")
-    else:
-        # Flat tutorials: the blocks must appear somewhere.
-        if not TABLE_RE.search(blob):
-            gaps.append("missing comparison/cheat-sheet table")
+        for section in sections:
+            if _words_in(section.body, section.heading) < 10:
+                gaps.append(f"empty section: {section.heading}")
 
     return TutorialCompleteness(slug=tutorial.slug, gaps=gaps)
 
@@ -350,85 +301,21 @@ def _topic_first_concept(tech: str) -> str:
     }.get(tech, "fundamentals")
 
 
-# Headings that own a specific rich block. Enrichment is TARGETED: a diagram,
-# hero image, table, or shell block is only ever injected into the single section
-# that is supposed to carry it — so the same diagram/image never repeats across a
-# lesson (that per-section injection was the old duplication source).
+# The one section that carries the course picture.
 _OVERVIEW_HINTS = ("overview", "theory")
-_WALKTHROUGH_HINTS = ("hands-on", "walkthrough", "worked example")
-_CONCEPTS_HINTS = ("concept", "key concepts")
-
-
-_STRUCTURED_HINTS = _OVERVIEW_HINTS + _WALKTHROUGH_HINTS + _CONCEPTS_HINTS + (
-    "pitfall", "common pitfalls", "takeaway", "key takeaways", "assess",
-    "prerequisite", "use case", "summary",
-)
 
 
 def enrich_body(topic: str, title: str, body: str, heading: str = "", is_first: bool = False) -> str:
-    """Fill in any missing rich block for THIS section, idempotently and targeted.
+    """Tidy a section body and give the Overview (or a flat lesson's first section) its picture.
 
-    Unlike the old behaviour (which appended a diagram/image/table/shell to *every*
-    section — the source of duplicate diagrams), enrichment now only adds the block
-    a given section is meant to carry, based on its heading:
-
-    * Overview            → hero image + exactly one architecture diagram
-    * Hands-on walkthrough→ one shell block (with expected output)
-    * Key concepts        → one comparison/cheat-sheet table
-
-    For flat/standalone tutorials whose headings are free-text (not one of the
-    structured phase headings), the block top-up is applied ONCE, on the first
-    section (``is_first``), so those pages still clear the completeness gate without
-    repeating diagrams/images across every section.
-
-    A section that already contains a block is left untouched (idempotent). Strips
-    any prior auto-enrichment (including the legacy generic mermaid) so re-seeding
-    refreshes lessons cleanly.
+    No text is ever added: whatever a lesson says is written by hand.
     """
     if authored_ops.is_authored(body):
         return body  # fully written: nothing is added
     body = fix_broken_prose(strip_auto_enrichment(body or ""))
     h = (heading or "").lower()
-    additions: list[str] = []
-
-    structured = bool(h) and any(k in h for k in _STRUCTURED_HINTS)
-    # The "Practice & assess" section is the quiz/lab-CTA carrier — never inject a
-    # diagram/image/shell/table there (its "practice" text must not trip walkthrough).
-    is_assess = "assess" in h
-    is_overview = (not is_assess) and any(k in h for k in _OVERVIEW_HINTS)
-    is_walkthrough = (not is_assess) and any(k in h for k in _WALKTHROUGH_HINTS)
-    is_concepts = (not is_assess) and any(k in h for k in _CONCEPTS_HINTS)
-    # A free-text heading that is not part of the structured lesson: this is a flat
-    # tutorial. Carry the full top-up on the first section only.
-    flat_carrier = (not structured) and (is_first or not h)
-
-    # Hero image: exactly once per lesson — Overview section (or a flat carrier).
-    if (is_overview or flat_carrier) and not IMAGE_RE.search(body):
-        additions.append(topic_illustration(topic, title))
-
-    # Architecture diagram: Overview only (or a flat carrier missing any diagram).
-    if (is_overview or flat_carrier) and not MERMAID_RE.search(body):
-        additions.append(architecture_diagram(topic, title=title))
-
-    # Shell block with expected output: walkthrough only (or a flat carrier).
-    if (is_walkthrough or flat_carrier) and not CODE_RE.search(body):
-        additions.append(shell_practice_block(topic, title))
-
-    # One comparison table: concepts section only (or a flat carrier).
-    if (is_concepts or flat_carrier) and not TABLE_RE.search(body):
-        additions.append(reference_table(topic, title))
-
-    # Ensure at least one callout on any section that has none, so the lesson as
-    # a whole always clears the ≥2-callout gate without stacking duplicates.
-    if not CALLOUT_RE.search(body):
-        additions.append(
-            f"> [!NOTE] **{title or topic}** — keep the Overview diagram in mind, run each "
-            "command, and compare the output before and after every change."
-        )
-
-    if additions:
-        # A hero image or a callout alone does not earn a heading of its own.
-        if any(not block.lstrip().startswith(("![", "> [!")) for block in additions):
-            additions.insert(0, ENRICHMENT_HEADER)
-        return body.rstrip() + "\n\n" + "\n\n".join(additions)
+    overview = any(k in h for k in _OVERVIEW_HINTS) and "assess" not in h
+    flat_first = is_first and not overview
+    if (overview or flat_first) and not IMAGE_RE.search(body):
+        return body.rstrip() + "\n\n" + topic_illustration(topic, title)
     return body

@@ -8,6 +8,11 @@ flowchart LR
   c2 --> t["tree"] --> b["blob: app.py"]
   rb["origin/main (last fetched)"] --> c1
 ```
+== concepts
+- **Index** — The staging area holds what the next commit will contain, separate from both the last commit and your working files.
+- **Content addressing** — Each object is named by a hash of its type and content, so identical files are stored once and any change produces a new name.
+- **Remote-tracking branch** — A local bookmark such as `origin/main` that records where the remote branch was when you last talked to it.
+- **reflog** — A local record of where HEAD and branches have pointed, which makes recently abandoned commits findable for a limited time.
 == example
 ```bash
 $ git cat-file -p HEAD
@@ -65,6 +70,11 @@ flowchart LR
     a2["A"] --> b2["B (main)"] --> f2["F' (new ID)"]
   end
 ```
+== concepts
+- **Fast-forward** — If the target branch has not diverged, Git can simply move its pointer forward and create no merge commit.
+- **Merge base** — The common ancestor that Git compares both sides against to decide which changes conflict.
+- **Interactive rebase** — `git rebase -i` lets you reorder, combine, reword or drop your own commits before others see them.
+- **Conflict sides** — During a rebase, "ours" is the branch being rebased onto and "theirs" is your commit being replayed, the reverse of what many people expect.
 == example
 ```bash
 $ git switch feature
@@ -116,6 +126,11 @@ A pull request proposes a change and collects the checks and approvals before it
 flowchart LR
   br["feature branch"] --> pr["pull request"] --> ci["automated checks"] --> rv["review"] --> prot{"branch protection satisfied?"} --> main["merge to main"]
 ```
+== concepts
+- **Base and head** — The base is the branch that will receive the change and the head is the branch proposing it; the diff shows what the head adds.
+- **Required reviews** — Branch rules can demand a number of approvals, including from code owners, before the merge button works.
+- **Status checks** — Results reported against a commit by CI, which protection rules can make mandatory.
+- **Draft pull request** — Signals work in progress: it can be discussed and tested but not merged until marked ready.
 == example
 ```bash
 $ git switch -c fix/total-rounding
@@ -166,6 +181,11 @@ Continuous integration runs the same build and tests on every change, on a clean
 flowchart LR
   push["push / PR"] --> wf["workflow file"] --> r["runner picks up job"] --> s["checkout, set up, test"] --> st["status on the commit"]
 ```
+== concepts
+- **Trigger** — The event that starts a run, such as a push, a pull or merge request, a schedule or a manual request.
+- **Job and step** — A job runs on one runner and contains ordered steps or script lines that share its filesystem.
+- **Exit code** — A command returning non-zero fails the step, and by default that fails the job.
+- **Runner** — The machine that executes a job, either hosted by the service or operated by you.
 == example
 ```bash
 $ cat .github/workflows/test.yml
@@ -227,6 +247,11 @@ flowchart TB
   m["matrix: python 3.11, 3.12 x ubuntu, windows"] --> j1["job"] & j2["job"] & j3["job"] & j4["job"]
   key["cache key = OS + hash of lock file"] -.-> j1
 ```
+== concepts
+- **include and exclude** — These matrix keys add special combinations or remove ones that make no sense.
+- **max-parallel** — Limits how many matrix jobs run at once, useful when they share a scarce service.
+- **Cache key and restore keys** — The exact key is tried first; fallback prefixes can restore an older cache that the job then updates under the new key.
+- **Cache versus artifact** — A cache speeds up future runs and may be missing; an artifact is an output a later job or a person relies on.
 == example
 ```bash
 $ cat matrix.yml
@@ -286,6 +311,11 @@ flowchart LR
 ```
 
 Only configuration differs between environments.
+== concepts
+- **Tag and digest** — A tag is a readable name that can be reassigned; a digest is derived from the manifest and always means the same image.
+- **Promotion** — The same artifact gains permission to run in the next environment after passing that stage's checks.
+- **Runtime configuration** — Addresses, limits and secrets are supplied by the environment through variables or mounted files, not baked in.
+- **Environment parity** — The closer staging is to production in topology and data shape, the more its results mean.
 == example
 ```bash
 $ docker build -t registry.example.com/shop:1.4.0 .
@@ -338,6 +368,11 @@ flowchart TB
 ```
 
 Database changes need care in all three, because old and new code run against the same data: add first, migrate, remove later.
+== concepts
+- **maxSurge and maxUnavailable** — These Deployment settings control how many extra pods may be created and how many may be missing during a rolling update.
+- **Traffic switch** — Blue/green changes where requests go, through a Service selector or load balancer, after the new copy is verified.
+- **Canary analysis** — Compare the new version with the old one over the same period, so that general traffic changes do not mislead you.
+- **Expand and contract** — Add the new schema element, move code and data over, then remove the old one in a later release.
 == example
 | Strategy | Rollback | Extra capacity | Best for |
 |---|---|---|---|
@@ -394,6 +429,11 @@ sequenceDiagram
   C->>C: check trust conditions
   C-->>J: temporary credentials
 ```
+== concepts
+- **id-token permission** — `id-token: write` lets a GitHub Actions job request an OIDC token; it grants no write access to repository content.
+- **Trust policy** — The cloud side's rule stating which token issuer, audience and subject may assume a role.
+- **Least privilege** — The assumed role gets only the actions the deployment needs, separately per environment.
+- **Masking** — The CI system hides registered secret values in logs, which is a safety net and not permission to print them.
 == example
 ```bash
 $ cat deploy.yml
@@ -449,6 +489,11 @@ A gate is a check that must pass before a change moves on. Lint catches style an
 flowchart LR
   l["lint (seconds)"] --> u["unit tests"] --> s["SAST and dependency scan"] --> i["integration tests"] --> ok["mergeable"]
 ```
+== concepts
+- **Linter** — Checks source for likely mistakes and style violations without running the program.
+- **Coverage threshold** — `--cov-fail-under` fails the run when the measured percentage drops below the number given.
+- **Flaky test** — A test whose result changes without a code change, often from timing, ordering or shared state.
+- **Required check** — A gate only protects the branch when the Git host is configured to block merging until it passes.
 == example
 ```bash
 $ ruff check .
@@ -496,6 +541,11 @@ With many services and teams, a release must be identifiable, repeatable and rev
 flowchart LR
   c["commits on main"] --> tag["annotated tag v2.3.0"] --> art["signed artifact + notes"] --> dep["progressive deploy"] --> flag["feature flag on for 1%, then all"]
 ```
+== concepts
+- **Annotated tag** — A tag object with its own tagger, date and message, which `git describe` uses by default.
+- **git describe output** — `v2.2.1-14-g7e3b1a2` means 14 commits after tag v2.2.1, at the commit whose abbreviated hash is `7e3b1a2`.
+- **Changelog** — A human-readable summary of what changed for users, which is more useful than a raw commit list.
+- **Release versus deployment** — Deployment puts code on servers; release makes the behaviour available to users.
 == example
 ```bash
 $ git describe --tags

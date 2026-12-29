@@ -7,6 +7,12 @@ flowchart LR
   m["master: config, signals"] --> w1["worker: event loop"] & w2["worker: event loop"]
   c["many clients"] --> w1 & w2
 ```
+== concepts
+- **worker_processes** — The number of workers; `auto` starts one per CPU core, which suits most servers.
+- **worker_connections** — The maximum simultaneous connections per worker, counting connections to upstreams as well as to clients.
+- **Event loop** — A worker waits on many sockets at once and handles whichever is ready, so one blocking operation delays all of them.
+- **Contexts** — Directives live in nested blocks such as `events`, `http`, `server` and `location`, and each is valid only in certain ones.
+- **Signals** — `nginx -s reload`, `quit` and `stop` ask the master to re-read configuration, shut down gracefully or exit quickly.
 == example
 ```bash
 $ ps -o user,pid,cmd -C nginx
@@ -57,6 +63,12 @@ flowchart LR
   req["Host: shop.example"] --> sv{"server_name match"} --> loc{"location"} -- "/api/" --> app["app :8000"]
   loc -- "/" --> static["files"]
 ```
+== concepts
+- **Default server** — The `server` marked `default_server`, or else the first one for that address and port, takes requests whose Host matches no name.
+- **Location precedence** — An exact `=` match wins; otherwise the longest prefix is remembered and regular expressions are tried in order unless that prefix uses `^~`.
+- **root and alias** — `root` appends the whole request URI to a directory, whereas `alias` replaces the matched location prefix with it.
+- **Forwarded headers** — They carry the original host, client address and scheme, which the upstream would otherwise see as coming from the proxy.
+- **try_files** — It serves the first path that exists and falls back to a given URI or status, common for single-page applications.
 == example
 ```bash
 $ cat /etc/nginx/conf.d/shop.conf
@@ -111,6 +123,12 @@ Nginx can handle TLS for applications behind it and serve HTTP/2, which sends ma
 flowchart LR
   c["client"] -- "TLS, HTTP/2" --> n["nginx"] -- "HTTP/1.1" --> app
 ```
+== concepts
+- **Certificate chain** — The server's certificate followed by intermediates, concatenated in that order in the `ssl_certificate` file.
+- **SNI** — The client names the host during the TLS handshake, so one address can present a different certificate per `server` block.
+- **ALPN** — The handshake also negotiates the application protocol, which is how a browser and Nginx agree on HTTP/2.
+- **Session resumption** — `ssl_session_cache` lets returning clients skip part of the handshake, saving CPU and a round trip on TLS 1.2.
+- **HSTS** — The `Strict-Transport-Security` header tells browsers to use only HTTPS for the site for a stated time.
 == example
 ```bash
 $ cat tls.conf
@@ -163,6 +181,12 @@ An `upstream` block spreads requests over several servers. Open source Nginx che
 flowchart LR
   n["nginx"] --> a["app1"] & b["app2"] & c["app3 (backup)"]
 ```
+== concepts
+- **Weighted round robin** — `weight=` gives a larger server a proportionally larger share of requests.
+- **least_conn** — Sends each new request to the server with the fewest active connections, which helps when request durations vary.
+- **max_fails and fail_timeout** — The failures counted within the window before a server is set aside, and also how long it stays aside; the defaults are 1 and 10 seconds.
+- **proxy_next_upstream** — Lists the failures after which the request is tried on another server; non-idempotent requests already sent are not retried by default.
+- **Upstream keepalive** — The `keepalive` directive keeps idle connections to backends open for reuse, avoiding a new TCP setup per request.
 == example
 ```bash
 $ cat up.conf
@@ -217,6 +241,12 @@ flowchart LR
   z -- yes --> app
   z -- no --> e["429"]
 ```
+== concepts
+- **Zone** — Shared memory that all workers use to track each key's state, so a limit applies across the whole server.
+- **Key** — The value that requests are grouped by, such as `$binary_remote_addr`; an empty key is not limited.
+- **Rate** — An average expressed per second or minute and enforced at fine granularity, so `10r/s` means one request every 100 ms without a burst.
+- **nodelay** — Burst requests are served immediately instead of being queued and spaced out to match the rate.
+- **Dry run** — `limit_req_dry_run on` logs what would have been rejected without rejecting it, useful for choosing values.
 == example
 ```bash
 $ cat limits.conf
@@ -272,6 +302,12 @@ flowchart LR
   c -- HIT --> resp
   c -- MISS --> app --> store --> resp
 ```
+== concepts
+- **Cache key** — The string that identifies a stored response, by default built from `$scheme$proxy_host$request_uri`.
+- **Validity and inactive** — `proxy_cache_valid` or response headers decide how long an entry is fresh; `inactive` removes entries nobody requests.
+- **Serving stale** — `proxy_cache_use_stale` can return an expired copy while the upstream is erroring or an update is in progress.
+- **Cache lock** — `proxy_cache_lock` lets one request fill a missing entry while others wait, instead of all reaching the application.
+- **gzip_types** — Lists the content types to compress in addition to `text/html`; images and video are usually compressed already.
 == example
 ```bash
 $ cat cache.conf
@@ -333,6 +369,12 @@ sequenceDiagram
   A-->>C: 101 Switching Protocols
   C->>A: messages both ways
 ```
+== concepts
+- **Upgrade headers** — `Upgrade` and `Connection` apply to a single hop, so the proxy must set them again toward the backend.
+- **map** — It derives a variable from another, here choosing the `Connection` value according to whether the client asked to upgrade.
+- **Idle timeout** — The read timeout measures the gap between two reads from the backend, so periodic ping frames keep a quiet socket open.
+- **ip_hash** — Chooses the server from the client address, using the first three octets of IPv4, so a whole /24 lands together.
+- **Draining** — A reload keeps old workers alive while their WebSockets stay open, unless `worker_shutdown_timeout` limits the wait.
 == example
 ```bash
 $ cat ws.conf
@@ -386,6 +428,12 @@ flowchart LR
   t -- yes --> b["403 (or log only)"]
   t -- no --> app
 ```
+== concepts
+- **Rule** — A `SecRule` names what to inspect, the pattern or operator to apply and the action to take.
+- **Processing phases** — Rules run at defined points, such as request headers, request body and response, so they see only data available then.
+- **Anomaly scoring** — Each matching CRS rule adds to a score, and the request is blocked only when the total reaches the threshold.
+- **Paranoia level** — A CRS setting that enables progressively stricter rules, catching more at the cost of more false positives.
+- **Rule exclusion** — A targeted change that stops one rule inspecting one parameter or path while leaving the rest of the protection on.
 == example
 ```bash
 $ cat waf.conf
@@ -434,6 +482,12 @@ The access log records every request; with timing fields it separates slowness i
 flowchart LR
   log["access log: status, request_time, upstream_response_time"] --> agg["aggregate"] --> alert["5xx rate, p95"]
 ```
+== concepts
+- **log_format** — A named template of variables; adding fields is how you gain the ability to ask new questions later.
+- **$upstream_connect_time** — Time taken to establish the upstream connection, which separates network or backlog trouble from slow application code.
+- **Multiple upstream values** — When Nginx tries more than one server, upstream fields list each result, so parsers must handle commas.
+- **Error log** — It records why a request failed, such as a refused connection or a timeout, which the access log's status alone does not.
+- **stub_status** — A module that exposes connection and request counters for a metrics exporter to scrape.
 == example
 ```bash
 $ cat log.conf
@@ -484,6 +538,12 @@ flowchart LR
   vip -. "moves on failure" .-> b["lb2 BACKUP"]
   a <-- "VRRP" --> b
 ```
+== concepts
+- **Virtual IP** — An address that belongs to the service rather than a machine and is assigned to whichever node is currently active.
+- **VRRP priority** — The healthy node with the highest priority becomes master, and others take over when its advertisements stop.
+- **virtual_router_id** — Identifies the pair's VRRP group and must match on both nodes while differing from other groups on the same network.
+- **Preemption** — By default a recovered higher-priority node takes the address back; `nopreempt`, set with `state BACKUP`, leaves it where it is.
+- **Active-active** — Two virtual IPs with opposite priorities let both nodes serve traffic, provided either one can carry the full load.
 == example
 ```bash
 $ cat /etc/keepalived/keepalived.conf

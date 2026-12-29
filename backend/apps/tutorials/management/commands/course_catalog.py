@@ -423,12 +423,14 @@ def all_course_definitions() -> list[dict]:
     return courses
 
 
-def _sections_for_module(course: dict, module_title: str, level: str, module_order: int = 0) -> list:
-    """Full learning-module structure: theory through RCA (enterprise-grade)."""
-    from .section_content import build_module_sections
+# The six sections of every course module. Saved read progress is by position, so they never move.
+SECTION_HEADINGS = ("Overview", "Key concepts", "Hands-on walkthrough", "Common pitfalls & fixes",
+                    "Practice & assess", "Key takeaways")
 
-    course_ctx = {**course, "_module_order": module_order}
-    return build_module_sections(course_ctx, module_title, level)
+
+def _empty_sections() -> list:
+    """Headings only: the text is all written by hand (notes_dev, enrichments, authored_ops)."""
+    return [(heading, f"## {heading}", "", "", "") for heading in SECTION_HEADINGS]
 
 
 def build_catalog_specs(base_order: int = 400) -> list[dict]:
@@ -446,11 +448,7 @@ def build_catalog_specs(base_order: int = 400) -> list[dict]:
                 {
                     "slug": slug,
                     "title": f"{course['topic']}: {module_title}",
-                    "summary": (
-                        f"Module {idx}/10 — {module_title}. "
-                        f"Complete {level} lesson: theory, architecture, labs, troubleshooting, "
-                        f"interview prep, and enterprise patterns for {course['topic']}."
-                    ),
+                    "summary": f"Module {idx}/10 — {module_title}. A {level} lesson in {course['course_title']}.",
                     "topic": course["topic"],
                     "difficulty": DIFFICULTY_BY_LEVEL.get(level, "intermediate"),
                     "estimated_minutes": 55 + (idx * 5),
@@ -464,7 +462,7 @@ def build_catalog_specs(base_order: int = 400) -> list[dict]:
                     "seo_title": f"{module_title} — {course['course_title']}",
                     "seo_description": f"Module {idx} of {course['course_title']}: {module_title}. Hands-on {course['topic']} training from zero to hero.",
                     "seo_keywords": f"{course['topic'].lower()}, {module_title.lower()}, zero to hero, devops tutorial, {level}",
-                    "sections": _sections_for_module(course, module_title, level, idx),
+                    "sections": _empty_sections(),
                 }
             )
             order += 1
