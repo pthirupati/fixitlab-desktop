@@ -1404,11 +1404,11 @@ function verify(token) {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-const good = "user=ana.";
+const unsigned = "user-ana";
 const token = "user-ana." + sign("user-ana");
 console.log(verify(token));
 console.log(verify(token.replace("ana", "bob")));
-console.log(verify(good));
+console.log(verify(unsigned));
 ```
 
 This is a teaching model; use a maintained session or token library in real systems.

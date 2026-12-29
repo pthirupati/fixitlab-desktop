@@ -517,8 +517,8 @@ for name, place in [("ranged", ranged), ("hashed", hashed)]:
 ```
 
 ```output
-ranged shards used: 4
-ranged all on one shard: False
+ranged shards used: 1
+ranged all on one shard: True
 hashed shards used: 4
 hashed all on one shard: False
 ```
@@ -914,3 +914,594 @@ Input from requests is validated against a schema before it reaches a query, and
 - Adding a CA file
 - Creating a collection validator
 = It exposes an unauthenticated database.
+
+@@ 7 Performance tuning
+== why
+A MongoDB deployment usually slows down for a small number of reasons: a query scans far more than it returns, an index does not match the sort, documents are much larger than needed, or the frequently used data no longer fits in memory. Buying a bigger server hides these for a while and then they return.
+
+Tuning is the practice of finding which one you have, with evidence. The server can tell you what a query did, which operations are slow and how hard the cache is working. Guessing wastes effort and often adds indexes that make writes slower without helping reads.
+
+The single most valuable skill is reading an execution plan. It shows, for one query, the path chosen and the work done, so that a change can be judged by numbers instead of by how the application feels.
+== inside
+The query planner considers indexes that could serve a query, tries the candidates for a short period, and caches the winner for queries of the same shape. The plan is a tree of stages executed from the inside out.
+
+WiredTiger keeps recently used data and indexes in its cache, by default the larger of 256 MB or half of the memory above 1 GB. When the working set fits, reads come from memory. When it does not, pages are repeatedly read from disk and evicted.
+
+A compound index serves a query best when its fields are ordered Equality, Sort, Range. Equality fields narrow to one contiguous block, the sort field then delivers that block already ordered, and range conditions filter as the index is walked.
+
+| Signal | Likely problem |
+|---|---|
+| `COLLSCAN` on a large collection | No usable index |
+| Keys or documents examined far above returned | Unselective index or order |
+| `SORT` stage in the plan | Index does not provide the order |
+| High cache eviction and disk reads | Working set exceeds cache |
+| Many slow writes | Too many indexes or a hot document |
+
+> **Tip:** operations slower than 100 milliseconds are logged by default. The profiler can record them in `system.profile`, but use level 1 with a threshold, not level 2, on busy servers.
+== diagram
+type: flow
+title: A tuning loop
+- Find: take the slowest or most frequent query shape
+- Explain: run it with executionStats
+- Compare: look at returned against keys and documents examined
+- Change: reorder an index, add one or rewrite the query
+- Explain again: confirm the stage and the counts changed
+- Observe: watch latency and write cost in production
+== examples
+### Index order decides whether there is a sort
+Both indexes return the same rows. Only the one with the sort field before the range field avoids a separate sort.
+
+```mongo
+db.ticket.insertMany(Array.from({ length: 60 }, (_, i) => ({ _id: i, status: i % 2 ? "open" : "done", score: i, created: 100 - i })));
+db.ticket.createIndex({ status: 1, score: 1, created: 1 }, { name: "esr_wrong" });
+db.ticket.createIndex({ status: 1, created: 1, score: 1 }, { name: "esr_right" });
+for (const name of ["esr_wrong", "esr_right"]) {
+  const x = db.ticket.find({ status: "open", score: { $gt: 40 } }).sort({ created: 1 }).hint(name).explain("executionStats");
+  const sorts = JSON.stringify(x.queryPlanner.winningPlan).includes('"stage":"SORT"');
+  console.log(name, "sort stage:", sorts, "returned:", x.executionStats.nReturned);
+}
+```
+
+```output
+esr_wrong sort stage: true returned: 10
+esr_right sort stage: false returned: 10
+```
+
+### A query answered by the index alone
+Projecting only indexed fields and excluding `_id` means no documents are fetched.
+
+```mongo
+db.user.insertMany(Array.from({ length: 30 }, (_, i) => ({ _id: i, age: i, name: "u" + i })));
+db.user.createIndex({ age: 1, name: 1 });
+const x = db.user.find({ age: { $gte: 27 } }, { _id: 0, age: 1, name: 1 }).explain("executionStats");
+console.log(x.executionStats.nReturned, x.executionStats.totalKeysExamined, x.executionStats.totalDocsExamined);
+```
+
+```output
+3 3 0
+```
+
+### Find what is running now
+`currentOp` and the profiler belong to live investigation, so no output is shown.
+
+```conf
+db.currentOp({ active: true, secs_running: { $gt: 5 } })
+db.killOp(<opid>)
+db.setProfilingLevel(1, { slowms: 100 })
+db.system.profile.find().sort({ ts: -1 }).limit(5)
+db.serverStatus().wiredTiger.cache
+```
+== fail
+**1. An index was added and nothing got faster**
+
+Cause: the plan still uses another index, or the new one does not match the filter and sort.
+
+Fix: read `explain`, compare rejected plans, and remove the index if it is never chosen.
+
+**2. Performance falls off sharply at a certain data size**
+
+Cause: the working set outgrew the cache.
+
+Fix: reduce it with better indexes, smaller documents or archiving, or add memory.
+
+**3. Pagination gets slower on later pages**
+
+Cause: `skip` walks past all the skipped entries every time.
+
+Fix: page by range, `find({ _id: { $gt: lastId } }).sort({ _id: 1 }).limit(20)`.
+
+**4. A regular expression search scans everything**
+
+Cause: an unanchored or case-insensitive pattern cannot narrow the index range.
+
+Fix: anchor with `^` on a case-consistent field, or use a text or search index made for it.
+== practice
+Load 500,000 documents and write a query that filters on one field, ranges over another and sorts on a third. Try all reasonable compound index orders and record keys examined, documents examined and whether a sort stage appears. Your result is a table that shows why one order wins.
+== real
+Performance work starts from the slow query log or the hosting console's query profiler, grouped by query shape so that one frequent moderate query is not overlooked next to a rare slow one.
+
+Index changes are built on large collections with an eye on disk and load, then verified in production. Unused indexes are found with `$indexStats`, hidden first and dropped later. Capacity plans track working set size against cache.
+== quiz
+? In the ESR guideline, which field comes first?
++ The field matched by equality
+- The field used for sorting
+- The field with a range condition
+- The largest field
+= Equality narrows to a block that the sort field can then order.
+? A query returns 10 documents and examines 100,000. What does it indicate?
++ The index or lack of one is not selective for this query
+- The cache is too large
+- The write concern is too high
+- The oplog is too small
+= Most of the work produces nothing.
+? What makes a query covered?
++ All filtered and returned fields are in the index
+- It uses the _id index
+- It returns a single document
+- It has a limit
+= No FETCH stage is needed.
+? Why avoid large skip values?
++ The server still walks the skipped entries
+- skip disables indexes entirely
+- skip locks the collection
+- Results become random
+= Cost grows with the page number.
+? What does hint() do?
++ Forces the planner to use a given index
+- Creates an index temporarily
+- Reads from a secondary
+- Raises the cache size
+= It is useful for comparing plans.
+
+@@ 8 Change streams
+== why
+Many systems need to react when data changes: update a search index, invalidate a cache, send a notification or copy records to a warehouse. Polling the database every few seconds is wasteful and misses deletions entirely.
+
+A change stream is a subscription to changes. The server sends an event for each insert, update, replacement or delete, in order, and each event carries a token that lets a consumer resume where it stopped after a restart or a network failure.
+
+Reading the oplog yourself would give similar information with many traps: its format is internal, it may include data that will be rolled back, and in a sharded cluster there are several. Change streams solve those problems and obey your permissions, which is why they are the supported way.
+== inside
+A change stream is an aggregation that begins with `$changeStream`, reading the oplog on your behalf. It requires a replica set or sharded cluster. Events are returned once the change is majority committed, so a consumer never acts on a write that is later rolled back.
+
+Each event has an `_id` that is the resume token. A consumer stores the token after processing and passes it as `resumeAfter` or `startAfter` when reopening. This works only while the corresponding entry is still in the oplog.
+
+| Field | Contents |
+|---|---|
+| `operationType` | insert, update, replace, delete and others |
+| `documentKey` | The `_id` of the affected document |
+| `fullDocument` | The document on insert; on update only if requested |
+| `updateDescription` | Changed and removed fields |
+| `_id` | Resume token |
+
+With `fullDocument: "updateLookup"` the server reads the current document when producing the event, so it may include later changes. From version 6.0, collections can record pre and post images for exact before and after states.
+
+> **Key idea:** process first, then save the token. A crash between the two repeats an event, so handlers must be idempotent, while saving first would lose events.
+== diagram
+type: flow
+title: A resumable consumer
+- Open: watch a collection, with the last saved token if there is one
+- Receive: wait for the next majority committed event
+- Handle: apply the effect in the other system
+- Save token: record it only after the effect succeeded
+- Disconnect: a restart or election interrupts the stream
+- Resume: reopen after the saved token and continue
+== examples
+### Three operations, three events
+The stream is opened before the writes, so all of them are seen in order.
+
+```mongo
+db.createCollection("job");
+const stream = db.job.watch();
+db.job.insertOne({ _id: 1, state: "new" });
+db.job.updateOne({ _id: 1 }, { $set: { state: "done" } });
+db.job.deleteOne({ _id: 1 });
+for (let i = 0; i < 3; i++) {
+  const e = stream.next();
+  const detail = e.fullDocument || (e.updateDescription && e.updateDescription.updatedFields) || null;
+  console.log(e.operationType, JSON.stringify(e.documentKey), JSON.stringify(detail));
+}
+stream.close();
+```
+
+```output
+insert {"_id":1} {"_id":1,"state":"new"}
+update {"_id":1} {"state":"done"}
+delete {"_id":1} null
+```
+
+### Resume after stopping
+The token from the first event lets a new stream continue with the second, although the first stream is closed.
+
+```mongo
+db.createCollection("feed");
+const first = db.feed.watch();
+db.feed.insertOne({ _id: "a" });
+db.feed.insertOne({ _id: "b" });
+const seen = first.next();
+console.log("first run:", seen.documentKey._id);
+first.close();
+
+const again = db.feed.watch([], { resumeAfter: seen._id });
+console.log("after resume:", again.next().documentKey._id);
+again.close();
+```
+
+```output
+first run: a
+after resume: b
+```
+
+### Let the server filter
+A pipeline removes uninteresting events before they are sent. Here only large inserts arrive.
+
+```mongo
+db.createCollection("payment");
+const big = db.payment.watch([{ $match: { operationType: "insert", "fullDocument.amount": { $gt: 100 } } }]);
+db.payment.insertMany([{ _id: 1, amount: 20 }, { _id: 2, amount: 500 }, { _id: 3, amount: 90 }, { _id: 4, amount: 101 }]);
+console.log(big.next().documentKey._id);
+console.log(big.next().documentKey._id);
+big.close();
+```
+
+```output
+2
+4
+```
+== fail
+**1. The $changeStream stage is only supported on replica sets**
+
+Cause: the server is a standalone instance.
+
+Fix: start it with `--replSet` and run `rs.initiate()`. One member is enough for development.
+
+**2. ChangeStreamHistoryLost**
+
+Cause: the saved token points to an oplog entry that has been overwritten because the consumer was down too long.
+
+Fix: rebuild the target from a full read, then start a new stream. Enlarge the oplog and alert on consumer lag.
+
+**3. Update events lack the full document**
+
+Cause: only the changed fields are sent by default.
+
+Fix: request `fullDocument: "updateLookup"`, or enable pre and post images when the exact version matters.
+
+**4. Events are processed twice after a restart**
+
+Cause: the consumer crashed after acting but before saving the token.
+
+Fix: make the handler idempotent, for example an upsert keyed by the document id.
+== practice
+Write a consumer that mirrors a collection into a second one. Kill it, make ten changes including a delete, and restart it from the stored token. The two collections must be identical afterwards. Then repeat the restart with a deliberately old token processed twice and show nothing breaks.
+== real
+Change streams feed search indexes, caches, analytics pipelines and outbox style integration events. A single consumer per stream keeps ordering simple; splitting work by a hash of the document id preserves per-document order when more throughput is needed.
+
+Operators monitor the delay between the event's cluster time and now, store tokens durably, and keep a tested procedure for a full resynchronisation when history is lost.
+== quiz
+? When should the resume token be saved?
++ After the event has been processed successfully
+- Before processing starts
+- Once an hour regardless of progress
+- Only when the server shuts down
+= That order can repeat an event but never skip one.
+? Why do change streams deliver only majority committed changes?
++ So consumers never act on writes that are rolled back
+- To make them arrive faster
+- Because secondaries cannot store tokens
+- To compress events
+= A rolled back write never happened from the system's view.
+? What limits how far back a stream can resume?
++ How much history the oplog still holds
+- The number of indexes
+- The size of the connection pool
+- The collection's validator
+= Resume tokens refer to oplog positions.
+? What can updateLookup return?
++ A newer version of the document than the update produced
+- The exact document before the update
+- Only the changed fields
+- The oplog entry in binary form
+= The lookup happens later than the change.
+? Which deployment cannot use change streams?
++ A standalone server
+- A one-member replica set
+- A three-member replica set
+- A sharded cluster
+= They depend on the replication log.
+
+@@ 9 Atlas vs self-hosted
+== why
+MongoDB can be run by you on machines you manage, or as Atlas, the managed service from MongoDB, on a cloud provider. The database engine is the same. What differs is who does the work and who carries the risk: patching, backups, failover, monitoring, capacity and security configuration.
+
+The choice is rarely only about price. A managed service costs more per unit of hardware and saves engineering time that is easy to underestimate, especially the time spent at night. Self-hosting gives full control of versions, placement, storage and configuration, which some regulatory or network constraints require.
+
+A good decision lists the duties, assigns each to a person or a provider, and prices them honestly. The worst outcome is a self-hosted database that nobody has been assigned to operate.
+== inside
+Atlas provisions replica sets or sharded clusters in a chosen provider and region, enables authentication and TLS, restricts access by an IP access list or private networking, takes backups and performs rolling upgrades. Your applications normally connect with a `mongodb+srv` string, which uses DNS records to list the current hosts, so they need no change when hosts do.
+
+Some things are restricted in a managed service: you have no shell on the database hosts, certain administrative commands are unavailable, and the smallest tiers have further limits.
+
+| Duty | Self-hosted | Atlas |
+|---|---|---|
+| OS and MongoDB patching | You | Provider, on your schedule settings |
+| Backups | You build and test | Configured service |
+| Failover | Built into replica sets, you repair members | Automatic repair |
+| Schema, indexes, queries | You | You |
+| Restore drills | You | You |
+| Access control | You | Shared |
+
+> **Note:** no provider fixes a missing index, a poor shard key or an application that deletes the wrong documents. Those remain your responsibility in both models.
+== diagram
+type: map
+title: What the decision depends on
+center: Where should this database run?
+- People: who will operate it at night and during upgrades
+- Cost: hardware, licences, transfer and engineering time
+- Control: need for specific versions, storage or settings
+- Compliance: rules on location, keys and provider access
+- Network: distance and private connectivity to the application
+- Exit: how you would move the data elsewhere later
+== examples
+### Two kinds of connection string
+Only the form differs for the application. No output is shown because the hosts are placeholders.
+
+```conf
+# self-hosted replica set, members listed explicitly
+mongodb://app@db1.internal:27017,db2.internal:27017,db3.internal:27017/shop?replicaSet=rs0&tls=true&authSource=admin
+
+# Atlas, hosts discovered through DNS
+mongodb+srv://app@cluster0.example.mongodb.net/shop?retryWrites=true&w=majority
+```
+
+### Put the hidden cost on paper
+The figures are invented inputs for the method, not prices. Replace them with your own quotes and hours.
+
+```js
+const monthly = o => o.infrastructure + o.hoursPerMonth * o.hourlyRate;
+const selfHosted = { infrastructure: 600, hoursPerMonth: 20, hourlyRate: 80 };
+const managed = { infrastructure: 1400, hoursPerMonth: 4, hourlyRate: 80 };
+console.log("self-hosted", monthly(selfHosted));
+console.log("managed", monthly(managed));
+const breakEven = (managed.infrastructure - selfHosted.infrastructure) / selfHosted.hourlyRate + managed.hoursPerMonth;
+console.log("same cost at", breakEven, "self-hosted hours");
+```
+
+```output
+self-hosted 2200
+managed 1720
+same cost at 14 self-hosted hours
+```
+
+### Check compatibility before moving
+Record the version and compare document counts and indexes on both sides of a migration.
+
+```mongo
+console.log("major version", db.version().split(".")[0]);
+db.item.insertMany([{ _id: 1, sku: "a" }, { _id: 2, sku: "b" }]);
+db.item.createIndex({ sku: 1 }, { unique: true });
+console.log(db.item.countDocuments(), db.item.getIndexes().map(i => i.name).join(","));
+```
+
+```output
+major version 8
+2 _id_,sku_1
+```
+== fail
+**1. The application cannot connect to a new Atlas cluster**
+
+Cause: the client's address is not on the project's IP access list, so connections are refused and the driver reports a server selection timeout.
+
+Fix: add the application's egress address or set up private networking. Avoid opening access to every address.
+
+**2. querySrv ENOTFOUND**
+
+Cause: the DNS resolver cannot look up SRV records, or the cluster host name is wrong.
+
+Fix: verify the name, test DNS from the same host, or use the standard connection string listing hosts.
+
+**3. A command is rejected on the managed cluster**
+
+Cause: the service or tier does not permit that administrative operation.
+
+Fix: check the documentation on unsupported commands before migrating scripts, and use the provider's equivalent.
+
+**4. The bill is far above the estimate**
+
+Cause: storage growth, backup retention and data transfer across regions were left out.
+
+Fix: estimate each, keep applications in the same region, and set billing alerts.
+== practice
+Write a one-page decision record for a system you know: each operational duty, who owns it under both options, a monthly cost with your own figures and an exit plan. It is complete when another person can see which single assumption would reverse the decision.
+== real
+Many teams use Atlas for new services and keep self-hosted clusters where data must stay in particular facilities, or where large steady workloads make their own operations worthwhile. The MongoDB Kubernetes operators are a middle path that automates parts of self-hosting.
+
+Migrations are rehearsed, use a live sync tool or dump and restore according to the downtime allowed, and verify counts, indexes and application behaviour before the old cluster is retired.
+== quiz
+? Which duty stays with you on a managed service?
++ Designing indexes and queries
+- Replacing failed disks
+- Installing operating system patches
+- Racking servers
+= The provider cannot know your application's intent.
+? What does a mongodb+srv string do?
++ Looks up the current hosts in DNS
+- Disables TLS
+- Connects to exactly one fixed server
+- Uses HTTP instead of the MongoDB protocol
+= SRV records list the members.
+? What is a common reason a first connection to Atlas fails?
++ The client address is not on the access list
+- The database has no documents
+- The oplog is empty
+- The driver needs root on the host
+= Network access is restricted by default.
+? Why count engineering hours in the comparison?
++ Operating a database is a real and recurring cost
+- Hours reduce the licence fee
+- Managed services charge per engineer
+- It is required to create a cluster
+= Hardware price alone favours self-hosting misleadingly.
+? When might self-hosting be required?
++ Rules demand that data stays in facilities you control
+- The application uses transactions
+- The collection has more than one index
+- Documents contain arrays
+= Placement and control requirements can rule out a public cloud service.
+
+@@ 10 Enterprise DBA operations
+== why
+In a large organisation the database administrator looks after many clusters used by many teams. The challenge is less about any one command and more about doing changes safely and repeatably: upgrades, index builds, large data corrections, access reviews and incidents.
+
+Most serious outages in mature systems are caused by a change. A script updates far more documents than intended, an index is dropped while a nightly job needs it, or an upgrade is run on a cluster that was already unhealthy. Good operations make such mistakes unlikely and recoverable.
+
+That means written runbooks, pre-checks, small steps that can be stopped, a way back, and monitoring that says whether the change was harmful. None of this is glamorous, and it is what separates a service people trust from one they fear touching.
+== inside
+Several server features support careful change. `hideIndex` keeps an index maintained but invisible to the planner, so dropping it can be rehearsed and instantly undone. Batched writes with pauses keep replication lag small. `featureCompatibilityVersion` lets new binaries run while keeping on-disk features of the previous version until you are satisfied.
+
+Rolling maintenance upgrades secondaries one at a time, then steps down the primary. Health is checked before each step.
+
+| Change | Safe technique | Way back |
+|---|---|---|
+| Drop an index | Hide, observe, drop | Unhide |
+| Mass update | Batch by `_id`, check lag | Saved copy of old values |
+| Version upgrade | Rolling, FCV raised last | Downgrade per release notes |
+| New validator | `validationAction: "warn"` first | Remove the validator |
+| Delete old data | Archive, then TTL or batches | Restore the archive |
+
+> **Warning:** check the upgrade path in the release notes before any major upgrade. Versions are upgraded in supported steps, and a client that skipped several releases cannot always jump directly to the newest.
+== diagram
+type: flow
+title: A safe change
+- Request: describe the change, owner and risk
+- Rehearse: run it on a restored copy with realistic volume
+- Pre-check: replication healthy, recent backup, free disk
+- Apply small: one member or one batch first
+- Observe: latency, errors and lag against the baseline
+- Continue or revert: decide with criteria written in advance
+== examples
+### Rehearse an index drop
+Hiding the index changes the plan immediately, without rebuilding anything.
+
+```mongo
+db.log.insertMany(Array.from({ length: 50 }, (_, i) => ({ _id: i, level: i })));
+db.log.createIndex({ level: 1 });
+const stage = () => {
+  const p = db.log.find({ level: { $gt: 45 } }).explain().queryPlanner.winningPlan;
+  return p.inputStage ? p.inputStage.stage : p.stage;
+};
+console.log(stage());
+db.log.hideIndex("level_1");
+console.log(stage());
+db.log.unhideIndex("level_1");
+console.log(stage());
+```
+
+```output
+IXSCAN
+COLLSCAN
+IXSCAN
+```
+
+### Backfill in restartable batches
+Each pass handles a few documents that still lack the field, so stopping and rerunning is harmless.
+
+```mongo
+db.person.insertMany(Array.from({ length: 7 }, (_, i) => ({ _id: i })));
+let batch = 0;
+while (true) {
+  const ids = db.person.find({ active: { $exists: false } }, { _id: 1 }).sort({ _id: 1 }).limit(3).toArray().map(d => d._id);
+  if (ids.length === 0) break;
+  const r = db.person.updateMany({ _id: { $in: ids } }, { $set: { active: true } });
+  console.log("batch", ++batch, "modified", r.modifiedCount);
+}
+console.log(db.person.countDocuments({ active: true }));
+```
+
+```output
+batch 1 modified 3
+batch 2 modified 3
+batch 3 modified 1
+7
+```
+
+### Introduce a rule without breaking writers
+In warn mode bad documents are accepted and logged, which shows who still needs fixing. Switching to error then enforces it.
+
+```mongo
+db.createCollection("lead");
+const validator = { email: { $type: "string" } };
+db.runCommand({ collMod: "lead", validator, validationAction: "warn" });
+db.lead.insertOne({ _id: 1 });
+console.log("warn mode count", db.lead.countDocuments());
+db.runCommand({ collMod: "lead", validationAction: "error" });
+try { db.lead.insertOne({ _id: 2 }); }
+catch (e) { console.log(e.message); }
+console.log("violations", db.lead.countDocuments({ $nor: [validator] }));
+```
+
+```output
+warn mode count 1
+Document failed validation
+violations 1
+```
+== fail
+**1. A mass update causes replication lag and timeouts**
+
+Cause: one huge operation floods the oplog and the cache.
+
+Fix: update in small batches, wait for majority acknowledgement and pause when lag rises.
+
+**2. An index build fills the disk**
+
+Cause: building needs extra space for temporary files and the new index.
+
+Fix: check free space against the estimated index size first, and remove unused indexes beforehand.
+
+**3. The upgraded server refuses to start**
+
+Cause: the upgrade skipped a required intermediate version or feature compatibility version.
+
+Fix: return to the previous binaries, follow the documented path one supported step at a time.
+
+**4. Nobody can say who dropped a collection**
+
+Cause: shared administrator credentials and no auditing.
+
+Fix: give each operator a named account, restrict destructive actions to a role granted when needed, and record changes.
+== practice
+Write a runbook for adding a required field to a large collection used by two applications. Include pre-checks, batch size, the lag limit that pauses the job, and the revert step. Rehearse it on a copy, interrupt it halfway and rerun it. It passes if the second run finishes correctly.
+== real
+Mature teams keep database changes in version control, review them like code and apply them through a pipeline with a manual approval for production. Alerts cover lag, oplog window, disk, connections and backup age, each linked to a runbook.
+
+After incidents they write what happened and add a guard, such as requiring a filter on every mass operation or a second person for drops. The administrator's aim is that routine work is boring.
+== quiz
+? Why hide an index before dropping it?
++ The effect can be observed and undone at once
+- Hidden indexes use no disk
+- Dropping requires it
+- It stops writes to the collection
+= The index stays maintained, so unhiding is instant.
+? Why batch a large backfill?
++ To limit lag and allow stopping safely
+- Because updateMany accepts only 100 documents
+- To avoid creating oplog entries
+- To bypass validators
+= Small steps keep the system responsive and resumable.
+? What makes a batch job restartable?
++ It selects only documents not yet processed
+- It runs once with a very high timeout
+- It sorts the results randomly
+- It drops the collection on failure
+= Rerunning then continues rather than repeats.
+? What does validationAction "warn" do?
++ Accepts violating writes and logs them
+- Rejects violating writes silently
+- Fixes documents automatically
+- Disables the validator
+= It reveals offenders before enforcement.
+? What should be true before starting rolling maintenance?
++ All members are healthy and a recent backup exists
+- The primary has been shut down
+- Indexes have been dropped
+- The application is using w: 1
+= Never reduce redundancy when it is already reduced.

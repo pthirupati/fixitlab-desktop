@@ -871,7 +871,7 @@ Cause: Linking found no such export: a typo, or a default export imported with b
 Fix: Match the forms. `export default x` pairs with `import x from`, `export function sum` pairs with `import { sum } from`.
 
 == practice
-Split a small to-do script into `model.js`, `format.js` and `main.js` with named exports, run it with Node, then create a circular import between `model.js` and `format.js` and read the resulting error. Finally remove the cycle by moving the shared constant into a fourth file. You are done when the program runs under `node main.js` and no file imports something that imports it back.
+Split a small to-do script into `model.js`, `format.js` and `main.js` with named exports, run it with Node, then create a circular import between `model.js` and `format.js` in which each uses the other's constant at the top level, and read the resulting error. Finally remove the cycle by moving the shared constant into a fourth file. You are done when the program runs under `node main.js` and no file imports something that imports it back.
 
 == real
 Teams ship ESM source and let a bundler produce hashed file names for long term caching, with a manifest mapping entries to chunks. Route level `import()` keeps the first download small, and bundle analysers show which dependency is bloating it. Libraries declare an `exports` map in `package.json` to define their public entry points, and `"sideEffects": false` to help tree shaking, which is only safe when importing a file truly does nothing. Barrel files that re-export everything from a folder are convenient but can drag unrelated code into tests and builds, so large projects use them sparingly. Lockfiles are committed so that every machine resolves the same dependency versions.
@@ -1828,7 +1828,7 @@ Large repositories use workspaces to hold several packages, CODEOWNERS files to 
 + The service can be tested and reused with a different implementation
 - It makes the code run faster
 - Imports are not allowed in services
-- It removes the need for error handling
+- It lets the service ignore failures from storage
 = The dependency direction then points from infrastructure to rules.
 ? What does `npm ci` do that makes it suitable for pipelines?
 + Installs exactly the lockfile contents and fails on disagreement with package.json

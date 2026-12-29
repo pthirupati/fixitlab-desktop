@@ -215,10 +215,13 @@ title: How one call fills in T
 The key function decides the groups, while `T` keeps the element type, so the grouped items still have their properties.
 
 ```ts
-function groupBy<T, K extends string>(items: T[], key: (item: T) => K): Partial<Record<K, T[]>> {
-  const out: Partial<Record<K, T[]>> = {};
+function groupBy<T, K>(items: T[], key: (item: T) => K): Map<K, T[]> {
+  const out = new Map<K, T[]>();
   for (const item of items) {
-    (out[key(item)] ??= []).push(item);
+    const k = key(item);
+    const bucket = out.get(k);
+    if (bucket) bucket.push(item);
+    else out.set(k, [item]);
   }
   return out;
 }
@@ -230,7 +233,7 @@ const tickets = [
 ];
 
 const groups = groupBy(tickets, (t) => t.status);
-console.log(groups.open?.map((t) => t.id).join(','), groups.closed?.length);
+console.log(groups.get('open')?.map((t) => t.id).join(','), groups.get('closed')?.length);
 ```
 
 ```output
@@ -1399,7 +1402,7 @@ Design system components extend `ComponentProps` of the element they wrap so tha
 = Native attributes are typed without listing them.
 ? Why model view state as a union?
 + Contradictory combinations cannot be constructed
-- It reduces the number of renders
+- It makes React batch the updates
 - It removes the need for useState
 - It fetches data automatically
 = Each status carries exactly its own fields.
@@ -1725,13 +1728,13 @@ web
 ```
 
 == fail
-**1. error TS6306: Referenced project must have setting "composite": true.**
+**1. error TS6306: Referenced project '/repo/packages/money' must have setting "composite": true.**
 
 Cause: A project listed under `references` is not configured to be referenced.
 
 Fix: Set `composite` in that package's configuration.
 
-**2. error TS6059: File is not under 'rootDir'. 'rootDir' is expected to contain all source files.**
+**2. error TS6059: File '/repo/packages/money/src/index.ts' is not under 'rootDir' '/repo/apps/api/src'. 'rootDir' is expected to contain all source files.**
 
 Cause: A package imports another package's source through a relative path.
 

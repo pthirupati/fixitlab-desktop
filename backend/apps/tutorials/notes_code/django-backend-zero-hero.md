@@ -509,7 +509,7 @@ print(c.get("/admin/auth/user/").status_code)
 ```
 
 == fail
-**1. django.contrib.admin.exceptions.AlreadyRegistered: The model Book is already registered in app 'shop'.**
+**1. django.contrib.admin.exceptions.AlreadyRegistered: The model Book is already registered with 'shop.BookAdmin'.**
 
 Cause: The model is registered twice, usually with both `@admin.register(Book)` and `admin.site.register(Book)`, or in two modules.
 
@@ -521,7 +521,7 @@ Cause: `create()` stored the raw text in the password column, and `check_passwor
 
 Fix: Use `create_user()` or call `set_password()` and then `save()`. Reset any rows already stored in plain text.
 
-**3. Manager.get_by_natural_key errors or "Manager isn't available; 'auth.User' has been swapped for 'accounts.User'"**
+**3. AttributeError: Manager isn't available; 'auth.User' has been swapped for 'accounts.User'**
 
 Cause: Code imports `django.contrib.auth.models.User` while the project sets `AUTH_USER_MODEL` to a custom class.
 
@@ -692,8 +692,7 @@ print(r.status_code, r.json()["detail"])
 client.force_authenticate(user=Member())
 r = client.post("/books/", {"title": "Dune", "pages": 412}, format="json")
 print(r.status_code, r.json())
-client.force_authenticate(user=None)
-print(client.get("/books/").json())
+print(APIClient().get("/books/").json())
 ```
 
 ```output
@@ -1518,13 +1517,14 @@ title: Production request path
 
 == examples
 ### Calling the WSGI entry point
-This is what an application server does, and it shows `ALLOWED_HOSTS` rejecting an unknown host.
+This is what an application server does, and it shows `ALLOWED_HOSTS` rejecting an unknown host. The check happens when something reads the host, here `CommonMiddleware`.
 
 ```python
 from wsgiref.util import setup_testing_defaults
 import django
 from django.conf import settings
-settings.configure(ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"], DEBUG=False)
+settings.configure(ROOT_URLCONF=__name__, ALLOWED_HOSTS=["testserver"], DEBUG=False,
+                   MIDDLEWARE=["django.middleware.common.CommonMiddleware"])
 from django.core.wsgi import get_wsgi_application
 application = get_wsgi_application()
 from django.http import HttpResponse
@@ -1555,10 +1555,12 @@ The deployment checks can be run from code; only three of the identifiers are pi
 ```python
 import django
 from django.conf import settings
-settings.configure(DEBUG=True, MIDDLEWARE=["django.middleware.security.SecurityMiddleware"])
+settings.configure(DEBUG=True, ROOT_URLCONF=__name__,
+                   MIDDLEWARE=["django.middleware.security.SecurityMiddleware"])
 django.setup()
 from django.core.checks import run_checks
 
+urlpatterns = []
 found = {message.id for message in run_checks(include_deployment_checks=True)}
 for check_id, meaning in [("security.W004", "HSTS not set"),
                           ("security.W008", "no HTTPS redirect"),

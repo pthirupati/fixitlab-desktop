@@ -461,24 +461,24 @@ HTML has no attribute for "these two must match". `setCustomValidity` plugs your
 ```html
 <!DOCTYPE html>
 <form id="f">
-  <input name="a" type="password" autocomplete="new-password" value="hunter22">
-  <input name="b" type="password" autocomplete="new-password" value="hunter23">
+  <input name="a" type="email" autocomplete="email" value="ana@shop.example">
+  <input name="b" type="email" autocomplete="email" value="ann@shop.example">
 </form>
 <script>
 const f = document.getElementById("f");
 const check = () =>
-  f.elements.b.setCustomValidity(f.elements.a.value === f.elements.b.value ? "" : "Passwords differ");
+  f.elements.b.setCustomValidity(f.elements.a.value === f.elements.b.value ? "" : "Addresses differ");
 f.addEventListener("input", check);
 check();
 console.log(f.checkValidity(), f.elements.b.validationMessage);
-f.elements.b.value = "hunter22";
+f.elements.b.value = "ana@shop.example";
 check();
 console.log(f.checkValidity(), JSON.stringify(f.elements.b.validationMessage));
 </script>
 ```
 
 ```output
-false Passwords differ
+false Addresses differ
 true ""
 ```
 

@@ -1679,7 +1679,7 @@ Write a one-page API standard with five rules that a machine can check, then app
 Platform groups supply templates, shared gateway policy and self-service registration so that following the rules is the easiest path. Security classification decides which APIs may leave the internal network and what must be logged for audit. Major versions are rare and expensive, so designs favour extension. Retirement often includes brief scheduled outages of the old version, announced ahead, to surface consumers who ignored every notice before the final date.
 
 == quiz
-? Which change breaks existing callers?
+? Which of these edits to a published contract would make a previously valid request fail?
 + Making an optional request field required
 - Adding a new endpoint
 - Adding an optional query parameter

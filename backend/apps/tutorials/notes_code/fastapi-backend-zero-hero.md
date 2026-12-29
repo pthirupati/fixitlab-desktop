@@ -998,7 +998,7 @@ for _ in range(2):
 ```
 
 ```output
-201 {'id': 1, 'email': 'a@x.io'}
+201 {'email': 'a@x.io', 'id': 1}
 409 {'detail': 'email taken'}
 ```
 
@@ -1122,7 +1122,7 @@ title: What happens for one API test
 
 == examples
 ### The mechanism a parametrised test automates
-A table of cases run by hand shows what pytest does with far better reporting.
+A table of cases run by hand shows what pytest does with far better reporting. The last expectation is wrong on purpose, to show a failing case.
 
 ```python
 from fastapi import Depends, FastAPI, HTTPException
@@ -1560,7 +1560,7 @@ Cause: The variable is named something else or is created inside a function.
 
 Fix: Match the name after the colon, or use `--factory` with a function that returns the app.
 
-**3. [Errno 98] error while attempting to bind on address: address already in use**
+**3. [Errno 98] error while attempting to bind on address ('127.0.0.1', 8000): address already in use**
 
 Cause: Another process, often an earlier server, holds the port.
 
