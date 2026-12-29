@@ -6662,6 +6662,8 @@ class RHELShell:
             for a in args:
                 if "=" in a:
                     k, v = a.split("=", 1)
+                    # what the key was before it was changed by hand: a boot goes back to it
+                    self.state.__dict__.setdefault("_sysctl_undo", {}).setdefault(k.strip(), store.get(k.strip()))
                     store[k.strip()] = v.strip()
                     return f"{k.strip()} = {v.strip()}"
             return ""

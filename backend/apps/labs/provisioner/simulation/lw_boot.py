@@ -219,7 +219,26 @@ def start_units(state, shell) -> list[str]:
     return [f"{n}: {'started' if ok_ else 'FAILED'}" for n, ok_ in notes]
 
 
+def _reset_sysctl(state) -> None:
+    """Keys set with ``sysctl -w`` are lost at boot; /etc/sysctl.conf and /etc/sysctl.d are applied again."""
+    store = getattr(state, "sysctl", None)
+    if store is None:
+        return
+    for key, value in state.__dict__.pop("_sysctl_undo", {}).items():
+        if value is None:
+            store.pop(key, None)
+        else:
+            store[key] = value
+    files = sorted(f for f in state.vfs if f.startswith("/etc/sysctl.d/") and f.endswith(".conf"))
+    for name in [*files, "/etc/sysctl.conf"]:
+        for line in (state.read_file(name) or "").splitlines():
+            key, eq, value = line.partition("=")
+            if eq and not key.strip().startswith(("#", ";")):
+                store[key.strip()] = value.strip()
+
+
 def _runtime_resets(state, shell) -> None:
+    _reset_sysctl(state)
     from . import lw_net, lw_rhel
     f = lw_net.fw(state)
     f["run"] = {z: {**v, "services": list(v["services"]), "ports": list(v["ports"]), "rich": list(v["rich"]), "sources": list(v["sources"])}

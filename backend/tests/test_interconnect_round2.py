@@ -30,6 +30,7 @@ class OneMachineTests(GuestCase):
         self.assertEqual(shell.run("lsblk"), disks)
         self.assert_same_boot(shell, boot)
         self.act("aws", "attach_volume", {"volume_id": "vol-new2", "instance_id": first["id"], "size_gb": 34})
+        shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')
         self.assertIn("34G", shell.run("lsblk"), volume)
         self.act("aws", "detach_volume", {"volume_id": "vol-new2"})
         self.assertNotIn("34G", shell.run("lsblk"))
@@ -75,7 +76,8 @@ class AccountTests(EnvironmentCase):
 @override_settings(CACHES=LOCMEM)
 class DiscoveryAndHostingTests(EnvironmentCase):
     def targets(self) -> list:
-        return [t for t in self.open("monitoring")["state"]["prometheus"]["targets"] if t.get("discovered")]
+        data = self.open("monitoring")
+        return [t for t in data.get("state", data)["prometheus"]["targets"] if t.get("discovered")]
 
     def test_a_new_cloud_instance_becomes_a_scrape_target(self):
         self.open("aws")
@@ -106,7 +108,8 @@ class CloudBackupTests(EnvironmentCase):
         item = {"engine": "gcp", "kind": "bucket", "name": "ops-archive-77"}
         point = self.act("commvault", "cloud_backup", item)["recovery_point"]
         held = {(p["name"], p["how"]) for p in company.snapshot(self.user)["protection"] if p["protected"]}
-        self.assertIn(("ops-archive-77", "Commvault"), held)
+        self.assertIn(("ops-archive-77", "Commvault"), held, [p for p in company.snapshot(self.user)["protection"]
+                                                             if p["engine"] == "gcp"])
         self.act("gcp", "delete_bucket", {"name": "ops-archive-77"})
         self.act("commvault", "cloud_restore", {"recovery_point": point})
         self.assertIn("ops-archive-77", [b["name"] for b in self.open("gcp")["state"]["buckets"]])
