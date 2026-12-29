@@ -226,7 +226,7 @@ crosstech.register(Cross(S, "Audit Fix: Stale Snapshot in vSphere, Weak Settings
     "db-prod-01", _s2_host, [
         ("root", "Root login over SSH is disabled", "Edit sshd_config.",
          lambda s: _ok(_directive(s, "/etc/ssh/sshd_config", "PermitRootLogin") == "no", "PermitRootLogin is not `no`")),
-        ("secret", "/etc/orders/db.env is mode 600", "chmod.",
+        ("secret", "/etc/orders/db.env is mode 600", "chmod 600 /etc/orders/db.env.",
          lambda s: _ok(int(str(node(s, "/etc/orders/db.env")["mode"]), 8) == 0o600, "db.env is readable by others")),
     ], lambda s: _ok("DB_PASSWORD=lab-only-value" in _text(s, "/etc/orders/db.env")
                      and _directive(s, "/etc/ssh/sshd_config", "Port") == "22",
@@ -265,7 +265,7 @@ def _s3_host(state):
 
 crosstech.register(Cross(S, "Build a Backup Network and the rsync Endpoint Behind It", T, ("vmware",), Host(
     "api-prod-01", _s3_host, [
-        ("port", "873/tcp is open now and after a reload", "firewall-cmd, runtime and --permanent.", _port_open(873, "rsyncd")),
+        ("port", "873/tcp is open now and after a reload", "firewall-cmd --permanent --add-port=873/tcp, then firewall-cmd --reload.", _port_open(873, "rsyncd")),
         ("service", "rsyncd is running and enabled", "systemctl enable --now rsyncd.", _up("rsyncd")),
     ], _keeps_ssh), _LIM))
 
@@ -344,7 +344,7 @@ def _cron(state):
 
 crosstech.register(Cross(S, "Rebuild the Database Array and Restore Its Nightly Backup", T, ("datacenter",), Host(
     "db-prod-01", _s5_host, [
-        ("exec", "backup.sh is executable", "chmod.",
+        ("exec", "backup.sh is executable", "chmod 755 /usr/local/bin/backup.sh.",
          lambda s: _ok(int(str(node(s, "/usr/local/bin/backup.sh")["mode"]), 8) & 0o100, "backup.sh is not executable")),
         ("cron", "The nightly job is active at 01:30", "Uncomment the entry.", _cron),
     ], _keeps_ssh), _LIM))
@@ -383,7 +383,7 @@ def _s6_host(state):
 crosstech.register(Cross(S, "Reseat the Cable and Publish web-prod-01 Over HTTPS", T, ("datacenter",), Host(
     "web-prod-01", _s6_host, [
         ("service", "nginx is running and enabled", "systemctl enable --now nginx.", _up("nginx")),
-        ("port", "HTTPS is allowed now and after a reload", "firewall-cmd.", _port_open(443, "https")),
+        ("port", "HTTPS is allowed now and after a reload", "firewall-cmd --permanent --add-service=https, then firewall-cmd --reload.", _port_open(443, "https")),
     ], _keeps_ssh), _LIM))
 
 
@@ -421,8 +421,8 @@ def _s7_host(state):
 
 crosstech.register(Cross(S, "Replace the Fan, Then Remove the Power Cap Workaround", T, ("datacenter",), Host(
     "gpu-node-01", _s7_host, [
-        ("cap", "gpu-powercap is stopped and disabled", "systemctl disable --now.", _down("gpu-powercap")),
-        ("job", "training is running and enabled", "systemctl enable --now.", _up("training")),
+        ("cap", "gpu-powercap is stopped and disabled", "systemctl disable --now gpu-powercap.", _down("gpu-powercap")),
+        ("job", "training is running and enabled", "systemctl enable --now training.", _up("training")),
     ], _keeps_ssh), _LIM))
 
 
@@ -471,7 +471,7 @@ def _gateway(state):
 
 crosstech.register(Cross(S, "Fix the Switch Port VLAN and the Server's Gateway and DNS", T, ("datacenter",), Host(
     "web-prod-01", _s8_host, [
-        ("gateway", "eth0 routes through 10.20.0.1", "nmcli con mod, then nmcli con up eth0.", _gateway),
+        ("gateway", "eth0 routes through 10.20.0.1", "nmcli con mod eth0 ipv4.gateway 10.20.0.1 ipv4.dns <server>, then nmcli con up eth0.", _gateway),
         ("dns", "The resolver is 10.20.0.53", "ipv4.dns on the profile.",
          lambda s: _ok(lw_net.nameservers(s) == ["10.20.0.53"], "resolv.conf does not point at 10.20.0.53 only")),
     ], lambda s: _ok(lw_net.net(s)["nm"].get("eth0", {}).get("ipv4.addresses") == "10.20.0.15/24",
@@ -653,8 +653,8 @@ def _bucket_set(state):
 
 
 K8S.register_cross(S, title="Point the backup agent at it", ticket=T, setup=_s11_k8s, tasks=[
-    ("config", "backup-config names the bucket", "kubectl patch configmap.", _bucket_set),
-    ("replicas", "backup-agent runs 2 healthy replicas", "kubectl scale.", lambda s: dep_healthy(s, "shop", "backup-agent", 2)),
+    ("config", "backup-config names the bucket", "kubectl patch configmap backup-config -n shop --type=merge -p '{\"data\":{\"BUCKET\":\"acme-orders-backups-prod\"}}'.", _bucket_set),
+    ("replicas", "backup-agent runs 2 healthy replicas", "kubectl scale deployment backup-agent -n shop --replicas=2.", lambda s: dep_healthy(s, "shop", "backup-agent", 2)),
 ], constraints=[], limitations=_LIM)
 crosstech.register(Cross(S, "Create the Backup Bucket With Terraform and Reconnect the Cluster Agent", T, ("k8s", "terraform"),
                          limitations=_LIM))
@@ -725,8 +725,8 @@ def _s12_host(state):
 
 crosstech.register(Cross(S, "Move the API to 8443 in the Cloud and on the Host", T, ("terraform",), Host(
     "orders-api-01", _s12_host, [
-        ("port", "8443/tcp is open now and after a reload", "firewall-cmd.", _port_open(8443)),
-        ("service", "orders-api is running and enabled", "systemctl enable --now.", _up("orders-api")),
+        ("port", "8443/tcp is open now and after a reload", "firewall-cmd --permanent --add-port=8443/tcp, then firewall-cmd --reload.", _port_open(8443)),
+        ("service", "orders-api is running and enabled", "systemctl enable --now orders-api.", _up("orders-api")),
     ], _keeps_ssh), _LIM))
 
 
