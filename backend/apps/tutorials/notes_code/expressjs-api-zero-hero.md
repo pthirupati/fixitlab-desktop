@@ -1,3 +1,5 @@
+reading: The Express documentation at expressjs.com and the Node.js API reference at nodejs.org.
+
 @@ 1 Express app structure
 == why
 An API is a promise made to other programs. This course designs one for an invoicing product, using Express 5, and treats every response as part of that promise. Structure comes first because it decides where each kind of decision lives: what a URL looks like, which rules apply to it and where business logic sits. When those are mixed into one file, a change to a pricing rule risks breaking an HTTP header.

@@ -1,3 +1,5 @@
+reading: The Node.js API reference at nodejs.org and the Express documentation at expressjs.com.
+
 @@ 1 Event loop and modules
 == why
 This course builds one service from start to finish: a parcel tracking API. Before the first route, two decisions shape everything that follows. The first is how work is scheduled, because a tracking service spends its time waiting for carriers and databases. The second is how the code is divided into files, so that the service can be started in production and loaded in a test without opening a network port by accident.

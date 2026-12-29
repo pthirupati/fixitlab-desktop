@@ -1,3 +1,5 @@
+reading: The FastAPI documentation at fastapi.tiangolo.com and the Pydantic documentation.
+
 @@ 1 Path and query params
 == why
 An HTTP URL carries two kinds of input. The **path** identifies a resource (`/users/42`), and the **query string** adjusts how you see it (`?limit=10&sort=name`). Both arrive as text. Somebody has to check that `42` is a number, that `limit` is not minus five, and answer politely when it is not.

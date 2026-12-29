@@ -1,3 +1,5 @@
+reading: The SQLite documentation at sqlite.org.
+
 @@ 1 Embedded database fundamentals
 == why
 Most databases are a program you connect to. PostgreSQL and MySQL run as server processes, listen on a socket, check your password and answer requests. SQLite is different: it is a C library that your program links against. When your code runs a query, a function call inside your own process reads and writes an ordinary file. There is nothing to start, no port to open and no account to create.

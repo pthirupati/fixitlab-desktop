@@ -1,3 +1,5 @@
+reading: The TypeScript Handbook and TSConfig reference at typescriptlang.org.
+
 @@ 1 Types and interfaces
 == why
 JavaScript discovers a misspelled property or a missing field when the line runs, which may be in front of a customer. TypeScript moves a large share of those discoveries to the moment you type. It adds a description of the shape of your data and checks that every use agrees with it.

@@ -1,3 +1,5 @@
+reading: The Next.js documentation at nextjs.org/docs and the React documentation at react.dev.
+
 @@ 1 App Router and pages
 == why
 React draws components but says nothing about URLs, server rendering or how code reaches the browser. Next.js answers those questions. Its App Router turns a folder tree into the site's routes: you create a file in the right place and a page exists, already rendered on the server, with shared layouts around it. This course follows an online course catalogue and describes Next.js 16; older releases differ in places that matter.

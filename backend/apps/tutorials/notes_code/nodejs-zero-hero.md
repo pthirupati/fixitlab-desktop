@@ -1,3 +1,5 @@
+reading: The Node.js API reference and learning guides at nodejs.org.
+
 @@ 1 Node runtime and npm
 == why
 A browser gives JavaScript a page to manipulate. A server needs something else: files, sockets, processes and signals. Node.js takes the V8 engine that compiles and runs JavaScript and attaches it to a C library, libuv, that talks to the operating system. The language stays the same; the surroundings change completely. There is no `window` and no `document`, but there is `process`, `Buffer` and a module system that reads from disk.

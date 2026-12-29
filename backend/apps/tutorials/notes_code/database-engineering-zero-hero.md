@@ -1,3 +1,5 @@
+reading: The PostgreSQL, MySQL, SQLite, MongoDB and Redis manuals on their official sites.
+
 @@ 1 Relational model and ACID
 == why
 A database is where an organisation keeps the facts it cannot afford to get wrong: who owns what, who paid, what is in stock. The relational model, introduced by E. F. Codd in 1970, organises those facts into tables of rows, identified by keys and connected by shared values. Each fact is stored once, and questions nobody anticipated can still be answered by joining tables.

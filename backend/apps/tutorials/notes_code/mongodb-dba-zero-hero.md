@@ -1,3 +1,5 @@
+reading: The MongoDB Manual at mongodb.com/docs.
+
 @@ 1 Documents and collections
 == why
 MongoDB stores documents: structures of named fields that can hold numbers, strings, dates, arrays and further documents. An order with its line items and shipping address can be one document, read with one lookup, where a relational design would join three or four tables.

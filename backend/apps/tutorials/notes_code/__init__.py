@@ -107,7 +107,7 @@ def _join(*parts: str) -> str:
     return "\n\n".join(p.strip() for p in parts if p and p.strip())
 
 
-def build_lesson(title: str, parts: dict[str, str]) -> dict:
+def build_lesson(title: str, parts: dict[str, str], reading: str) -> dict:
     missing = [p for p in PARTS if not parts.get(p)]
     if missing:
         raise ValueError(f"{title!r} lacks {', '.join(missing)}")
@@ -125,7 +125,7 @@ def build_lesson(title: str, parts: dict[str, str]) -> dict:
         "Hands-on walkthrough": "## Hands-on walkthrough",
         "Common pitfalls & fixes": "## Common pitfalls & fixes",
         "Practice & assess": _join("## Practice & assess", parts["practice"]),
-        "Key takeaways": _join("## Key takeaways", parts["real"]),
+        "Key takeaways": _join("## Key takeaways", parts["real"], f"**Further reading:** {reading}"),
     }
     extra = {
         "Key concepts": {"diagrams": [diagram]},
@@ -144,14 +144,18 @@ def build_lesson(title: str, parts: dict[str, str]) -> dict:
 
 def parse_file(path: Path) -> dict[int, dict]:
     lessons: dict[int, dict] = {}
-    for chunk in re.split(r"(?m)^@@ ", path.read_text(encoding="utf-8"))[1:]:
+    head, *chunks = re.split(r"(?m)^@@ ", path.read_text(encoding="utf-8"))
+    reading = re.search(r"(?m)^reading: *(.+)$", head)
+    if not reading:
+        raise ValueError(f"{path.name}: needs a reading: line")
+    for chunk in chunks:
         first, _, rest = chunk.partition("\n")
         number, _, title = first.partition(" ")
         pieces = re.split(r"(?m)^== (\w+)[ \t]*\n", rest)
         if int(number) in lessons:
             raise ValueError(f"{path.name}: lesson {number} appears twice")
         try:
-            lessons[int(number)] = build_lesson(title.strip(), dict(zip(pieces[1::2], pieces[2::2])))
+            lessons[int(number)] = build_lesson(title.strip(), dict(zip(pieces[1::2], pieces[2::2])), reading.group(1))
         except ValueError as exc:
             raise ValueError(f"{path.name} lesson {number}: {exc}") from exc
     return lessons

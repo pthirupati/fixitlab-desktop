@@ -1,3 +1,5 @@
+reading: MDN Web Docs on CSS (developer.mozilla.org) and the W3C CSS specifications.
+
 @@ 1 Selectors and the cascade
 == why
 A stylesheet is a list of claims: "paragraphs are grey", "warnings are red", "this one heading is large". On a real page many claims apply to the same element and disagree. The cascade is the procedure that picks one winner for every property on every element.

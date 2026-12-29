@@ -2,6 +2,7 @@
 
 One file per course: `<course_slug>.md`. Every part below is required in every lesson.
 
+    reading: <official documentation for the course, once at the top of the file>
     @@ <module number> <module title>
     == why        what it is, what problem it solves, why it matters (Markdown)
     == inside     how it works internally; must hold one Markdown table and one callout

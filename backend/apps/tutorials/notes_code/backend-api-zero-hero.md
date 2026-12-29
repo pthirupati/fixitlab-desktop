@@ -1,3 +1,5 @@
+reading: RFC 9110 (HTTP Semantics), the OpenAPI Specification at spec.openapis.org, and the OWASP API Security Top 10.
+
 @@ 1 HTTP, REST, and OpenAPI
 == why
 Services written in different languages, by different teams, need an agreement about how to talk. HTTP supplies the transport and a shared vocabulary of methods and status codes. **REST** is a style for using that vocabulary: model your domain as resources with addresses, and act on them with standard methods. **OpenAPI** writes the agreement down in a form tools can read.

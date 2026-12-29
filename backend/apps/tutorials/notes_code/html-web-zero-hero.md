@@ -1,3 +1,5 @@
+reading: The HTML Living Standard (html.spec.whatwg.org), MDN Web Docs and the W3C Web Content Accessibility Guidelines.
+
 @@ 1 Document structure and DOCTYPE
 == why
 An HTML file is not handed to the screen as text. The browser parses it into a tree of objects, the DOM, and everything you see, style or script afterwards works on that tree. Document structure is the set of rules that decide what tree you get.

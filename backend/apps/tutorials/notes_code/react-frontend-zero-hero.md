@@ -1,3 +1,5 @@
+reading: The React documentation at react.dev.
+
 @@ 1 Components and JSX
 == why
 Building an interface by hand means writing instructions: find this node, change its text, add a row, remove that class. As a screen gains states, the number of transitions between them grows quickly, and one forgotten instruction leaves the page showing something that is no longer true.

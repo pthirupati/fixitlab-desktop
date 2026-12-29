@@ -1,3 +1,5 @@
+reading: MDN Web Docs on JavaScript (developer.mozilla.org) and the ECMAScript specification (tc39.es).
+
 @@ 1 Syntax, types, and variables
 == why
 JavaScript was designed so that a web page could react to a click without a round trip to the server, and it grew into a language that also runs servers, command line tools and desktop apps. Everything you build later rests on two questions that sound trivial and are not: what kind of value is this, and what does this name refer to?

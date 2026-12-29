@@ -1,3 +1,5 @@
+reading: The Redis documentation at redis.io/docs.
+
 @@ 1 Data structures and key design
 == why
 Redis is an in-memory server that stores values under string keys, and the values are not just strings. They can be hashes, lists, sets, sorted sets and streams, each with commands that operate on them inside the server. Incrementing a counter, adding to a leaderboard or popping a job from a queue is one command, performed atomically, with no read-modify-write round trip from your application.

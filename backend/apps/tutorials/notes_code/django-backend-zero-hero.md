@@ -1,3 +1,5 @@
+reading: The Django documentation at docs.djangoproject.com, including its deployment checklist.
+
 @@ 1 Models, ORM, and migrations
 == why
 A web application spends most of its life reading and writing rows. Written by hand, that means SQL strings scattered through the code, result tuples indexed by position, and a schema that drifts apart between your laptop, the test server and production. Django solves the three problems with three connected pieces.

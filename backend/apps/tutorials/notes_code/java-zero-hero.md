@@ -1,3 +1,5 @@
+reading: The Java documentation at docs.oracle.com and dev.java, and the Spring Boot reference documentation.
+
 @@ 1 JDK, JVM, and project structure
 == why
 Java's promise is that compiled code runs the same on a laptop, a Linux server or a container. It manages that with a middle step. The compiler does not produce instructions for a particular processor; it produces bytecode for the Java Virtual Machine, and each platform has its own JVM.

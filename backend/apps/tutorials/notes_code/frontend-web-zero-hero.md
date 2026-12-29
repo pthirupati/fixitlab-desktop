@@ -1,3 +1,5 @@
+reading: MDN Web Docs, the React documentation at react.dev, the TypeScript Handbook and the Next.js documentation.
+
 @@ 1 HTML semantics and accessibility
 == why
 A frontend developer mostly generates HTML, whatever framework sits on top. React components, templates and design systems all end as elements in the DOM, and that is where a user with a keyboard or a screen reader meets your work. A framework does not fix a `div` pretending to be a button; it repeats it on every screen.
