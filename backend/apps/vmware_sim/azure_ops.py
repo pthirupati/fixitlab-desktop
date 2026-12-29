@@ -739,7 +739,7 @@ def _vm_arg(state: dict, p: dict) -> dict | None:
     return vm_of(state, p.get("vm_name") or p.get("name") or p.get("vm_id") or "")
 
 
-def _bridge(session_id: str | None, op: str) -> None:
+def _bridge(session_id: str | None, vm: dict, op: str) -> None:
     if not session_id:
         return
     try:
@@ -775,25 +775,25 @@ def op_vm_power(state: dict, p: dict, *, mode: str, session_id: str | None = Non
             return _ok(f"{vm['name']} is already running")
         vm["power_state"] = "running"
         _assign_dynamic_ips(state, vm)
-        _bridge(session_id, "start")
+        _bridge(session_id, vm, "start")
         return _ok(f"Started {vm['name']}")
     if mode == "restart":
         if cur != "running":
             return _err(f"Cannot restart {vm['name']}: it is {cur}", "OperationNotAllowed")
-        _bridge(session_id, "restart")
+        _bridge(session_id, vm, "restart")
         return _ok(f"Restarted {vm['name']}")
     if mode == "stop":  # `az vm stop`: the OS shuts down but the compute stays allocated and billed
         if cur != "running":
             return _ok(f"{vm['name']} is already {cur}")
         vm["power_state"] = "stopped"
-        _bridge(session_id, "stop")
+        _bridge(session_id, vm, "stop")
         return _ok(f"Stopped {vm['name']} (OS shut down). Compute is still allocated and still billed: use deallocate to release it.")
     if mode == "deallocate":
         if cur == "deallocated":
             return _ok(f"{vm['name']} is already deallocated")
         vm["power_state"] = "deallocated"
         _release_dynamic_ips(state, vm)
-        _bridge(session_id, "stop")
+        _bridge(session_id, vm, "stop")
         return _ok(f"Deallocated {vm['name']}. Compute billing stops; disks and static public IPs are still billed; dynamic public IPs are released.")
     return _err(f"unknown power mode {mode}")
 

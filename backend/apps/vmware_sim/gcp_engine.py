@@ -734,7 +734,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             return {"ok": False, "error": f"Invalid resource usage: 'Resource cannot be deleted if it's protected against deletion.' "
                     f"Run `gcloud compute instances update {name} --no-deletion-protection` first."}
         state["instances"] = [i for i in (state.get("instances") or []) if i.get("name") != name]
-        for d in state.get("disks") or []:
+        # Boot disks are created with auto-delete on; data disks survive, detached.
+        state["disks"] = [d for d in state.get("disks") or [] if not (d.get("boot") and d.get("attached_to") == name)]
+        for d in state["disks"]:
             if d.get("attached_to") == name:
                 d["state"] = "READY"
                 d["attached_to"] = None
@@ -749,6 +751,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         inst = _find_instance(state, payload.get("instance_id") or payload.get("instance_name") or payload.get("name"))
         if not inst:
             return {"ok": False, "error": "Instance not found"}
+        if op == "reset" and inst.get("status") in ("TERMINATED", "STOPPING"):
+            return {"ok": False, "error": f"The resource 'instances/{inst['name']}' is not ready: it is {inst['status']}. Start it instead of resetting it."}
         if op == "start":
             inst["status"] = "PROVISIONING"
             inst["_transition"] = {"target": "RUNNING", "started_ts": _now()}

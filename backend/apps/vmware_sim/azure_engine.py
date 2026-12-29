@@ -541,6 +541,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             if d.get("attached_to") == name:
                 d["state"] = "Unattached"
                 d["attached_to"] = None
+        # The NIC goes with the VM, so its public address is free again (and still exists, and is billed).
+        for pip in state.get("public_ips") or []:
+            if pip.get("attached_to") == name:
+                pip["attached_to"] = None
         _event(state, f"Deleted virtual machine {name}", "warning")
         _save(session_id, entry)
         return {"ok": True, "message": f"VM '{name}' deleted"}
@@ -550,6 +554,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         vm = _find_vm(state, payload.get("vm_id") or payload.get("vm_name") or payload.get("name"))
         if not vm:
             return {"ok": False, "error": "Virtual machine not found"}
+        if op == "restart" and vm.get("power_state") in ("stopped", "stopping", "deallocated"):
+            return {"ok": False, "error": f"OperationNotAllowed: Cannot restart {vm['name']}: it is {vm['power_state']}. Start it first."}
         if op == "start":
             vm["power_state"] = "starting"
             vm["_transition"] = {"target": "running", "started_ts": _now()}

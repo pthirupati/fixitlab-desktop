@@ -1096,7 +1096,10 @@ class RHELOSState:
 
         # NetApp LUN map → multipath device
         try:
-            from .netapp_bridge import consume_lun_mapped
+            from .netapp_bridge import consume_lun_mapped, consume_removed_luns
+            for dev in consume_removed_luns(self.session_id):
+                self.block_devices.pop(dev, None)
+                self.hidden_block_devices.pop(dev, None)
             for event in consume_lun_mapped(self.session_id):
                 dev = event.get("device") or "/dev/mapper/netapp0"
                 size = f"{int(event.get('size_gb', 50))}G"
@@ -1108,7 +1111,10 @@ class RHELOSState:
 
         # Dell EMC volume map → /dev/sdx (etc.)
         try:
-            from .dellemc_bridge import consume_volume_mapped
+            from .dellemc_bridge import consume_removed_volumes, consume_volume_mapped
+            for dev in consume_removed_volumes(self.session_id):
+                self.block_devices.pop(dev, None)
+                self.hidden_block_devices.pop(dev, None)
             for event in consume_volume_mapped(self.session_id):
                 dev = event.get("device") or "/dev/sdx"
                 size = f"{int(event.get('size_gb', 100))}G"
@@ -1126,7 +1132,7 @@ class RHELOSState:
                 for path in paths:
                     if path:
                         try:
-                            self.write_file(path, "")
+                            self.write_file(path, (event.get("contents") or {}).get(path, ""))
                         except Exception:
                             pass
         except Exception:

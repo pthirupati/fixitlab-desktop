@@ -322,10 +322,28 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         result = _apply_action(session_id, action, payload)
         if result.get("ok"):
             _reflect_in_vmware(session_id)
+            _sync_guest_luns(session_id)
         return result
     except (TypeError, ValueError, AttributeError, KeyError, IndexError, OverflowError, ArithmeticError) as exc:
         logger.warning("netapp action %s refused for malformed input: %s: %s", action, type(exc).__name__, exc)
         return {"ok": False, "error": f"Invalid request: one of the values for {action.replace('_', ' ')} has the wrong type or format"}
+
+
+def _sync_guest_luns(session_id: str) -> None:
+    """Tell the lab terminal which of the LUNs it was given the array still serves."""
+    from apps.labs.provisioner.simulation import netapp_bridge
+    entry = _load(session_id)
+    if not entry or not netapp_bridge.tracked_paths(str(session_id)):
+        return
+    state = entry["state"]
+    stopped = {s.get("name") for s in state.get("svms", []) if s.get("state", "running") != "running"}
+    served = set()
+    for lun in state.get("luns", []):
+        vol = _find_volume(state, _lun_volume(lun))
+        if (lun.get("igroups") or lun.get("mapped")) and lun.get("svm") not in stopped and lun.get("state", "online") == "online" \
+                and (not vol or (vol.get("state") == "online" and not volume_unavailable_reason(state, vol))):
+            served.add(lun.get("path"))
+    netapp_bridge.sync_luns(str(session_id), served)
 
 
 def _reflect_in_vmware(session_id: str) -> None:
@@ -571,7 +589,6 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
                 str(session_id),
                 path,
                 lun.get("size_gb") or 50,
-                device="/dev/mapper/netapp0",
             )
         except Exception:
             pass
