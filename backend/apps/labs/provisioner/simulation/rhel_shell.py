@@ -6372,6 +6372,10 @@ class RHELShell:
         data = getattr(self, "_stdin", None) or ""
 
         def expand(s: str) -> str:
+            # '\n', '\t', '\0' and the like name one character, as in tr(1).
+            s = re.sub(r"\\([0-7]{1,3}|[abfnrtv\\])",
+                       lambda m: chr(int(m[1], 8)) if m[1][0].isdigit() else
+                       {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v", "\\": "\\"}[m[1]], s)
             out = ""
             i = 0
             while i < len(s):

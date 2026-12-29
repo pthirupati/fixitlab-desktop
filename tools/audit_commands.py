@@ -122,7 +122,7 @@ def clean(command: str) -> str:
 
 
 USAGE = re.compile(r"\[-|\w\|\w+\|\w|\.\.\.")                  # "summary|list|info", "[-r|-s]": the syntax, not a command
-PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|reports?)\b")
+PROSE = re.compile(r"\b(then|and|the|until|shows?|from|must|should|both|says|without|reports?)\b")
 
 
 def pieces(command: str) -> list[str]:
@@ -310,7 +310,8 @@ def audit(runner, scenario, data) -> dict:
         if POWERED_OFF in hello:
             practice.power_on(runner, sid)
             runner.terminal(sid, ["echo wake"])
-        network = str(data.get("graded_family") or "").startswith("netlab") or data.get("simulation_type") == "netlab"
+        from apps.vmware_sim.netlab_labs import LABS as netlabs
+        network = netlabs.has_lab(scenario.slug)
         devices = Devices(runner, sid) if network or any(DEVICE_LINE.match(c) for c in lines) else None
         if devices and devices.names:
             typed = device_lines(data, devices.names, lines)
