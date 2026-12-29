@@ -14,6 +14,10 @@ The written notes add roughly 100 to 300 words of lesson-specific text each. Tha
 listed above, but it is well short of GPU Academy depth and does not by itself make a course complete from
 beginner to production.
 
+Since this measurement, 193 of the thin tutorials have been written in full in
+`backend/apps/tutorials/authored_ops/` (the operations, delivery and security courses, the simulation course and
+three short guides). Their rows in the tables below are out of date; `tests/test_authored_ops.py` checks them.
+
 ## How it is measured
 
 - **own**: average words in paragraphs that appear in fewer than three tutorials. Template text does not count.

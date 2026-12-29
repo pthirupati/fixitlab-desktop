@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from apps.tutorials import authored_ops
 from apps.tutorials.notes_dev import added_text
 from .quiz_bank import quiz_for_tutorial
 from .tutorial_enrichment import (
@@ -125,7 +126,8 @@ def validate_tutorial(tutorial) -> TutorialCompleteness:
     # ── Diagrams ──────────────────────────────────────────────────────────
     if mermaid_count == 0:
         gaps.append("missing Mermaid/diagram block")
-    if is_course_module:
+    # Fully written lessons draw as many diagrams as the subject needs.
+    if is_course_module and tutorial.slug not in authored_ops.lessons():
         if flowcharts != 1:
             gaps.append(f"expected exactly 1 architecture (flowchart) diagram, found {flowcharts}")
         if sequences != 1:
@@ -383,6 +385,8 @@ def enrich_body(topic: str, title: str, body: str, heading: str = "", is_first: 
     any prior auto-enrichment (including the legacy generic mermaid) so re-seeding
     refreshes lessons cleanly.
     """
+    if authored_ops.is_authored(body):
+        return body  # fully written: nothing is added
     body = fix_broken_prose(strip_auto_enrichment(body or ""))
     h = (heading or "").lower()
     additions: list[str] = []
