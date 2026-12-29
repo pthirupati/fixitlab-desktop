@@ -1,6 +1,8 @@
 """Cross-technology labs: untouched fails, solving only one tool still fails (whichever side), solving both passes."""
 
+import json
 import uuid
+from types import SimpleNamespace
 
 from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
@@ -211,3 +213,55 @@ class CrossTechLabTests(SimpleTestCase):
                     d.side(kind, steps)
                 ok, why = d.passed()
                 self.assertTrue(ok, why)
+
+
+@override_settings(CACHES=LOCMEM)
+class CrossTechConsolePathTests(SimpleTestCase):
+    """What the lab page opens: every console listed for a cross-technology lab shows that lab's own graded world."""
+
+    MODULES = {"vmware": engine, "datacenter": datacenter_engine, "baremetal": baremetal_engine,
+               "terraform": terraform_engine, "k8s": k8s_engine, "aws": aws_engine, "awx": awx_engine, "cicd": cicd_engine,
+               "monitoring": monitoring_engine}
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_every_console_shows_the_tickets_tasks(self):
+        for slug, lab in crosstech.LABS.items():
+            for kind in lab.consoles:
+                with self.subTest(lab=slug, console=kind):
+                    sid = str(uuid.uuid4())
+                    view = json.dumps(self.MODULES[kind].get_state(sid, slug), default=str)
+                    ensure, results, _check = crosstech._engine(kind)
+                    for row in results(sid, slug):
+                        self.assertIn(json.dumps(row["text"]), view)
+
+    def test_the_lab_session_lists_the_consoles(self):
+        for slug, lab in crosstech.LABS.items():
+            with self.subTest(slug):
+                listed = crosstech.consoles_for(SimpleNamespace(slug=slug, consoles=[]))
+                self.assertTrue(set(lab.consoles) <= set(listed), listed)
+                self.assertEqual("terminal" in listed, lab.host is not None)
+        self.assertEqual(crosstech.consoles_for(SimpleNamespace(slug="k8s-not-a-ticket", consoles=["k8s"])), [])
+
+    def test_kubernetes_sides_open_on_the_tickets_namespace_with_editor_files_shared(self):
+        manifest = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: xt-note\ndata:\n  a: b\n"
+        for slug, lab in crosstech.LABS.items():
+            if "k8s" not in lab.consoles:
+                continue
+            with self.subTest(slug):
+                sid = str(uuid.uuid4())
+                view = k8s_engine.get_state(sid, slug)
+                self.assertTrue(view["graded"])
+                self.assertTrue(view["limitations"])
+                ns = view["cluster"]["lab_ns"]
+                steps = " ".join(FIX[slug]["k8s"])
+                self.assertIn(f"-n {ns}", steps)
+                # A file saved in the editor is the file the terminal applies, on the cluster the console shows.
+                saved = k8s_engine.apply_action(sid, "save_manifest", {"name": "note.yaml", "text": manifest})
+                self.assertTrue(saved["ok"], saved)
+                applied = k8s_engine.run_command(sid, f"kubectl apply -f note.yaml -n {ns}", slug)
+                self.assertEqual(applied["exit_code"], 0, applied["output"])
+                names = [(c["namespace"], c["name"]) for c in k8s_engine.get_state(sid, slug)["cluster"]["configmaps"]]
+                self.assertIn((ns, "xt-note"), names)

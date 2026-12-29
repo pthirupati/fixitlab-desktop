@@ -27,6 +27,7 @@ from apps.question_bank.serializers import (
     TechnologySerializer, ScenarioListSerializer, ScenarioDetailSerializer, TagSerializer
 )
 from apps.labs.companions import has_vcenter
+from apps.labs.crosstech import consoles_for
 from apps.labs.models import LabSession
 from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
@@ -2282,6 +2283,8 @@ class LabSessionStatusView(APIView):
                 # then appears in this terminal after a rescan/reboot).
                 "cross_technology": bool(getattr(session.scenario, "cross_technology", False)),
                 "vmware_link": has_vcenter(session.scenario),
+                # Consoles of a cross-technology lab: the lab page offers each one next to the terminal.
+                "crosstech_consoles": consoles_for(session.scenario),
                 # ITSM (ServiceNow-style) ticket flow — tells the LabRunner to
                 # mount the ITSM ticket panel (open ticket + raise sub-tickets to
                 # other teams) for this scenario.

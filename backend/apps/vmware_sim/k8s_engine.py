@@ -821,8 +821,9 @@ def _graded_state_view(session_id: str, entry: dict, scenario_slug: str) -> dict
         view = k8s_world.public_view(shown)
         k8s_kubeadm.hide_unreachable(shown, view)
     summary = object_summary(view)
+    lab = k8s_labs.LABS.get(slug)  # includes the Kubernetes side of a cross-technology lab
     return {"session_id": str(session_id), "scenario_slug": slug, "cluster": view, "summary": summary, "graded": True,
-            "lab_browser": "_docker" in state, "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": k8s_labs.LABS.labs[slug.lower()]["limitations"] if slug.lower() in k8s_labs.LABS.labs else []}
+            "lab_browser": "_docker" in state, "lab": k8s_labs.LABS.lab_block(state, slug), "limitations": lab["limitations"] if lab else []}
 
 
 @sim_store.locked
