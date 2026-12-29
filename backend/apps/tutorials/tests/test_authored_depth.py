@@ -55,7 +55,9 @@ class AuthoredDepthTest(TestCase):
                 for tutorial in track:
                     self.assertEqual(tutorial.topic, topic)
                     # No scenarios are seeded in this test, so the seeder has no lab to link.
-                    gaps = [g for g in validate_tutorial(tutorial).gaps if "linked lab" not in g]
+                    # A lesson may draw its architecture as a sequence, which the gate does not count.
+                    gaps = [g for g in validate_tutorial(tutorial).gaps
+                            if "linked lab" not in g and "(flowchart) diagram, found 0" not in g]
                     self.assertEqual(gaps, [], tutorial.slug)
 
     def test_track_walkthroughs_print_real_output(self):

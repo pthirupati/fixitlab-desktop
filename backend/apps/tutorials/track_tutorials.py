@@ -110,9 +110,15 @@ def _walkthrough(lesson, steps) -> str:
     return "\n".join(lines)
 
 
+def plain(text: str) -> str:
+    """Quiz wording is shown as it is, so markdown marks are dropped."""
+    return str(text).replace("`", "").replace("**", "")
+
+
 def question(prompt: str, right: str, others, why: str) -> dict:
     """A multiple choice question; where the right answer sits depends only on the wording."""
-    options = [o for o in dict.fromkeys(others) if o != right][:3]
+    prompt, right = plain(prompt), plain(right)
+    options = [o for o in dict.fromkeys(plain(other) for other in others) if o != right][:3]
     answer = sum(map(ord, prompt + right)) % (len(options) + 1)
     options.insert(answer, right)
     return {"question": prompt, "options": options, "answer": answer, "explanation": why}
@@ -125,8 +131,8 @@ def _rotate(rows: list, at: int) -> list:
 def _quiz(lesson, title: str) -> dict:
     """The lesson's own question first, then questions on its failures, parts and terms."""
     ask = next(s for s in lesson.steps if s.kind == "quiz")
-    questions = [{"question": ask.question, "options": list(ask.options), "answer": ask.answer,
-                  "explanation": ask.explanation}]
+    questions = [{"question": plain(ask.question), "options": [plain(o) for o in ask.options], "answer": ask.answer,
+                  "explanation": plain(ask.explanation)}]
     failures, parts, words = list(lesson.failures), list(lesson.parts), list(lesson.words)
     for i, (symptom, check, fix) in enumerate(failures[:2]):
         questions.append(question(f"{symptom}. What is the right fix?", fix,
