@@ -12,6 +12,7 @@ Each registers with `sim_store`, which keeps one `SimDocument` row per environme
 | aws | `backend/apps/vmware_sim/aws_engine.py` |
 | aws_bridge, azure_bridge, commvault_bridge, datacenter_bridge, dellemc_bridge, gcp_bridge, netapp_bridge, openstack_bridge, soc_bridge, vmware_bridge | `backend/apps/labs/provisioner/simulation/*_bridge.py` |
 | chaos | `backend/apps/labs/provisioner/simulation/chaos_engine.py` |
+| console_logins | `backend/apps/vmware_sim/company_gate.py` |
 | machine_events, outages | `backend/apps/labs/provisioner/simulation/company_env.py` |
 | awx | `backend/apps/vmware_sim/awx_engine.py` |
 | azure | `backend/apps/vmware_sim/azure_engine.py` |

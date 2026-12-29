@@ -17,6 +17,17 @@ change the behaviour of another. A page that only lists another module's data is
 A fault that a lab starts with is not carried into other technologies: only changes made after a console was opened
 are. So one lab's seeded fault cannot break another graded lab's solution.
 
+## Rules that apply to every console
+
+| Rule | What it does | Where |
+|---|---|---|
+| One machine | The older console-to-terminal bridges act only for the server the terminal runs on; any other machine gets its changes through the machine events. A console mirroring a machine never makes it the lab's server | `company_env.lab_machine` |
+| Directory accounts | A disabled or locked Active Directory account cannot sign in to any console or keep working in it; a member of a read-only, auditors or viewers group can look but not change. Accounts the directory does not know are the console's own | `vmware_sim/company_gate.py` |
+| Hosting | PeopleSoft, CI/CD, service mesh and the SecOps labs run on a company machine (PeopleSoft on `db-prod-01`, the others on `app-prod-01`; OpenTelemetry, nmap and Wireshark on `monitor-prod-01`). While it is down they refuse actions; what is done in them is on the event feed | `company_gate.HOSTED` |
+| Discovery | A machine made in a cloud or vSphere console becomes a Prometheus scrape target, and goes when deleted | `monitoring_engine._discover` |
+| Cloud backup | Commvault (Protect, Cloud) backs up and restores cloud instances, disks, volumes, buckets and databases: the object's definition, not disk contents | `vmware_sim/cloud_protect.py` |
+| Company names | The catalogue's host names resolve in every terminal | `company_env.dns_lookup` |
+
 ## Technology matrix
 
 Columns: identity and inventory (**Id**), network and DNS (**Net**), users and roles (**Users**), storage and backup
@@ -37,27 +48,29 @@ Notes used below:
 | linux, rhel-linux, shell-script (rhel, generic) | primary server | T | T | T; disks from vSphere, AWS, OpenStack, Azure, GCP | floor and platform state | - | T | T |
 | database, mysql, postgresql, sqlite (database, python) | primary server | T | T (database logins are separate) | database backups stay in the lab | - | - | - | T |
 | python, java, javascript, nodejs, react, html, ai-ml, data-science, fde (python, java, node...) | primary server where it runs in the terminal | T | T | - | - | - | - | T |
-| java, javascript, html parts of type secops; security, cybersecurity, devsecops-supplychain, soc (144 of 174), devops and gitops (secops) | - | - | - | - | - | stays in the lab | - | - |
-| prompt-engineering, opentelemetry, service-mesh (generic) | - | - | - | - | - | - | - | - |
+| java, javascript, html parts of type secops; security, cybersecurity, devsecops-supplychain, soc (144 of 174), devops and gitops (secops) | host | - | directory | - | host | stays in the lab | actions | unusable while its host is down |
+| prompt-engineering (generic) | - | - | - | - | - | - | - | - |
+| opentelemetry, service-mesh (generic) | host | - | directory | - | host | - | actions | unusable while its host is down |
 | ansible (secops, ansible-awx) | AWX inventory in the registry | - | - | - | - | - | G (awx) | AWX: down machines are unreachable |
-| aws | R, registry | security groups gate `ssh`; DNS names resolve | IAM stays in AWS | EBS, S3 and RDS protection in the company view | R | - | G, R | power, reboot, size, terminate reach the guest and clusters |
-| azure | R, registry | NSG rules gate `ssh`; DNS names resolve | Entra users stay in Azure | disks reach the guest; disk protection view | R | - | G, R | as AWS |
-| gcp | R, registry | deny rules gate `ssh`; DNS names resolve | IAM stays in GCP | disks reach the guest; disk, bucket, SQL protection view | R | - | G, R | as AWS |
-| openstack | R, registry | security groups gate `ssh` | Keystone stays | volumes reach the guest; no protection view | R | - | G, R | as AWS |
-| vmware | R, registry | DNS names resolve | vCenter users stay | datastores backed by NetApp and Dell arrays; Commvault protects VMs (`cv-vmware-*` labs); disks and NICs reach the guest | R | - | G, R | power, reset, snapshot revert, size, delete reach the guest; Kubernetes in cross-technology labs |
+| aws | R, registry | security groups gate `ssh`; DNS names resolve | directory; IAM users stay in AWS | EBS, S3 and RDS protection in the company view | R | - | G, R | power, reboot, size, terminate reach the guest and clusters |
+| azure | R, registry | NSG rules gate `ssh`; DNS names resolve | directory; Entra users stay in Azure | disks reach the guest; disk protection view and Commvault | R | - | G, R | as AWS |
+| gcp | R, registry | deny rules gate `ssh`; DNS names resolve | directory; IAM users stay in GCP | disks reach the guest; disk, bucket, SQL protection view and Commvault | R | - | G, R | as AWS |
+| openstack | R, registry | security groups gate `ssh` | directory; Keystone users stay | volumes reach the guest; Commvault | R | - | G, R | as AWS |
+| vmware | R, registry | DNS names resolve | directory | datastores backed by NetApp and Dell arrays; Commvault protects VMs (`cv-vmware-*` labs); disks and NICs reach the guest | R | - | G, R | power, reset, snapshot revert, size, delete reach the guest; Kubernetes in cross-technology labs |
 | datacenter | R, registry, serials | - | - | - | floor servers are scrape targets | - | G, R | server down reaches the terminal, Kubernetes, AWX, Commvault |
 | baremetal, ai-infra (baremetal) | R, registry | - | - | - | R | - | R | power reaches the guest |
 | gpu, amd, ai-infra (gpu) | R | - | - | - | DCGM targets from the GPU hall | - | R | a GPU hall fault shows in monitoring |
-| kubernetes | R, nodes in the registry | - | cluster RBAC stays | - | R | - | R | node follows its floor server or an outage; VM power in cross-technology labs |
+| kubernetes | R, nodes in the registry | - | directory sign-in; cluster RBAC stays | - | R | - | R | node follows its floor server or an outage; VM power in cross-technology labs |
 | docker | R | - | - | - | - | - | R | - |
 | netapp, dellemc | R, registry | - | - | LUNs and volumes back vSphere datastores and bare metal | R | - | R | array faults reach datastores and hosts |
-| commvault | R (clients) | - | console users stay | VMs (`cv-vmware-*`) | R | - | R | a backup of a machine that is down fails and says why |
+| commvault | R (clients) | - | directory | VMs (`cv-vmware-*`) | R | - | R | a backup of a machine that is down fails and says why |
 | windows | host in the registry | DNS zones resolve in terminals | AD users and groups honoured in terminals | disks from vSphere (cross-technology labs) | - | - | - | - |
 | prometheus, grafana (monitoring) | reads R | - | - | - | it is the monitor | - | alerts stay | targets follow down machines |
 | soc (soc type) | assets | - | - | - | - | findings in the company view | R | quarantine shows as maintenance |
-| networking (netlab, vyos), nmap, wireshark | netlab devices in R | own topology | - | - | - | nmap and wireshark findings stay in the lab | - | - |
+| networking (netlab, vyos) | netlab devices in R | own topology | directory | - | - | - | - | - |
+| nmap, wireshark | host | own captures and targets | directory | - | host | findings stay in the lab | actions | unusable while their host is down |
 | terraform | servers in the registry | - | - | runs against the AWS engine | - | - | G | - |
-| peoplesoft | - | - | - | - | - | - | - | - |
+| peoplesoft | host | - | directory | - | host | - | actions | unusable while `db-prod-01` is down |
 
 ## Platform by action
 
@@ -81,20 +94,17 @@ not enabled stopped.
 
 ## What is still not connected
 
-- **Guest fidelity.** A vSphere snapshot keeps the guest as it was at the first command after the snapshot was
-  taken, and only until the app restarts. Kernel command lines, dmesg and process ids after a platform reboot are whatever the
-  in-guest reboot produces; they have no test of their own.
-- **Wrong machine.** The older resize, disk and power bridges (AWS, OpenStack, Azure, GCP, data centre) are not tied
-  to one machine: a change to another cloud server can still show on the lab's terminal.
-- **Windows.** The Windows console host is not a VM of any platform, so no platform action reboots it.
-- **Containers and Kubernetes nodes.** A node has no guest of its own to show a new uptime; containers are not
-  restarted by a host reboot.
-- **Users and roles** are honoured only by the terminal. vCenter, AWX, Commvault, Kubernetes and the clouds keep
-  their own users.
-- **Catalogue.** Consoles are not seeded from the company catalogue: each starts with its own machine names, so two
-  consoles share a machine only when the names match. There is not yet one server record.
-- **Backup.** Commvault cannot back up cloud instances, buckets or databases. The company view shows whether each
-  has a snapshot, versioning or automated backups. OpenStack volumes are not covered.
-- **Monitoring** does not discover new cloud instances as scrape targets.
-- **Stand-alone technologies.** PeopleSoft, the SecOps-style labs, mesh, OpenTelemetry, prompt engineering, nmap,
-  Wireshark and CI/CD keep their own state. The programming tracks connect only through the server their code runs on.
+- **One server record** is partial. Consoles still seed their own machine names, so two consoles share a machine
+  only when the names match; the catalogue gives names and addresses but does not rename what the labs teach.
+- **Roles.** Only disabled, locked and read-only are honoured. IAM, Entra, Keystone, vCenter and Kubernetes roles
+  are not derived from directory groups, and the learner's own cluster workspace is not gated.
+- **Kubernetes nodes** follow the machine they are placed on (down and up) but have no guest: no uptime of their own,
+  and containers are not restarted by a host reboot.
+- **NIC and address changes** reach a guest only for the lab's vSphere VM, or when a console changes a machine's
+  address.
+- **Windows.** The Windows console host is not a VM of any platform.
+- **Cloud backup** keeps definitions, not data, and is not on a schedule or storage policy.
+- **Snapshots.** A vSphere snapshot holds the guest as it was at the first command after it was taken.
+- **Prompt engineering** and the programming tracks connect only through the server their code runs on.
+- **Stand-alone applications** depend on their host machine and report actions as events; they do not yet depend on
+  the company network or firewall.
