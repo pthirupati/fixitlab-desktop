@@ -3,6 +3,17 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [Unreleased]
+
+Technologies in one lab now act on each other. What is and is not connected: [docs/INTEGRATION.md](docs/INTEGRATION.md).
+
+- A reboot, stop and start, resize, disk change, snapshot revert or delete made in vSphere, AWS, Azure, Google Cloud, OpenStack, the data centre or MAAS is what the machine's terminal shows next, including its uptime.
+- A machine that goes down is unreachable from other machines, takes its Kubernetes node down, is unreachable to AWX and fails its Commvault backup with the reason.
+- Directory accounts, DNS names and cloud firewall rules made in one console are honoured in the terminal.
+- The company view shows whether cloud disks, buckets and databases have a snapshot, versioning or backups.
+- A power action on one virtual machine no longer disconnects the lab's terminal when the terminal is on another machine.
+- Pending changes between a console and the terminal, and injected faults, now survive an app update.
+
 ## [1.4.0]
 
 Redesigned tutorials, deeper simulators, and updates that you can cancel or leave to run by themselves.

@@ -140,7 +140,7 @@ class InFlightTests(EnvironmentCase):
         cache.clear()
         shell = RHELShell(hostname="web-prod-01")  # the VM that was given the disk
         shell.state.session_id = self.sid
-        shell.run("rescan-scsi-bus.sh")
+        shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')
         self.assertIn("25G", shell.run("lsblk"))
 
     def test_an_injected_fault_survives_an_app_update(self):
@@ -158,7 +158,6 @@ class ProtectionTests(EnvironmentCase):
     def test_a_cloud_snapshot_protects_the_disk_in_the_company_view(self):
         LabSession.objects.filter(id=self.sid).update(status="RUNNING")
         volume = self.open("aws")["state"]["volumes"][0]["id"]
-        self.act("aws", "login", {"user": "admin"})
         self.assertFalse(self.protection()[("disk", volume)])
         self.act("aws", "create_snapshot", {"volume_id": volume})
         self.assertTrue(self.protection()[("disk", volume)])
