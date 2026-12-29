@@ -248,7 +248,7 @@ Internal networks run OSPF for loopbacks and links with passive interfaces towar
 
 @@ 5 BGP for ISPs
 == why
-BGP exchanges routes between autonomous systems and is how an ISP announces its address space to upstream providers. It applies policy instead of simply choosing the shortest link, so mistakes can leak routes to the whole internet. RouterOS 7.20 and later define the AS in a BGP instance and peers as connections. Upstream providers usually filter too, but your router should never depend on them to catch your mistakes.
+BGP exchanges routes between autonomous systems and is how an ISP announces its address space to upstream providers. It applies policy instead of simply choosing the shortest link, so mistakes can leak routes to the whole internet. Current RouterOS 7 releases define the AS in a BGP instance and peers as connections. Upstream providers usually filter too, but your router should never depend on them to catch your mistakes.
 
 ```mermaid
 flowchart LR

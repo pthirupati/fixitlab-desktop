@@ -217,6 +217,12 @@ Masking is best effort; a script can encode a secret and print it, so control wh
 - A label
 - A stage name
 = Only jobs in that folder see it.
+? What happens to a bound variable after the withCredentials block ends?
++ It is no longer set for later steps
+- It stays set for the rest of the build
+- It is written to the workspace for the next stage
+- It becomes a global environment variable
+= The binding lasts only for the block.
 
 @@ 5 Multibranch and PR builds
 == why
