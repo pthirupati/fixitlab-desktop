@@ -8,7 +8,7 @@ from .track_kit import engine_state, lesson, see, task
 
 _W = "control-node-world"
 _HOSTS = ("web01", "web02", "web03")
-_APP_CONF = "/etc/nginx/conf.d/app.conf"
+_APP_CONF = "/etc/nginx/nginx.conf"
 
 
 def _conf(state: dict, host: str, path: str) -> str:
@@ -423,7 +423,7 @@ _SITE_PLAY = """---
     - name: Configure the listener
       ansible.builtin.template:
         src: templates/app.conf.j2
-        dest: /etc/nginx/conf.d/app.conf
+        dest: /etc/nginx/nginx.conf
       notify: Restart nginx
   handlers:
     - name: Restart nginx
@@ -467,7 +467,7 @@ ANS_ROLLBACK = lesson(
      "Fixed by hand, broken again | the source still wrong | fix the variable"],
     "Never repair each server by hand: the next scheduled run restores the fault. Ticket: the load balancer health check expects port 8080.",
     (see("scope", "Confirm the scope", "Ask all web servers what they are running.",
-         ["ansible webservers -m ansible.builtin.command -a 'cat /etc/nginx/conf.d/app.conf'", "cat group_vars/webservers.yml"],
+         ["ansible webservers -m ansible.builtin.command -a 'cat /etc/nginx/nginx.conf'", "cat group_vars/webservers.yml"],
          how="All three listen on 8081, which is what the group variable says."),
      task("source", "Fix the source", "Set app_port to 8080.",
           _file("group_vars/webservers.yml", lambda t: "app_port: 8080" in t, "app_port is still not 8080."),
