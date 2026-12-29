@@ -161,7 +161,7 @@
     function choose(i) {
       slabs.forEach(function (s, k) { s.classList.toggle('on', k === i) })
       keys.forEach(function (s, k) { s.setAttribute('aria-pressed', String(k === i)) })
-      say.textContent = layers[i].name + ': ' + layers[i].detail + (best && i === start ? ' This lesson works mostly here.' : '')
+      say.textContent = layers[i].name + ': ' + layers[i].detail + (/[.]$/.test(layers[i].detail) ? '' : '.') + (best && i === start ? ' This lesson works mostly here.' : '')
     }
     layers.forEach(function (l, i) {
       var slab = el('div', '', 'slab'), c = colors[i % colors.length]
@@ -174,7 +174,7 @@
       list.appendChild(key); keys.push(key)
     })
     var controls = el('div', '', 'fig-controls')
-    ;[['Pull layers apart', 'gap', 18, 90, 52, 'px'], ['Turn', 'turn', -70, 20, -34, 'deg']].forEach(function (r) {
+    ;[['Pull layers apart', 'gap', 30, 100, 88, 'px'], ['Turn', 'turn', -70, 20, -34, 'deg']].forEach(function (r) {
       var label = el('label', r[0]), input = el('input')
       input.type = 'range'; input.min = r[2]; input.max = r[3]; input.value = r[4]
       input.addEventListener('input', function () { core.style.setProperty('--' + r[1], input.value + r[5]) })

@@ -495,7 +495,10 @@
       var chain = Promise.resolve()
       sources.forEach(function (pre, i) {
         chain = chain.then(function () {
-          return window.mermaid.render('mmd-' + i, pre.textContent).then(function (out) {
+          var source = pre.textContent
+          // A long left-to-right chain shrinks to unreadable text in a lesson column, so draw it downwards.
+          if ((source.match(/-->/g) || []).length > 4) source = source.replace(/^(\s*(?:flowchart|graph)\s+)LR/, '$1TB').replace(/direction LR/g, 'direction TB')
+          return window.mermaid.render('mmd-' + i, source).then(function (out) {
             // strict mode output is sanitised by mermaid (DOMPurify)
             var box = el('div', '', 'mermaid-out'); box.innerHTML = out.svg; box.tabIndex = 0
             box.style.setProperty('--w', (box.firstChild.viewBox.baseVal.width || 0) + 'px')

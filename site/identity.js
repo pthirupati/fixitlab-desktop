@@ -96,7 +96,7 @@
       'Working a break-fix task', 'Read: note the symptom and the goal.;Inspect: gather facts before changing anything.;Change: make one fix.;Verify: repeat the command that showed the fault.;Record: write down cause and fix.'],
   ]
   var pairs = function (s) {
-    return s.split(';').map(function (x) { var i = x.indexOf(': '); return { name: x.slice(0, i), detail: x.slice(i + 2) } })
+    return s.split(';').map(function (x) { var i = x.indexOf(': '); return { name: x.slice(0, i), detail: x.charAt(i + 2).toUpperCase() + x.slice(i + 3) } })
   }
   var byTopic = {}, last
   ROWS.forEach(function (r) {
