@@ -142,6 +142,14 @@ def _engine_recipes():
                          lambda m, s, st: lambda sid: [_helper(m, "act", "start").act(sid, a, p) for a, p in st])
     yield from table("tests.test_datacenter_labs_hw", "FIX", "datacenter", run_steps("run_steps"))
 
+    def bm_gpu(m, slug, steps):
+        def apply(sid):
+            driver = m.BaremetalGpuLabTests()
+            for action, payload in [("login", {}), *steps]:
+                driver.act(sid, action, payload)
+        return apply
+    yield from table("tests.test_baremetal_gpu_labs", "FIX", "baremetal", bm_gpu)
+
     yield from _topic_fault_recipes()
     yield from _ai_hall_recipes()
 
