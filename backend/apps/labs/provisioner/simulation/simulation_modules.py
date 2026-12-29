@@ -3147,6 +3147,20 @@ def _register_baremetal(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
                 text, rc = bmc_sel.command(shell.state, words[words.index("sel") + 1:])
                 shell.state.last_exit_code = rc
                 return CmdOut(text, rc)
+            if "bootdev" in words:
+                dev = (words[words.index("bootdev") + 1:] or [""])[0].lower()
+                if dev not in ("pxe", "disk", "cdrom", "bios"):
+                    shell.state.last_exit_code = 1
+                    return CmdOut(f"Invalid bootdev: {dev}" if dev else "Usage: chassis bootdev pxe|disk|cdrom|bios", 1)
+                shell.state.bmc_boot_device = dev
+                bmc_sel.record(shell.state, "System Boot Initiated", f"Boot device set to {dev}")
+                return f"Set Boot Device to {dev}"
+            if "chassis bootparam get 5" in low:
+                label = {"pxe": "Force PXE", "disk": "Force Boot from default Hard-Drive",
+                         "cdrom": "Force Boot from CD/DVD", "bios": "Force Boot into BIOS Setup"}.get(
+                             getattr(shell.state, "bmc_boot_device", ""), "No override")
+                return ("Boot parameter version: 1\nBoot parameter 5 is valid/unlocked\n Boot Flags :\n"
+                        f"   - Boot Device Selector : {label}")
             if "chassis status" in low:
                 return f"System Power         : {engine._power_state}\nPower Overload       : false\nMain Power Fault     : false"
             if "power status" in low:

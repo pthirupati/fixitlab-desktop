@@ -857,6 +857,7 @@ def set_power(hall: dict, dev: dict, op: str) -> dict:
         if "ports" in dev:  # unsaved switch configuration is lost on reload
             dev["ports"] = {n: dict(p) for n, p in dev["startup"].items()}
         if op != "on" or not was_on:
+            dev["booted_at"] = now()
             _take_boot_override(dev)
     log(dev, "info", f"Chassis power {op}")
     if op != "off" and boot_problem(dev):

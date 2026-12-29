@@ -8,6 +8,7 @@ where that was not true, what was done, and what remains. The probes are permane
 - `backend/tests/test_realism_playgrounds.py` (Docker and Kubernetes playgrounds)
 - `backend/tests/test_realism_iac_cloud.py` (Terraform terminal, OpenStack and AWS consoles)
 - `backend/tests/test_realism_shell_text.py` (checksum verification, grep -f, quoting)
+- `backend/tests/test_realism_consoles.py` (Azure, GCP, NetApp, Dell EMC, Commvault, Windows sandbox, data center, networking lab, Docker and Kubernetes graded engines, VMware)
 
 ## Fixed
 
@@ -44,6 +45,18 @@ where that was not true, what was done, and what remains. The probes are permane
 | OpenStack CLI | help listed `volume create` | the command does not exist |
 | AWS console | stop or start a terminated instance | the instance came back |
 | AWS console | terminate instance | root volume and Elastic IP stayed attached |
+| Linux terminals | mkfs and mount of a disk added to the machine | df reported 1.0G whatever the size of the disk |
+| Azure console | delete a VM | its public IP stayed associated with the deleted VM |
+| Azure console | restart a stopped VM | the VM started |
+| Azure graded labs | start, stop, restart, deallocate | the power change never reached the lab terminal |
+| GCP console | delete an instance | the boot disk stayed behind |
+| GCP console | reset a stopped instance | the instance started |
+| NetApp | unmap, offline or delete a LUN's volume, stop its SVM | the host kept the block device; now gone at the next rescan |
+| Dell EMC | unmask, delete zone, take ports offline | the host kept the block device; now gone at the next rescan |
+| Commvault | restore | restored files were empty; a restore to an unreachable client succeeded |
+| Windows sandbox | disabled, locked or deleted account signs in | the sign-in succeeded |
+| Windows sandbox | remove a role | its service kept running |
+| Data center AI hall | reboot or power cycle a server | uptime stayed at 12 days |
 
 ## Remaining
 
@@ -54,5 +67,7 @@ where that was not true, what was done, and what remains. The probes are permane
 | Linux (base) | mkfs and other less used storage commands | not audited |
 | Terraform terminal, then `destroy` | Lab Server can report that the host is powered off | power synchronisation between consoles and terminal is owned by separate work |
 | Platform console reboot, guest uptime | not covered here | owned by separate work |
-| Windows, networking lab, bare metal, datacenter, GCP, Azure, NetApp, Dell EMC, Commvault | only code review of delete and power paths, or none | no consequence probes written yet |
-| Graded Docker and Kubernetes labs, VMware | rely on their existing test suites | no new probes written |
+| Bare metal (apart from ipmitool) | not probed | |
+| Azure, GCP | only VM, disk, address and power paths probed; IAM, NSG and firewall, storage and platform services rely on their lab tests | |
+| NetApp, Dell EMC, Commvault | only block presentation and restore paths probed; replication, snapshots and jobs rely on their lab tests | |
+| Windows graded labs, networking lab, data center facility, VMware | only the probes listed above; otherwise their lab tests | |

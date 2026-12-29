@@ -902,6 +902,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  + expanded {len(catalog)} tutorials from course_catalog")
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
+        from apps.tutorials import authored_ops
         from apps.tutorials.notes_dev import add_notes, new_course_specs
 
         specs.extend(new_course_specs())
@@ -922,8 +923,16 @@ class Command(BaseCommand):
                 authored = spec.pop("sections", [])
                 # Track tutorials arrive complete (dicts) and only gain their hand-written depth; the older specs are rows
                 # still to be enriched.
-                written = bool(authored) and isinstance(authored[0], dict)
-                sections = authored if written else _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
+                complete = bool(authored) and isinstance(authored[0], dict)
+                sections = authored if complete else _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
+                written = authored_ops.lessons().get(spec["slug"])
+                if written and not complete:  # replaces the generated lesson
+                    sections = [(s["heading"], s["body"], "", "", "") for s in written["sections"]]
+                    spec["summary"] = written["summary"] or spec.get("summary", "")
+                    spec["estimated_minutes"] = written["minutes"] or spec.get("estimated_minutes", 25)
+                    quizzes[spec["slug"]] = {"Practice & assess": {
+                        "title": f"{spec['title']} — module quiz", "pass_score": 0.8,
+                        "questions": written["quiz"]}}
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:
@@ -938,7 +947,7 @@ class Command(BaseCommand):
                 )
                 # Replace sections wholesale so editing content here re-syncs cleanly.
                 obj.sections.all().delete()
-                if written:
+                if complete:
                     rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
                         {"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections])
                 else:

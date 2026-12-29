@@ -717,6 +717,7 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
         else:
             hw.log(dev, "info", "OS requested a reboot")
             dev["if_down"] = []
+            dev["booted_at"] = hw.now()
         return f"Connection to {dev['os_ip']} closed by remote host.", "workstation"
     if cmd == "help":
         return ("hostname, hostnamectl set-hostname <name>, uptime, uname -a, lspci, lscpu, free -h, numactl -H,\n"
@@ -744,7 +745,9 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
             return "", here
         return f"   Static hostname: {dev['hostname']}\n  Operating System: Ubuntu 22.04 LTS", here
     if cmd == "uptime":
-        return f" up 12 days,  load average: {0.5 * len(_gpus(dev)) if is_gpu else 1.2:.2f}", here
+        since = int(hw.now() - dev["booted_at"]) // 60 if dev.get("booted_at") else 0
+        up = f"{since // 60}:{since % 60:02d}" if since >= 60 else f"{since} min"
+        return f" up {up if dev.get('booted_at') else '12 days'},  load average: {0.5 * len(_gpus(dev)) if is_gpu else 1.2:.2f}", here
     if cmd in ("diagbundle", "sosreport") or (cmd == "nvidia-bug-report.sh" and dev.get("gpu_vendor") != "amd"):
         hw.collect_diag(dev)
         note = " (diagbundle is lab tooling, not a vendor command.)" if cmd == "diagbundle" else ""

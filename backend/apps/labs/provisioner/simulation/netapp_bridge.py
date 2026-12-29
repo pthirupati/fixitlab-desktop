@@ -28,21 +28,50 @@ def _save(session_id: str, data: dict) -> None:
     sim_store.save(str(session_id), "netapp_bridge", data)
 
 
-def record_lun_mapped(
-    session_id: str,
-    path: str,
-    size_gb: int,
-    device: str = "/dev/mapper/netapp0",
-) -> None:
-    """ONTAP LUN map → queue a multipath block device for the guest to reveal."""
+def record_lun_mapped(session_id: str, path: str, size_gb: int) -> None:
     data = _load(session_id)
-    if not any(e.get("device") == device for e in data["pending_luns"]):
-        data["pending_luns"].append({
-            "path": path or "",
-            "size_gb": int(size_gb),
-            "device": device or "/dev/mapper/netapp0",
-        })
+    tracked = data.setdefault("tracked", {})
+    row = tracked.get(path or "")
+    if row and row["visible"]:
+        return
+    used = {t["device"] for t in tracked.values()}
+    device = row["device"] if row else next(f"/dev/mapper/netapp{n}" for n in range(len(used) + 1) if f"/dev/mapper/netapp{n}" not in used)
+    tracked[path or ""] = {"device": device, "size_gb": int(size_gb), "visible": True}
+    data["removed"] = [d for d in data.get("removed", []) if d != device]
+    data["pending_luns"].append({"path": path or "", "size_gb": int(size_gb), "device": device})
+    _save(session_id, data)
+
+
+def tracked_paths(session_id: str) -> list[str]:
+    return list(_load(session_id).get("tracked", {}))
+
+
+def sync_luns(session_id: str, served: set[str]) -> None:
+    """A LUN the host had and the array stops serving (unmapped, offline, deleted) goes at the next rescan; one that
+    is served again comes back."""
+    data = _load(session_id)
+    changed = False
+    for path, row in data.get("tracked", {}).items():
+        if (path in served) == row["visible"]:
+            continue
+        row["visible"], changed = path in served, True
+        device = row["device"]
+        data["removed"] = [d for d in data.get("removed", []) if d != device]
+        data["pending_luns"] = [e for e in data["pending_luns"] if e["device"] != device]
+        if row["visible"]:
+            data["pending_luns"].append({"path": path, "size_gb": row["size_gb"], "device": device})
+        else:
+            data["removed"].append(device)
+    if changed:
         _save(session_id, data)
+
+
+def consume_removed_luns(session_id: str) -> list[str]:
+    data = _load(session_id)
+    removed = data.pop("removed", [])
+    if removed:
+        _save(session_id, data)
+    return removed
 
 
 def consume_lun_mapped(session_id: str) -> list:

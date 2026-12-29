@@ -28,21 +28,47 @@ def _save(session_id: str, data: dict) -> None:
     sim_store.save(str(session_id), "dellemc_bridge", data)
 
 
-def record_volume_mapped(
-    session_id: str,
-    volume_id: str,
-    size_gb: int,
-    device: str = "/dev/sdx",
-) -> None:
-    """Unisphere volume map → queue a SCSI block device for the guest to reveal."""
+def record_volume_mapped(session_id: str, volume_id: str, size_gb: int) -> None:
     data = _load(session_id)
-    if not any(e.get("device") == device for e in data["pending_volumes"]):
-        data["pending_volumes"].append({
-            "volume_id": volume_id or "",
-            "size_gb": int(size_gb),
-            "device": device or "/dev/sdx",
-        })
+    tracked = data.setdefault("tracked", {})
+    row = tracked.get(volume_id or "")
+    if row and row["visible"]:
+        return
+    used = {t["device"] for t in tracked.values()}
+    names = [f"/dev/sd{c}" for c in "xyz"] + [f"/dev/sda{c}" for c in "abcdefghijklmnopqrstuvwxyz"]
+    device = row["device"] if row else next((d for d in names if d not in used), "/dev/sdx")
+    tracked[volume_id or ""] = {"device": device, "size_gb": int(size_gb), "visible": True}
+    data["removed"] = [d for d in data.get("removed", []) if d != device]
+    data["pending_volumes"].append({"volume_id": volume_id or "", "size_gb": int(size_gb), "device": device})
+    _save(session_id, data)
+
+
+def sync_volumes(session_id: str, served: set[str]) -> None:
+    """A volume the host had and no longer sees (unmasked, port offline, zone removed) goes at the next rescan; one it
+    sees again comes back."""
+    data = _load(session_id)
+    changed = False
+    for volume_id, row in data.get("tracked", {}).items():
+        if (volume_id in served) == row["visible"]:
+            continue
+        row["visible"], changed = volume_id in served, True
+        device = row["device"]
+        data["removed"] = [d for d in data.get("removed", []) if d != device]
+        data["pending_volumes"] = [e for e in data["pending_volumes"] if e["device"] != device]
+        if row["visible"]:
+            data["pending_volumes"].append({"volume_id": volume_id, "size_gb": row["size_gb"], "device": device})
+        else:
+            data["removed"].append(device)
+    if changed:
         _save(session_id, data)
+
+
+def consume_removed_volumes(session_id: str) -> list[str]:
+    data = _load(session_id)
+    removed = data.pop("removed", [])
+    if removed:
+        _save(session_id, data)
+    return removed
 
 
 def consume_volume_mapped(session_id: str) -> list:
