@@ -3,6 +3,31 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.4.0]
+
+Redesigned tutorials, deeper simulators, and updates that you can cancel or leave to run by themselves.
+
+New
+- Tutorials: a new look for every technology, with a header per technology, layered and flow diagrams, progress cues and more reading where a tutorial was thin. More interactive lessons.
+- Updates: cancel a download; a finished download is remembered after closing the app; an optional "Update automatically" setting. A download interrupted half way starts again.
+- Kubernetes: AI infrastructure labs, admission policies, VPA, `kubectl debug` and `cp`, your own Helm charts, GPU operators, priority and preemption, and more scheduling behaviour.
+- GPUs: more NVIDIA and AMD host labs, separate learning paths, and GPU bare-metal labs.
+- Managed Kubernetes clusters appear in the AWS, Azure and Google Cloud consoles; vCenter lifecycle actions, CPU and memory hot add.
+- Cross-technology labs offer every console their ticket needs.
+- Terraform `check` blocks and more functions; Redfish and `ipmitool` actions; `tc` delay and loss on network lab hosts; delete locks and deletion protection in Azure and Google Cloud.
+
+Changed
+- Azure storage and Google Cloud bucket names that the real services would refuse are now refused.
+- SSH to a practice EC2 instance is refused when its security groups do not allow port 22.
+- Powering a guest off from the terminal stops the cloud instance, a failed GPU disappears from `nvidia-smi`, and monitoring shows a machine another console took down as down.
+
+Fixed
+- Many commands shown in labs and documentation that did not work.
+- A damaged saved lab state starts a fresh environment instead of showing an error.
+- A malformed request to the router console no longer fails with a server error.
+
+The update from 1.3.0 to this version still behaves as 1.3.0 does; the new update options work from 1.4.0 on. GPU, cluster, cloud and datacenter behaviour is simulated.
+
 ## [1.3.0]
 
 Managed and self-built Kubernetes clusters, separate NVIDIA and AMD GPU labs, and labs that keep their state.
