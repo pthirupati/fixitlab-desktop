@@ -58,15 +58,86 @@ Left: `DeleteUser` removes a user that still has keys and policies (the console 
 
 ## Other simulators
 
-References found for later passes. Their behaviour was **not** compared in this one, so no gap is claimed either way.
+Compared from each project's documented behaviour and the vendor behaviour it stands in for, against a reading of our
+code. This was not a call-by-call or command-by-command conformance run, so "nothing closed" does not mean parity.
+Tests for everything closed here are in `backend/tests/test_sim_gaps_other.py`.
 
 | Simulator here | Reference project | Licence |
 | --- | --- | --- |
 | Terraform | [OpenTofu](https://github.com/opentofu/opentofu) (Terraform itself is source-available, BUSL) | MPL-2.0 |
 | Docker | [Moby](https://github.com/moby/moby) | Apache-2.0 |
 | vSphere | [govmomi vcsim](https://github.com/vmware/govmomi) | Apache-2.0 |
-| Bare metal / BMC | [sushy-tools](https://github.com/openstack/sushy-tools), [Redfish Mockup Server](https://github.com/DMTF/Redfish-Mockup-Server) | Apache-2.0; non-standard |
-| Networking | [containerlab](https://github.com/srl-labs/containerlab) | BSD-3-Clause |
-| Monitoring | [Prometheus](https://github.com/prometheus/prometheus) | Apache-2.0 |
-| Azure storage | [Azurite](https://github.com/Azure/Azurite) | MIT |
-| GCP storage | [fake-gcs-server](https://github.com/fsouza/fake-gcs-server) | BSD-2-Clause |
+| Bare metal / BMC | [sushy-tools](https://github.com/openstack/sushy-tools), [Redfish Mockup Server](https://github.com/DMTF/Redfish-Mockup-Server), [Redfish Interface Emulator](https://github.com/DMTF/Redfish-Interface-Emulator) | Apache-2.0; non-standard; non-standard |
+| Networking | [containerlab](https://github.com/srl-labs/containerlab), [vyos-1x](https://github.com/vyos/vyos-1x) | BSD-3-Clause; LGPL-2.1 |
+| Monitoring | [Prometheus](https://github.com/prometheus/prometheus), [Alertmanager](https://github.com/prometheus/alertmanager) | Apache-2.0 |
+| Azure | [Azurite](https://github.com/Azure/Azurite) (storage only) | MIT |
+| GCP | [fake-gcs-server](https://github.com/fsouza/fake-gcs-server), [storage-testbench](https://github.com/googleapis/storage-testbench) (storage only) | BSD-2-Clause; Apache-2.0 |
+
+No widely used open-source emulator of the Azure or GCP management plane (VMs, networks, IAM) was identified; those
+refusals follow the providers' documented errors.
+
+### Terraform
+
+Closed: `check` blocks with `assert` (failed assertions warn and never block; before, the block was rejected as
+unsupported); `yamlencode`, `yamldecode`, `csvdecode`, `setproduct`, `timecmp`, `base64sha256`, `strrev`, `basename`,
+`dirname`.
+
+Left: `terraform test`, scoped `data` blocks inside `check`, `state push` and `replace-provider`, provisioners, and
+functions such as `fileset`, `filebase64`, `matchkeys` and `bcrypt`. OpenTofu-only features (state encryption,
+provider `for_each`) are out of scope.
+
+### Docker
+
+Nothing closed. Restart policies, healthchecks, OOM kills, in-use refusals for images, volumes and networks, and
+Compose are already modelled. Left: Swarm, and `docker cp` of directories.
+
+### vSphere
+
+Closed: CPU and memory hot add, enabled while the VM is off, after which a running VM can grow but not shrink (before:
+every CPU or memory change needed power off).
+
+Left: the SOAP/REST API that vcsim serves (no `govc` or PowerCLI), per-guest-OS hot-add limits, the reboot some guests
+need, and the legacy `vmotion_precheck` always reporting network and storage as fine.
+
+### Bare metal and BMC
+
+Closed (datacenter hall BMC): Redfish `PATCH` of the boot override (`Once`, `Continuous`, `Disabled`), virtual CD
+insert and eject, `LocationIndicatorActive`, `GracefulRestart`; a one-time boot device is used up by the next boot
+unless set with `options=persistent`; `ipmitool chassis bootparam get 5` (also in the MAAS console). Before: the boot
+device stuck for every later boot and Redfish could only read it.
+
+Left: BIOS settings with apply-on-reset, secure boot, RAID volume creation, the Redfish task and event services, and
+`curl` against BMCs in the MAAS console. The MAAS console's boot flag stays set after a boot because its graded labs
+read it afterwards.
+
+### Networking
+
+Closed: `tc qdisc` netem delay, jitter and loss on Linux hosts in the network labs, visible in `ping` and cleared by a
+reboot (the impairment `containerlab tools netem` applies). VyOS `commit-confirm`, `rollback` and `compare` already
+existed.
+
+Left: netem does not affect `traceroute`, TCP, `curl` or `iperf3`; no rate limiting or corruption; no packet capture;
+containerlab topology files are not read.
+
+### Monitoring
+
+Nothing closed. Alert `for` states, silences, inhibition, routing and a broad PromQL function set are already there.
+Left, as `monitoring_promql` documents: no staleness handling, no real subquery history, no `@` modifier, no native
+histograms.
+
+### Azure
+
+Closed: `CanNotDelete` locks (`az lock create|list|delete`), inherited by the resources in a locked group; deleting a
+resource group no longer removes a locked disk; storage account and container naming rules.
+
+Left: `ReadOnly` locks, lock buttons in the portal, and the blob data plane Azurite serves (upload, leases, soft
+delete).
+
+### GCP
+
+Closed: Compute Engine deletion protection; `gsutil rb` and Terraform without `force_destroy` refuse a bucket that
+still has objects; `gsutil rm [-r]`; bucket naming rules. The Cloud Console button still empties and deletes, as the
+real console does after its confirmation.
+
+Left: object upload and download, versioning, preconditions and resumable uploads, and a deletion protection checkbox
+in the console.

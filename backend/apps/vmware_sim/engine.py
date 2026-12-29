@@ -1782,6 +1782,13 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
             act = str(payload["reboot_power_action"])
             vm["reboot_power_action"] = act if act in ("restart", "shutdown", "poweroff") else "restart"
             changed.append("reboot behaviour")
+        for key, label in (("cpu_hot_add", "CPU hot add"), ("memory_hot_add", "memory hot add")):
+            if key not in payload or bool(payload[key]) == bool(vm.get(key)):
+                continue
+            if vm["power"] != "poweredOff":
+                return {"ok": False, "error": f"Power off {vm['name']} before changing {label}"}
+            vm[key] = bool(payload[key])
+            changed.append(label)
         if "resume_behavior" in payload:
             vm["resume_behavior"] = str(payload["resume_behavior"]) or "powerOn"
             changed.append("resume behaviour")
@@ -2296,8 +2303,12 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         vm = _find_vm(state, payload.get("vm_id"), payload.get("vm_name"))
         if not vm:
             return {"ok": False, "error": "VM not found"}
-        if vm["power"] == "poweredOn" and (payload.get("cpu") or payload.get("memory_mb")):
-            return {"ok": False, "error": "Power off the VM before editing CPU or memory"}
+        if vm["power"] == "poweredOn":
+            # A running VM only grows, and only for the resource whose hot add was enabled while it was off.
+            for key, flag, label in (("cpu", "cpu_hot_add", "CPU"), ("memory_mb", "memory_hot_add", "memory")):
+                if payload.get(key) and (not vm.get(flag) or int(payload[key]) < vm[key]):
+                    return {"ok": False, "error": f"Power off the VM before editing CPU or memory ({label} hot add "
+                            f"{'can only increase it' if vm.get(flag) else 'is not enabled'})"}
         changed = []
         if payload.get("cpu"):
             vm["cpu"] = max(1, int(payload["cpu"]))

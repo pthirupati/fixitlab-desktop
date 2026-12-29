@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 import random
+import re
 import time
 from typing import Any
 
@@ -710,6 +711,16 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Instance created", "instance": inst}
 
+    if action == "set_deletion_protection":
+        inst = _find_instance(state, payload.get("instance_id") or payload.get("instance_name") or payload.get("name"))
+        if not inst:
+            return {"ok": False, "error": "Instance not found"}
+        inst["deletion_protection"] = bool(payload.get("enabled"))
+        message = f"{'Enabled' if inst['deletion_protection'] else 'Disabled'} deletion protection on {inst['name']}"
+        _event(state, message, "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": message}
+
     if action == "delete_instance":
         inst = _find_instance(
             state,
@@ -718,6 +729,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not inst:
             return {"ok": False, "error": "Instance not found"}
         name = inst.get("name")
+        if inst.get("deletion_protection"):
+            return {"ok": False, "error": f"Invalid resource usage: 'Resource cannot be deleted if it's protected against deletion.' "
+                    f"Run `gcloud compute instances update {name} --no-deletion-protection` first."}
         state["instances"] = [i for i in (state.get("instances") or []) if i.get("name") != name]
         for d in state.get("disks") or []:
             if d.get("attached_to") == name:
@@ -931,6 +945,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if action == "create_bucket":
         name = (payload.get("name") or f"fixitlab-{_hex(4)}").strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]", name) or name.startswith("goog"):
+            return {"ok": False, "error": f"Invalid bucket name '{name}': use 3-63 lowercase letters, numbers, dashes, underscores and dots, "
+                    "starting and ending with a letter or number, and not starting with 'goog'"}
         if any(b.get("name") == name for b in state.get("buckets") or []):
             return {"ok": False, "error": f"Bucket '{name}' already exists"}
         bucket = {
@@ -953,6 +970,16 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _event(state, f"Deleted bucket gs://{name}", "info")
         _save(session_id, entry)
         return {"ok": True, "message": "Bucket deleted"}
+
+    if action == "delete_object":
+        bucket = next((b for b in state.get("buckets") or [] if b.get("name") == payload.get("bucket")), None)
+        obj = next((o for o in (bucket or {}).get("objects") or [] if o.get("name") == payload.get("name")), None)
+        if not obj:
+            return {"ok": False, "error": "CommandException: No URLs matched"}
+        bucket["objects"].remove(obj)
+        _event(state, f"Deleted object gs://{bucket['name']}/{obj['name']}", "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": f"Removed gs://{bucket['name']}/{obj['name']}"}
 
     if action == "create_subnet":
         net = next(
@@ -1149,7 +1176,7 @@ _GCLOUD_HELP = """Available command groups:
   gcloud compute firewall-rules list|create|delete
   gcloud compute networks list|delete  |  gcloud compute networks subnets list|create|delete
   gcloud projects get-iam-policy|add-iam-policy-binding|remove-iam-policy-binding
-  gsutil ls  |  gsutil mb gs://NAME  |  gsutil rb gs://NAME
+  gsutil ls  |  gsutil mb gs://NAME  |  gsutil rb gs://NAME  |  gsutil rm [-r] gs://NAME[/OBJECT]
   gcloud compute firewall-rules update|describe | routes list|create|delete | routers create | routers nats create
   gcloud compute instances add-tags|remove-tags|set-service-account|set-scheduling  |  gcloud compute ssh VM --command=... [--tunnel-through-iap]
   gcloud compute disks resize|create --source-snapshot  |  gcloud compute networks peerings list|create|delete
@@ -1207,6 +1234,11 @@ def _gc_instances(state: dict, session_id: str, args: list[str], opts: dict) -> 
         action = {"delete": "delete_instance", "start": "start_instance",
                   "stop": "stop_instance", "reset": "reset_instance"}[verb]
         return apply_action(session_id, action, {"instance_name": name})
+
+    if verb == "update" and ("deletion_protection" in opts or "no_deletion_protection" in opts):
+        if not name:
+            return _gc_error("argument INSTANCE_NAME: Must be specified.")
+        return apply_action(session_id, "set_deletion_protection", {"instance_name": name, "enabled": "no_deletion_protection" not in opts})
 
     if verb == "set-machine-type":
         if not name:
@@ -1409,7 +1441,19 @@ def _gsutil(state: dict, session_id: str, tokens: list[str]) -> dict:
     if verb == "rb":
         if not rest:
             return _gc_error("CommandException: The rb command requires a bucket URL.")
+        bucket = next((b for b in state.get("buckets") or [] if b.get("name") == _strip(rest[0])), None)
+        if bucket and bucket.get("objects"):
+            return _gc_error(f"HTTPError 409: The bucket you tried to delete is not empty. Remove its objects first (gsutil rm -r {rest[0]} removes both).")
         return apply_action(session_id, "delete_bucket", {"name": _strip(rest[0])})
+    if verb == "rm":
+        recursive = any(a in ("-r", "-R") for a in rest)
+        uris = [a for a in rest if not a.startswith("-")]
+        if not uris:
+            return _gc_error("CommandException: The rm command requires at least one URL.")
+        bucket_name, _, key = _strip(uris[0]).partition("/")
+        if recursive and not key:
+            return apply_action(session_id, "delete_bucket", {"name": bucket_name})
+        return apply_action(session_id, "delete_object", {"bucket": bucket_name, "name": key})
     return _gc_error(f"CommandException: Invalid command '{verb}'.")
 
 

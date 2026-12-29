@@ -25,6 +25,40 @@ _AZURE = {"resource_group": "resource_groups", "vnet": "vnets", "nsg": "nsgs", "
           "disk": "disks"}
 
 
+def azure_lock(state: dict, resource_group: str, name: str = "") -> dict | None:
+    """The CanNotDelete lock covering a resource group, or one resource in it (a group lock is inherited)."""
+    return next((l for l in state.get("locks") or [] if l.get("resource_group") == resource_group
+                 and l.get("resource") in ("", name)), None)
+
+
+def locked_error(lock: dict, what: str) -> dict:
+    scope = lock.get("resource") or f"resource group {lock.get('resource_group')}"
+    return _no(f"ScopeLocked: cannot delete {what} because the CanNotDelete lock '{lock['name']}' is set on {scope}. "
+               f"Remove it first: az lock delete --name {lock['name']} --resource-group {lock.get('resource_group')}")
+
+
+def azure_locks(state: dict, action: str, payload: dict) -> dict:
+    """`az lock create` / `az lock delete`."""
+    name, group = str(payload.get("name") or ""), str(payload.get("resource_group") or "")
+    locks = state.setdefault("locks", [])
+    if not name or not group:
+        return _no("the following arguments are required: --name/-n, --resource-group/-g")
+    same = next((l for l in locks if l.get("name") == name and l.get("resource_group") == group), None)
+    if action == "delete_lock":
+        if not same:
+            return _no(f"LockNotFound: no lock '{name}' in resource group '{group}'")
+        locks.remove(same)
+        return {"ok": True, "message": f"Lock '{name}' deleted"}
+    if payload.get("lock_type") != "CanNotDelete":
+        return _no("--lock-type must be CanNotDelete (ReadOnly locks are not modelled)")
+    if not _find(state.get("resource_groups"), group):
+        return _no(f"ResourceGroupNotFound: Resource group '{group}' could not be found.")
+    if same:
+        return _no(f"A lock named '{name}' already exists on this scope")
+    locks.append({"name": name, "level": "CanNotDelete", "resource_group": group, "resource": str(payload.get("resource") or "")})
+    return {"ok": True, "message": f"Lock '{name}' created"}
+
+
 def azure(state: dict, payload: dict) -> dict:
     if state.get("graded"):
         return _no(GRADED_REFUSAL)
@@ -35,6 +69,9 @@ def azure(state: dict, payload: dict) -> dict:
         subnet = _find((vnet or {}).get("subnets"), name)
         if not subnet:
             return _no("Subnet not found")
+        lock = azure_lock(state, vnet.get("resource_group") or "", vnet["name"])
+        if lock:
+            return locked_error(lock, f"subnet '{name}'")
         if any(v.get("vnet") == vnet["name"] and v.get("subnet") == name for v in vms):
             return _no(f"InUseSubnetCannotBeDeleted: subnet '{name}' is in use by a virtual machine")
         _drop(vnet, "subnets", subnet)
@@ -43,7 +80,16 @@ def azure(state: dict, payload: dict) -> dict:
     row = _find(state.get(key), name) if key else None
     if not row:
         return _no("Resource not found")
+    lock = (next((l for l in state.get("locks") or [] if l.get("resource_group") == name), None) if kind == "resource_group"
+            else azure_lock(state, row.get("resource_group") or "", name))
+    if lock:
+        return locked_error(lock, f"{kind.replace('_', ' ')} '{name}'")
+    if kind == "disk" and row.get("lock"):
+        return _no(f"ScopeLocked: disk '{name}' has a {row['lock']} lock")
     if kind == "resource_group":
+        held = next((d for d in state.get("disks") or [] if d.get("resource_group") == name and d.get("lock")), None)
+        if held:
+            return _no(f"ScopeLocked: resource group '{name}' holds disk '{held['name']}', which has a {held['lock']} lock")
         if len(state.get(key) or []) == 1:
             return _no("The lab subscription needs at least one resource group")
         for coll, rows in list(state.items()):
