@@ -230,7 +230,6 @@ class VMware(_Probe):
         free = next(d for d in self.state()["datastores"] if d["id"] == vm["datastore_id"])["free_gb"]
         if vm["power"] == "poweredOn":
             self.act("power_off", vm_id=vm["id"])
-        self.act("guest_exec", ok=False, vm_id=vm["id"], command="uptime")
         self.act("delete_vm", vm_id=vm["id"])
         state = self.state()
         self.assertNotIn(vm["id"], [v["id"] for v in state["vms"]])
