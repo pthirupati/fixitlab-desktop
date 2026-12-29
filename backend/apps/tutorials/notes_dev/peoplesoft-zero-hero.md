@@ -1,0 +1,481 @@
+@@ 1 Architecture and app server tiers
+== why
+PeopleSoft Internet Architecture splits work into tiers: a browser, a web server (Pure Internet Architecture on WebLogic), an application server (Tuxedo domain), a batch server (Process Scheduler) and a database that also holds the application's definitions. Knowing the path of a request tells you where to look.
+
+```mermaid
+flowchart LR
+  b["browser"] --> web["web server: PIA"] -- "Jolt" --> app["app server: Tuxedo domain"] -- "SQL" --> db[("database")]
+  sch["Process Scheduler"] --> db
+```
+== example
+```bash
+$ cd $PS_HOME/appserv
+$ ./psadmin -c list
+$ ./psadmin -c sstatus -d HRDEV
+$ ./psadmin -p status -d HRDEV
+```
+
+`-c` acts on application server domains, `-p` on the Process Scheduler and `-w` on web domains; `sstatus` lists server processes. `HRDEV` is an example domain, and in many installations domains live under `PS_CFG_HOME`.
+== fail
+**1. Sign-in page loads but sign-in fails.**
+
+The web tier is up and the app server is not, or the Jolt port is wrong.
+
+**2. Pages work, reports stay queued.**
+
+The Process Scheduler is down; it is a separate domain.
+
+**3. Everything fails at once.**
+
+Database or its listener. Check from the app server host.
+== real
+A one-page diagram with host names, domain names and ports for each environment saves the most time in an outage.
+== quiz
+? Which tier runs PeopleCode for online transactions?
++ Application server
+- Browser
+- Web server only
+- Report printer
+= The web server passes requests to it.
+? Which psadmin option addresses the Process Scheduler?
++ -p
+- -w
+- -c
+- -x
+= -c is the app server and -w the web domain.
+
+@@ 2 Web, app, and process scheduler
+== why
+The three server processes fail independently. The web server holds user sessions, the app server executes business logic through pools of server processes, and the scheduler picks queued batch requests from a table and runs them.
+
+```mermaid
+flowchart TB
+  web["PIA"] --> wsl["listener: JSL"] --> q["queues"] --> srv["PSAPPSRV, PSQRYSRV, ..."]
+  sch["PSPRCSRV"] --> tbl[("PSPRCSRQST")]
+```
+== example
+```bash
+$ ./psadmin -c qstatus -d HRDEV
+$ ./psadmin -c cstatus -d HRDEV
+$ ./psadmin -c boot -d HRDEV
+$ ./psadmin -c shutdown -d HRDEV
+```
+
+`qstatus` shows queue lengths and `cstatus` connected clients. A queue that stays long means too few server processes or slow SQL. `boot` and `shutdown` affect users; run them in an agreed window.
+== fail
+**1. Users see long waits at peak.**
+
+Requests queue. Check the slow statements before adding processes.
+
+**2. Boot fails with a port in use.**
+
+A previous process is still listening.
+
+**3. Changes to a page do not appear.**
+
+Cached definitions. Purge the domain cache (`./psadmin -c purge -d HRDEV`) during a restart.
+== real
+Operations scripts stop in the order web, app, scheduler, and start in reverse dependency order after the database is up.
+== quiz
+? Where do queued batch requests wait?
++ In the process request table
+- In the browser
+- In the web server log
+- On the printer
+= The scheduler polls the database.
+? A persistently long request queue suggests?
++ Not enough server processes or slow SQL
+- A full mailbox
+- A DNS record
+- Too much disk
+= Requests arrive faster than they finish.
+
+@@ 3 Domain configuration
+== why
+A domain's behaviour (database, ports, how many server processes) is set in its configuration file, edited through psadmin and then applied to the Tuxedo configuration.
+
+```mermaid
+flowchart LR
+  cfg["psappsrv.cfg"] --> load["configure / load"] --> tux["binary Tuxedo config"] --> boot["boot domain"]
+```
+== example
+```bash
+$ cp psappsrv.cfg psappsrv.cfg.before
+$ ./psadmin -c configure -d HRDEV
+$ grep -A6 '^\[PSAPPSRV\]' appserv/HRDEV/psappsrv.cfg
+[PSAPPSRV]
+Min Instances=2
+Max Instances=5
+```
+
+The excerpt is abridged and the numbers are examples. Editing the file alone changes nothing until the domain is configured again and restarted.
+== fail
+**1. An edited value has no effect.**
+
+The configuration was not reloaded.
+
+**2. The domain fails to boot after a change.**
+
+Compare with the saved copy and read the Tuxedo log.
+
+**3. `ORA-01017` or an invalid user at boot.**
+
+The connect ID or operator password in the configuration is wrong.
+== real
+Keep each environment's configuration in version control with passwords removed, and compare environments when behaviour differs.
+== quiz
+? After editing psappsrv.cfg you must?
++ Reconfigure and restart the domain
+- Do nothing
+- Reinstall the database
+- Clear the browser
+= The running domain uses the loaded configuration.
+? Why copy the file before editing?
++ To compare and roll back
+- psadmin requires it
+- To speed boot
+- To add users
+= A fast way back.
+
+@@ 4 Integration Broker basics
+== why
+Integration Broker moves messages between PeopleSoft and other systems. A service operation defines what is exchanged, a routing defines from where to where, and nodes represent systems.
+
+```mermaid
+flowchart LR
+  ps["publish from PeopleCode"] --> ib["Integration Broker"] --> r["routing"] --> gw["integration gateway"] --> ext["external node"]
+```
+== example
+| Object | Meaning | Check when failing |
+|---|---|---|
+| Node | a system, with authentication | ping the node |
+| Service operation | the message and its handler | active flag |
+| Routing | sender, receiver, transformations | active flag |
+| Queue | ordered processing channel | paused or errored |
+
+```bash
+$ grep -i -E 'exception|error' $PIA_HOME/webserv/PSIGW/logs/errorLog.html | tail -3
+```
+
+The gateway log location depends on your installation; set the path from your gateway properties.
+== fail
+**1. Messages stay in New or Started status.**
+
+Publish/subscribe server processes are down, or the domain for the queue is not active.
+
+**2. Gateway ping fails.**
+
+Wrong gateway URL, certificate or network.
+
+**3. One failed message blocks the rest.**
+
+Ordered queues wait for it. Fix and resubmit, or cancel with the business owner's agreement.
+== real
+Monitor the asynchronous monitor for errors daily; integration failures are usually reported by the other system first.
+== quiz
+? What does a routing define?
++ The sending and receiving nodes for a service operation
+- The disk layout
+- A user's role
+- A page's colour
+= It connects the operation to systems.
+? Why can one error stop later messages?
++ Ordered queues process in sequence
+- The database locks forever
+- Gateway licences
+- Browser cache
+= Order is preserved by waiting.
+
+@@ 5 Security roles and sign-on
+== why
+Access is built in layers: a permission list grants pages and menus, roles collect permission lists, and users receive roles. Row-level security then limits which data rows they see.
+
+```mermaid
+flowchart LR
+  u["user profile"] --> role["roles"] --> pl["permission lists"] --> pages["menus, components, pages"]
+  u --> row["row security permission list"] --> data["visible rows"]
+```
+== example
+Read-only queries show what a user holds (table names are delivered ones):
+
+```bash
+$ cat roles.sql
+SELECT OPRID, ACCTLOCK FROM PSOPRDEFN WHERE OPRID = 'JSMITH';
+SELECT ROLENAME FROM PSROLEUSER WHERE ROLEUSER = 'JSMITH' ORDER BY ROLENAME;
+SELECT ROLENAME, CLASSID FROM PSROLECLASS WHERE ROLENAME IN (SELECT ROLENAME FROM PSROLEUSER WHERE ROLEUSER = 'JSMITH');
+```
+
+`ACCTLOCK = 1` means locked. Change security through PeopleTools pages, not by updating tables.
+== fail
+**1. "You are not authorized" for a page.**
+
+No permission list grants that component.
+
+**2. The user sees the page but no employees.**
+
+Row-level security. Check the row permission list and whether the security data was refreshed.
+
+**3. Sign-in fails for one user.**
+
+Locked account or expired password.
+== real
+Periodic access reviews compare role membership with job function, and remove what accumulated through transfers.
+== quiz
+? Users receive permissions through?
++ Roles that contain permission lists
+- Direct database grants
+- Browser settings
+- The scheduler
+= Role-based assignment.
+? Page visible but no rows. Likely cause?
++ Row-level security
+- Web server down
+- Missing menu
+- Wrong language
+= Access to the page and to data are separate.
+
+@@ 6 Batch jobs and process monitor
+== why
+Payroll, reports and interfaces run as scheduled processes. Process Monitor shows each request's status; behind it is a table with a numeric run status.
+
+```mermaid
+flowchart LR
+  run["run control"] --> q["Queued"] --> i["Initiated"] --> p["Processing"] --> s["Success"]
+  p --> e["Error / No Success"]
+```
+== example
+```bash
+$ cat stuck.sql
+SELECT PRCSINSTANCE, PRCSNAME, OPRID, RUNSTATUS, SERVERNAMERUN
+FROM PSPRCSRQST
+WHERE RUNSTATUS IN ('5','6','7')
+ORDER BY PRCSINSTANCE;
+```
+
+The delivered codes include 5 Queued, 6 Initiated, 7 Processing, 3 Error, 9 Success and 10 No Success. For a finished or failed process, open its message log and trace files in Process Monitor.
+== fail
+**1. Requests stay Queued.**
+
+No scheduler is running for that server name, or it is not accepting that process type.
+
+**2. Stuck in Processing after a restart.**
+
+The status was not updated. Confirm the OS process is gone before changing it through Process Monitor.
+
+**3. Report succeeds but cannot be viewed.**
+
+The report distribution (posting to the report repository) failed.
+== real
+Month-end runs are watched against their usual duration; a job running twice as long is raised before the deadline.
+== quiz
+? RUNSTATUS 9 means?
++ Success
+- Queued
+- Error
+- Cancelled
+= 5 is queued and 3 error.
+? Requests stay queued. First check?
++ Whether the scheduler domain is up
+- The browser version
+- The logo
+- The mail server
+= Nothing is picking them up.
+
+@@ 7 Troubleshooting app server logs
+== why
+The application server writes a domain log for each day and Tuxedo writes its own log. Errors there explain most failures users report vaguely.
+
+```mermaid
+flowchart LR
+  sym["user symptom + time"] --> web["web log"] --> app["APPSRV log at that time"] --> tux["TUXLOG"] --> db["database alerts"]
+```
+== example
+```bash
+$ cd $PS_CFG_HOME/appserv/HRDEV/LOGS
+$ ls -t | head
+$ grep -n -i -E 'error|ORA-|abend' APPSRV_*.LOG | tail -5
+$ tail -f TUXLOG.*
+```
+
+`ORA-` codes are Oracle database errors: note the first one in time, not the last, since later errors are often consequences.
+== fail
+**1. Server process restarts repeatedly.**
+
+A crash on a particular action. Look for dump files and the last request.
+
+**2. `ORA-00942: table or view does not exist`.**
+
+Missing object or grants after a migration.
+
+**3. Disk full from trace files.**
+
+Tracing was left on. Turn it off and clean up.
+== real
+Record the exact time and user when reporting; it is what lets someone find the line among thousands.
+== quiz
+? Several errors appear. Which first?
++ The earliest one
+- The last one
+- The longest one
+- Any at random
+= Later errors often follow from it.
+? Why turn tracing off after use?
++ It costs performance and fills disks
+- It deletes logs
+- It locks users
+- It stops the database
+= Trace output is large.
+
+@@ 8 Performance and caching
+== why
+Slow pages usually come from SQL, then from too few server processes or cold caches. Measure where time goes before changing settings.
+
+```mermaid
+flowchart LR
+  slow["slow page"] --> mon["Performance Monitor or trace"] --> sql{"SQL dominates?"}
+  sql -- yes --> idx["plan, statistics, index"]
+  sql -- no --> srv["server queues, PeopleCode, cache"]
+```
+== example
+| Symptom | Likely area | Check |
+|---|---|---|
+| Slow for everyone | database or queue | `psadmin -c qstatus` |
+| Slow first time only | cache being built | second attempt |
+| One search page slow | SQL | trace the statement |
+
+```bash
+$ cat plan.sql
+EXPLAIN PLAN FOR SELECT EMPLID FROM PS_PERSONAL_DATA WHERE LAST_NAME_SRCH = 'SMITH';
+SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY);
+```
+
+These are Oracle statements.
+== fail
+**1. Slow after a data load.**
+
+Optimiser statistics are stale.
+
+**2. Slow after a patch.**
+
+Caches were purged and rebuild, or a changed object lost an index.
+
+**3. Adding server processes made it worse.**
+
+The host or database was already saturated.
+== real
+Keep a baseline of page response times so "slow" can be compared with a number.
+== quiz
+? Before tuning, what comes first?
++ Measure where the time goes
+- Double all processes
+- Reinstall
+- Purge cache hourly
+= Change what the evidence points at.
+? A page is slow only the first time after restart. Cause?
++ Cache is being populated
+- Broken index
+- Expired password
+- Network loop
+= Later requests reuse it.
+
+@@ 9 Migration and cloning
+== why
+Changes move from development to test to production as Application Designer projects. Cloning copies an environment, usually production to test, and must then be made safe so it cannot act like production.
+
+```mermaid
+flowchart LR
+  dev -- "project copy" --> tst -- "approved" --> prd
+  prd -- "clone" --> tst2["copy"] --> scrub["mask data, repoint integrations, disable schedules and email"] --> use
+```
+== example
+Post-clone checklist:
+
+| Item | Risk if missed |
+|---|---|
+| Integration node URLs | test sends to real partners |
+| Scheduled processes | payments or interfaces run again |
+| SMTP settings | real employees get mail |
+| Personal data | exposure to testers |
+| Database name and branding | work done in the wrong system |
+
+```sql
+SELECT DBNAME FROM PS.PSDBOWNER;
+```
+
+Run it in your Oracle client to confirm which database you are in.
+== fail
+**1. Objects missing after migration.**
+
+The project did not include them, or records were not built (altered) in the target.
+
+**2. Test emails real users.**
+
+Post-clone steps were skipped.
+
+**3. Changes made directly in production are lost.**
+
+They were overwritten by the next migration.
+== real
+Automate the post-clone script and run it before anyone can sign in.
+== quiz
+? After cloning production, what must be done first?
++ Disable or repoint outbound integrations, schedules and email
+- Add more users
+- Upgrade the browser
+- Nothing
+= The copy would otherwise act as production.
+? How do definition changes move between environments?
++ As Application Designer projects
+- By editing tables by hand
+- By email
+- By copying the web server
+= The project lists the objects.
+
+@@ 10 Production operations runbook
+== why
+A runbook lets the person on call bring the system up, down and back to health in the right order, and know when to stop and escalate.
+
+```mermaid
+flowchart LR
+  db["1 database + listener"] --> app["2 application server"] --> sch["3 process scheduler"] --> web["4 web server"] --> smoke["5 sign in and run a test process"]
+```
+== example
+```bash
+$ cat health.sh
+#!/usr/bin/env bash
+cd "$PS_HOME/appserv" || exit 1
+./psadmin -c sstatus -d HRPRD
+./psadmin -p status -d HRPRD
+curl -s -o /dev/null -w 'web %{http_code}\n' https://hr.example.com/psp/ps/?cmd=login
+$ ./health.sh
+web 200
+```
+
+The psadmin output (abridged here) lists each server process. A 200 from the sign-in page proves the web tier only, so finish with a real sign-in.
+== fail
+**1. Started out of order and domains fail to connect.**
+
+Database first.
+
+**2. A change window overruns.**
+
+Set a time at which you roll back, before starting.
+
+**3. Only one person knows the steps.**
+
+Have another follow the runbook as written.
+== real
+Daily checks cover scheduler status, failed processes, integration errors, disk space and backups.
+== quiz
+? Which starts first?
++ Database
+- Web server
+- Process Scheduler
+- Browser
+= Every other tier connects to it.
+? Why is a 200 from the login page not enough?
++ It does not prove the app server and database work
+- 200 means failure
+- The page is static only on test
+- curl cannot read it
+= Only a real transaction tests the path.
