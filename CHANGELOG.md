@@ -20,6 +20,20 @@ Technologies in one lab now act on each other. What is and is not connected: [do
 - Pending changes between a console and the terminal, and injected faults, now survive an app update.
 - Updates: Settings offers the latest version first and lets you choose any other release newer than yours, with its notes. Older versions are never installed. Automatic updates still move to the latest.
 
+Tutorials, lessons and projects
+
+- Course tutorials were rewritten: each module has hand-written, topic-specific material, and the generated filler text is gone. The website draws their diagrams, examples and failures.
+- More lessons at every level for GPU and AI infrastructure, Docker, Kubernetes, Linux, RHEL, Networking, Terraform, Git, Ansible and AWS. A check now needs the work to be done, not an answer typed.
+- Four end-to-end projects across technologies, security practicals and two cyber range labs.
+
+Simulators behave more like the real thing
+
+- Stopping, deleting, filling and revoking have their consequences in Linux, containers, Terraform and the cloud, storage and virtualisation consoles.
+- Actions that did nothing but reported success now do the work or say they are not supported. Some older labs can no longer be completed by claiming a fix.
+- Sample requests in Python labs no longer succeed for any address, and copying a prompt exercise's own text no longer passes it.
+
+The releases page on the website shows GitHub's download count for each installer.
+
 ## [1.4.0]
 
 Redesigned tutorials, deeper simulators, and updates that you can cancel or leave to run by themselves.
