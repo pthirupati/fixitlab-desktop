@@ -106,7 +106,7 @@ def l_agent(unit: str, port: int, what: str) -> Block:
         f"systemctl enable --now {unit}; firewall-cmd --permanent --add-port={port}/tcp; firewall-cmd --reload",
         (f"systemctl is-active {unit}; firewall-cmd --list-ports", f"`active`, and a list containing {port}/tcp"),
         [("run", f"{unit} is running and enabled", f"systemctl enable --now {unit}.", lambda s: _up(s, unit)),
-         ("port", f"{port}/tcp is open now and after a reload", "firewall-cmd, runtime and --permanent.", lambda s: _port(s, port))],
+         ("port", f"{port}/tcp is open now and after a reload", f"firewall-cmd --permanent --add-port={port}/tcp, then firewall-cmd --reload.", lambda s: _port(s, port))],
         [f"systemctl enable --now {unit}", f"firewall-cmd --permanent --add-port={port}/tcp", "firewall-cmd --reload"], setup)
 
 
@@ -158,7 +158,7 @@ def l_cron(name: str, hour: int, minute: int) -> Block:
         "Uncomment the entry and make the script executable.",
         f"sed -i 's/^#{minute} {hour} /{minute} {hour} /' {cron}; chmod 755 {script}",
         (f"cat {cron}; ls -l {script}", f"an uncommented `{line}` and a mode starting -rwx"),
-        [("exec", f"{script} is executable", "chmod.", executable),
+        [("exec", f"{script} is executable", f"chmod 755 {script}.", executable),
          ("cron", f"The job is scheduled at {hour:02d}:{minute:02d}", "Uncomment the line.", active)],
         [f"chmod 755 {script}", f"sed -i 's/^#{minute} {hour} /{minute} {hour} /' {cron}"], setup)
 
@@ -181,7 +181,7 @@ def l_hosts(name: str, good: str, bad: str, unit: str) -> Block:
         f"sed -i 's/^{bad} {name}$/{good} {name}/' /etc/hosts; systemctl enable --now {unit}",
         (f"getent hosts {name}", f"`{good}  {name}`"),
         [("resolve", f"{name} resolves to {good}", "Edit /etc/hosts.", entry),
-         ("run", f"{unit} is running and enabled", "systemctl enable --now.",
+         ("run", f"{unit} is running and enabled", f"systemctl enable --now {unit}.",
           lambda s: ok(_up(s, unit)[0] and entry(s)[0], _up(s, unit)[1] or "the name still resolves to the old address"))],
         [f"sed -i 's/^{bad} {name}$/{good} {name}/' /etc/hosts", f"systemctl enable --now {unit}"], setup,
         [lambda s: ok("localhost" in _text(s, "/etc/hosts"), "the localhost entry was removed")])
@@ -210,7 +210,7 @@ def l_route(gateway: str, dns: str, bad_gw: str, bad_dns: str) -> Block:
         "Change the profile with nmcli, then bring the connection up so the change is applied.",
         f"nmcli con mod eth0 ipv4.gateway {gateway} ipv4.dns {dns}; nmcli con up eth0",
         ("ip route show default; cat /etc/resolv.conf", f"`default via {gateway} dev eth0` and `nameserver {dns}`"),
-        [("gateway", f"eth0 routes through {gateway}", "nmcli con mod, then nmcli con up eth0.", route),
+        [("gateway", f"eth0 routes through {gateway}", f"nmcli con mod eth0 ipv4.gateway {gateway} ipv4.dns <server>, then nmcli con up eth0.", route),
          ("dns", f"The resolver is {dns}", "ipv4.dns on the profile.",
           lambda s: ok(_net().nameservers(s) == [dns], f"resolv.conf does not point at {dns} only"))],
         [f"nmcli con mod eth0 ipv4.gateway {gateway} ipv4.dns {dns}", "nmcli con up eth0"], setup,
@@ -332,8 +332,8 @@ def l_nvidia_runtime(tag: str = "cuda12.4") -> Block:
         "Configure the runtime with nvidia-ctk, restart docker so it reads the file, then run the container.",
         f"nvidia-ctk runtime configure --runtime=docker; systemctl restart docker; docker run -d --name infer --gpus all {image}",
         ("docker info | grep Runtimes; docker ps", "`Runtimes: runc nvidia` and a running container `infer`"),
-        [("runtime", "dockerd has the nvidia runtime", "nvidia-ctk runtime configure, then restart docker.", runtime),
-         ("run", "Container infer runs with the GPUs", "docker run -d --name infer --gpus all.", running)],
+        [("runtime", "dockerd has the nvidia runtime", "nvidia-ctk runtime configure --runtime=docker, then systemctl restart docker.", runtime),
+         ("run", "Container infer runs with the GPUs", "docker run -d --name infer --gpus all <image>.", running)],
         ["nvidia-ctk runtime configure --runtime=docker", "systemctl restart docker", f"docker run -d --name infer --gpus all {image}"],
         setup, [kept])
 
@@ -367,7 +367,7 @@ def l_nvidia_cuda() -> Block:
         f"sed -i 's/cuda12.6/cuda12.4/' {script}; docker run -d --name infer --gpus all {good}",
         ("docker ps", f"`infer  {good}  running`"),
         [("script", f"{script} uses an image the driver supports", "Edit the tag.", fixed),
-         ("run", "Container infer runs with the GPUs", "docker run -d --name infer --gpus all.", running)],
+         ("run", "Container infer runs with the GPUs", "docker run -d --name infer --gpus all <image>.", running)],
         [f"sed -i 's/cuda12.6/cuda12.4/' {script}", f"docker run -d --name infer --gpus all {good}"], setup)
 
 
@@ -412,8 +412,8 @@ def l_amd_group(user: str) -> Block:
         "Add the two groups with usermod -aG, so the existing memberships are kept.",
         f"usermod -aG render,video {user}",
         (f"id {user}", "groups including render, video and mlteam"),
-        [("render", f"{user} is in the render group", "usermod -aG.", member("render")),
-         ("video", f"{user} is in the video group", "usermod -aG.", member("video"))],
+        [("render", f"{user} is in the render group", f"usermod -aG render,video {user}.", member("render")),
+         ("video", f"{user} is in the video group", f"usermod -aG render,video {user}.", member("video"))],
         [f"usermod -aG render,video {user}"], setup,
         [lambda s: ok(_hs().in_group(s, user, "mlteam"), f"{user} lost its mlteam membership (use -aG, not -G)")])
 
@@ -477,8 +477,8 @@ def l_image_build(app: str, port: int, tag: str) -> Block:
         "Fix both lines, rebuild with the exact tag, then docker push.",
         f"sed -i 's/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE {port}/' {root}/Dockerfile; docker build -t {ref} {root}; docker push {ref}",
         (f"docker push {ref}", f"`{tag}: digest: sha256:...`"),
-        [("build", f"{ref} is built correctly", "docker build -t.", built),
-         ("push", f"{ref} is in the registry", "docker push.",
+        [("build", f"{ref} is built correctly", f"docker build -t {ref} {root}.", built),
+         ("push", f"{ref} is in the registry", f"docker push {ref}.",
           lambda s: ok(built(s)[0] and ref in _hs().docker(s)["pushed"], "the image was not pushed"))],
         [f"sed -i 's/requirement.txt/requirements.txt/; s/^EXPOSE 80$/EXPOSE {port}/' {root}/Dockerfile",
          f"docker build -t {ref} {root}", f"docker push {ref}"], setup)
@@ -556,7 +556,7 @@ def k_image(ns: str, app: str, tag: str, bad: str) -> Block:
         "Set the container image to the released tag; do not delete and recreate the Deployment.",
         f"kubectl set image deployment/{app} {app}={good} -n {ns}",
         (f"kubectl get deploy {app} -n {ns}", "`READY 2/2`"),
-        [("image", f"{app} runs {app}:{tag}", "kubectl set image.",
+        [("image", f"{app} runs {app}:{tag}", f"kubectl set image deployment/{app} {app}=<repository>:{tag} -n {ns}.",
           lambda s: ok(_kl().container(s, ns, app)["image"] == good, "the image is not the released tag")),
          ("ready", f"{app} has 2 ready replicas", "Watch the rollout.", _healthy(ns, app))],
         [f"kubectl set image deployment/{app} {app}={good} -n {ns}"], setup)
@@ -575,7 +575,7 @@ def k_selector(ns: str, app: str, typo: str) -> Block:
         "Correct the Service's selector; the Deployment labels are right.",
         f"kubectl patch service {app} -n {ns} -p '{{\"spec\":{{\"selector\":{{\"app\":\"{app}\"}}}}}}'",
         (f"kubectl get endpoints {app} -n {ns}", "two pod addresses on port 8080"),
-        [("selector", f"The Service {app} selects its pods", "kubectl patch service.", sel),
+        [("selector", f"The Service {app} selects its pods", f"kubectl patch service {app} -n {ns} -p '<corrected selector>'.", sel),
          ("reach", f"http://{app}/ answers 200 inside {ns}", "Test from the toolbox pod.", lambda s: _reach(ns, app, s))],
         [f"kubectl patch service {app} -n {ns} -p '{{\"spec\":{{\"selector\":{{\"app\":\"{app}\"}}}}}}'"], setup,
         [lambda s: _kl().unchanged(s, "Deployment", ns, app, f"deployment {app}")])
@@ -592,7 +592,7 @@ def k_targetport(ns: str, app: str, port: int, bad: int) -> Block:
         f"The Service forwards to port {bad}; the application listens on {port}.",
         "Change targetPort only; the port clients use stays 80.",
         patch, (f"kubectl get endpoints {app} -n {ns}", f"pod addresses ending in :{port}"),
-        [("port", f"The Service targets port {port}", "kubectl patch service.",
+        [("port", f"The Service targets port {port}", f"kubectl patch service {app} -n {ns} --type=merge -p '<ports with targetPort {port}>'.",
           lambda s: ok(_kl().obj(s, "Service", ns, app)["spec"]["ports"][0].get("targetPort") == port, "targetPort is still wrong")),
          ("reach", f"http://{app}/ answers 200 inside {ns}", "Test from the toolbox pod.", lambda s: _reach(ns, app, s))],
         [patch], setup, [lambda s: ok(_kl().obj(s, "Service", ns, app)["spec"]["ports"][0].get("port") == 80, "the Service port clients use was changed")])
@@ -623,7 +623,7 @@ def k_oom(ns: str, app: str, limit: str, working: int) -> Block:
         f"The container is OOMKilled: its memory limit is {limit}, below the {working}Mi it uses.",
         "Raise the limit (and the request) on the Deployment; do not remove the limit.",
         cmd, (f"kubectl get pods -n {ns}", f"the {app} pods Running and READY 1/1 without new restarts"),
-        [("limit", f"The memory limit fits the application ({working}Mi to 1Gi)", "kubectl set resources.", lim),
+        [("limit", f"The memory limit fits the application ({working}Mi to 1Gi)", f"kubectl set resources deployment/{app} -n {ns} --limits=memory=<limit> --requests=memory=<request>.", lim),
          ("ready", f"{app} has 2 ready replicas", "Watch the rollout.", _healthy(ns, app))],
         [cmd], setup)
 
@@ -643,7 +643,7 @@ def k_probe(ns: str, app: str, bad: str) -> Block:
         f"The readiness probe asks for {bad}, which the application answers with 404.",
         "Point the probe at the real health endpoint; removing the probe hides real failures.",
         cmd, (f"kubectl get pods -n {ns}", f"the {app} pods READY 1/1"),
-        [("probe", "The readiness probe checks /healthz", "kubectl patch deployment.", probe),
+        [("probe", "The readiness probe checks /healthz", f"kubectl patch deployment {app} -n {ns} -p '<readinessProbe patch>'.", probe),
          ("ready", f"{app} has 2 ready replicas", "Watch the rollout.", _healthy(ns, app))],
         [cmd], setup)
 
@@ -668,8 +668,8 @@ def k_config(ns: str, app: str, key: str, value: str) -> Block:
         f"{key} is CHANGE-ME and {app} has 0 replicas.",
         "Fill in the value first, then scale up so the new pods start with it.",
         f"{patch}; {scale}", (f"kubectl get deploy {app} -n {ns}", "`READY 2/2`"),
-        [("config", f"{key} is {value}", "kubectl patch configmap.", setting),
-         ("replicas", f"{app} runs 2 healthy replicas", "kubectl scale.", _healthy(ns, app))],
+        [("config", f"{key} is {value}", f"kubectl patch configmap {app}-config -n {ns} --type=merge -p '{{\"data\":{{\"{key}\":\"{value}\"}}}}'.", setting),
+         ("replicas", f"{app} runs 2 healthy replicas", f"kubectl scale deployment {app} -n {ns} --replicas=2.", _healthy(ns, app))],
         [patch, scale], setup)
 
 
@@ -700,7 +700,7 @@ def k_netpol(ns: str, app: str) -> Block:
         f"{name} selects the {app} pods and has an empty ingress list, which denies everything.",
         "Add one ingress rule for pods labelled app=toolbox on TCP 8080 instead of deleting the policy.",
         cmd, (f"kubectl describe networkpolicy {name} -n {ns}", "an ingress rule: From PodSelector app=toolbox, port 8080"),
-        [("policy", "The policy allows only the client pods", "kubectl patch networkpolicy.", narrow),
+        [("policy", "The policy allows only the client pods", f"kubectl patch networkpolicy {name} -n {ns} --type=merge -p '<one ingress rule>'.", narrow),
          ("reach", f"http://{app}/ answers 200 from the toolbox", "Test the path.",
           lambda s: ok(_reach(ns, app, s)[0] and narrow(s)[0], _reach(ns, app, s)[1] or "the policy is not right yet"))],
         [cmd], setup)
@@ -727,7 +727,7 @@ def k_secret(ns: str, app: str, secret: str) -> Block:
         f"The Deployment reads the key `passwd`; the Secret {secret} only has `password`.",
         "Fix the secretKeyRef; never copy the password into the Deployment as a literal value.",
         cmd, (f"kubectl get pods -n {ns}", f"the {app} pods Running"),
-        [("ref", "DB_PASSWORD is read from the right key", "kubectl patch deployment.", ref),
+        [("ref", "DB_PASSWORD is read from the right key", f"kubectl patch deployment {app} -n {ns} -p '<env patch>'.", ref),
          ("ready", f"{app} has 2 ready replicas", "Watch the rollout.", _healthy(ns, app))],
         [cmd], setup, [lambda s: ok(_kl().obj(s, "Secret", ns, secret) is not None, f"the secret {secret} was deleted")])
 
@@ -828,7 +828,7 @@ spec:
         "Set the released image tag and add the toleration. If a pod of the old template stays in ImagePullBackOff, delete it so the "
         "DaemonSet creates a fresh one.",
         f"{cmd}; {tol}", (f"kubectl get ds {name} -n kube-system", "`DESIRED 1  READY 1`"),
-        [("image", f"The plugin image is {tag}", "kubectl set image daemonset.", image),
+        [("image", f"The plugin image is {tag}", f"kubectl set image daemonset/{name} plugin={repo}:{tag} -n kube-system.", image),
          ("running", f"The plugin is Ready on {node}", "Add the toleration.", running)],
         [cmd, tol], setup)
 
@@ -1547,7 +1547,7 @@ def d_vlan(port: int, vlan: int) -> Block:
         "Change the access VLAN of that one port.",
         f"sw-core-01: interface Ethernet{port}; switchport access vlan {vlan}",
         ("show interfaces", f"Ethernet{port} in VLAN {vlan}"),
-        [("vlan", f"Ethernet{port} is in VLAN {vlan}", "switchport access vlan.", lambda s: ok(v(s) == vlan, f"the port is in VLAN {v(s)}")),
+        [("vlan", f"Ethernet{port} is in VLAN {vlan}", f"switchport access vlan {vlan}.", lambda s: ok(v(s) == vlan, f"the port is in VLAN {v(s)}")),
          ("link", "The port carries the server VLAN and is up", "show interfaces.",
           lambda s: ok(v(s) == vlan and nl._port(s, nl.CORE, port).get("status") not in ("down", "admin_down", "disabled"),
                        "the port is not carrying traffic in the server VLAN"))],

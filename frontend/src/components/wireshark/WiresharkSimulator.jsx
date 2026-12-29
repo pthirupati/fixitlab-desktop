@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Waves, Filter, Search, ArrowLeft, RefreshCw,
@@ -511,13 +512,17 @@ export default function WiresharkSimulator({
     else if (item === 'Flow Graph') setModal('flow-graph')
     else if (item === 'Capture File Properties') setModal('file-props')
     else if (item === 'Packet Lengths') setModal('packet-lengths')
-    else if (item.includes('Follow') && streamPayload.length) setModal('stream')
+    else if (item.includes('Follow')) {
+      if (streamPayload.length) setModal('stream')
+      else toast('Select a packet with a payload first.', { id: 'not-simulated' })
+    }
     else if (item === 'Start') setCapturing(true)
     else if (item === 'Stop') setCapturing(false)
     else if (item === 'Restart') { setCapturing(true); load() }
     else if (item === 'Zoom In') setZoom((z) => Math.min(140, z + 10))
     else if (item === 'Zoom Out') setZoom((z) => Math.max(80, z - 10))
     else if (item === 'About Wireshark') setModal('about')
+    else toast(`${menu} > ${item} is not simulated in this lab. Nothing was changed.`, { id: 'not-simulated' })
   }
 
   return (

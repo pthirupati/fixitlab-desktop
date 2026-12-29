@@ -469,7 +469,9 @@ function Alerts({ st, sessionId, busy, run }) {
         { key: 'recipients', label: 'Recipients', render: (r) => (
           <div className="flex gap-1 items-center"><input aria-label={`Recipients of ${r.name}`} className="border rounded px-2 py-1 text-xs w-56" value={rcpt[r.name] ?? r.recipients.join(', ')} onChange={(e) => setRcpt({ ...rcpt, [r.name]: e.target.value })} />
             <button type="button" className="cv-btn-sm" disabled={busy} onClick={() => run(act(sessionId, 'alert_update', { name: r.name, recipients: rcpt[r.name] ?? r.recipients.join(', ') }), 'Alert updated')}>Save</button></div>) },
-        { key: 'enabled', label: 'State', render: (r) => <SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'enabled' : 'disabled'} /> },
+        { key: 'enabled', label: 'State', render: (r) => (
+          <div className="flex gap-2 items-center"><SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'enabled' : 'disabled'} />
+            <button type="button" className="cv-btn-sm cv-btn-outline" disabled={busy} onClick={() => run(act(sessionId, 'alert_update', { name: r.name, enabled: !r.enabled }), 'Alert updated')}>{r.enabled ? 'Disable' : 'Enable'}</button></div>) },
       ]} emptyMessage="No alerts configured." />
       <SimDataTable rowKey="k" rows={(al.log || []).map((l, i) => ({ k: i, ...l }))} searchKeys={['alert', 'to', 'status']} columns={[
         { key: 'time', label: 'Time' }, { key: 'alert', label: 'Alert' }, { key: 'job', label: 'Job' }, { key: 'to', label: 'To' },

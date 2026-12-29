@@ -1,3 +1,4 @@
+import { MenuBar } from '../ui'
 import { useState } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { useOS } from '../store'
@@ -18,7 +19,7 @@ export default function SystemInformation() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; Edit &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'Edit', 'View', 'Help']} /></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 230 }}>
           {tree.map((n) => (

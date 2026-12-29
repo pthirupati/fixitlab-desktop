@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useOS } from '../store'
 import { useCtxMenu, NotSimButton } from '../ui'
 
@@ -30,10 +30,16 @@ export default function TaskManager({ win: _win }) {
   const [sel, setSel] = useState(null)
   const [perfSel, setPerfSel] = useState('CPU')
 
-  const cpu = useSeries(() => 8 + Math.random() * 14)
-  const mem = useSeries(() => 38 + Math.random() * 6)
-  const disk = useSeries(() => Math.random() * 12)
-  const net = useSeries(() => Math.random() * 30)
+  // CPU and memory add up the simulated processes, so ending one shows here. Disk and network are not modelled.
+  const load = useRef({ cpu: 0, mem: 0 })
+  load.current = {
+    cpu: Math.min(100, os.processes.reduce((sum, p) => sum + p.cpu, 0)),
+    mem: Math.min(100, (os.processes.reduce((sum, p) => sum + p.mem, 0) / (16 * 1024)) * 100),
+  }
+  const cpu = useSeries(() => load.current.cpu)
+  const mem = useSeries(() => load.current.mem)
+  const disk = useSeries(() => 0)
+  const net = useSeries(() => 0)
 
   const procCtx = (p) => (e) => {
     e.preventDefault(); setSel(p.pid)
@@ -109,6 +115,7 @@ export default function TaskManager({ win: _win }) {
             ))}
           </div>
           <div className="winos-main" style={{ padding: 16 }}>
+            <div style={{ fontSize: 11, color: '#666', marginBottom: 6 }}>Simulated: CPU and memory use add up the processes listed. Disk and network activity are not modelled, and the hardware details are sample values.</div>
             {perfSel === 'CPU' && <PerfPanel title="CPU" sub={os.computer.cpu} data={cpu} color="#0078d4" stats={[['Utilization', `${cpu[cpu.length - 1].toFixed(0)}%`], ['Speed', '3.00 GHz'], ['Processes', String(os.processes.length)], ['Threads', '1,204'], ['Handles', '52,847'], ['Up time', '2:14:35:22'], ['Sockets', '1'], ['Cores', '8'], ['Logical processors', '8'], ['Virtualization', 'Enabled'], ['L1 cache', '512 KB'], ['L2 cache', '2.0 MB'], ['L3 cache', '12.0 MB']]} />}
             {perfSel === 'Memory' && <PerfPanel title="Memory" sub="16.0 GB DDR4" data={mem} color="#9b59b6" stats={[['In use', `${(mem[mem.length - 1] / 100 * 16).toFixed(1)} GB`], ['Available', `${(16 - mem[mem.length - 1] / 100 * 16).toFixed(1)} GB`], ['Committed', '8.2/34.0 GB'], ['Cached', '5.1 GB'], ['Paged pool', '458 MB'], ['Non-paged pool', '189 MB'], ['Speed', '3200 MHz'], ['Slots used', '2 of 4'], ['Form factor', 'DIMM'], ['Hardware reserved', '83.6 MB']]} />}
             {perfSel.startsWith('Disk') && <PerfPanel title="Disk 0" sub="VMware Virtual disk" data={disk} color="#1abc9c" stats={[['Active time', `${disk[disk.length - 1].toFixed(0)}%`], ['Read speed', '2.4 MB/s'], ['Write speed', '1.1 MB/s'], ['Avg. response time', '2.4 ms'], ['Capacity', '256 GB'], ['Formatted', 'NTFS'], ['System disk', 'Yes'], ['Page file', 'Yes']]} />}

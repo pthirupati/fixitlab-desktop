@@ -194,3 +194,13 @@ class LlmChatTests(SimpleTestCase):
             apply_v2_action(state, "llm_chat", {"prompt": "   "}),
             {"ok": False, "error": "prompt required"},
         )
+
+
+class SeededHistoryTests(SimpleTestCase):
+    def test_seeded_runs_are_computed_like_new_ones_and_counted(self):
+        state = seed_v2()
+        for run in state["ml_runs"]:
+            logged = apply_v2_action(seed_v2(), "log_run", {"params": run["params"]})["run"]
+            self.assertEqual((logged["metrics"], logged["duration_s"]), (run["metrics"], run["duration_s"]))
+        for experiment in state["experiments"]:
+            self.assertEqual(experiment["runs"], sum(r["experiment_id"] == experiment["id"] for r in state["ml_runs"]))

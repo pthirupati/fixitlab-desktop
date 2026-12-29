@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Radar, Terminal, Play, RefreshCw,
@@ -601,6 +602,7 @@ export default function NmapSimulator({
     else if (item === 'About') setModal('about')
     else if (item === 'Search Scan Results') setModal('search')
     else if (item === 'Save Scan') setModal('save')
+    else toast(`${item} is not simulated in this lab. Nothing was changed.`, { id: 'not-simulated' })
   }
 
   return (

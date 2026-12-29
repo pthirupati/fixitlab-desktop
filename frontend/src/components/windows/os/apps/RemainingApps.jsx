@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Plus, Shield, Globe, Gauge, Palette } from 'lucide-react'
 import { useOS } from '../store'
-import { Dialog, Tabs, NotSimButton } from '../ui'
+import { Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
 
 const gpos = [
   'Default Domain Policy', 'Default Domain Controllers Policy', 'Workstation-Baseline-Security',
@@ -59,7 +59,7 @@ export function GPMC() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Window &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Window', 'Help']} />
         <span style={{ flex: 1 }} />
         <button type="button" className="winos-btn primary" disabled={busy || !labAction} onClick={createGpo}><Plus size={13} /> New GPO</button>
       </div>
@@ -217,6 +217,7 @@ export function IISManager() {
   const sites = (iisSites?.length ? iisSites : FALLBACK_SITES)
   const pools = (iisAppPools?.length ? iisAppPools : FALLBACK_POOLS)
   const bindings = (iisBindings?.length ? iisBindings : FALLBACK_BINDINGS)
+  const sample = !iisSites?.length || !iisAppPools?.length || !iisBindings?.length
   const [sel, setSel] = useState('SERVER01')
   const [dialog, setDialog] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -232,7 +233,8 @@ export function IISManager() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'View', 'Help']} /></div>
+      {sample && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 260 }}>
           <div className="winos-tree-row">Start Page</div>
@@ -377,7 +379,7 @@ export function DHCPManager() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'Action', 'View', 'Help']} /></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 280 }}>
           <TreeLine d={0} label="DHCP" open />
@@ -529,7 +531,18 @@ export function PerformanceMonitor() {
     : [{ counter: '% Processor Time', color: 'Green', scale: 1.0, instance: '_Total', object: 'Processor', computer: '\\\\SERVER01' }])
   const active = rows.find((r) => r.counter === counter) || rows[0]
   const displayCounter = active?.counter || counter
-  const points = useMemo(() => Array.from({ length: 60 }, (_, i) => 20 + Math.sin(i / 4) * 12 + (i % 7)), [displayCounter])
+  // Processor time and free memory follow the simulated processes; the other counters are a sample shape.
+  const processes = os.processes || []
+  const measured = displayCounter === '% Processor Time'
+    ? Math.min(100, processes.reduce((sum, p) => sum + p.cpu, 0))
+    : displayCounter === 'Available MBytes'
+      ? Math.max(0, 16384 - processes.reduce((sum, p) => sum + p.mem, 0))
+      : null
+  const scaled = displayCounter === 'Available MBytes' ? (measured || 0) / 110 : (measured || 0) * 1.5
+  const points = useMemo(
+    () => Array.from({ length: 60 }, (_, i) => (measured === null ? 20 + Math.sin(i / 4) * 12 + (i % 7) : scaled)),
+    [measured, scaled],
+  )
   const path = points.map((p, i) => `${i * 10},${150 - p}`).join(' ')
   const addCounter = () => {
     const row = { counter, instance: '_Total', object: 'Processor', computer: '\\\\SERVER01', color: 'Green', scale: 1.0 }
@@ -541,7 +554,7 @@ export function PerformanceMonitor() {
   }
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display (the graph is a static sample)">Freeze Display</NotSimButton><span>{displayCounter}</span></div>
+      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}><TreeLine d={0} label="Performance" open /><TreeLine d={1} label="Monitoring Tools" open /><div className="winos-tree-row sel" style={{ paddingLeft: 34 }}>Performance Monitor</div><TreeLine d={1} label="Data Collector Sets" /><TreeLine d={1} label="Reports" /></div>
         <div className="winos-main" style={{ padding: 16 }}>
@@ -550,6 +563,9 @@ export function PerformanceMonitor() {
             {Array.from({ length: 6 }, (_, i) => <line key={i} x1="0" y1={i * 34} x2="600" y2={i * 34} stroke="#164316" />)}
             <polyline points={path} fill="none" stroke="#84ff84" strokeWidth="2" />
           </svg>
+          <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>
+            {measured === null ? 'Sample graph: this counter is not modelled.' : `Simulated, from the running processes: ${measured.toFixed(1)}`}
+          </div>
           <table className="winos-table" style={{ marginTop: 12 }}><thead><tr><th>Counter</th><th>Color</th><th>Scale</th><th>Instance</th><th>Parent</th><th>Object</th><th>Computer</th></tr></thead><tbody>
             {rows.map((r) => (
               <tr key={`${r.counter}-${r.instance || '_Total'}`} className={r.counter === displayCounter ? 'sel' : ''} onClick={() => setCounter(r.counter)}>

@@ -1,3 +1,4 @@
+import toast from 'react-hot-toast'
 import { useEffect, useRef, useState, createContext, useContext } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 
@@ -72,9 +73,26 @@ function CtxItem({ item, onClose }) {
   }
   return (
     <div className={`winos-ctx-item ${item.disabled ? 'disabled' : ''}`}
-      onClick={() => { if (!item.disabled) { item.onClick?.(); onClose() } }}>
+      onClick={() => { if (!item.disabled) { if (item.onClick) item.onClick(); else notSimulated(item.label); onClose() } }}>
       {item.icon}{item.label}{item.right && <span className="chev">{item.right}</span>}
     </div>
+  )
+}
+
+/** A menu entry the real product has but this lab does not model says so instead of closing silently. */
+export function notSimulated(what) {
+  toast(`${String(what).replace(/…|\.\.\./g, '')} is not simulated in this lab. Nothing was changed.`, { id: 'not-simulated' })
+}
+
+/** The console menu bar of MMC-style windows. */
+export function MenuBar({ menus }) {
+  return (
+    <span style={{ fontSize: 12, display: 'inline-flex', gap: 12 }}>
+      {menus.map((m) => (
+        <button key={m} type="button" onClick={() => notSimulated(`The ${m} menu`)}
+          style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'default' }}>{m}</button>
+      ))}
+    </span>
   )
 }
 

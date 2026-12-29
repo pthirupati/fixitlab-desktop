@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Globe, Box, Network, Settings as Cog } from 'lucide-react'
 import { useOS } from '../store'
-import { Dialog, useCtxMenu, NotSimButton } from '../ui'
+import { Dialog, useCtxMenu, NotSimButton, MenuBar } from '../ui'
 
 // ── DNS Manager ─────────────────────────────────────────────────────────────
 const DNS_RECORDS = [
@@ -58,10 +58,11 @@ export function DNSManager() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Help']} />
         <span style={{ flex: 1 }} />
         <button type="button" className="winos-btn primary" disabled={busy || !labAction} onClick={addRecord}>New Host (A)…</button>
       </div>
+      {!live.length && sel === 'lab.local' && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}><Globe size={13} /> DNS</div>
@@ -128,7 +129,7 @@ export function HyperV() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Help']} />
         <button type="button" className="winos-btn" style={{ marginLeft: 'auto' }} disabled={busy}
           onClick={() => setShowNet((v) => !v)}>Virtual Switch Manager…</button>
         <button type="button" className="winos-btn" disabled={busy || !labAction}
@@ -136,6 +137,7 @@ export function HyperV() {
           New…
         </button>
       </div>
+      {!hypervVms?.length && <div style={{ fontSize: 11, color: '#8a6d00', padding: '2px 8px' }}>Sample entries: this lab's server reports none of its own.</div>}
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 150 }}>
           <div className="winos-tree-row sel"><Box size={13} /> SERVER01</div>
@@ -269,7 +271,7 @@ export function ComputerManagement() {
   const launch = (app, title, props = {}) => os.openApp(app, props, { title })
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'Action', 'View', 'Help']} /></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 260 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}>🖥️ Computer Management (Local)</div>
@@ -463,7 +465,7 @@ export function TaskScheduler() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Help']} />
         <span style={{ flex: 1 }} />
         <button className="winos-btn" disabled={!cur || busy} onClick={runTask}>Run</button>
         <button className="winos-btn" disabled={!cur || busy} onClick={toggleDisable}>{cur?.status === 'Disabled' ? 'Enable' : 'Disable'}</button>

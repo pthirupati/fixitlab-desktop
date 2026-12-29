@@ -294,6 +294,34 @@ function GrafanaTimePicker({ range, refresh, open, onToggle, onRange, onRefresh,
   )
 }
 
+/* what the panel editor's query returns now, from the simulated Prometheus */
+function QueryPreview({ sessionId, expr }) {
+  const [preview, setPreview] = useState({ series: [], text: 'Running the query…' })
+  useEffect(() => {
+    let live = true
+    const timer = setTimeout(async () => {
+      try {
+        const res = await monitoringApi.query(sessionId, expr)
+        const rows = res?.result?.data?.result || []
+        if (!live) return
+        const values = rows.map((r) => Number(r.value?.[1])).filter((v) => !Number.isNaN(v))
+        setPreview(values.length
+          ? { series: values, text: `${values.length} series now; first value ${values[0]}` }
+          : { series: [], text: res?.result?.error || res?.error || 'No data for this query' })
+      } catch {
+        if (live) setPreview({ series: [], text: 'The query could not be run' })
+      }
+    }, 400)
+    return () => { live = false; clearTimeout(timer) }
+  }, [sessionId, expr])
+  return (
+    <div>
+      {preview.series.length > 1 && <Sparkline values={preview.series} color="#f7913b" height={130} />}
+      <div className="mon-panel-sub" role="status">{preview.text}</div>
+    </div>
+  )
+}
+
 function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload }) {
   const [tab, setTab] = useState('query')
   const [draft, setDraft] = useState(() => ({
@@ -358,7 +386,7 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                 <div className="mon-panel-title">{draft.title || 'Untitled panel'}</div>
                 <span className="mon-badge mon-badge-up">{draft.type}</span>
               </div>
-              <Sparkline values={[12, 18, 14, 25, 31, 29, 38, 42, 37, 49, 46, 52]} color="#f7913b" height={130} />
+              <QueryPreview sessionId={sessionId} expr={draft.expr} />
             </div>
             <div className="flex gap-2 mb-3 flex-wrap">
               {[

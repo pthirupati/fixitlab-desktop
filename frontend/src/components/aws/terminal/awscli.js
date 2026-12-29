@@ -1041,8 +1041,16 @@ function runCommand(service, command, rest, flags, region, store) {
       return j({ Metrics: seed.filter(([ns, name]) => ns === namespace && (!metricName || name === metricName)).map(([Namespace, MetricName, dim]) => ({ Namespace, MetricName, Dimensions: [{ Name: dim, Value: 'demo' }] })) })
     }
     if (command === 'get-metric-statistics') {
-      const now = Date.now()
-      return j({ Label: flags['metric-name'] || 'CPUUtilization', Datapoints: Array.from({ length: 12 }, (_, i) => ({ Timestamp: new Date(now - (11 - i) * 300000).toISOString(), Average: Math.round((10 + Math.random() * 40) * 100) / 100, Unit: flags['metric-name']?.includes('Bytes') ? 'Bytes' : 'Percent' })) })
+      // Sample figures, but the same question gets the same answer, and a stopped instance reports none.
+      const metric = flags['metric-name'] || 'CPUUtilization'
+      const dimensions = [flags.dimensions].flat().join(' ')
+      const stopped = (store.instances || []).some((i) => dimensions.includes(i.id) && i.state !== 'running')
+      const seed = [...`${metric} ${dimensions}`].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 100003, 7)
+      const end = Math.floor(Date.now() / 300000) * 300000
+      return j({ Label: metric, Datapoints: stopped ? [] : Array.from({ length: 12 }, (_, i) => {
+        const at = end - (11 - i) * 300000
+        return { Timestamp: new Date(at).toISOString(), Average: 10 + ((seed + (at / 300000) * 37) % 4000) / 100, Unit: metric.includes('Bytes') ? 'Bytes' : 'Percent' }
+      }) })
     }
     return `\nAn error occurred (InvalidAction) when calling the ${command} operation: aws cloudwatch ${command} is not supported in this lab environment.`
   }

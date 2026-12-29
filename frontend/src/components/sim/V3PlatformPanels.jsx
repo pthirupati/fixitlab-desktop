@@ -449,7 +449,7 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
           </div>
         </div>
         <p className="text-xs text-[#9CA3AF]">
-          Simulated: no model is trained. Run metrics are computed from the parameters by a formula, and the runs already listed are example history.
+          Simulated: no model is trained. Run metrics are computed from the parameters by a formula, including those of the runs already listed.
         </p>
         <SimDataTable variant="dark" columns={[
           { key: 'name', label: 'Name', sortable: true },
@@ -476,6 +476,8 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
             onClick={() => run(() => aimlApi.registerModel(sessionId, {
               name: `model-${Date.now().toString(36).slice(-4)}`,
               stage: 'Staging',
+              // the newest run, so the model can be checked at the Production gate
+              run_id: st.ml_runs?.[0]?.id || '',
             }), 'Model registered')}>
             Register model
           </button>

@@ -206,16 +206,23 @@ export default function PackerWorkspaceIde({
   }, [])
 
   const noteBuildSuccess = useCallback(async () => {
+    let result = null
+    if (sessionId) {
+      try {
+        result = await packerApi.markBuild(sessionId, { sku: detectSku(), success: true })
+      } catch { /* ignore */ }
+    }
+    if (result?.build_succeeded === false) {
+      setBuildSucceeded(false)
+      setOutput((prev) => `${prev ? `${prev}\n` : ''}Packer build saved no artifact — read the terminal output.`)
+      toast.error('Packer build failed: no artifact was saved')
+      return
+    }
     setBuildSucceeded(true)
     setOutput((prev) => `${prev ? `${prev}\n` : ''}Packer build succeeded — Image Factory pipeline is available.`)
     toast.success('Build artifact ready — run Image Factory pipeline', { duration: 2500 })
     setBottomTab('ci')
     setShowCiPanel(true)
-    if (sessionId) {
-      try {
-        await packerApi.markBuild(sessionId, { sku: detectSku(), success: true })
-      } catch { /* ignore */ }
-    }
   }, [sessionId, detectSku])
 
   const sendToTerminal = useCallback((cmd) => {

@@ -19,6 +19,7 @@ DEFAULTS = {
     "ollama_model": "",         # "" = none chosen yet
     "interview_llm": "auto",    # auto | ollama | builtin
     "downloaded_models": {},    # Ollama models THIS app downloaded: {name: digest}. Only these may be removed
+    "installed_tools": {},      # tools THIS app installed: {"ollama": "inode|folder"}. Only these may be removed
     "offer_model_removal": True,  # ask after an interview whether to free the downloaded models
     "telemetry": False,         # anonymous "app opened" ping, opt-in only
     "update_channel": "stable",
@@ -61,7 +62,7 @@ def save(updates: dict) -> dict:
                 raise ValueError(f"Invalid value for {key}: {value!r}")
             if key in ("setup_complete", "telemetry", "offer_model_removal", "auto_update") and not isinstance(value, bool):
                 raise ValueError(f"{key} must be a boolean")
-            if key in ("packs", "downloaded_models") and not (isinstance(value, dict) and all(
+            if key in ("packs", "downloaded_models", "installed_tools") and not (isinstance(value, dict) and all(
                     isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
                 raise ValueError(f"{key} must map names to strings")
             if key in ("catalog_version", "app_version") and not isinstance(value, str):

@@ -153,6 +153,12 @@ export default function DockerConsole({
   const [runForm, setRunForm] = useState({ name: 'web', image: 'nginx:latest', network: 'bridge', publish: '8080:80' })
   const [connectOpen, setConnectOpen] = useState(null)
   const [connectNet, setConnectNet] = useState('')
+  const [peek, setPeek] = useState(null) // { title, text }: what stats, inspect and exec returned
+  const show = async (title, fn, message, pick) => {
+    const res = await run(fn, message)
+    const value = res && pick(res)
+    if (value !== undefined && value !== null) setPeek({ title, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) })
+  }
   const [netOpen, setNetOpen] = useState(false)
   const [newNet, setNewNet] = useState('')
   const [volOpen, setVolOpen] = useState(false)
@@ -344,15 +350,15 @@ export default function DockerConsole({
                       <RotateCw size={14} />
                     </button>
                     <button type="button" title="Exec" aria-label="Exec into container" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy || r.state !== 'running'}
-                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker exec ${r.shortName} ps`); else run(() => dockerApi.execContainer(sessionId, r.shortName, 'sh'), 'Exec OK') }}>
+                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker exec ${r.shortName} ps`); else show(`docker exec ${r.shortName} ps`, () => dockerApi.execContainer(sessionId, r.shortName, 'ps'), 'Exec OK', (res) => res.output) }}>
                       <Terminal size={14} />
                     </button>
                     <button type="button" title="Inspect" aria-label="Inspect container" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy}
-                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker inspect ${r.shortName}`); else run(() => dockerApi.inspectContainer(sessionId, r.shortName), 'Inspected') }}>
+                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker inspect ${r.shortName}`); else show(`docker inspect ${r.shortName}`, () => dockerApi.inspectContainer(sessionId, r.shortName), 'Inspected', (res) => res.detail || res.inspect || res.container) }}>
                       <Info size={14} />
                     </button>
                     <button type="button" title="Stats" aria-label="Container stats" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy || r.state !== 'running'}
-                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker stats --no-stream ${r.shortName}`); else run(() => dockerApi.statsContainer(sessionId, r.shortName), 'Stats OK') }}>
+                      onClick={(e) => { e.stopPropagation(); if (graded) termCmd(`docker stats --no-stream ${r.shortName}`); else show(`docker stats ${r.shortName} (simulated)`, () => dockerApi.statsContainer(sessionId, r.shortName), 'Stats OK', (res) => res.stats) }}>
                       <Activity size={14} />
                     </button>
                     <button type="button" title="Connect network" aria-label="Connect network" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-100" disabled={busy}
@@ -620,6 +626,10 @@ export default function DockerConsole({
               value={runForm.publish} onChange={(e) => setRunForm((f) => ({ ...f, publish: e.target.value }))} placeholder="8080:80" />
           </label>
         </div>
+      </SimModal>
+
+      <SimModal open={!!peek} onClose={() => setPeek(null)} title={peek?.title || ''}>
+        <pre className="text-[11px] font-mono whitespace-pre-wrap max-h-[60vh] overflow-auto m-0">{peek?.text}</pre>
       </SimModal>
 
       <SimModal open={!!connectOpen} onClose={() => setConnectOpen(null)} title={`Connect ${connectOpen || ''}`}
