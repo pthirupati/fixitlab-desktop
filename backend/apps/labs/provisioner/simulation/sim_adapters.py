@@ -94,6 +94,13 @@ def _size(module: str, table: str, name, cpu: str, ram: str) -> dict:
     return {"cpu": row[cpu], "mem_mb": int(row[ram] * 1024)} if cpu in row and ram in row else {}
 
 
+def _unbridged_disks(entry, pairs: list, *machine) -> dict:
+    """``disks`` for a machine the console's own disk bridge does not serve (it serves the lab's server only)."""
+    from . import company_env
+
+    return {} if company_env.lab_machine(entry.get("session_id"), *machine) else {"disks": pairs}
+
+
 def _protection(idx, data: str, name, protected: bool, how: str) -> None:
     """Whether a cloud data store has something to recover it from, as its own console has it now. Not a machine: it
     changes no health, it is what the company's backup view reads."""
@@ -130,6 +137,9 @@ def aws(entry) -> list[dict]:
         idx.add(
             "server", inst.get("name") or inst.get("id"), _power(inst.get("state"), on=("running",), pending=("pending", "rebooting")),
             key=inst.get("id"), ip=inst.get("privateIp"), public_ip=inst.get("publicIp"), size=inst.get("type"),
+            **_unbridged_disks(entry, [[v["id"], v.get("size")] for v in _rows(state.get("volumes"))
+                                      if v.get("attachedTo") == inst.get("id") and v.get("id") != inst.get("rootVolume")],
+                               inst.get("id"), inst.get("name"), inst.get("privateIp")),
             uid=inst.get("id"), boots=inst.get("boots"),
             **_size("aws_engine", "INSTANCE_TYPES", inst.get("type"), "vcpu", "memGiB"),
             depends_on=[idx.ref("subnet", inst.get("subnetId")), idx.ref("disk", inst.get("rootVolume"))]
@@ -211,11 +221,15 @@ def openstack(entry) -> list[dict]:
         idx.add("firewall", sg.get("name"), rules=len(sg.get("rules") or []))
     for inst in _rows(state.get("instances")):
         idx.add("server", inst.get("name"), _power(inst.get("status"), on=("active",), pending=("build", "reboot", "hard_reboot")),
-                ip=inst.get("private_ip"), uid=inst.get("id"), boots=inst.get("boots"),
+                ip=inst.get("private_ip"), **_unbridged_disks(entry, [[v.get("name"), v.get("size_gb")] for v in _rows(state.get("volumes"))
+                                      if v.get("attached_to") == inst.get("id") and not v.get("bootable")],
+                               inst.get("name"), inst.get("private_ip")),
+                uid=inst.get("id"), boots=inst.get("boots"),
                 suspended=inst.get("status") in ("SUSPENDED", "PAUSED") or None,
                 **_size("openstack_engine", "FLAVORS", inst.get("flavor"), "vcpus", "ram_gb"), depends_on=[idx.ref("subnet", inst.get("network"))])
     for vol in _rows(state.get("volumes")):
         idx.add("volume", vol.get("name"), size_gb=vol.get("size_gb"), attached_to=vol.get("attached_to"))
+        _protection(idx, "volume", vol.get("name"), False, "backup")
     return idx.out
 
 

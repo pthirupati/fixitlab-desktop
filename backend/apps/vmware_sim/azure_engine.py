@@ -19,6 +19,7 @@ import re
 import time
 from typing import Any
 
+from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import k8s_managed_console
@@ -570,7 +571,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import azure_bridge
-            azure_bridge.record_vm_power(str(session_id), op, trace_id=trace_id)
+            if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+                azure_bridge.record_vm_power(str(session_id), op, trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": f"{op.title()} requested", "power_state": vm["power_state"]}
@@ -598,7 +600,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import azure_bridge
-            azure_bridge.record_vm_resize(str(session_id), VM_SIZES[new_size], trace_id=trace_id)
+            if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+                azure_bridge.record_vm_resize(str(session_id), VM_SIZES[new_size], trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": "Resize completed", "size": new_size}
@@ -659,7 +662,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import azure_bridge
-            azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128), trace_id=trace_id)
+            if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
+                azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128), trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": "Disk attached"}

@@ -146,17 +146,10 @@ class RHELShell:
             host = (getattr(self.state, "hostname", "") or "").lower()
             relevant = []
             for s in servers:
-                tags = s.get("tags") or {}
-                role = (tags.get("role") or "").lower()
-                sid = (s.get("id") or "").lower()
                 shost = (s.get("hostname") or "").lower()
                 if primary and s.get("id") == primary.get("id"):
                     relevant.append(s)
-                elif role == "primary":
-                    relevant.append(s)
-                elif host and (shost == host or host in shost or shost in host):
-                    relevant.append(s)
-                elif sid.startswith(("azure-", "gcp-", "aws-", "maas-")):
+                elif host and shost == host:
                     relevant.append(s)
             eng = getattr(self, "_engine", None)
             sel = getattr(eng, "_dc_power_gate_id", None) if eng else None

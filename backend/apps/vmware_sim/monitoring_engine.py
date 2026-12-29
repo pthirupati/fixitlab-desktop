@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any
 
-from apps.labs.provisioner.simulation import sim_adapters, sim_graph, sim_store
+from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_graph, sim_store
 
 from . import monitoring_graded
 from .monitoring_labs import LABS
@@ -1089,6 +1089,28 @@ def _merge_lab_hosts(state: dict, session_id: str) -> None:
         pass
 
 
+def _discover(state: dict, session_id: str) -> bool:
+    """Service discovery: a machine made in a cloud or vSphere console becomes a node scrape target, and goes when
+    the machine is deleted. Returns True when something changed."""
+    prometheus = state.get("prometheus")
+    events = company_env.machine_events(session_id, after=state.get("discovery_seq", 0))
+    if not prometheus or not events:
+        return False
+    state["discovery_seq"] = events[-1]["seq"]
+    targets = prometheus.setdefault("targets", [])
+    for event in events:
+        instance = f"{event.get('ip') or event['name']}:9100"
+        if event["op"] == "new" and event["engine"] != "datacenter":
+            if not any(t.get("instance") == instance for t in targets):
+                labels = {"instance": instance, "job": "node", "host": event["name"]}
+                targets.append({"job": "node", "instance": instance, "health": "up", "labels": labels,
+                                "lastError": "", "discovered": event["engine"]})
+        elif event.get("removed"):
+            targets[:] = [t for t in targets if not (t.get("discovered") == event["engine"]
+                                                     and (t.get("labels") or {}).get("host") == event["name"])]
+    return True
+
+
 def _follow_dependencies(state: dict, session_id: str) -> bool:
     """Scrape targets on a machine that another console of this lab reports down go DOWN, and come back when it does.
 
@@ -1107,7 +1129,7 @@ def _follow_dependencies(state: dict, session_id: str) -> bool:
         for ref in (sim_graph.short_name(row["name"]), str(row["attrs"].get("ip") or "")):
             if ref:
                 down[ref] = why
-    changed, followed = False, []
+    changed, followed = _discover(state, session_id), []
     for target in (state.get("prometheus") or {}).get("targets") or []:
         labels = target.get("labels") or {}
         instance = str(target.get("instance") or labels.get("instance") or "")

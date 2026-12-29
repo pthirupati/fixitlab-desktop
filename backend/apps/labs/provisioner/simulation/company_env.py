@@ -83,9 +83,11 @@ def _note_machine_events(env_id, engine: str, old: dict, new: dict) -> None:
             continue
         if was is None:
             # A new machine under the name of one that was deleted: it starts from a boot of its own.
+            made = {"engine": engine, "name": now["name"], "uid": str(now["attrs"].get("uid") or ""),
+                    "ip": str(now["attrs"].get("ip") or "")}
+            found.append({**made, "op": "new"})  # monitoring discovers it
             if now["status"] != "down" and short_name(now["name"]) in gone:
-                found.append({"engine": engine, "name": now["name"], "uid": str(now["attrs"].get("uid") or ""),
-                              "ip": str(now["attrs"].get("ip") or ""), "op": "boot"})
+                found.append({**made, "op": "boot"})
             continue
         a, b = was["attrs"], (now or was)["attrs"]
         base = {"engine": engine, "name": was["name"], "uid": str(a.get("uid") or ""), "ip": str(a.get("ip") or "")}
@@ -242,12 +244,20 @@ def dns_lookup(env_id, name: str) -> str | None:
         hit = records.get(wanted) or (None if "." in wanted else next(
             (v for k, v in records.items() if k.split(".")[0] == wanted), None))
         if not hit:
-            return None
+            return _catalogue_address(wanted)
         if hit[0] == "CNAME":
             wanted = hit[1].lower().rstrip(".")
         else:
             return hit[1] if hit[0] == "A" else None
     return None
+
+
+def _catalogue_address(name: str) -> str | None:
+    """The address the company's inventory has for one of its own machines."""
+    from apps.itsm.company import CATALOGUE
+
+    return next((ci["ip"] for ci in CATALOGUE if ci["ip"] and name in (ci["name"].lower(), ci["name"].lower().split(".")[0])),
+                None)
 
 
 # ── firewall: the cloud rules in front of a machine ──────────────────────
@@ -345,3 +355,19 @@ def _openstack_blocks(state: dict, ip: str) -> str:
 
 sim_store.register(LEDGER, prefix="sim_outages")
 sim_store.register(MACHINE_EVENTS, prefix="sim_machine_events")
+
+
+# ── the one machine behind the lab's terminal ────────────────────────────
+
+def lab_machine(session_id, *refs) -> bool:
+    """Whether any of ``refs`` (host name, address, instance id) is the machine the lab's terminal runs on. The older
+    console-to-terminal bridges act only for that machine; every other machine is served by the machine events."""
+    from .server_identity import get_primary
+
+    primary = get_primary(str(session_id)) or {}
+    tags = primary.get("tags") or {}
+    if tags.get("role") != "primary":
+        return False
+    mine = {short_name(primary.get("hostname") or ""), short_name(tags.get("name") or ""),
+            str(tags.get("instance_id") or ""), str(primary.get("primary_ip") or "")} - {""}
+    return any(ref and (str(ref) in mine or short_name(str(ref)) in mine) for ref in refs)

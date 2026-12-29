@@ -11,6 +11,7 @@ and the VM a cross-technology lab names, so a change to another machine never to
 from __future__ import annotations
 
 import copy
+import json
 import logging
 import time
 
@@ -19,8 +20,61 @@ from .sim_graph import short_name
 
 logger = logging.getLogger(__name__)
 
-# What a virtual machine snapshot holds of the guest.
-_DISK_STATE = ("vfs", "users", "groups", "services", "mounts", "block_devices", "lvm", "firewall", "network_ifs")
+
+
+def capture(state) -> dict:
+    """What a virtual machine snapshot holds of the guest, as JSON so it outlives the app."""
+    from dataclasses import asdict
+
+    from .sim_persistence import _service_to_dict, _user_to_dict
+
+    return json.loads(json.dumps({
+        "vfs": state.vfs, "groups": state.groups, "mounts": state.mounts, "network_ifs": state.network_ifs,
+        "lx": state.__dict__.get("lx"),
+        "users": {k: _user_to_dict(v) for k, v in state.users.items()},
+        "services": {k: _service_to_dict(v) for k, v in state.services.items()},
+        "block_devices": {k: asdict(v) for k, v in state.block_devices.items()},
+        "lvm": {part: {k: asdict(v) for k, v in getattr(state.lvm, part).items()} for part in ("pvs", "vgs", "lvs")},
+        "firewall": {"runtime": state.firewall.runtime, "permanent": state.firewall.permanent},
+    }, default=lambda o: sorted(o) if isinstance(o, set) else str(o)))
+
+
+def restore(state, kept: dict) -> None:
+    from .lvm_state import LVMState, SimLV, SimPV, SimVG
+    from .rhel_os import SimBlockDevice
+    from .sim_persistence import _service_from_dict, _user_from_dict
+
+    kept = copy.deepcopy(kept)
+    state.vfs, state.groups, state.mounts, state.network_ifs = (
+        kept["vfs"], kept["groups"], kept["mounts"], kept["network_ifs"])
+    if kept.get("lx") is not None:
+        state.__dict__["lx"] = kept["lx"]
+    state.users = {k: _user_from_dict(v) for k, v in kept["users"].items()}
+    state.services = {k: _service_from_dict(v) for k, v in kept["services"].items()}
+    state.block_devices = {k: SimBlockDevice(**v) for k, v in kept["block_devices"].items()}
+    lvm = LVMState()
+    for part, cls in (("pvs", SimPV), ("vgs", SimVG), ("lvs", SimLV)):
+        setattr(lvm, part, {k: cls(**v) for k, v in kept["lvm"][part].items()})
+    state.lvm = lvm
+    state.firewall.runtime, state.firewall.permanent = kept["firewall"]["runtime"], kept["firewall"]["permanent"]
+
+
+# What the terminal remembers about its platform, kept with the rest of the machine.
+_KEPT = ("_guest_seq", "_guest_synced", "_disk_devs", "_vm_snapshots", "_machine_removed", "_host_powered_off",
+         "_first_boot_time")
+
+
+def to_dict(state) -> dict:
+    out = {name: state.__dict__[name] for name in _KEPT if name in state.__dict__}
+    out["_machine_uids"] = [list(x) for x in state.__dict__.get("_machine_uids", ())]
+    return out
+
+
+def from_dict(state, data: dict) -> None:
+    for name in _KEPT:
+        if name in data:
+            state.__dict__[name] = data[name]
+    state.__dict__["_machine_uids"] = {tuple(x) for x in data.get("_machine_uids") or []}
 
 
 def _identity(shell) -> tuple[set, set]:
@@ -110,12 +164,11 @@ def _apply(shell, event: dict) -> None:
         if dev:
             state._drop_disk(dev)
     elif op == "snapshot":
-        state.__dict__.setdefault("_vm_snapshots", {})[event["snapshot"]] = {
-            name: copy.deepcopy(getattr(state, name)) for name in _DISK_STATE if hasattr(state, name)}
+        state.__dict__.setdefault("_vm_snapshots", {})[event["snapshot"]] = capture(state)
     elif op == "revert":
         kept = state.__dict__.get("_vm_snapshots", {}).get(event["snapshot"])
-        for name, value in (kept or {}).items():
-            setattr(state, name, copy.deepcopy(value))
+        if kept:
+            restore(state, kept)
 
 
 def _add_disk(state, name: str, size_gb: int, rescan: bool = False) -> None:

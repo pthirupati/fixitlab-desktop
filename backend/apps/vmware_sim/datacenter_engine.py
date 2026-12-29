@@ -889,6 +889,20 @@ def _sync_identity(session_id: str, state: dict) -> None:
         upsert_server(session_id, patch, source="datacenter")
 
 
+def _is_lab_server(session_id: str, server_id: str) -> bool:
+    """Whether this floor server is the one the lab's terminal runs on. A session with no server of its own (the floor
+    alone) has nothing else to mistake it for."""
+    from apps.labs.provisioner.simulation import company_env
+    from apps.labs.provisioner.simulation.server_identity import get_primary
+
+    primary = get_primary(str(session_id))
+    if not primary or (primary.get("tags") or {}).get("role") != "primary":
+        return True
+    entry = _load(str(session_id)) or {}
+    srv = _find_server(entry.get("state") or {}, server_id) or {}
+    return primary.get("id") == server_id or company_env.lab_machine(session_id, srv.get("hostname"), server_id)
+
+
 def _sync_power(session_id: str, server_id: str, power_state: str) -> None:
     try:
         from apps.labs.provisioner.simulation.server_identity import set_power, get_primary
@@ -897,6 +911,8 @@ def _sync_power(session_id: str, server_id: str, power_state: str) -> None:
     set_power(session_id, server_id, power_state, source="datacenter")
     # Also gate the lab terminal primary — BMC off on the working asset must
     # freeze SSH/shell just like a dead chassis.
+    if not _is_lab_server(session_id, server_id):
+        return
     try:
         primary = get_primary(session_id)
         if primary and primary.get("id") != server_id:
@@ -1384,9 +1400,12 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _sync_identity(session_id, state)
         try:
             from apps.labs.provisioner.simulation import datacenter_bridge
-            if component == "disk":
+            if not _is_lab_server(session_id, srv["id"]):
+                pass
+            elif component == "disk":
                 datacenter_bridge.record_disk_replaced(str(session_id), srv["id"])
             elif component == "nic":
+                if _is_lab_server(session_id, srv["id"]):
                 datacenter_bridge.record_nic_reseated(str(session_id), srv["id"])
         except Exception:
             pass
@@ -1435,7 +1454,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _sync_identity(session_id, state)
         try:
             from apps.labs.provisioner.simulation import datacenter_bridge
-            datacenter_bridge.record_nic_reseated(str(session_id), srv["id"])
+            if _is_lab_server(session_id, srv["id"]):
+                datacenter_bridge.record_nic_reseated(str(session_id), srv["id"])
         except Exception:
             pass
         return {"ok": True, "message": f"Cable {label} plugged / reseated"}

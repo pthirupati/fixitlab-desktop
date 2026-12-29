@@ -50,9 +50,12 @@ def _cross_tech_config(scenario_slug: str | None) -> dict | None:
 def _terminal_linked(state: dict, scenario_slug: str | None, vm: dict) -> bool:
     """Is `vm` the machine behind this session's lab terminal? A session with a mirrored Lab Server has exactly one
     such VM; other sessions (cross-technology tickets) keep treating any VM's new hardware as the terminal's."""
-    if _cross_tech_config(scenario_slug) or vm.get("lab_primary"):
+    if vm.get("lab_primary"):
         return True
-    return not any(v.get("lab_primary") for v in state.get("vms", []))
+    cross = _cross_tech_config(scenario_slug)
+    if cross:
+        return not cross.get("vmware_vm") or vm.get("name") == cross["vmware_vm"]
+    return not any(v.get("lab_primary") for v in state.get("vms", [])) and vm.get("name") == "web-prod-01"
 
 
 def _k8s_node_for_vm(cfg: dict | None, vm: dict) -> str | None:

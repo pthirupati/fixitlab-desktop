@@ -91,6 +91,8 @@ from .views import (
     SocSimStateView,
 )
 
+from . import company_gate
+
 urlpatterns = [
     # VMware simulation
     path("demo/", VMwareSimDemoStateView.as_view(), name="vmware-sim-demo-state"),
@@ -233,3 +235,5 @@ urlpatterns = [
     path("soc/sessions/<uuid:session_id>/action/", SocSimActionView.as_view(), name="soc-sim-action"),
     path("soc/sessions/<uuid:session_id>/release/", SocSimReleaseView.as_view(), name="soc-sim-release"),
 ]
+
+company_gate.guard_all(urlpatterns)

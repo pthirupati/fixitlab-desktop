@@ -18,6 +18,7 @@ import re
 import time
 from typing import Any
 
+from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
@@ -769,7 +770,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import gcp_bridge
-            gcp_bridge.record_instance_power(str(session_id), op, trace_id=trace_id)
+            if company_env.lab_machine(session_id, inst.get("name"), inst.get("internal_ip")):
+                gcp_bridge.record_instance_power(str(session_id), op, trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": f"{op.title()} requested", "status": inst["status"]}
@@ -798,7 +800,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import gcp_bridge
-            gcp_bridge.record_instance_resize(str(session_id), MACHINE_TYPES[new_type], trace_id=trace_id)
+            if company_env.lab_machine(session_id, inst.get("name"), inst.get("internal_ip")):
+                gcp_bridge.record_instance_resize(str(session_id), MACHINE_TYPES[new_type], trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": "Machine type changed", "machine_type": new_type}
@@ -886,7 +889,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import gcp_bridge
-            gcp_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 100), trace_id=trace_id)
+            if company_env.lab_machine(session_id, inst.get("name"), inst.get("internal_ip")):
+                gcp_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 100), trace_id=trace_id)
         except Exception:
             pass
         return {"ok": True, "message": "Disk attached"}

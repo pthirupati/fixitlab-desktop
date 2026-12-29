@@ -11,6 +11,7 @@ import random
 import time
 from typing import Any
 
+from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
@@ -249,6 +250,15 @@ def drop_session(session_id: str) -> None:
     sim_store.delete(session_id, "openstack")
 
 
+def _names(state: dict, payload: dict) -> list:
+    """The names and address of the instance a request is about, or that the named volume is attached to."""
+    refs = {payload.get(k) for k in ("instance_id", "instance", "name", "id", "volume_id")}
+    refs |= {v.get("attached_to") for v in state.get("volumes", []) if v.get("name") in refs or v.get("id") in refs}
+    refs.discard(None)
+    hits = [i for i in state.get("instances", []) if i.get("id") in refs or i.get("name") in refs]
+    return [x for i in hits for x in (i.get("name"), i.get("private_ip"))]
+
+
 @sim_store.locked
 @gated("openstack")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
@@ -356,7 +366,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import openstack_bridge
-            openstack_bridge.record_instance_power(str(session_id), op)
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_instance_power(str(session_id), op)
             from apps.labs.provisioner.simulation.server_identity import sync_openstack_instance
             sync_openstack_instance(session_id, inst, flavors=FLAVORS)
         except Exception:
@@ -393,9 +404,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import openstack_bridge
-            openstack_bridge.record_disk_attach(
-                str(session_id), vol["name"], size_gb=int(vol.get("size_gb") or 50), device=device,
-            )
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_disk_attach(
+                    str(session_id), vol["name"], size_gb=int(vol.get("size_gb") or 50), device=device,
+                )
         except Exception:
             pass
         return {"ok": True, "message": "Volume attached", "device": device}
@@ -413,7 +425,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         try:
             from apps.labs.provisioner.simulation import openstack_bridge
             if device:
-                openstack_bridge.record_disk_detach(str(session_id), device)
+                if company_env.lab_machine(session_id, *_names(state, payload)):
+                    openstack_bridge.record_disk_detach(str(session_id), device)
         except Exception:
             pass
         return {"ok": True, "message": "Volume detached"}
@@ -430,7 +443,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         try:
             from apps.labs.provisioner.simulation import openstack_bridge
-            openstack_bridge.record_instance_resize(str(session_id), FLAVORS[flavor])
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_instance_resize(str(session_id), FLAVORS[flavor])
             from apps.labs.provisioner.simulation.server_identity import sync_openstack_instance
             sync_openstack_instance(session_id, inst, flavors=FLAVORS)
         except Exception:
@@ -510,14 +524,18 @@ def _bridge(session_id: str, state: dict, bridge: dict | None) -> None:
         from apps.labs.provisioner.simulation import openstack_bridge
         op = bridge.get("op")
         if op == "attach":
-            openstack_bridge.record_disk_attach(str(session_id), bridge["volume"], size_gb=int(bridge.get("size") or 50),
-                                                device=bridge["device"])
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_disk_attach(str(session_id), bridge["volume"], size_gb=int(bridge.get("size") or 50),
+                                                    device=bridge["device"])
         elif op == "detach" and bridge.get("device"):
-            openstack_bridge.record_disk_detach(str(session_id), bridge["device"])
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_disk_detach(str(session_id), bridge["device"])
         elif op in ("start", "stop", "restart"):
-            openstack_bridge.record_instance_power(str(session_id), op)
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_instance_power(str(session_id), op)
         elif op == "resize":
-            openstack_bridge.record_instance_resize(str(session_id), FLAVORS[bridge["flavor"]])
+            if company_env.lab_machine(session_id, *_names(state, payload)):
+                openstack_bridge.record_instance_resize(str(session_id), FLAVORS[bridge["flavor"]])
     except Exception:
         pass
 

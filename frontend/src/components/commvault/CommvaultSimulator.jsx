@@ -11,6 +11,7 @@ import { simPanelRoot } from '../../utils/simLayout'
 import { SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, useSimSession, SimLoginGateCard } from '../sim/shared'
 import { renderCommvaultOpsPage, LibraryExtras, ClientNetworkModal } from './CommvaultOpsPages'
 import CommvaultVmPage from './CommvaultVmPage'
+import CommvaultCloudPage from './CommvaultCloudPage'
 import '../../styles/sim-products.css'
 import './commvault.css'
 
@@ -29,6 +30,7 @@ const SIDEBAR = [
       { key: 'clients', label: 'Client Computers', icon: Server },
       { key: 'vms', label: 'Virtual Machines', icon: Layers },
       { key: 'databases', label: 'Databases', icon: Database },
+      { key: 'cloud', label: 'Cloud', icon: Boxes },
       { key: 'plans', label: 'Plans', icon: FileText },
       { key: 'schedules', label: 'Schedules', icon: Clock },
     ],
@@ -229,6 +231,7 @@ export default function CommvaultSimulator({
   }
 
   const renderContent = () => {
+    if (nav === 'cloud') return <CommvaultCloudPage sessionId={sessionId} busy={busy} run={run} />
     if (nav === 'vms') return <CommvaultVmPage st={st} sessionId={sessionId} busy={busy} run={run} />
     const opsPage = renderCommvaultOpsPage({ nav, st, sessionId, busy, run })
     if (opsPage) return opsPage

@@ -17,6 +17,7 @@ import json
 import time
 from typing import Any
 
+from apps.vmware_sim import cloud_protect
 from apps.labs.provisioner.simulation import company_env, sim_store
 
 from . import commvault_ops as ops
@@ -673,6 +674,8 @@ def _resources(entry: dict) -> list[dict]:
         deps = [f"vmware:vm:{view['name']}"] if view and view.get("present") else []
         out.append(sim_store.resource("commvault", "backup_client", c["name"], status, depends_on=deps,
                                       attrs={"backup_health": c.get("backup_health"), "source": c.get("source")}))
+    out += [sim_store.resource("commvault", "recovery_copy", f"{p['engine']}:{p['kind']}:{p['name']}")
+            for p in state.get("cloud_points", [])]
     return out
 
 
@@ -695,6 +698,13 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if not state.get("session", {}).get("logged_in"):
         return {"ok": False, "error": "Sign in to the Command Center first"}
+
+    if action in cloud_protect.ACTIONS:
+        result = cloud_protect.apply(state, str(session_id), action, payload, _now_iso())
+        if result.get("ok") and action != "cloud_list":
+            _event(state, result["message"], "success")
+            _save(session_id, entry)
+        return result
 
     if action == "run_backup":
         client_name = payload.get("client") or broken.get("overdue_client") or "db01"

@@ -96,7 +96,7 @@ def get_primary(session_id: str) -> dict | None:
     for s in servers:
         if s.get("tags", {}).get("role") == "primary":
             return s
-    return servers[0]
+    return next((s for s in servers if s.get("tags", {}).get("role") != "cloud-vm"), None)
 
 
 def _save(session_id: str, server: dict) -> dict:
@@ -1064,6 +1064,12 @@ def sync_soc_assets(session_id: str, assets: list[dict] | None) -> None:
         )
 
 
+def _console_role(session_id: str, server_id: str) -> str:
+    """A console mirroring a machine never makes it the lab's server: only seeding the lab does that."""
+    existing = _records(str(session_id)).get(server_id) or {}
+    return "primary" if (existing.get("tags") or {}).get("role") == "primary" else "cloud-vm"
+
+
 def sync_azure_vm(session_id: str, vm: dict | None, *, vm_sizes: dict | None = None) -> dict | None:
     """Mirror an Azure console VM into this session's LabServer registry and
     make it SSH-reachable from the lab terminal."""
@@ -1082,7 +1088,7 @@ def sync_azure_vm(session_id: str, vm: dict | None, *, vm_sizes: dict | None = N
         "power": "on" if power in ("running", "starting") else ("reboot_pending" if power == "restarting" else "off"),
         "os": vm.get("os") or "linux",
         "tags": {
-            "role": "primary" if not vm.get("lab_managed") else "cloud-vm",
+            "role": _console_role(session_id, f"azure-{hostname}"),
             "persona": "azure",
             "size": vm.get("size") or "",
             "resource_group": vm.get("resource_group") or "",
@@ -1115,7 +1121,7 @@ def sync_gcp_instance(session_id: str, instance: dict | None, *, machine_types: 
         "power": "on" if status in ("RUNNING", "PROVISIONING") else ("reboot_pending" if status == "REPAIRING" else "off"),
         "os": instance.get("os") or "linux",
         "tags": {
-            "role": "primary" if not instance.get("lab_managed") else "cloud-vm",
+            "role": _console_role(session_id, f"gcp-{hostname}"),
             "persona": "gcp",
             "machine_type": instance.get("machine_type") or "",
             "zone": instance.get("zone") or "",
@@ -1149,7 +1155,7 @@ def sync_openstack_instance(session_id: str, instance: dict | None, *, flavors: 
         "power": "on" if power_on else "off",
         "os": "linux",
         "tags": {
-            "role": "primary" if not instance.get("lab_managed") else "cloud-vm",
+            "role": _console_role(session_id, f"openstack-{hostname}"),
             "persona": "openstack",
             "flavor": instance.get("flavor") or "",
             "appears_in": ["openstack", "terminal"],
@@ -1211,7 +1217,7 @@ def sync_aws_instance(session_id: str, instance: dict | None, *, instance_types:
         "power": "on" if power_on else ("reboot_pending" if state == "rebooting" else "off"),
         "os": instance.get("os") or "linux",
         "tags": {
-            "role": "primary",
+            "role": _console_role(session_id, f"aws-{instance.get('id') or hostname}"),
             "persona": "aws",
             "instance_id": instance.get("id") or "",
             "instance_type": itype,

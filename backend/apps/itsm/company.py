@@ -100,12 +100,18 @@ def _findings(rows: list[dict], session_id: str, lab: str) -> list[dict]:
 
 
 def _protection(rows: list[dict], session_id: str, lab: str) -> list[dict]:
-    """Cloud disks, buckets and databases of a lab, each protected or not."""
-    return [
-        {"id": f"{session_id}:{r['id']}", "name": r["name"], "kind": r["attrs"].get("data", ""), "engine": r["engine"],
-         "how": r["attrs"].get("how", ""), "protected": r["status"] == "up", "lab": lab}
-        for r in rows if r["kind"] == "protection"
-    ]
+    """Cloud disks, buckets and databases of a lab, each protected or not: by the cloud's own means or by a
+    Commvault recovery point."""
+    copies = {r["name"] for r in rows if r["kind"] == "recovery_copy"}
+    out = []
+    for r in rows:
+        if r["kind"] == "protection":
+            data = r["attrs"].get("data", "")
+            held = f"{r['engine']}:{data}:{r['name']}" in copies
+            out.append({"id": f"{session_id}:{r['id']}", "name": r["name"], "kind": data, "engine": r["engine"],
+                        "how": "Commvault" if held else r["attrs"].get("how", ""),
+                        "protected": held or r["status"] == "up", "lab": lab})
+    return out
 
 
 def _activity(session_id: str, lab: str) -> list[dict]:
