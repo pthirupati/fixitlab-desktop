@@ -1045,7 +1045,8 @@ def _resources(entry: dict) -> list[dict]:
     for host in state.get("hosts", []):
         status = "down" if host.get("status") != "connected" else "maintenance" if host.get("maintenance") else "up"
         row = sim_store.resource("vmware", "hypervisor", host.get("name") or host["id"], status,
-                                 attrs=_usage(host) if status == "up" else None)
+                                 attrs={"pending_patches": host.get("pending_patches"),
+                                        **(_usage(host) if status == "up" else {})})
         hosts[host["id"]] = row["id"]
         out.append(row)
     for ds in state.get("datastores", []):

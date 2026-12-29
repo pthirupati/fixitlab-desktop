@@ -59,41 +59,68 @@ SERVER_KINDS = ("hypervisor", "vm", "k8s_node")
 OVERLAY_KINDS = ("hypervisor", "datastore", "vm", "k8s_node", "server")
 METRICS_TTL = 6 * 3600
 MAX_SAMPLES = 24
+MAX_ACTIVITY = 12
 
 
-def _live(session_id: str) -> dict:
-    """{name: {status, ip, serial, usage...}} from the lab's resource index. Loads existing state only."""
-    from apps.labs.provisioner.simulation import sim_graph, sim_store
+def _live(rows: list[dict]) -> dict:
+    """{short name: {status, ip, serial, usage, patches, backup...}} from a lab's resource index.
+
+    One machine is one entry however an engine spells it ("esxi-01" and "esxi-01.fixitlab.local")."""
+    from apps.labs.provisioner.simulation import sim_graph
 
     out: dict[str, dict] = {}
-    for row in sim_store.resources(session_id):
-        if row["kind"] not in OVERLAY_KINDS:
+    for row in rows:
+        if row["kind"] not in OVERLAY_KINDS and row["kind"] != "backup_client":
             continue
         attrs = row["attrs"]
-        item = out.setdefault(row["name"], {"status": "up", "engines": []})
-        status = row["status"] if row["status"] in ("up", "degraded") else "down"
-        item["status"] = sim_graph.worst([item["status"], status])
+        item = out.setdefault(sim_graph.short_name(row["name"]), {"status": "up", "engines": []})
         if row["engine"] not in item["engines"]:
             item["engines"].append(row["engine"])
+        if row["kind"] == "backup_client":
+            # A missed backup is a protection problem, not a fault of the machine: it is shown beside the status.
+            item["backup"] = attrs.get("backup_health") or ""
+            continue
+        status = row["status"] if row["status"] in ("up", "degraded") else "down"
+        item["status"] = sim_graph.worst([item["status"], status])
+        if attrs.get("pending_patches") is not None:
+            item.setdefault("pending_patches", attrs["pending_patches"])
         for key in ("ip", "serial", "cpu_samples", "memory_samples", "usage_source"):
             if attrs.get(key):
                 item.setdefault(key, attrs[key])
     return out
 
 
-def _findings(session_id: str, lab: str) -> list[dict]:
+def _findings(rows: list[dict], session_id: str, lab: str) -> list[dict]:
     """Open security findings of a lab, each tied to the host it is on."""
-    from apps.labs.provisioner.simulation import sim_store
-
     return [
         {"id": f"{session_id}:{r['id']}", "host": r["attrs"].get("host", ""), "title": r["attrs"].get("title", r["name"]),
          "severity": r["attrs"].get("severity", ""), "lab": lab}
-        for r in sim_store.resources(session_id) if r["kind"] == "finding"
+        for r in rows if r["kind"] == "finding"
     ]
 
 
+def _activity(session_id: str, lab: str) -> list[dict]:
+    """The latest things that changed in a lab, newest first, as its consoles recorded them."""
+    from apps.labs.provisioner.simulation.server_identity import consume_events
+
+    out = []
+    for event in consume_events(session_id):
+        if not event.get("type", "").startswith("resource."):
+            continue
+        data = event.get("payload") or {}
+        out.append({
+            "id": event["id"], "at": event.get("ts", ""), "change": event["type"].split(".", 1)[1],
+            "engine": data.get("engine", ""), "kind": data.get("kind", ""), "name": data.get("name", ""),
+            "status": data.get("status", ""), "previous": data.get("previous", ""), "lab": lab,
+        })
+        if len(out) >= MAX_ACTIVITY:
+            break
+    return out
+
+
 def _lab_overlay(user) -> tuple[list, dict]:
-    """The user's running labs, and {ci name: live facts + lab title} for every company CI one of them holds."""
+    """The user's running labs, and {short ci name: live facts + lab title} for every company CI one of them holds."""
+    from apps.labs.provisioner.simulation import sim_store
     from apps.labs.provisioner.simulation.server_identity import list_servers
 
     labs, seen = [], {}
@@ -104,11 +131,13 @@ def _lab_overlay(user) -> tuple[list, dict]:
     for session in sessions:
         sid = str(session.id)
         title = session.scenario.title
+        rows = sim_store.resources(sid)
         # Newest first, so the first lab that reports a CI wins.
-        for name, facts in _live(sid).items():
+        for name, facts in _live(rows).items():
             seen.setdefault(name, {**facts, "lab": title})
         labs.append({
-            "findings": _findings(sid, title),
+            "findings": _findings(rows, sid, title),
+            "activity": _activity(sid, title),
             "session_id": sid,
             "title": title,
             "slug": session.scenario.slug,
@@ -163,9 +192,10 @@ def snapshot(user) -> dict:
     labs, seen = _lab_overlay(user)
     items = []
     for ci in CATALOGUE:
-        live = seen.get(ci["name"]) or {}
+        live = seen.get(sim_graph.short_name(ci["name"])) or {}
         item = {**ci, "status": live.get("status", "up"), "lab": live.get("lab", ""),
-                "serial": live.get("serial", ""), "seen_in": live.get("engines", [])}
+                "serial": live.get("serial", ""), "seen_in": live.get("engines", []),
+                "pending_patches": live.get("pending_patches"), "backup": live.get("backup", "")}
         item["ip"] = live.get("ip") or ci["ip"]
         items.append(item)
 
@@ -173,10 +203,12 @@ def snapshot(user) -> dict:
     for item in items:
         item.update(effective[item["id"]])
         if item["kind"] in SERVER_KINDS:
-            live = seen.get(item["name"]) or {}
+            live = seen.get(sim_graph.short_name(item["name"])) or {}
             running = item["status"] != "down"
             item["cpu"] = _series(user, item["name"], "cpu", live.get("cpu_samples") or []) if running else []
             item["memory"] = _series(user, item["name"], "memory", live.get("memory_samples") or []) if running else []
             item["usage_source"] = live.get("usage_source", "") if running else ""
     findings = [f for lab in labs for f in lab.pop("findings")]
-    return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "tickets": _open_tickets(user)}
+    activity = sorted((e for lab in labs for e in lab.pop("activity")), key=lambda e: e["at"], reverse=True)
+    return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "tickets": _open_tickets(user),
+            "activity": activity[:MAX_ACTIVITY]}

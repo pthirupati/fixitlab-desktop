@@ -12,6 +12,20 @@ const KINDS = [
 
 const STATUS_COLOUR = { up: 'text-accent-green', degraded: 'text-accent-amber' }
 
+// Patch and protection state as the running lab's consoles report it; empty when no lab holds the item.
+function upkeep(ci) {
+  const out = []
+  if (ci.pending_patches != null) out.push(ci.pending_patches ? `${ci.pending_patches} patches pending` : 'patched')
+  if (ci.backup) out.push(ci.backup === 'protected' ? 'backed up' : `backup ${ci.backup.replace(/_/g, ' ')}`)
+  return out.join(', ')
+}
+
+const changeText = (e) => {
+  if (e.change === 'added') return `appeared (${e.status})`
+  if (e.change === 'removed') return 'was removed'
+  return `went from ${e.previous} to ${e.status}`
+}
+
 export default function CompanyCmdb() {
   usePageTitle('Company CMDB')
   const { data, error, load } = useCompany()
@@ -71,7 +85,7 @@ export default function CompanyCmdb() {
           <thead>
             <tr className="text-left text-surface-500">
               <th className="p-2">Name</th><th className="p-2">Type</th><th className="p-2">Address</th>
-              <th className="p-2">Owner</th><th className="p-2">Status</th><th className="p-2">Running lab</th>
+              <th className="p-2">Owner</th><th className="p-2">Status</th><th className="p-2">Patches / backup</th><th className="p-2">Running lab</th>
             </tr>
           </thead>
           <tbody>
@@ -84,6 +98,7 @@ export default function CompanyCmdb() {
                 <td className="p-2 font-mono text-xs text-surface-400">{row.ip}</td>
                 <td className="p-2 text-surface-400">{row.owner}</td>
                 <td className={`p-2 ${STATUS_COLOUR[row.status] || 'text-accent-red'}`}>{row.status}</td>
+                <td className="p-2 text-surface-400">{upkeep(row)}</td>
                 <td className="p-2 text-surface-400">{row.lab}</td>
               </tr>
             ))}
@@ -97,6 +112,7 @@ export default function CompanyCmdb() {
           {ci.note && <p className="text-surface-400">{ci.note}</p>}
           {ci.impacted_by?.length > 0 && <p className="text-surface-300">Affected by {ci.impacted_by.join(', ')}</p>}
           {ci.serial && <p className="text-surface-400">Serial {ci.serial}</p>}
+          {upkeep(ci) && <p className="text-surface-400">{upkeep(ci)}</p>}
           <p><span className="text-surface-500 mr-2">Depends on</span>{links(ci.depends_on.map((id) => byId[id]).filter(Boolean))}</p>
           <p><span className="text-surface-500 mr-2">Used by</span>{links(usedBy)}</p>
           {ci.status !== 'up' && (
@@ -104,6 +120,19 @@ export default function CompanyCmdb() {
               Raise incident
             </button>
           )}
+        </div>
+      )}
+
+      {data.activity?.length > 0 && (
+        <div className="glass-card p-4 text-sm space-y-1">
+          <h2 className="font-semibold text-surface-100">Recent changes in your running labs</h2>
+          {data.activity.map((e) => (
+            <p key={e.id} className="text-surface-300">
+              <span className="font-mono text-xs text-surface-500 mr-2">{new Date(e.at).toLocaleTimeString()}</span>
+              {e.kind.replace(/_/g, ' ')} {e.name} {changeText(e)}
+              <span className="text-surface-500 ml-2">{e.lab}</span>
+            </p>
+          ))}
         </div>
       )}
 
