@@ -10,7 +10,8 @@ from __future__ import annotations
 from . import gpu_model as M
 from . import graded_labs
 
-LABS = graded_labs.LabSet("gpu", families=("gpu_labs_node", "gpu_labs_serving", "gpu_labs_nvidia", "gpu_labs_amd"))
+LABS = graded_labs.LabSet("gpu", families=("gpu_labs_node", "gpu_labs_serving", "gpu_labs_nvidia", "gpu_labs_amd",
+                                         "gpu_labs_nvidia_depth", "gpu_labs_amd_depth"))
 
 HONESTY = ("No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed by a small "
            "deterministic model from the node state, never measured; do not use these numbers to size or tune real hardware.")

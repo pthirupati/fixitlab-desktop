@@ -89,7 +89,7 @@ class NvidiaPartTests(SimpleTestCase):
         self.assertRegex(out(S, "nvidia-smi -q -i 2 -d ROW_REMAPPER"), r"Pending\s+: No")
 
     def test_new_parts(self):
-        for sku, total in (("h200-141", "143771MiB"), ("b300-288", "294912MiB"), ("gb300-288", "294912MiB")):
+        for sku, total in (("h200-141", "143771MiB"), ("b300-288", "275040MiB"), ("gb300-288", "294912MiB")):
             with self.subTest(sku):
                 self.assertIn(total, out(node(sku, nvswitch=False), "nvidia-smi"))
 

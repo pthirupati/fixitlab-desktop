@@ -1,0 +1,178 @@
+title: One GPU copies data at half speed
+slug: nv-nvbandwidth-link
+technology: gpu
+category: Operate
+scenario_type: fix
+difficulty: medium
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Users say jobs pinned to one GPU of gpu-node-07 load data slowly. Measure host-to-device
+  bandwidth on every GPU, write the PCI bus id of the slow one to /root/slow-gpu.txt, repair it and prove the repair
+  with the same measurement.
+
+
+  ENVIRONMENT: A simulated NVIDIA GPU server reached through the lab terminal (typed commands, real command grammar):
+  gpu-node-07, Ubuntu 22.04, Docker and a single-node Kubernetes. A live checklist shows each task as the node reaches
+  that state.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and every constraint
+  must hold. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Bandwidth figures follow the modelled PCIe width; nothing is copied.'
+initial_state: Users say jobs pinned to one GPU of gpu-node-07 load data slowly. Measure host-to-device bandwidth
+  on every GPU, write the PCI bus id of the slow one to /root/slow-gpu.txt, repair it and prove the repair with
+  the same measurement.
+objectives:
+- Measure every GPU and record the slow one
+- Confirm the cause on the PCIe link
+- Drain the node and retrain the link
+- Measure again and return the node
+hints:
+- order: 1
+  cost: 0
+  content: nvbandwidth prints one column per GPU.
+- order: 2
+  cost: 10
+  content: nvidia-smi --query-gpu=index,pci.bus_id --format=csv maps the column to a bus id.
+- order: 3
+  cost: 25
+  content: A link that trained at a narrower width halves the bandwidth.
+- order: 4
+  cost: 40
+  content: A cold power cycle retrains the link.
+- order: 5
+  cost: 60
+  content: nvbandwidth; echo <bus> > /root/slow-gpu.txt; lspci -vv; kubectl drain; ipmitool chassis power cycle;
+    nvbandwidth; uncordon.
+summary: Measure every GPU and record the slow one; Confirm the cause on the PCIe link; Drain the node and retrain
+  the link; Measure again and return the node.
+estimated_minutes: 30
+xp_reward: 180
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- nvbandwidth
+- link
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Measure every GPU and record the slow one
+- Confirm the cause on the PCIe link
+- Drain the node and retrain the link
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: One GPU copies data at half speed
+  description: Measure every GPU and record the slow one; Confirm the cause on the PCIe link; Drain the node and
+    retrain the link; Measure again and return the node.
+  background: Users say jobs pinned to one GPU of gpu-node-07 load data slowly. Measure host-to-device bandwidth
+    on every GPU, write the PCI bus id of the slow one to /root/slow-gpu.txt, repair it and prove the repair with
+    the same measurement.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: At least one checklist task or constraint does not hold on the node yet.
+solution:
+  summary: nvbandwidth -t host_to_device_memcpy_ce; nvidia-smi --query-gpu=index,pci.bus_id --format=csv; echo 00000000:90:00.0
+    > /root/slow-gpu.txt; lspci -vv -s 90:00.0; kubectl drain gpu-node-07 --ignore-daemonsets; ipmitool chassis
+    power cycle; nvbandwidth -t host_to_device_memcpy_ce; kubectl uncordon gpu-node-07
+  files_changed: []
+  commands_run:
+  - nvbandwidth -t host_to_device_memcpy_ce
+  - nvidia-smi --query-gpu=index,pci.bus_id --format=csv
+  - echo 00000000:90:00.0 > /root/slow-gpu.txt
+  - lspci -vv -s 90:00.0
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - ipmitool chassis power cycle
+  - nvbandwidth -t host_to_device_memcpy_ce
+  - kubectl uncordon gpu-node-07
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: measure
+    command: '# task:measure'
+    next_on: task_check
+    title: Measure every GPU and record the slow one
+    instruction: nvbandwidth -t host_to_device_memcpy_ce, then write its bus id to /root/slow-gpu.txt. Press Check
+      this task when you are done; the check reads the live state of the node.
+    expected_output: Measure every GPU and record the slow one
+  - step: 2
+    task: confirm
+    command: '# task:confirm'
+    next_on: task_check
+    title: Confirm the cause on the PCIe link
+    instruction: 'lspci -vv -s <bus>: compare LnkCap with LnkSta. Press Check this task when you are done; the check
+      reads the live state of the node.'
+    expected_output: Confirm the cause on the PCIe link
+  - step: 3
+    task: repair
+    command: '# task:repair'
+    next_on: task_check
+    title: Drain the node and retrain the link
+    instruction: kubectl drain, then ipmitool chassis power cycle. Press Check this task when you are done; the
+      check reads the live state of the node.
+    expected_output: Drain the node and retrain the link
+  - step: 4
+    task: prove
+    command: '# task:prove'
+    next_on: task_check
+    title: Measure again and return the node
+    instruction: nvbandwidth -t host_to_device_memcpy_ce, then kubectl uncordon gpu-node-07. Press Check this task
+      when you are done; the check reads the live state of the node.
+    expected_output: Measure again and return the node
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Bandwidth figures follow the modelled PCIe width; nothing is copied.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. nvbandwidth -t host_to_device_memcpy_ce
+
+  2. nvidia-smi --query-gpu=index,pci.bus_id --format=csv
+
+  3. echo 00000000:90:00.0 > /root/slow-gpu.txt
+
+  4. lspci -vv -s 90:00.0
+
+  5. kubectl drain gpu-node-07 --ignore-daemonsets
+
+  6. ipmitool chassis power cycle
+
+  7. nvbandwidth -t host_to_device_memcpy_ce
+
+  8. kubectl uncordon gpu-node-07'

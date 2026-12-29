@@ -1,0 +1,188 @@
+title: One GPU is behind the firmware baseline
+slug: nv-firmware-baseline
+technology: gpu
+category: Operate
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: gpu
+infrastructure_type: docker
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Fleet audit: gpu-node-07 (HGX H100) does not match the firmware baseline in /opt/firmware/baseline.txt.
+  Update the GPU tray through the BMC (address and login in /root/bmc.txt), activate it and return the node to service.
+  Packages are in /opt/firmware.
+
+
+  ENVIRONMENT: A simulated NVIDIA GPU server reached through the lab terminal (typed commands, real command grammar):
+  gpu-node-07, Ubuntu 22.04, Docker and a single-node Kubernetes. A live checklist shows each task as the node reaches
+  that state.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live state of the node and every constraint
+  must hold. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure
+  is computed by a small deterministic model from the node state, never measured; do not use these numbers to size
+  or tune real hardware. Nothing is flashed; component names and version strings are invented for the lab. On real
+  hardware follow the platform''s firmware update guide.'
+initial_state: 'Fleet audit: gpu-node-07 (HGX H100) does not match the firmware baseline in /opt/firmware/baseline.txt.
+  Update the GPU tray through the BMC (address and login in /root/bmc.txt), activate it and return the node to service.
+  Packages are in /opt/firmware.'
+objectives:
+- Compare the installed firmware with the baseline package
+- Drain the node and stop everything that holds a GPU
+- Flash the right package and activate it
+- Confirm the versions and return the node
+hints:
+- order: 1
+  cost: 0
+  content: cat /root/bmc.txt and /opt/firmware/baseline.txt first.
+- order: 2
+  cost: 10
+  content: nvfwupd -t ip=<bmc> user=<user> password=<password> show_version -p <package> marks what is out of date.
+- order: 3
+  cost: 25
+  content: Two packages are present; only one is for this platform.
+- order: 4
+  cost: 40
+  content: 'A staged image is not running until the system has lost power: a warm reboot keeps the old version.'
+- order: 5
+  cost: 60
+  content: drain; stop services; update_fw -p ...baseline.fwpkg -y; ipmitool chassis power cycle; show_version;
+    uncordon.
+summary: Compare the installed firmware with the baseline package; Drain the node and stop everything that holds
+  a GPU; Flash the right package and activate it; Confirm the versions and return the node.
+estimated_minutes: 45
+xp_reward: 260
+prerequisites:
+- Basic Linux command line (running commands and reading their output)
+tags:
+- fix
+- hands-on
+- gpu
+- nvidia
+- firmware
+- baseline
+linked_tutorial: gpu-nvidia-zero-hero
+what_you_will_learn:
+- Compare the installed firmware with the baseline package
+- Drain the node and stop everything that holds a GPU
+- Flash the right package and activate it
+environment:
+  nodes:
+  - role: primary
+    os: Ubuntu 22.04 GPU node (modelled)
+    hostname: gpu-node-07
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - nvidia-smi
+  - docker
+  - kubectl
+  - systemctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: One GPU is behind the firmware baseline
+  description: Compare the installed firmware with the baseline package; Drain the node and stop everything that
+    holds a GPU; Flash the right package and activate it; Confirm the versions and return the node.
+  background: 'Fleet audit: gpu-node-07 (HGX H100) does not match the firmware baseline in /opt/firmware/baseline.txt.
+    Update the GPU tray through the BMC (address and login in /root/bmc.txt), activate it and return the node to
+    service. Packages are in /opt/firmware.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: At least one checklist task or constraint does not hold on the node yet.
+solution:
+  summary: cat /root/bmc.txt; nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg;
+    kubectl drain gpu-node-07 --ignore-daemonsets; systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced
+    nvidia-fabricmanager; nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass update_fw -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+    -y; nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_update_progress -i 1; ipmitool chassis
+    power cycle; nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg;
+    kubectl uncordon gpu-node-07
+  files_changed: []
+  commands_run:
+  - cat /root/bmc.txt
+  - nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+  - kubectl drain gpu-node-07 --ignore-daemonsets
+  - systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced nvidia-fabricmanager
+  - nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass update_fw -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+    -y
+  - nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_update_progress -i 1
+  - ipmitool chassis power cycle
+  - nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+  - kubectl uncordon gpu-node-07
+  reference_docs: gpu-fundamentals
+consoles:
+- gpu
+- terminal
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: audit
+    command: '# task:audit'
+    next_on: task_check
+    title: Compare the installed firmware with the baseline package
+    instruction: nvfwupd ... show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg Press Check this task
+      when you are done; the check reads the live state of the node.
+    expected_output: Compare the installed firmware with the baseline package
+  - step: 2
+    task: quiet
+    command: '# task:quiet'
+    next_on: task_check
+    title: Drain the node and stop everything that holds a GPU
+    instruction: kubectl drain, then stop the GPU services. Press Check this task when you are done; the check reads
+      the live state of the node.
+    expected_output: Drain the node and stop everything that holds a GPU
+  - step: 3
+    task: update
+    command: '# task:update'
+    next_on: task_check
+    title: Flash the right package and activate it
+    instruction: nvfwupd ... update_fw -p <package> -y, then an AC power cycle. Press Check this task when you are
+      done; the check reads the live state of the node.
+    expected_output: Flash the right package and activate it
+  - step: 4
+    task: return
+    command: '# task:return'
+    next_on: task_check
+    title: Confirm the versions and return the node
+    instruction: nvfwupd ... show_version -p <package>, then kubectl uncordon gpu-node-07. Press Check this task
+      when you are done; the check reads the live state of the node.
+    expected_output: Confirm the versions and return the node
+limitations:
+- No GPU exists behind this lab. Every temperature, clock, power, memory, bandwidth and latency figure is computed
+  by a small deterministic model from the node state, never measured; do not use these numbers to size or tune real
+  hardware.
+- Nothing is flashed; component names and version strings are invented for the lab. On real hardware follow the
+  platform's firmware update guide.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. cat /root/bmc.txt
+
+  2. nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+
+  3. kubectl drain gpu-node-07 --ignore-daemonsets
+
+  4. systemctl stop dcgm-exporter nvidia-dcgm nvidia-persistenced nvidia-fabricmanager
+
+  5. nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass update_fw -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+  -y
+
+  6. nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_update_progress -i 1
+
+  7. ipmitool chassis power cycle
+
+  8. nvfwupd -t ip=10.20.40.117 user=admin password=lab-bmc-pass show_version -p /opt/firmware/hgx-h100-gputray-baseline.fwpkg
+
+  9. kubectl uncordon gpu-node-07'
