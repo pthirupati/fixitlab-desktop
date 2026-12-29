@@ -14,6 +14,7 @@ import time
 from typing import Any
 
 from . import k8s_admission
+from . import k8s_sched
 from . import k8s_model as M
 from .k8s_model import K8sError
 
@@ -118,7 +119,7 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
     o.setdefault("apiVersion", M.KINDS[kind][1])
     o.setdefault("spec", {}) if kind not in ("ConfigMap", "Secret", "ServiceAccount", "Role", "ClusterRole",
                                               "RoleBinding", "ClusterRoleBinding", "StorageClass",
-                                              "ValidatingWebhookConfiguration") else None
+                                              "ValidatingWebhookConfiguration", "PriorityClass") else None
     spec = o.get("spec") or {}
     if kind == "Deployment":
         spec.setdefault("replicas", 1)
@@ -187,6 +188,9 @@ def default_object(state: dict, o: dict, default_ns: str) -> None:
             spec["policyTypes"] = ["Ingress"] + (["Egress"] if spec.get("egress") is not None else [])
     elif kind == "ServiceAccount":
         o.setdefault("automountServiceAccountToken", True)
+    elif kind == "PriorityClass":
+        o.pop("spec", None)
+        o.setdefault("preemptionPolicy", "PreemptLowerPriority")
 
 
 # --------------------------------------------------------------------------- validation
@@ -218,6 +222,20 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
         raise inv("metadata.name", f'Invalid value: "{name}": a lowercase RFC 1123 subdomain must consist of lower case '
                                    "alphanumeric characters, '-' or '.', and must start and end with an alphanumeric character")
     spec = o.get("spec") or {}
+    if kind == "PriorityClass":
+        value = o.get("value")
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise inv("value", "Required value: value must be an integer")
+        if name.startswith("system-") and name not in k8s_sched.SYSTEM_CLASSES:
+            raise inv("metadata.name", f'Invalid value: "{name}": priority class names with \'system-\' prefix are reserved for system use only')
+        if value > k8s_sched.HIGHEST_USER_PRIORITY and name not in k8s_sched.SYSTEM_CLASSES:
+            raise inv("value", f"Forbidden: maximum allowed value of a user defined priority is {k8s_sched.HIGHEST_USER_PRIORITY}")
+        if o.get("preemptionPolicy") not in ("PreemptLowerPriority", "Never"):
+            raise inv("preemptionPolicy", f'Unsupported value: "{o.get("preemptionPolicy")}": supported values: "Never", "PreemptLowerPriority"')
+        if old is not None:
+            for field in ("value", "preemptionPolicy"):
+                if o.get(field) != old.get(field):
+                    raise inv(field, "Forbidden: may not be changed in an update.")
     if kind == "VerticalPodAutoscaler":
         ref = spec.get("targetRef") or {}
         if not ref.get("kind") or not ref.get("name"):
@@ -461,7 +479,12 @@ def _pod_update_rules(o: dict, old: dict) -> None:
             c.pop("image", None)
         s.pop("activeDeadlineSeconds", None)
         s.pop("tolerations", None)
+        s.pop("schedulingGates", None)
         return s
+    before = [g.get("name") for g in (old.get("spec") or {}).get("schedulingGates") or []]
+    if any(g.get("name") not in before for g in (o.get("spec") or {}).get("schedulingGates") or []):
+        raise K8sError(f'The Pod "{M.name_of(o)}" is invalid: spec.schedulingGates: Forbidden: only deletion is allowed, '
+                       "scheduling gates cannot be added to an existing pod")
     if strip(o.get("spec") or {}) != strip(old.get("spec") or {}):
         raise K8sError(f'The Pod "{M.name_of(o)}" is invalid: spec: Forbidden: pod updates may not change fields other than '
                        "`spec.containers[*].image`, `spec.initContainers[*].image`, `spec.activeDeadlineSeconds`, "
@@ -672,6 +695,8 @@ def patch(state: dict, kind: str, ns: str, name: str, body: Any, ptype: str = "s
 
 def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, graceperiod: int | None = None) -> str:
     live = M.get(state, kind, ns, name)
+    if kind == "PriorityClass" and name in k8s_sched.SYSTEM_CLASSES:
+        raise K8sError(f'Error from server (Forbidden): priorityclasses.scheduling.k8s.io "{name}" is forbidden: this is a system priority class and may not be deleted')
     plural = M.KINDS[kind][0]
     group = M.GROUP.get(kind, "")
     qual = f"{plural}{'.' + group if group else ''}"

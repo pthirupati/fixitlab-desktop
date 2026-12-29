@@ -28,7 +28,7 @@ VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "--fie
                "--since", "-f", "--filename", "--dry-run", "--image", "--replicas", "--port", "--target-port", "--from-literal",
                "--from-file", "--docker-server", "--docker-username", "--docker-password", "--docker-email", "--verb", "--resource",
                "--role", "--clusterrole", "--serviceaccount", "--user", "--group", "--grace-period", "--timeout", "-p", "--patch", "--type",
-               "--revision", "--to-revision", "--for", "--as", "--labels", "--restart", "--env", "-e", "--limits", "--requests", "--name",
+               "--revision", "--to-revision", "--value", "--preemption-policy", "--description", "--for", "--as", "--labels", "--restart", "--env", "-e", "--limits", "--requests", "--name",
                "--protocol", "--pod-selector", "--current-replicas", "--context", "--request-timeout", "--cascade", "--as-group", "--kubeconfig",
                "-i_", "--limit-bytes", "--selector-overrides", "--overrides", "--command_", "--output-watch-events", "--cluster", "-v", "--v",
                "--target", "--copy-to", "--set-image", "-L", "--label-columns", "--from", "--schedule", "--rule", "--class", "--min-available", "--max-unavailable", "--min", "--max",
@@ -38,7 +38,7 @@ VALUE_FLAGS = {"-n", "--namespace", "-o", "--output", "-l", "--selector", "--fie
 BOOL_FLAGS = {"-A", "--all-namespaces", "--show-labels", "-w", "--watch", "--no-headers", "--ignore-not-found", "-p_", "--previous", "-f_",
               "--follow", "--all-containers", "--timestamps", "--prefix", "--force", "--all", "--overwrite", "--wait", "--now", "--list",
               "--ignore-daemonsets", "--delete-emptydir-data", "--delete-local-data", "-i", "-t", "-it", "-ti", "--rm", "--current",
-              "--command", "--record", "--disable-eviction", "--stdin", "--tty", "--save-config", "--validate", "--server-side",
+              "--command", "--global-default", "--record", "--disable-eviction", "--stdin", "--tty", "--save-config", "--validate", "--server-side",
               "--show-managed-fields", "--no-headers", "--quiet", "-q", "--local", "--keep-annotations", "--subresource_", "--watch-only",
               "--show-kind", "--minify", "--containers", "--client", "--force-conflicts", "--prune", "-R", "--recursive", "--flatten",
               "--allow-missing-template-keys", "--ignore-errors", "--interactive", "--headless"}

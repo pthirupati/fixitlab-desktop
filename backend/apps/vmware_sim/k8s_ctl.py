@@ -451,6 +451,11 @@ def _daemonsets(state: dict) -> None:
                 pod["_aged"] = True
             M.objs(state, "Pod")[M.key("Pod", ns, pname)] = pod
         names = {M.name_of(n) for n in want_nodes}
+        for node in M.listing(state, "Node"):  # NoSchedule keeps new pods away; only NoExecute removes a running one
+            if M.name_of(node) in have and _affinity_ok({"spec": spec}, node) and not any(
+                    t["effect"] == "NoExecute" and not str(t["key"]).startswith("node.kubernetes.io/")
+                    and not tolerates(spec.get("tolerations") or [], t) for t in node["spec"].get("taints") or []):
+                names.add(M.name_of(node))
         for nname, p in have.items():
             if nname not in names:
                 M.objs(state, "Pod").pop(M.key("Pod", ns, M.name_of(p)), None)
@@ -531,17 +536,41 @@ def _pvc_state(state: dict, pod: dict) -> str | None:
     return None
 
 
+def _shortages(state: dict, pod: dict, node: dict) -> list[str]:
+    """What `node` lacks for `pod` right now: the resource filters preemption can do something about."""
+    from . import k8s_gpu, k8s_hami
+    req_cpu, req_mem = pod_requests(pod)
+    acpu, amem, apods = _node_alloc(node)
+    ucpu, umem, upods = node_usage(state, M.name_of(node), skip=pod)
+    short = []
+    if req_cpu and ucpu + req_cpu > acpu:
+        short.append("Insufficient cpu")
+    if req_mem and umem + req_mem > amem:
+        short.append("Insufficient memory")
+    if upods + 1 > apods:
+        short.append("Too many pods")
+    short += k8s_gpu.shortages(state, pod, node)
+    short += k8s_hami.shortages(state, pod, node)
+    return short
+
+
 def _schedule(state: dict) -> None:
     pods = [p for p in M.objs(state, "Pod").values() if not p["spec"].get("nodeName") and not is_terminating(p)]
-    pods.sort(key=lambda p: (int(p["metadata"].get("_t", 0)), M.name_of(p)))
+    from . import k8s_sched as S
+    pods.sort(key=lambda p: (-S.priority_of(state, p), int(p["metadata"].get("_t", 0)), M.name_of(p)))
     nodes = M.listing(state, "Node")
     for pod in pods:
+        if S.gated(pod):
+            continue
+        if M.key("Pod", M.ns_of(pod), M.name_of(pod)) not in M.objs(state, "Pod"):
+            continue  # preempted earlier in this pass
         tol = pod["spec"].get("tolerations") or []
         blocked = _pvc_state(state, pod)
         total = len(nodes)
         reasons: dict[str, int] = {}
         feasible = []
         victims_possible = 0
+        short_nodes: list[dict] = []
         if blocked:
             msg = f"0/{total} nodes are available: {blocked}. preemption: 0/{total} nodes are available: {total} Preemption is not helpful for scheduling."
             _unschedulable(state, pod, msg)
@@ -570,24 +599,21 @@ def _schedule(state: dict) -> None:
             if why:
                 reasons[why] = reasons.get(why, 0) + 1
                 continue
-            acpu, amem, apods = _node_alloc(node)
-            ucpu, umem, upods = node_usage(state, nname)
-            short = []
-            if req_cpu and ucpu + req_cpu > acpu:
-                short.append("Insufficient cpu")
-            if req_mem and umem + req_mem > amem:
-                short.append("Insufficient memory")
-            if upods + 1 > apods:
-                short.append("Too many pods")
-            short += k8s_gpu.shortages(state, pod, node)
-            short += k8s_hami.shortages(state, pod, node)
+            acpu, amem, _ = _node_alloc(node)
+            ucpu, umem, _ = node_usage(state, nname)
+            short = _shortages(state, pod, node)
             if short:
                 for s in short:
                     reasons[s] = reasons.get(s, 0) + 1
                 victims_possible += 1
+                short_nodes.append(node)
                 continue
             frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node) + k8s_hami.score(state, pod, node)
             feasible.append((frac, nname, node))
+        if not feasible:
+            freed = S.preempt(state, pod, short_nodes, lambda n: _shortages(state, pod, n))
+            if freed is not None:
+                feasible = [(0.0, M.name_of(freed), freed)]
         if not feasible:
             parts = sorted(f"{n} {m}" for m, n in reasons.items())
             nopre = total - victims_possible
@@ -1588,6 +1614,8 @@ def reconcile(state: dict) -> None:
     from . import k8s_gpu, k8s_hami, k8s_kubeadm
     if state.get("uninitialized"):
         return
+    from . import k8s_sched
+    k8s_sched.builtin_classes(state)
     scheduler_up = not k8s_kubeadm.component_problem(state, "kube-scheduler")
     controllers_up = not k8s_kubeadm.component_problem(state, "kube-controller-manager")
     for _ in range(60):
@@ -1596,6 +1624,7 @@ def reconcile(state: dict) -> None:
         _nodes(state)
         _pvc_binding(state)
         if controllers_up:
+            k8s_sched.evict_noexecute(state)
             _service_accounts(state)
             _deployments(state)
             _replicasets(state)

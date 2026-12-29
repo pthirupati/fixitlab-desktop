@@ -718,6 +718,19 @@ def build_create(ctx: Any, a: Any, what: str, ns: str) -> dict | None:
         if tls:
             spec["tls"] = tls
         return {"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": {"name": name, "namespace": ns}, "spec": spec}
+    if what in ("priorityclass", "pc"):
+        if not name:
+            raise K8sError("error: exactly one NAME is required, got 0")
+        value = a.get("--value") or "0"
+        if not value.lstrip("-").isdigit():
+            raise K8sError(f'error: invalid argument "{value}" for "--value" flag')
+        doc = {"apiVersion": "scheduling.k8s.io/v1", "kind": "PriorityClass", "metadata": {"name": name},
+               "value": int(value), "preemptionPolicy": a.get("--preemption-policy") or "PreemptLowerPriority"}
+        if a.has("--global-default") or a.get("--global-default") == "true":
+            doc["globalDefault"] = True
+        if a.get("--description"):
+            doc["description"] = a.get("--description")
+        return doc
     if what == "pdb":
         if not name:
             raise K8sError("error: exactly one NAME is required, got 0")
