@@ -89,7 +89,8 @@ CY_BEGINNER = lesson(
     real="Signed and offline backups keep an attacker from altering the evidence and the copy together.",
     setup=_integrity_setup, cwd=_W,
     steps=[
-        run("check", "Verify integrity", "Compare the file with its recorded hash.", ["sha256sum -c original.sha256"], [r"sha256sum\s+-c"], ok_codes=(1,), how="FAILED: it was changed."),
+        run("check", "Verify integrity", "Fingerprint the file and read the recorded hash.", ["sha256sum payment.txt", "cat original.sha256"],
+            [r"sha256sum\s+\S*payment\.txt", r"cat\s+\S*original\.sha256"], how="The two hashes differ: the file was changed."),
         run("diff", "See what differs", "Compare with the backup.", ["cat payment.txt payment.bak"], [r"cat\s+payment"], how="Amount and account."),
         task("restore", "Restore", "Put the good copy back.", _exactly("payment.txt", [_DOC.strip()], "payment.txt should match the good copy."),
              ["cp payment.bak payment.txt"], ["cp"]),
@@ -246,7 +247,7 @@ SOC_ADVANCED = lesson(
              ["echo 'parent=winword.exe child=(powershell|cmd)' > rule.txt"], ["Use (a|b)."]),
         task("test", "Test it", "Run it and save the hits to hits.txt.",
              lambda env: (len(_lines(env, "hits.txt")) == 1 and "ws14" in _lines(env, "hits.txt")[0], "hits.txt should hold only the ws14 event."),
-             ["grep -E -f rule.txt process.log > hits.txt"], ["grep -E -f rule.txt"]),
+             ["grep -E 'parent=winword.exe child=(powershell|cmd)' process.log > hits.txt"], ["grep -E with the expression in quotes."]),
     ],
     ask=("Why require the child process too?", "Word starts harmless helpers", ["It is faster", "Parents are unreliable", "SIEMs require two fields"], "Specific behaviour, less noise."),
 )

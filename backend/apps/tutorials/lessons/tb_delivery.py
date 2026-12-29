@@ -245,9 +245,9 @@ DSO_ADVANCED = lesson(
     real="Prefer signed artifacts: a checksum from the same compromised server proves little.",
     setup=_artifact_setup, cwd=_APP,
     steps=[
-        run("verify", "Verify the downloads", "Compare every file with its published hash.", ["sha256sum -c SHA256SUMS"], [r"sha256sum\s+-c"], ok_codes=(0, 1),
-            how="One file FAILED."),
-        task("reject", "Remove the bad file", "Delete the file that failed.",
+        run("verify", "Verify the downloads", "Fingerprint each file and compare with the published list.", ["sha256sum app.js tool.tgz", "cat SHA256SUMS"],
+            [r"sha256sum\s+app\.js", r"cat\s+SHA256SUMS"], how="app.js matches; tool.tgz does not."),
+        task("reject", "Remove the bad file", "Delete the file whose hash does not match.",
              lambda env: (text_of(env, f"{_APP}/tool.tgz") is None and text_of(env, f"{_APP}/app.js") is not None, "Remove tool.tgz and keep app.js."),
              ["rm tool.tgz"], ["Only the failing one."]),
         task("pin", "Pin the base image", "Replace node:latest with a version and a sha256 digest.",
