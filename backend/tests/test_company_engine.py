@@ -3,6 +3,7 @@
 from django.test import override_settings
 
 from apps.itsm import company
+from apps.labs.provisioner.simulation import datacenter_bridge, sim_store
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import monitoring_engine as monitoring
 
@@ -42,3 +43,16 @@ class DependencyTests(SimStoreTestCase):
         self.assertIn("vmware reports api-prod-01 down", down["lastError"])
         self.assertTrue(vmw.apply_action(sid, "power_on", {"vm_name": "api-prod-01"})["ok"])
         self.assertEqual(target()["health"], "up")
+
+
+@override_settings(CACHES=LOCMEM)
+class FloorFaultTests(SimStoreTestCase):
+    def test_a_failed_gpu_on_the_floor_is_reported_until_it_is_replaced(self):
+        sid = str(self._session().id)
+        floor = {"servers": [{"id": "s1", "hostname": "gpu-01", "components": {"gpu": "failed", "psu": "failed"}}]}
+        sim_store.save(sid, "datacenter", {"state": floor}, user=self.user)
+        self.assertEqual(datacenter_bridge.failed_parts(sid, "gpu-01.fixitlab.local"), ["gpu", "psu"])
+        self.assertIn("Xid", datacenter_bridge.kernel_lines(sid, "gpu-01")[0])
+        floor["servers"][0]["components"] = {"gpu": "ok"}
+        sim_store.save(sid, "datacenter", {"state": floor})
+        self.assertEqual(datacenter_bridge.kernel_lines(sid, "gpu-01"), [])
