@@ -182,7 +182,7 @@ class AwsRefusalTests(TestCase):
         return aws_engine.apply_action(self.sid, action, payload)
 
     def test_termination_protection_is_enforced_outside_graded_labs(self):
-        iid = aws_engine.get_state(self.sid)["instances"][0]["id"]
+        iid = aws_engine.get_state(self.sid)["state"]["instances"][0]["id"]
         self.assertTrue(self.act("set_termination_protection", instance_id=iid, value=True)["ok"])
         for res in (self.act("terminate_instance", instance_id=iid), self.act("instance_action", instance_ids=[iid], op="terminate")):
             self.assertFalse(res["ok"])

@@ -157,6 +157,10 @@ def evict_noexecute(state: dict) -> None:
             del M.objs(state, "Pod")[key]
 
 
+def eviction_pending(state: dict) -> bool:
+    return any("_noexec" in p["metadata"] for p in M.objs(state, "Pod").values())
+
+
 # --------------------------------------------------------------------------- filters and scores
 
 def _host_ports(pod: dict) -> set[tuple[int, str]]:

@@ -2354,7 +2354,8 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
         state.setdefault("files", {})[redirect_to if redirect_to.startswith("/") else f"/home/lab/{redirect_to}"] = text
         return "", 0
     after_sig = json.dumps([state.get("objs", {}), state.get("cloud")], sort_keys=True, default=str)
-    if after_sig != before_sig:
+    from . import k8s_sched
+    if after_sig != before_sig or k8s_sched.eviction_pending(state):  # a tolerationSeconds countdown runs on any command
         A.tick(state)
         C.reconcile(state)
     return text, rc
