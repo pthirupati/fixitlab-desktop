@@ -7,6 +7,7 @@ where that was not true, what was done, and what remains. The probes are permane
 - `backend/tests/test_realism_linux_graded.py` (graded Linux, RHEL and shell-script terminal)
 - `backend/tests/test_realism_playgrounds.py` (Docker and Kubernetes playgrounds)
 - `backend/tests/test_realism_iac_cloud.py` (Terraform terminal, OpenStack and AWS consoles)
+- `backend/tests/test_realism_shell_text.py` (checksum verification, grep -f, quoting)
 
 ## Fixed
 
@@ -20,6 +21,9 @@ where that was not true, what was done, and what remains. The probes are permane
 | Linux (base) | link down, broken resolv.conf | routes stayed, names still resolved |
 | Linux (base) | sysctl, journal, logger | /proc/sys unchanged, fixed journal dates, nothing logged |
 | Linux (base) | reboot, session reload | only uptime reset; runtime changes and saved values wrong |
+| Linux terminals | md5sum, sha1sum, sha256sum -c | the option was ignored and the command exited 0 whatever the files held |
+| Linux terminals | grep -f | ignored in the base terminal, refused in graded labs |
+| Linux terminals | backticks inside single quotes | the quoted command ran |
 | Linux (graded) | enable a package service | no process or listening socket although curl answered |
 | Linux (graded) | stop, then start sshd or nginx | PID stayed in ps; start reported success and did nothing |
 | Linux (graded) | start without a config file | silent success |

@@ -472,6 +472,7 @@ class RHELShell:
             "md5sum": self._cmd_md5sum,
             "sha1sum": self._cmd_sha1sum,
             "sha256sum": self._cmd_sha256sum,
+            "sha512sum": self._cmd_sha512sum,
             "dig": self._cmd_dig,
             "nslookup": self._cmd_nslookup,
             "host": self._cmd_host,
@@ -891,8 +892,8 @@ class RHELShell:
 
     def _assignment_value(self, raw: str) -> str:
         """Quote removal and expansion for the right-hand side of ``VAR=value`` (no globbing or word splitting)."""
-        def expand(text: str) -> str:
-            return self._expand_vars(self._expand_command_subst(self._expand_arith(text)))
+        def expand(text: str, quoted: bool = False) -> str:
+            return self._expand_vars(self._expand_command_subst(self._expand_arith(text), quoted))
 
         out, plain, i = [], 0, 0
         while i < len(raw):
@@ -906,7 +907,7 @@ class RHELShell:
                 while close < end and raw[close] != ch:
                     close = self._word_end(raw, close + 1) if raw.startswith("$(", close) else close + 1
                 out.append(expand(self._expand_tilde(raw[plain:i])))
-                out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close]))
+                out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close], True))
                 i = plain = close + 1
                 continue
             i += 1
@@ -1016,7 +1017,7 @@ class RHELShell:
                 return "0"
         return self._ARITH_RE.sub(ev, line)
 
-    def _expand_command_subst(self, line: str) -> str:
+    def _expand_command_subst(self, line: str, inside_double: bool = False) -> str:
         """Resolve ``$(cmd)`` and ``` `cmd` ``` by running the inner command."""
         if "$(" not in line and "`" not in line:
             return line
@@ -1026,16 +1027,19 @@ class RHELShell:
             # Command substitution collapses runs of whitespace/newlines.
             return bounded(" ".join(out.split()))
 
-        # $( ... ) — scan for balanced parentheses, skipping single-quoted spans.
+        # One quote-aware scan: nothing inside single quotes runs; a ' inside double quotes is an ordinary character.
         out = ""
         i = 0
         n = len(line)
+        double = inside_double
         while i < n:
             if line[i] == "\\" and i + 1 < n:
                 out += line[i:i + 2]
                 i += 2
                 continue
-            if line[i] == "'":
+            if line[i] == '"':
+                double = not double
+            if line[i] == "'" and not double:
                 j = line.find("'", i + 1)
                 if j == -1:
                     out += line[i:]
@@ -1058,13 +1062,15 @@ class RHELShell:
                 out = bounded(out + run_inner(inner))
                 i = j + 1
                 continue
+            if line[i] == "`":  # backtick form (no nesting)
+                j = line.find("`", i + 1)
+                if j != -1:
+                    out = bounded(out + run_inner(line[i + 1:j]))
+                    i = j + 1
+                    continue
             out += line[i]
             i += 1
-        line = out
-        # Backtick form (no nesting).
-        if "`" in line:
-            line = re.sub(r"`([^`]*)`", lambda m: run_inner(m.group(1)), line)
-        return line
+        return out
 
     def _expand_vars(self, line: str) -> str:
         """Substitute ``$VAR`` / ``${VAR}`` from the environment.
@@ -2741,17 +2747,50 @@ class RHELShell:
         # (recursive), -q (quiet), -n (line numbers), -E (ERE — no-op here).
         flags = set()
         args: list[str] = []
-        for tok in p[1:]:
-            if tok.startswith("-") and len(tok) > 1 and not tok[1].isdigit():
-                for ch in tok[1:]:
+        explicit: list[str] = []          # patterns given by -e / -f
+        have_explicit = False
+        words = iter(p[1:])
+        for tok in words:
+            if tok.startswith("--file=") or tok.startswith("--regexp="):
+                kind, value = ("f" if tok[2] == "f" else "e"), tok.split("=", 1)[1]
+            elif tok.startswith("-") and len(tok) > 1 and not tok[1].isdigit() and not tok.startswith("--"):
+                kind = value = None
+                for pos, ch in enumerate(tok[1:], 1):
+                    if ch in "ef":
+                        kind, value = ch, tok[pos + 1:] or next(words, None)
+                        break
                     flags.add(ch)
+                if kind is None:
+                    continue
+                if value is None:
+                    self.state.last_exit_code = 2
+                    return f"grep: option requires an argument -- '{kind}'"
+            elif tok.startswith("--"):
+                continue
             else:
                 args.append(tok)
-        if not args:
+                continue
+            have_explicit = True
+            if kind == "e":
+                explicit.append(value)
+                continue
+            listed = self.state.read_file(value)
+            if listed is None:
+                self.state.last_exit_code = 2
+                return f"grep: {value}: No such file or directory"
+            explicit.extend(listed.splitlines())
+        if not args and not have_explicit:
             return "Usage: grep [OPTION]... PATTERN [FILE]..."
-        pattern = args[0]
+        patterns = explicit if have_explicit else [args.pop(0)]
+        if "F" in flags:
+            patterns = [re.escape(x) for x in patterns]
+        if "x" in flags:
+            patterns = [rf"^(?:{x})$" for x in patterns]
+        elif "w" in flags:
+            patterns = [rf"(?<!\w)(?:{x})(?!\w)" for x in patterns]
+        pattern = patterns[0] if len(patterns) == 1 else "|".join(f"(?:{x})" for x in patterns) or "(?!)"
         stdin_lines = self._stdin_lines()
-        targets = args[1:]
+        targets = args
         if not targets and stdin_lines is None:
             targets = [self.state.cwd]
         recursive = "r" in flags or "R" in flags
@@ -6903,7 +6942,10 @@ class RHELShell:
 
     def _hash_targets(self, p: list[str], algo, label: str) -> str:
         import hashlib
-        files = [a for a in p[1:] if not a.startswith("-")]
+        files = [a for a in p[1:] if not a.startswith("-") or a == "-"]
+        flags = [a for a in p[1:] if a.startswith("-") and a != "-"]
+        if any(a == "--check" or (not a.startswith("--") and "c" in a) for a in flags):
+            return self._check_sums(files, flags, algo, label)
         if not files and self._stdin_lines() is not None:
             data = (getattr(self, "_stdin", "") or "").encode()
             return f"{algo(data).hexdigest()}  -"
@@ -6917,6 +6959,46 @@ class RHELShell:
             out.append(f"{algo(content.encode()).hexdigest()}  {f}")
         return "\n".join(out)
 
+    def _check_sums(self, lists: list[str], flags: list[str], algo, label: str) -> str:
+        """`<sum> -c LIST`: every listed file is hashed again; any mismatch or unreadable file exits 1."""
+        status, quiet = "--status" in flags, "--quiet" in flags
+        width = algo().digest_size * 2
+        line_re = re.compile(rf"^([0-9a-fA-F]{{{width}}}) [ *](.+)$")
+        out: list[str] = []
+        failed = False
+        for name in lists or ["-"]:
+            text = (getattr(self, "_stdin", "") or "") if name == "-" else self.state.read_file(name)
+            if text is None:
+                out.append(f"{label}: {name}: No such file or directory")
+                failed = True
+                continue
+            matched = [m for m in (line_re.match(row.rstrip("\r")) for row in text.splitlines()) if m]
+            if not matched:
+                out.append(f"{label}: {'standard input' if name == '-' else name}: no properly formatted checksum lines found")
+                failed = True
+                continue
+            bad = unreadable = 0
+            for m in matched:
+                digest, target = m.group(1).lower(), m.group(2)
+                content = self.state.read_file(target)
+                if content is None:
+                    unreadable += 1
+                    if not status:
+                        out += [f"{label}: {target}: No such file or directory", f"{target}: FAILED open or read"]
+                elif algo(content.encode()).hexdigest() != digest:
+                    bad += 1
+                    if not status:
+                        out.append(f"{target}: FAILED")
+                elif not (status or quiet):
+                    out.append(f"{target}: OK")
+            if unreadable and not status:
+                out.append(f"{label}: WARNING: {unreadable} listed file{'s' if unreadable > 1 else ''} could not be read")
+            if bad and not status:
+                out.append(f"{label}: WARNING: {bad} computed checksum{'s' if bad > 1 else ''} did NOT match")
+            failed = failed or bool(bad or unreadable)
+        self.state.last_exit_code = 1 if failed else 0
+        return "\n".join(out)
+
     def _cmd_md5sum(self, p: list[str]) -> str:
         import hashlib
         return self._hash_targets(p, hashlib.md5, "md5sum")
@@ -6924,6 +7006,10 @@ class RHELShell:
     def _cmd_sha1sum(self, p: list[str]) -> str:
         import hashlib
         return self._hash_targets(p, hashlib.sha1, "sha1sum")
+
+    def _cmd_sha512sum(self, p: list[str]) -> str:
+        import hashlib
+        return self._hash_targets(p, hashlib.sha512, "sha512sum")
 
     def _cmd_sha256sum(self, p: list[str]) -> str:
         import hashlib
