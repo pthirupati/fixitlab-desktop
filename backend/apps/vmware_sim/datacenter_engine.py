@@ -1405,7 +1405,6 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             elif component == "disk":
                 datacenter_bridge.record_disk_replaced(str(session_id), srv["id"])
             elif component == "nic":
-                if _is_lab_server(session_id, srv["id"]):
                 datacenter_bridge.record_nic_reseated(str(session_id), srv["id"])
         except Exception:
             pass

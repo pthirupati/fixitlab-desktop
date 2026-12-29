@@ -46,19 +46,25 @@ class OneMachineTests(GuestCase):
 class AccountTests(EnvironmentCase):
     def user(self, **kw):
         self.open("windows")
-        self.act("windows", "create_user", {"name": "ravi", "password": "Passw0rd!2024", **kw}, ok=False)
+        self.act("windows", "create_ad_user", {"name": "ravi", **kw})
 
     def test_a_disabled_directory_account_is_refused_by_every_console(self):
         self.user()
         for console in ("commvault", "openstack", "azure", "awx"):
             self.open(console)
         self.act("commvault", "login", {"user": "ravi"})
-        self.act("windows", "disable_user", {"name": "ravi"}, ok=False)
+        self.act("windows", "disable_ad_user", {"name": "ravi"})
         self.assertFalse(company_env.directory_user(self.sid, "ravi")["enabled"])
         self.assertIn("disabled", self.refused("commvault", "run_backup", {"client": "web01"}))
         for console in ("commvault", "openstack", "azure", "awx", ""):
             with self.subTest(console=console or "vmware"):
                 self.assertIn("disabled", self.refused(console, "login", {"user": "ravi"}))
+
+    def test_a_read_only_group_member_can_look_but_not_change(self):
+        self.user(groups=["Domain Users", "Auditors"])
+        self.open("commvault")
+        self.act("commvault", "login", {"user": "ravi"})
+        self.assertIn("read-only", self.refused("commvault", "run_backup", {"client": "web01"}))
 
     def refused(self, console: str, action: str, payload: dict) -> str:
         response = self.client.post(self.url(console) + "action/", {"action": action, "payload": payload}, format="json")
