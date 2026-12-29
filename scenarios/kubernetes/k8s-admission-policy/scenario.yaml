@@ -1,0 +1,124 @@
+title: "Write an Admission Policy: No :latest and No More Than Five Replicas in Production"
+slug: "k8s-admission-policy"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Write an Admission Policy: No :latest and No More Than Five Replicas in Production.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: Two incidents came from Deployments in production namespaces (labelled env=prod, today only shop): one ran an image tagged :latest, one asked for 40 replicas. Write a ValidatingAdmissionPolicy and its binding so the API server refuses both, without affecting other namespaces.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: A subset of CEL is evaluated, and only the Deny action is enforced. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "Two incidents came from Deployments in production namespaces (labelled env=prod, today only shop): one ran an image tagged :latest, one asked for 40 replicas. Write a ValidatingAdmissionPolicy and its binding so the API server refuses both, without affecting other namespaces."
+objectives:
+- "Write a ValidatingAdmissionPolicy in CEL"
+- "Bind it to production namespaces only"
+- "Test what is refused and what is allowed"
+hints:
+- order: 1
+  cost: 0
+  content: "A policy says what to check; a binding says where it applies."
+- order: 2
+  cost: 10
+  content: "matchConstraints.resourceRules: apiGroups [apps], apiVersions [v1], operations [CREATE, UPDATE], resources [deployments]."
+- order: 3
+  cost: 25
+  content: "object.spec.template.spec.containers.all(c, !c.image.endsWith(':latest'))"
+- order: 4
+  cost: 40
+  content: "Add a second validation: object.spec.replicas <= 5"
+- order: 5
+  cost: 60
+  content: "The binding needs validationActions [Deny] and matchResources.namespaceSelector.matchLabels env: prod."
+summary: "Write a ValidatingAdmissionPolicy in CEL."
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "admission"
+- "policy"
+- "cel"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Write a ValidatingAdmissionPolicy in CEL"
+- "Bind it to production namespaces only"
+- "Test what is refused and what is allowed"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Write an Admission Policy: No :latest and No More Than Five Replicas in Production"
+  description: "Write a ValidatingAdmissionPolicy in CEL."
+  background: "Two incidents came from Deployments in production namespaces (labelled env=prod, today only shop): one ran an image tagged :latest, one asked for 40 replicas. Write a ValidatingAdmissionPolicy and its binding so the API server refuses both, without affecting other namespaces."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: An image tagged :latest is refused in production; More than five replicas is refused in production; Compliant Deployments and other namespaces are unaffected."
+solution:
+  summary: "A policy on deployments requiring non-latest images and at most 5 replicas, bound with namespaceSelector env=prod and Deny."
+  files_changed: []
+  commands_run:
+  - "kubectl apply -f policy/"
+  - "kubectl -n shop create deployment t --image=nginx:latest"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "latest"
+    command: "# task:latest"
+    next_on: "task_check"
+    title: "An image tagged :latest is refused in production"
+    instruction: "apiVersion admissionregistration.k8s.io/v1; matchConstraints on apps/v1 deployments, CREATE and UPDATE. Expression: object.spec.template.spec.containers.all(c, !c.image.endsWith(':latest')); the binding needs validationActions: [Deny]. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "An image tagged :latest is refused in production"
+  - step: 2
+    task: "replicas"
+    command: "# task:replicas"
+    next_on: "task_check"
+    title: "More than five replicas is refused in production"
+    instruction: "object.spec.replicas <= 5. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "More than five replicas is refused in production"
+  - step: 3
+    task: "scoped"
+    command: "# task:scoped"
+    next_on: "task_check"
+    title: "Compliant Deployments and other namespaces are unaffected"
+    instruction: "Bind with matchResources.namespaceSelector matchLabels env: prod. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Compliant Deployments and other namespaces are unaffected"
+limitations:
+- "A subset of CEL is evaluated, and only the Deny action is enforced."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

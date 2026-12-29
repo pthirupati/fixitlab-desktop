@@ -1,0 +1,127 @@
+title: "Chat Is Slow and Nobody Can Say Where: Trace the Request"
+slug: "k8s-ai-request-tracing"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "hard"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Chat Is Slow and Nobody Can Say Where: Trace the Request.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: chat calls retriever and then the model server llm, and users wait minutes. Get traces into the collector (service collector, OTLP over HTTP on port 4318) as one trace per request spanning chat, retriever and llm, use it to find the slow step, and bring that step under 30 seconds. Read traces with curl http://collector:4318/api/traces.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built. Span durations are modelled from the simulated model server, not measured. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "chat calls retriever and then the model server llm, and users wait minutes. Get traces into the collector (service collector, OTLP over HTTP on port 4318) as one trace per request spanning chat, retriever and llm, use it to find the slow step, and bring that step under 30 seconds. Read traces with curl http://collector:4318/api/traces."
+objectives:
+- "Trace a request across AI services"
+- "Propagate trace context between services"
+- "Use span durations to find the slow step"
+hints:
+- order: 1
+  cost: 0
+  content: "curl http://collector:4318/api/traces after sending chat a question."
+- order: 2
+  cost: 10
+  content: "No spans: check the collector's port with kubectl get svc."
+- order: 3
+  cost: 25
+  content: "One request shows as several traces: chat must pass the traceparent header on."
+- order: 4
+  cost: 40
+  content: "context_headers = {\"traceparent\": trace} if trace else {}"
+- order: 5
+  cost: 60
+  content: "The llm span is the slow one: set MAX_BATCH_SIZE to 1 or 2 on the CPU model server."
+summary: "Trace a request across AI services."
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "observability"
+- "tracing"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Trace a request across AI services"
+- "Propagate trace context between services"
+- "Use span durations to find the slow step"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Chat Is Slow and Nobody Can Say Where: Trace the Request"
+  description: "Trace a request across AI services."
+  background: "chat calls retriever and then the model server llm, and users wait minutes. Get traces into the collector (service collector, OTLP over HTTP on port 4318) as one trace per request spanning chat, retriever and llm, use it to find the slow step, and bring that step under 30 seconds. Read traces with curl http://collector:4318/api/traces."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: chat and retriever export spans; One request is one trace across chat, retriever and llm; The model span is under 30 seconds."
+solution:
+  summary: "Point both services at http://collector:4318, forward traceparent in chat and lower the CPU model server's MAX_BATCH_SIZE."
+  files_changed: []
+  commands_run:
+  - "kubectl set env deployment/chat OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318"
+  - "kubectl set env deployment/retriever OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318 OTEL_SERVICE_NAME=retriever"
+  - "docker build/push chat:v2; kubectl set image"
+  - "kubectl set env deployment/llm MAX_BATCH_SIZE=1"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "arrive"
+    command: "# task:arrive"
+    next_on: "task_check"
+    title: "chat and retriever export spans"
+    instruction: "OTEL_EXPORTER_OTLP_ENDPOINT and OTEL_SERVICE_NAME on each Deployment. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "chat and retriever export spans"
+  - step: 2
+    task: "joined"
+    command: "# task:joined"
+    next_on: "task_check"
+    title: "One request is one trace across chat, retriever and llm"
+    instruction: "In chat/app.py pass the incoming traceparent header on; build, push and set the image. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "One request is one trace across chat, retriever and llm"
+  - step: 3
+    task: "fast"
+    command: "# task:fast"
+    next_on: "task_check"
+    title: "The model span is under 30 seconds"
+    instruction: "Compare duration_ms of the spans. A CPU model server does not get faster with a larger batch: see MAX_BATCH_SIZE. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The model span is under 30 seconds"
+limitations:
+- "Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built."
+- "Span durations are modelled from the simulated model server, not measured."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

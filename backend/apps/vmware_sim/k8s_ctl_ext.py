@@ -152,6 +152,7 @@ def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
     refused = k8s_admission.admit(state, ns, pod)
     if refused:
         return refused
+    apply_vpa(state, ns, pod)
     apply_limitrange_defaults(state, ns, pod["spec"])
     errs = limitrange_violations(state, ns, pod["spec"])
     if errs:
@@ -1148,10 +1149,110 @@ def statuses(state: dict) -> None:
 
 def autoscalers(state: dict) -> None:
     _hpas(state)
+    _vpas(state)
+
+
+# --------------------------------------------------------------------------- VerticalPodAutoscaler
+
+def _vpa_recommendation(state: dict, vpa: dict) -> list[dict]:
+    """What the recommender would ask for: observed usage (the workload's declared load, or the image's working set) plus 15%."""
+    ns, ref = M.ns_of(vpa), (vpa.get("spec") or {}).get("targetRef") or {}
+    kind, name = ref.get("kind", ""), ref.get("name", "")
+    tgt = M.get(state, kind, ns, name) if kind in ("Deployment", "StatefulSet") else None
+    if tgt is None or not metrics_ready(state):
+        return []
+    containers = tgt["spec"]["template"]["spec"].get("containers") or []
+    share = max(1, int(tgt["spec"].get("replicas", 1))) * max(1, len(containers))
+    load = (state.get("load") or {}).get(f"{ns}/{kind}/{name}") or {}
+    policies = ((vpa["spec"].get("resourcePolicy") or {}).get("containerPolicies")) or []
+    out = []
+    for c in containers:
+        policy = next((p for p in policies if p.get("containerName") in (c["name"], "*")), {})
+        if policy.get("mode") == "Off":
+            continue
+        defn = M.lookup_image(state, c["image"])[2] or {}
+        cpu = load.get("cpu_m", 0) / share or defn.get("idle_cpu_m", 3)
+        mem = max(int(defn.get("mem_mb", 16)), load.get("memory_mi", 0) / share)
+        raw = {"cpu": max(25, int(cpu * 1.15 + 0.999)), "memory": int(mem * 1.15 + 0.999) * 1024 * 1024}
+        capped = dict(raw)
+        for res in raw:
+            low, high = (policy.get("minAllowed") or {}).get(res), (policy.get("maxAllowed") or {}).get(res)
+            if low is not None:
+                capped[res] = max(capped[res], _qty(res, low))
+            if high is not None:
+                capped[res] = min(capped[res], _qty(res, high))
+        text = lambda values, factor=1.0: {r: _fmt(r, int(v * factor)) for r, v in values.items()}  # noqa: E731,B023
+        out.append({"containerName": c["name"], "lowerBound": text(capped, 0.75), "target": text(capped),
+                    "uncappedTarget": text(raw), "upperBound": text(capped, 2)})
+    return out
+
+
+def _vpa_mode(vpa: dict) -> str:
+    return ((vpa.get("spec") or {}).get("updatePolicy") or {}).get("updateMode") or "Auto"
+
+
+def _vpa_for(state: dict, ns: str, workload: tuple[str, str] | None) -> dict | None:
+    for vpa in M.listing(state, "VerticalPodAutoscaler", ns):
+        ref = (vpa.get("spec") or {}).get("targetRef") or {}
+        if (ref.get("kind"), ref.get("name")) == workload:
+            return vpa
+    return None
+
+
+def apply_vpa(state: dict, ns: str, pod: dict) -> None:
+    """The VPA admission webhook: a new pod gets the recommended requests, and limits keep their ratio to requests."""
+    if not M.listing(state, "VerticalPodAutoscaler", ns):
+        return
+    vpa = _vpa_for(state, ns, workload_of(state, pod))
+    if vpa is None or _vpa_mode(vpa) == "Off":
+        return
+    recommended = {r["containerName"]: r["target"] for r in _vpa_recommendation(state, vpa)}
+    for c in pod["spec"].get("containers") or []:
+        target = recommended.get(c["name"])
+        if not target:
+            continue
+        resources = c.setdefault("resources", {})
+        requests, limits = resources.setdefault("requests", {}), resources.get("limits") or {}
+        for res, value in target.items():
+            if res in limits:
+                before = _qty(res, requests.get(res) or limits[res])
+                if before:
+                    limits[res] = _fmt(res, int(_qty(res, limits[res]) * _qty(res, value) / before))
+            requests[res] = value
+
+
+def _vpas(state: dict) -> None:
+    for vpa in M.listing(state, "VerticalPodAutoscaler"):
+        ns = M.ns_of(vpa)
+        found = _vpa_recommendation(state, vpa)
+        st = vpa.setdefault("status", {})
+        st["conditions"] = [{"type": "RecommendationProvided", "status": "True" if found else "False"}]
+        if not found:
+            st.pop("recommendation", None)
+            continue
+        st["recommendation"] = {"containerRecommendations": found}
+        if _vpa_mode(vpa) not in ("Auto", "Recreate"):
+            continue
+        ref = vpa["spec"]["targetRef"]
+        tgt = M.get(state, ref["kind"], ns, ref["name"])
+        need = int((vpa["spec"].get("updatePolicy") or {}).get("minReplicas", 2))
+        if int(tgt["spec"].get("replicas", 1)) < need:
+            continue  # the updater does not evict the only replicas of a small workload
+        targets = {r["containerName"]: r["target"] for r in found}
+        for pod in _target_pods(state, tgt):
+            for c in pod["spec"].get("containers") or []:
+                got = (c.get("resources") or {}).get("requests") or {}
+                want = targets.get(c["name"]) or {}
+                if any(abs(_qty(r, got.get(r)) - _qty(r, v)) > 0.1 * _qty(r, v) for r, v in want.items()):
+                    _evt(state, pod, "Normal", "EvictedByVPA", "Pod was evicted by VPA Updater to apply resource recommendation.",
+                         "vpa-updater")
+                    M.objs(state, "Pod").pop(M.key("Pod", ns, M.name_of(pod)), None)
+                    break
 
 
 def signature(state: dict) -> list:
     out = [[M.name_of(j), (j.get("status") or {}).get("conditions")] for j in M.objs(state, "Job").values()]
     out += [[M.name_of(s), s["spec"].get("replicas")] for s in M.objs(state, "StatefulSet").values()]
     out += [[M.name_of(d), d["spec"].get("replicas")] for d in M.objs(state, "Deployment").values()]
+    out += [[M.name_of(v), v.get("status")] for v in M.objs(state, "VerticalPodAutoscaler").values()]
     return out

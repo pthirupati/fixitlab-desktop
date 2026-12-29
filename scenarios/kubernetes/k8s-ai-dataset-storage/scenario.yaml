@@ -1,0 +1,135 @@
+title: "Two-Node Training Cannot Share Its Dataset, and GPUs Sit Idle"
+slug: "k8s-ai-dataset-storage"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "hard"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 2100
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Two-Node Training Cannot Share Its Dataset, and GPUs Sit Idle.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller, plus two GPU nodes (gpu-worker-1, gpu-worker-2). The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: The train Job runs on two GPU nodes and reads the support-chats dataset from claim dataset, which prepare-data fills. The second node cannot mount it, and on the first the GPUs are mostly waiting for data. Make both workers complete with the GPUs kept busy.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled. StorageClass throughput is modelled: standard 150 MB/s, fast-ssd 1200 MB/s, nfs-rwx 600 MB/s. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "The train Job runs on two GPU nodes and reads the support-chats dataset from claim dataset, which prepare-data fills. The second node cannot mount it, and on the first the GPUs are mostly waiting for data. Make both workers complete with the GPUs kept busy."
+objectives:
+- "Share a dataset between training nodes"
+- "Choose an access mode and StorageClass"
+- "Keep GPUs fed by the data loader"
+hints:
+- order: 1
+  cost: 0
+  content: "Read kubectl logs job/train."
+- order: 2
+  cost: 10
+  content: "ReadWriteOnce cannot be attached by two nodes. kubectl get storageclass shows what can share."
+- order: 3
+  cost: 25
+  content: "A new claim is empty: run prepare-data again before training."
+- order: 4
+  cost: 40
+  content: "The log says how many MB/s the GPUs consume and how many the loader reads."
+- order: 5
+  cost: 60
+  content: "Use class nfs-rwx with ReadWriteMany, and DATA_LOADER_WORKERS 6 or more."
+summary: "Share a dataset between training nodes."
+estimated_minutes: 35
+xp_reward: 280
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "training"
+- "storage"
+- "gpu"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Share a dataset between training nodes"
+- "Choose an access mode and StorageClass"
+- "Keep GPUs fed by the data loader"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Two-Node Training Cannot Share Its Dataset, and GPUs Sit Idle"
+  description: "Share a dataset between training nodes."
+  background: "The train Job runs on two GPU nodes and reads the support-chats dataset from claim dataset, which prepare-data fills. The second node cannot mount it, and on the first the GPUs are mostly waiting for data. Make both workers complete with the GPUs kept busy."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: Read the training log; The dataset is on a volume both nodes can read; Both workers complete; The data loader keeps the GPUs 100% busy."
+solution:
+  summary: "Recreate the claim as ReadWriteMany on nfs-rwx, prepare the data again and train with DATA_LOADER_WORKERS 6."
+  files_changed: []
+  commands_run:
+  - "kubectl delete job train prepare-data"
+  - "kubectl delete pvc dataset"
+  - "kubectl apply -f training/claim.yaml -f training/data.yaml"
+  - "kubectl apply -f training/train.yaml"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "diagnose"
+    command: "# task:diagnose"
+    next_on: "task_check"
+    title: "Read the training log"
+    instruction: "kubectl logs job/train. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Read the training log"
+  - step: 2
+    task: "shared"
+    command: "# task:shared"
+    next_on: "task_check"
+    title: "The dataset is on a volume both nodes can read"
+    instruction: "Delete both Jobs, then the claim. Recreate it ReadWriteMany with a class that supports it, and run prepare-data again. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The dataset is on a volume both nodes can read"
+  - step: 3
+    task: "trains"
+    command: "# task:trains"
+    next_on: "task_check"
+    title: "Both workers complete"
+    instruction: "Apply training/train.yaml again. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Both workers complete"
+  - step: 4
+    task: "fed"
+    command: "# task:fed"
+    next_on: "task_check"
+    title: "The data loader keeps the GPUs 100% busy"
+    instruction: "Raise DATA_LOADER_WORKERS and compare the log. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The data loader keeps the GPUs 100% busy"
+limitations:
+- "models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled."
+- "StorageClass throughput is modelled: standard 150 MB/s, fast-ssd 1200 MB/s, nfs-rwx 600 MB/s."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

@@ -1,0 +1,132 @@
+title: "Sixteen GPUs, All Allocated, and the Training Job Cannot Start"
+slug: "k8s-ai-gpu-cost"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1500
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Sixteen GPUs, All Allocated, and the Training Job Cannot Start.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller, plus two GPU nodes (gpu-worker-1, gpu-worker-2). The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: nightly-train (8 GPUs) has been Pending all day. Find out what holds the GPUs and what each really uses. llm must keep serving the demand in ConfigMap llm-slo; the notebook's owner is away and only needs it back next week. Then cap the namespace at 12 GPUs so it cannot happen again.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "nightly-train (8 GPUs) has been Pending all day. Find out what holds the GPUs and what each really uses. llm must keep serving the demand in ConfigMap llm-slo; the notebook's owner is away and only needs it back next week. Then cap the namespace at 12 GPUs so it cannot happen again."
+objectives:
+- "Find idle and over-provisioned GPU allocations"
+- "Size a model server to its demand"
+- "Cap GPU use with a quota"
+hints:
+- order: 1
+  cost: 0
+  content: "kubectl get pods and kubectl describe node gpu-worker-1 show who holds the GPUs."
+- order: 2
+  cost: 10
+  content: "kubectl exec deploy/notebook -- nvidia-smi shows utilisation: allocated is not used."
+- order: 3
+  cost: 25
+  content: "One llm replica's tokens/s is in its log and on /metrics; compare with ConfigMap llm-slo."
+- order: 4
+  cost: 40
+  content: "Scale notebook to 0 and llm to what the demand needs; nightly-train starts on its own."
+- order: 5
+  cost: 60
+  content: "kubectl create quota gpu-cap --hard=requests.nvidia.com/gpu=12"
+summary: "Find idle and over-provisioned GPU allocations."
+estimated_minutes: 25
+xp_reward: 200
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "gpu"
+- "cost"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Find idle and over-provisioned GPU allocations"
+- "Size a model server to its demand"
+- "Cap GPU use with a quota"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Sixteen GPUs, All Allocated, and the Training Job Cannot Start"
+  description: "Find idle and over-provisioned GPU allocations."
+  background: "nightly-train (8 GPUs) has been Pending all day. Find out what holds the GPUs and what each really uses. llm must keep serving the demand in ConfigMap llm-slo; the notebook's owner is away and only needs it back next week. Then cap the namespace at 12 GPUs so it cannot happen again."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: The idle notebook no longer holds GPUs; llm meets the demand with at most 2 GPUs; nightly-train completes; A quota caps GPU requests in the namespace."
+solution:
+  summary: "Scale notebook to 0, llm to 1 replica, let nightly-train run and add a ResourceQuota on requests.nvidia.com/gpu."
+  files_changed: []
+  commands_run:
+  - "kubectl scale deployment/notebook --replicas=0"
+  - "kubectl scale deployment/llm --replicas=1"
+  - "kubectl create quota gpu-cap --hard=requests.nvidia.com/gpu=12"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "idle"
+    command: "# task:idle"
+    next_on: "task_check"
+    title: "The idle notebook no longer holds GPUs"
+    instruction: "kubectl exec deploy/notebook -- nvidia-smi, then scale it to 0. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The idle notebook no longer holds GPUs"
+  - step: 2
+    task: "rightsized"
+    command: "# task:rightsized"
+    next_on: "task_check"
+    title: "llm meets the demand with at most 2 GPUs"
+    instruction: "kubectl exec deploy/toolbox -- curl -s http://llm:8000/metrics shows tokens/s per replica; then lower the replicas. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "llm meets the demand with at most 2 GPUs"
+  - step: 3
+    task: "train"
+    command: "# task:train"
+    next_on: "task_check"
+    title: "nightly-train completes"
+    instruction: "It starts on its own once one node has 8 free GPUs. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "nightly-train completes"
+  - step: 4
+    task: "quota"
+    command: "# task:quota"
+    next_on: "task_check"
+    title: "A quota caps GPU requests in the namespace"
+    instruction: "kubectl create quota gpu-cap --hard=requests.nvidia.com/gpu=12. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "A quota caps GPU requests in the namespace"
+limitations:
+- "models.local images are simulated: no model is loaded or trained, and GPU memory, throughput and loss are estimates from the manifest. GPUs and nvidia-smi readings are modelled."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

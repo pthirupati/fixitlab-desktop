@@ -6,8 +6,12 @@ what is actually in the cluster. Charts come from a tiny built-in repository (`f
 subset (values, if/range/with, quote/default pipes), the result is applied through the same API layer as `kubectl apply`, and every
 object carries Helm's ownership labels and annotations, so installing over an object Helm does not own fails exactly as it does for real.
 
-Simplified: only the built-in charts exist (no chart download, no dependencies, no hooks or tests), `--wait` checks workload
-readiness, and release records are plain JSON rather than gzip+base64.
+Your own charts are read from the lab's files (`helm create`, `helm lint`, `helm install NAME ./chart`), with named templates,
+dependencies (`helm dependency update`, from a chart directory or the built-in repository) and pre/post install and upgrade hooks.
+
+Simplified: repository charts are built in (nothing is downloaded), there are no chart tests or library charts, a dependency
+is unpacked into charts/ as a directory, `--wait` checks workload readiness, and release records are plain JSON rather than
+gzip+base64.
 """
 
 from __future__ import annotations
@@ -98,6 +102,7 @@ CHARTS: dict[str, dict] = {
     },
 }
 CHARTS["nvidia/gpu-operator"] = k8s_gpu.OPERATOR_CHART
+CHARTS["rocm/gpu-operator-charts"] = k8s_gpu.AMD_OPERATOR_CHART
 CHARTS.update(k8s_hami.CHARTS)
 
 FLAG_VALUE = {"-n", "--namespace", "--set", "--set-string", "-f", "--values", "--version", "--revision", "--timeout", "-o", "--output", "--repo",
@@ -199,18 +204,135 @@ def user_values(ctx: Any, a: HArgs) -> dict:
 
 # --------------------------------------------------------------------------- rendering
 
-def render(chart_ref: str, release: str, ns: str, values: dict, revision: int = 1) -> tuple[list[tuple[str, dict]], str]:
-    chart = CHARTS[chart_ref]
-    data = {"Release": {"Name": release, "Namespace": ns, "Revision": revision, "Service": "Helm", "IsInstall": revision == 1},
-            "Chart": {"Name": chart["name"], "Version": chart["version"], "AppVersion": chart["appVersion"]}, "Values": values}
-    docs: list[tuple[str, dict]] = []
-    text = []
+def _abs(path: str) -> str:
+    if path.startswith("/"):
+        return path.rstrip("/")
+    while path.startswith("./"):
+        path = path[2:]
+    path = path.strip("/")
+    return "/home/lab" if path in ("", ".") else f"/home/lab/{path}"
+
+
+def _chart_file(files: dict, path: str) -> dict:
+    try:
+        doc = yaml.safe_load(files.get(path, "")) or {}
+    except yaml.YAMLError as exc:
+        raise K8sError(f"Error: cannot load {path.rsplit('/', 1)[-1]}: {exc}") from None
+    return doc if isinstance(doc, dict) else {}
+
+
+def load_local(state: dict, folder: str, depth: int = 0) -> dict:
+    """The chart in a directory of the lab's files."""
+    files = state.get("files") or {}
+    if f"{folder}/Chart.yaml" not in files:
+        raise K8sError("Error: Chart.yaml file is missing")
+    meta = _chart_file(files, f"{folder}/Chart.yaml")
+    missing = [k for k in ("apiVersion", "name", "version") if not meta.get(k)]
+    if missing:
+        raise K8sError(f"Error: validation: chart.metadata.{missing[0]} is required")
+    templates, helpers, notes = {}, {}, ""
+    for path, text in sorted(files.items()):
+        rel = path[len(folder) + len("/templates/"):] if path.startswith(f"{folder}/templates/") else ""
+        if not rel or rel.startswith("tests/"):
+            continue
+        if rel == "NOTES.txt":
+            notes = text
+        elif rel.endswith(".tpl"):
+            helpers[rel] = text
+        elif rel.endswith((".yaml", ".yml")):
+            templates[rel] = text
+    subcharts, absent = [], []
+    for dep in meta.get("dependencies") or []:
+        name = str((dep or {}).get("name", ""))
+        sub_folder = f"{folder}/charts/{name}"
+        if f"{sub_folder}/Chart.yaml" not in files or depth > 2:
+            absent.append(name)
+            continue
+        subcharts.append((str(dep.get("alias") or name), str(dep.get("condition") or ""), load_local(state, sub_folder, depth + 1)))
+    return {"name": str(meta["name"]), "version": str(meta["version"]), "appVersion": str(meta.get("appVersion", "")),
+            "description": str(meta.get("description", "")), "values": _chart_file(files, f"{folder}/values.yaml"),
+            "templates": templates, "helpers": helpers, "notes": notes, "subcharts": subcharts, "missing": absent}
+
+
+def chart_of(state: dict, ref: str) -> dict:
+    return load_local(state, ref[len("local:"):]) if ref.startswith("local:") else CHARTS[ref]
+
+
+def _render_into(chart: dict, data: dict, defines: dict, docs: list, text: list, prefix: str) -> None:
+    for tpl in (chart.get("helpers") or {}).values():
+        KX.gotemplate(tpl, data, defines)
+    for alias, condition, sub in chart.get("subcharts") or []:
+        if condition and KX.get_path(data["Values"], condition) is False:
+            continue
+        own = merge(sub["values"], data["Values"].get(alias) or {})
+        _render_into(sub, {**data, "Values": own, "Chart": _chart_data(sub)}, defines, docs, text, f"{prefix}/charts/{alias}")
     for fname, tpl in chart["templates"].items():
-        out = KX.gotemplate(tpl, data)
-        text.append(f"---\n# Source: {chart['name']}/templates/{fname}\n{out.strip()}\n")
-        for d in M.load_yaml_docs(out):
-            docs.append((fname, d))
+        out = KX.gotemplate(tpl, data, defines)
+        for part in re.split(r"(?m)^---[ \t]*$", out):
+            found = M.load_yaml_docs(part)
+            if not found:
+                continue
+            docs.extend((fname, d) for d in found)
+            if not any(_hook(d) for d in found):
+                text.append(f"---\n# Source: {prefix}/templates/{fname}\n{part.strip()}\n")
+
+
+def _chart_data(chart: dict) -> dict:
+    return {"Name": chart["name"], "Version": chart["version"], "AppVersion": chart["appVersion"]}
+
+
+def _hook(doc: dict) -> str:
+    return str(((doc.get("metadata") or {}).get("annotations") or {}).get("helm.sh/hook", ""))
+
+
+def render(chart_ref: str, release: str, ns: str, values: dict, revision: int = 1, state: dict | None = None) -> tuple[list[tuple[str, dict]], str]:
+    """(every rendered document, hooks included; the release manifest without hooks)."""
+    chart = chart_of(state or {}, chart_ref)
+    if chart.get("missing"):
+        raise K8sError("Error: found in Chart.yaml, but missing in charts/ directory: " + ", ".join(chart["missing"]))
+    data = {"Release": {"Name": release, "Namespace": ns, "Revision": revision, "Service": "Helm", "IsInstall": revision == 1,
+                        "IsUpgrade": revision > 1},
+            "Chart": _chart_data(chart), "Values": values}
+    docs: list[tuple[str, dict]] = []
+    text: list[str] = []
+    _render_into(chart, data, {}, docs, text, chart["name"])
     return docs, "".join(text)
+
+
+def _run_hooks(ctx: Any, docs: list[tuple[str, dict]], event: str, release: str, ns: str) -> str:
+    """Run the hooks of one event in weight order. Returns why one failed, or ""."""
+    st = ctx.state
+    chosen = []
+    for _f, doc in docs:
+        if event not in [x.strip() for x in _hook(doc).split(",")]:
+            continue
+        anns = doc["metadata"].get("annotations") or {}
+        try:
+            weight = int(anns.get("helm.sh/hook-weight", 0))
+        except ValueError:
+            weight = 0
+        chosen.append((weight, doc["kind"], doc["metadata"]["name"], doc, str(anns.get("helm.sh/hook-delete-policy", "before-hook-creation"))))
+    for _w, kind, name, doc, policy in sorted(chosen, key=lambda x: (x[0], x[1], x[2])):
+        if M.get(st, kind, ns, name) is not None:
+            if "before-hook-creation" not in policy:
+                return f'{kind.lower()}s "{name}" already exists'
+            A.delete(st, kind, ns, name)
+            C.reconcile(st)
+        hook = copy.deepcopy(doc)
+        hook["metadata"]["namespace"] = ns
+        A.apply(st, hook, ns, "helm")
+        C.reconcile(st)
+        live = M.get(st, kind, ns, name)
+        if kind in ("Job", "Pod"):
+            status = (live or {}).get("status") or {}
+            done = status.get("succeeded") if kind == "Job" else status.get("phase") == "Succeeded"
+            if not done:
+                if "hook-failed" in policy:
+                    A.delete(st, kind, ns, name)
+                return "job failed: BackoffLimitExceeded" if kind == "Job" else "pod failed"
+        if "hook-succeeded" in policy:
+            A.delete(st, kind, ns, name)
+    return ""
 
 
 def _own(doc: dict, release: str, ns: str) -> dict:
@@ -287,9 +409,20 @@ def _now_text(state: dict) -> str:
     return time.strftime("%a %b %d %H:%M:%S %Y", t)
 
 
-def _record(state: dict, name: str, ns: str, chart_ref: str, cfg: dict, manifest: str, rev: int, status: str, desc: str, first: str | None = None) -> dict:
-    chart = CHARTS[chart_ref]
-    rel = {"name": name, "namespace": ns, "version": rev, "status": status, "chart": {"ref": chart_ref, "name": chart["name"], "version": chart["version"], "appVersion": chart["appVersion"]},
+def _meta(state: dict, chart_ref: str) -> dict:
+    chart = chart_of(state, chart_ref)
+    out = {"ref": chart_ref, "name": chart["name"], "version": chart["version"], "appVersion": chart["appVersion"]}
+    if chart_ref.startswith("local:"):
+        out["values"] = chart["values"]  # the directory may change later; the release remembers what it was built from
+    return out
+
+
+def _defaults(rel: dict) -> dict:
+    return rel["chart"].get("values", CHARTS.get(rel["chart"]["ref"], {}).get("values", {}))
+
+
+def _record(state: dict, name: str, ns: str, chart: str | dict, cfg: dict, manifest: str, rev: int, status: str, desc: str, first: str | None = None) -> dict:
+    rel = {"name": name, "namespace": ns, "version": rev, "status": status, "chart": chart if isinstance(chart, dict) else _meta(state, chart),
            "config": cfg, "manifest": manifest, "info": {"first_deployed": first or _now_text(state), "last_deployed": _now_text(state), "description": desc},
            "updated_clock": int(state.get("clock", 0))}
     _store(state, rel)
@@ -346,6 +479,11 @@ def _from_repo(ref: str, repos: dict) -> bool:
 
 
 def _chart(ref: str, state: dict, verb: str) -> str:
+    folder = _abs(ref)
+    if ref.startswith((".", "/")) or (ref not in CHARTS and f"{folder}/Chart.yaml" in (state.get("files") or {})):
+        if f"{folder}/Chart.yaml" not in (state.get("files") or {}):
+            raise K8sError(f'Error: {verb} FAILED: path "{ref}" not found')
+        return f"local:{folder}"
     if ref.startswith("oci://"):
         if ref not in CHARTS:
             raise K8sError(f"Error: {verb} FAILED: {ref}: not found (this lab has no internet; only {k8s_hami.MOCK_CHART_REF} is available over OCI)")
@@ -384,6 +522,9 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
         st.setdefault("hami_charts", [])
         if chart not in st["hami_charts"]:
             st["hami_charts"].append(chart)
+    if chart == "rocm/gpu-operator-charts":
+        k8s_gpu.register_images(st)
+        st["amd_operator_crds"] = True  # Helm installs the DeviceConfig CRD with the chart, and keeps it afterwards
     if M.get(st, "Namespace", "", ns) is None:
         if a.has("--create-namespace"):
             A.create(st, {"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": ns}}, "default")
@@ -409,20 +550,28 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
         cfg = merge(prev["config"], cfg_new)
     else:
         cfg = cfg_new
-    values = merge(CHARTS[chart]["values"], cfg)
+    loaded = chart_of(st, chart)
+    values = merge(loaded["values"], cfg)
     rev = (prev["version"] + 1) if prev else 1
-    docs, manifest = render(chart, name, ns, values, rev)
+    docs, manifest = render(chart, name, ns, values, rev, st)
     if a.has("--dry-run") or a.get("--dry-run"):
         ctx.out.say(f"NAME: {name}\nLAST DEPLOYED: {_now_text(st)}\nNAMESPACE: {ns}\nSTATUS: pending-{'upgrade' if upgrade else 'install'}\nREVISION: {rev}\nTEST SUITE: None\nHOOKS:\nMANIFEST:\n{manifest}")
         return
     snapshot = copy.deepcopy(st.get("objs")) if (a.has("--atomic")) else None
-    try:
-        previous_keys = _manifest_keys(prev["manifest"]) if prev else None
-        keys = _apply_docs(ctx, docs, name, ns, verb, previous_keys if upgrade else None)
-    except K8sError as exc:
-        raise K8sError(str(exc)) from None
-    ctx.note("helm-" + ("upgrade" if upgrade else "install"), "Release", ns, name)
     first = prev["info"]["first_deployed"] if prev else None
+    event = "upgrade" if upgrade else "install"
+    hooks = not a.has("--no-hooks")
+
+    def hook_failed(when: str) -> None:
+        why = _run_hooks(ctx, docs, f"{when}-{event}", name, ns) if hooks else ""
+        if why:
+            _record(st, name, ns, chart, cfg, manifest, rev, "failed", f"{verb.title()} failed: {when}-{event}: {why}", first)
+            raise K8sError(f"Error: {verb} FAILED: failed {when}-{event}: {why}")
+
+    hook_failed("pre")
+    previous_keys = _manifest_keys(prev["manifest"]) if prev else None
+    keys = _apply_docs(ctx, [(f, d) for f, d in docs if not _hook(d)], name, ns, verb, previous_keys if upgrade else None)
+    ctx.note("helm-" + event, "Release", ns, name)
     if prev and prev["status"] == "deployed":
         _set_status(st, name, ns, prev["version"], "superseded")
     C.reconcile(st)
@@ -438,8 +587,12 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
             C.reconcile(st)
             raise K8sError(f"Error: UPGRADE FAILED: release {name} failed, and has been rolled back due to atomic being set: context deadline exceeded")
         raise K8sError(f"Error: {verb} FAILED: context deadline exceeded")
+    hook_failed("post")
     rel = _record(st, name, ns, chart, cfg, manifest, rev, "deployed", "Upgrade complete" if upgrade else "Install complete", first)
-    ctx.out.say(("Release \"%s\" has been upgraded. Happy Helming!\n" % name if upgrade else "") + _summary(st, rel))
+    notes = ""
+    if loaded.get("notes"):
+        notes = "\nNOTES:\n" + KX.gotemplate(loaded["notes"], {"Release": {"Name": name, "Namespace": ns}, "Chart": _chart_data(loaded), "Values": values})
+    ctx.out.say(("Release \"%s\" has been upgraded. Happy Helming!\n" % name if upgrade else "") + _summary(st, rel) + notes)
 
 
 def cmd_rollback(ctx: Any, a: HArgs) -> None:
@@ -463,7 +616,7 @@ def cmd_rollback(ctx: Any, a: HArgs) -> None:
     if cur["status"] == "deployed":
         _set_status(st, name, ns, cur["version"], "superseded")
     C.reconcile(st)
-    _record(st, name, ns, target["chart"]["ref"], target["config"], target["manifest"], cur["version"] + 1, "deployed", f"Rollback to {target_n}", cur["info"]["first_deployed"])
+    _record(st, name, ns, target["chart"], target["config"], target["manifest"], cur["version"] + 1, "deployed", f"Rollback to {target_n}", cur["info"]["first_deployed"])
     ctx.out.say("Rollback was a success! Happy Helming!")
 
 
@@ -547,7 +700,7 @@ def cmd_get(ctx: Any, a: HArgs) -> None:
             raise K8sError("Error: release: not found")
     ctx.note("helm-get", "Release", ns, name)
     if sub == "values":
-        cfg = merge(CHARTS[rel["chart"]["ref"]]["values"], rel["config"]) if a.has("-a", "--all") else rel["config"]
+        cfg = merge(_defaults(rel), rel["config"]) if a.has("-a", "--all") else rel["config"]
         fmt = a.get("-o", "--output", default="yaml")
         if fmt == "json":
             ctx.out.say(json.dumps(cfg))
@@ -568,19 +721,17 @@ def cmd_template(ctx: Any, a: HArgs) -> None:
     ns = a.get("-n", "--namespace", default=ctx.ns) or "default"
     if len(a.pos) < 2:
         raise K8sError('Error: "helm template" requires at least 2 arguments')
-    chart = _chart(a.pos[1], st, "INSTALLATION") if False else a.pos[1]
-    if chart not in CHARTS:
-        raise K8sError(f'Error: chart "{chart.split("/")[-1]}" not found')
-    values = merge(CHARTS[chart]["values"], user_values(ctx, a))
-    _docs, manifest = render(chart, a.pos[0], ns, values)
+    chart = a.pos[1] if a.pos[1] in CHARTS else _chart(a.pos[1], st, "INSTALLATION")
+    values = merge(chart_of(st, chart)["values"], user_values(ctx, a))
+    _docs, manifest = render(chart, a.pos[0], ns, values, state=st)
     ctx.out.say(manifest.rstrip("\n"))
 
 
 def cmd_show(ctx: Any, a: HArgs) -> None:
-    if len(a.pos) < 2 or a.pos[1] not in CHARTS:
+    if len(a.pos) < 2:
         raise K8sError("Error: chart not found")
     sub = a.pos[0]
-    ch = CHARTS[a.pos[1]]
+    ch = CHARTS[a.pos[1]] if a.pos[1] in CHARTS else chart_of(ctx.state, _chart(a.pos[1], ctx.state, "SHOW"))
     if sub == "values":
         ctx.out.say(yaml.safe_dump(ch["values"], default_flow_style=False, sort_keys=False).rstrip("\n"))
     elif sub in ("chart", "all"):
@@ -596,7 +747,7 @@ def cmd_repo(ctx: Any, a: HArgs) -> None:
     if sub == "add":
         if len(a.pos) < 3:
             raise K8sError('Error: "helm repo add" requires 2 arguments')
-        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO, k8s_hami.HAMI_REPO.rstrip("/")):
+        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO, k8s_gpu.AMD_REPO, k8s_hami.HAMI_REPO.rstrip("/")):
             raise K8sError(f'Error: looks like "{a.pos[2]}" is not a valid chart repository or cannot be reached: Get "{a.pos[2].rstrip("/")}/index.yaml": dial tcp: lookup {(a.pos[2].split("/") + ["", "", a.pos[2]])[2]} on 10.96.0.10:53: no such host (this lab terminal has no internet; the lab repository is {REPO_URL})')
         h.setdefault("repos", {})[a.pos[1]] = a.pos[2]
         ctx.out.say(f'"{a.pos[1]}" has been added to your repositories')
@@ -623,6 +774,152 @@ def cmd_search(ctx: Any, a: HArgs) -> None:
     kw = a.pos[1] if len(a.pos) > 1 else ""
     rows = [[ref, c["version"], c["appVersion"], c["description"]] for ref, c in CHARTS.items() if not ref.startswith("oci://") and _from_repo(ref, repos) and kw in ref]
     ctx.out.say(D.table(["NAME", "CHART VERSION", "APP VERSION", "DESCRIPTION"], rows) if rows else "No results found")
+
+
+_HELPERS_TPL = """{{- define "NAME.labels" -}}
+app.kubernetes.io/name: {{ .Chart.Name }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}
+"""
+
+_CREATE_DEPLOYMENT = """apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "NAME.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "NAME.labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "NAME.labels" . | nindent 8 }}
+    spec:
+      containers:
+      - name: {{ .Chart.Name }}
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+        ports:
+        - name: http
+          containerPort: {{ .Values.service.port }}
+        readinessProbe:
+          httpGet:
+            path: /
+            port: http
+        {{- with .Values.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+"""
+
+_CREATE_SERVICE = """apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+  labels:
+    {{- include "NAME.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    {{- include "NAME.labels" . | nindent 4 }}
+  ports:
+  - name: http
+    port: {{ .Values.service.port }}
+    targetPort: http
+"""
+
+
+def chart_scaffold(name: str) -> dict[str, str]:
+    """The files `helm create` writes (a shorter version of Helm's own starter chart)."""
+    fill = lambda text: text.replace("NAME", name)  # noqa: E731
+    return {
+        "Chart.yaml": f"apiVersion: v2\nname: {name}\ndescription: A Helm chart for Kubernetes\ntype: application\nversion: 0.1.0\nappVersion: \"1.27\"\n",
+        "values.yaml": ("replicaCount: 1\nimage:\n  repository: docker.io/library/nginx\n  # empty means the chart's appVersion\n  tag: \"\"\n"
+                        "service:\n  type: ClusterIP\n  port: 80\nresources: {}\n"),
+        "templates/_helpers.tpl": fill(_HELPERS_TPL),
+        "templates/deployment.yaml": fill(_CREATE_DEPLOYMENT),
+        "templates/service.yaml": fill(_CREATE_SERVICE),
+        "templates/NOTES.txt": "Check the Service with: kubectl get svc {{ .Release.Name }}\n",
+    }
+
+
+def cmd_create(ctx: Any, a: HArgs) -> None:
+    if not a.pos or not re.fullmatch(r"(\./)?[a-z0-9]([-a-z0-9]*[a-z0-9])?", a.pos[0]):
+        raise K8sError('Error: "helm create" requires 1 argument: a chart name of lower case letters, digits and dashes')
+    name = a.pos[0].removeprefix("./")
+    files = ctx.state.setdefault("files", {})
+    for rel, text in chart_scaffold(name).items():
+        files[f"/home/lab/{name}/{rel}"] = text
+    ctx.note("helm-create", "Chart", "", name)
+    ctx.out.say(f"Creating {name}")
+
+
+def cmd_lint(ctx: Any, a: HArgs) -> None:
+    folder = _abs(a.pos[0] if a.pos else ".")
+    head = f"==> Linting {a.pos[0] if a.pos else '.'}"
+    try:
+        chart = load_local(ctx.state, folder)
+        values = merge(chart["values"], user_values(ctx, a))
+        docs, _ = render(f"local:{folder}", "test-release", "default", values, state=ctx.state)
+        for fname, doc in docs:
+            if not doc.get("apiVersion") or not doc.get("kind") or not (doc.get("metadata") or {}).get("name"):
+                raise K8sError(f"Error: templates/{fname}: apiVersion, kind and metadata.name are required")
+    except K8sError as exc:
+        ctx.out.fail(f"{head}\n[ERROR] templates/: {str(exc).removeprefix('Error: ').removeprefix('error: ')}\n\n"
+                     "Error: 1 chart(s) linted, 1 chart(s) failed")
+        return
+    ctx.note("helm-lint", "Chart", "", chart["name"])
+    ctx.out.say(f"{head}\n[INFO] Chart.yaml: icon is recommended\n\n1 chart(s) linted, 0 chart(s) failed")
+
+
+def cmd_dependency(ctx: Any, a: HArgs) -> None:
+    st = ctx.state
+    if not a.pos or a.pos[0] not in ("update", "up", "build", "list", "ls"):
+        raise K8sError("Error: usage: helm dependency (update|build|list) CHART")
+    folder = _abs(a.pos[1] if len(a.pos) > 1 else ".")
+    files = st.get("files") or {}
+    if f"{folder}/Chart.yaml" not in files:
+        raise K8sError("Error: Chart.yaml file is missing")
+    deps = _chart_file(files, f"{folder}/Chart.yaml").get("dependencies") or []
+    if a.pos[0] in ("list", "ls"):
+        rows = [[str(d.get("name")), str(d.get("version", "")), str(d.get("repository", "")),
+                 "ok" if f"{folder}/charts/{d.get('name')}/Chart.yaml" in files else "missing"] for d in deps]
+        ctx.out.say(D.table(["NAME", "VERSION", "REPOSITORY", "STATUS"], rows))
+        return
+    repos = (st.get("helm") or {}).get("repos") or {}
+    for dep in deps:
+        name, repo = str(dep.get("name", "")), str(dep.get("repository", ""))
+        target = f"{folder}/charts/{name}"
+        if repo.startswith("file://"):
+            parts = folder.split("/")
+            for piece in repo[len("file://"):].split("/"):
+                if piece == "..":
+                    parts.pop()
+                elif piece not in ("", "."):
+                    parts.append(piece)
+            source = "/".join(parts)
+            found = {p[len(source):]: t for p, t in files.items() if p.startswith(source + "/")}
+            if "/Chart.yaml" not in found:
+                raise K8sError(f"Error: directory {source} not found")
+        else:
+            url = repos.get(repo[1:], "") if repo.startswith("@") else repo
+            ref = next((r for r, c in CHARTS.items() if c["name"] == name and c.get("repo", REPO_URL) == url.rstrip("/")), None)
+            if ref is None or url.rstrip("/") not in [u.rstrip("/") for u in repos.values()]:
+                raise K8sError(f"Error: no repository definition for {repo}. Please add the missing repos via 'helm repo add'")
+            chart = CHARTS[ref]
+            want = str(dep.get("version", ""))
+            if want and not want.startswith(("^", "~", ">", "*")) and want != chart["version"]:
+                raise K8sError(f"Error: can't get a valid version for repositories {name}. Try changing the version constraint in Chart.yaml")
+            found = {"/Chart.yaml": f"apiVersion: v2\nname: {name}\nversion: {chart['version']}\nappVersion: \"{chart['appVersion']}\"\n",
+                     "/values.yaml": yaml.safe_dump(chart["values"], sort_keys=False),
+                     **{f"/templates/{f}": t for f, t in chart["templates"].items()}}
+        for rel, text in found.items():
+            files[target + rel] = text
+    files[f"{folder}/Chart.lock"] = yaml.safe_dump({"dependencies": deps}, sort_keys=False)
+    ctx.note("helm-dependency", "Chart", "", folder.rsplit("/", 1)[-1])
+    ctx.out.say(f"Saving {len(deps)} charts\nDownloading dependencies into {folder}/charts")
 
 
 def run_helm(ctx: Any, tokens: list[str]) -> None:
@@ -663,6 +960,12 @@ def run_helm(ctx: Any, tokens: list[str]) -> None:
             cmd_repo(ctx, a)
         elif cmd == "search":
             cmd_search(ctx, a)
+        elif cmd == "create":
+            cmd_create(ctx, a)
+        elif cmd == "lint":
+            cmd_lint(ctx, a)
+        elif cmd in ("dependency", "dep"):
+            cmd_dependency(ctx, a)
         else:
             ctx.out.fail(f'Error: unknown command "{cmd}" for "helm"\nRun \'helm --help\' for usage.')
     except K8sError as exc:

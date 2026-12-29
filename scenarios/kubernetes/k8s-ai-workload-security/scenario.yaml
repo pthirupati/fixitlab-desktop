@@ -1,0 +1,134 @@
+title: "Security Review: The Model Server Is Open to Everyone"
+slug: "k8s-ai-workload-security"
+technology: "kubernetes"
+category: "Fix"
+scenario_type: "fix"
+difficulty: "medium"
+lab_mode: "simulation"
+simulation_type: "kubernetes"
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: "High"
+description: "CONTEXT: The platform team has raised a ticket: Security Review: The Model Server Is Open to Everyone.\n\nENVIRONMENT: FixitLab's Kubernetes lab cluster: control plane cp-1, workers worker-1 to worker-3, CoreDNS and an ingress controller. The terminal runs kubectl, helm and docker; the Code editor holds the project files under /home/lab.\n\nTICKET: A review of the assistant found: the model server is on an external IP, any pod can call it, the assistant's service account is cluster-admin although it never calls the Kubernetes API, and the model hub token is in the llm manifest. Fix all four. The assistant must keep answering.\n\nHOW IT IS GRADED: every task in the lab's checklist must be true on the live cluster state and every constraint must hold. Applications are graded by the answers they give to requests.\n\nLIMITATIONS: Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built. A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."
+initial_state: "A review of the assistant found: the model server is on an external IP, any pod can call it, the assistant's service account is cluster-admin although it never calls the Kubernetes API, and the model hub token is in the llm manifest. Fix all four. The assistant must keep answering."
+objectives:
+- "Lock down a model server"
+- "Allow only its caller with a NetworkPolicy"
+- "Remove unused rights and move a token into a Secret"
+hints:
+- order: 1
+  cost: 0
+  content: "Go through the four findings one at a time with kubectl get svc, netpol, clusterrolebinding and deploy -o yaml."
+- order: 2
+  cost: 10
+  content: "A LoadBalancer Service gives the model server an external IP."
+- order: 3
+  cost: 25
+  content: "The NetworkPolicy selects app=llm and allows ingress only from podSelector app=assistant."
+- order: 4
+  cost: 40
+  content: "kubectl delete clusterrolebinding assistant-admin; the assistant never calls the API."
+- order: 5
+  cost: 60
+  content: "Create the Secret and reference it with valueFrom.secretKeyRef in k8s/llm.yaml."
+summary: "Lock down a model server."
+estimated_minutes: 30
+xp_reward: 240
+prerequisites:
+- "Basic kubernetes literacy"
+tags:
+- "fix"
+- "hands-on"
+- "kubernetes"
+- "ai"
+- "security"
+- "rbac"
+- "networkpolicy"
+linked_tutorial: "kubernetes-platform-zero-hero"
+what_you_will_learn:
+- "Lock down a model server"
+- "Allow only its caller with a NetworkPolicy"
+- "Remove unused rights and move a token into a Secret"
+environment:
+  nodes:
+  - role: "control-plane"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "cp-1"
+    ip: "10.0.1.10"
+    specs: "4 vCPU / 8 GiB, tainted NoSchedule"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-1"
+    ip: "10.0.1.11"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-2"
+    ip: "10.0.1.12"
+    specs: "4 vCPU / 8 GiB"
+  - role: "worker"
+    os: "Ubuntu 22.04 (modelled)"
+    hostname: "worker-3"
+    ip: "10.0.1.13"
+    specs: "4 vCPU / 8 GiB"
+  pre_installed:
+  - "kubectl"
+  - "docker"
+  - "ssh"
+  credentials:
+  - user: "root"
+    password: "lab123"
+tasks:
+- id: "task_1"
+  title: "Security Review: The Model Server Is Open to Everyone"
+  description: "Lock down a model server."
+  background: "A review of the assistant found: the model server is on an external IP, any pod can call it, the assistant's service account is cluster-admin although it never calls the Kubernetes API, and the model hub token is in the llm manifest. Fix all four. The assistant must keep answering."
+  validation:
+    type: "custom_script"
+    script: "check.sh"
+    error_message: "Not every task is true yet: llm is reachable only inside the cluster; Only the assistant's pods can call llm; The assistant's service account cannot read secrets or delete pods; HUB_TOKEN comes from a Secret and llm is healthy."
+solution:
+  summary: "ClusterIP for llm, a NetworkPolicy allowing app=assistant, delete the cluster-admin binding and read HUB_TOKEN from a Secret."
+  files_changed: []
+  commands_run:
+  - "kubectl create secret generic hub-token --from-literal=token=NEW"
+  - "kubectl apply -f k8s/llm.yaml"
+  - "kubectl apply -f k8s/policy.yaml"
+  - "kubectl delete clusterrolebinding assistant-admin"
+  reference_docs: "kubernetes-fundamentals"
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: "internal"
+    command: "# task:internal"
+    next_on: "task_check"
+    title: "llm is reachable only inside the cluster"
+    instruction: "Service type ClusterIP. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "llm is reachable only inside the cluster"
+  - step: 2
+    task: "isolated"
+    command: "# task:isolated"
+    next_on: "task_check"
+    title: "Only the assistant's pods can call llm"
+    instruction: "A NetworkPolicy selecting app=llm with ingress from podSelector app=assistant. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "Only the assistant's pods can call llm"
+  - step: 3
+    task: "rbac"
+    command: "# task:rbac"
+    next_on: "task_check"
+    title: "The assistant's service account cannot read secrets or delete pods"
+    instruction: "kubectl delete clusterrolebinding assistant-admin. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "The assistant's service account cannot read secrets or delete pods"
+  - step: 4
+    task: "secret"
+    command: "# task:secret"
+    next_on: "task_check"
+    title: "HUB_TOKEN comes from a Secret and llm is healthy"
+    instruction: "kubectl create secret generic hub-token --from-literal=token=... then valueFrom.secretKeyRef. Press Check this task when you are done; the check reads the live cluster state."
+    expected_output: "HUB_TOKEN comes from a Secret and llm is healthy"
+limitations:
+- "Your Python web server (http.server, standard library only) is really run, in the sandbox that runs the coding labs: once when its pod starts and once per request, so nothing kept in memory survives between requests. The language model behind it is simulated by fixed rules, and images are not really built."
+- "A training model of Kubernetes v1.30 semantics, not a real cluster: there is no container runtime. Timings are instant; port-forward is not available."

@@ -278,7 +278,9 @@ def jsonpath(expr: str, data: Any) -> str:
 
 # --------------------------------------------------------------------------- go-template (a practical subset)
 
-def gotemplate(tpl: str, data: Any) -> str:
+def gotemplate(tpl: str, data: Any, defines: dict | None = None) -> str:
+    """`defines` carries named templates between the files of a Helm chart."""
+    defines = {} if defines is None else defines
     tpl = tpl.strip()
     if len(tpl) >= 2 and tpl[0] == tpl[-1] and tpl[0] in "'\"" and "{{" in tpl:
         tpl = tpl[1:-1]
@@ -288,6 +290,37 @@ def gotemplate(tpl: str, data: Any) -> str:
             parts[i - 1] = parts[i - 1].rstrip()
         if ptxt.endswith("-}}") and i + 1 < len(parts):
             parts[i + 1] = parts[i + 1].lstrip()
+
+    def keyword(chunk: str) -> str:
+        return chunk[2:-2].strip().strip("-").strip() if chunk.startswith("{{") else ""
+
+    kept, i = [], 0
+    while i < len(parts):
+        body = keyword(parts[i])
+        if not body.startswith("define "):
+            kept.append(parts[i])
+            i += 1
+            continue
+        depth, j = 1, i + 1
+        while j < len(parts):
+            cb = keyword(parts[j])
+            if cb.startswith(("range ", "if ", "with ", "define ")):
+                depth += 1
+            elif cb == "end":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if j >= len(parts):
+            raise K8sError("error: error parsing template: unexpected EOF")
+        defines[body[7:].strip().strip('"')] = parts[i + 1:j]
+        i = j + 1
+    parts = kept
+
+    def include(name: Any, dot: Any) -> str:
+        if name not in defines:
+            raise K8sError(f'error: error executing template: no template "{name}" associated with template')
+        return render(defines[name], dot, {"$": dot})
 
     def val(expr: str, dot: Any, vars_: dict) -> Any:
         expr = expr.strip()
@@ -311,6 +344,11 @@ def gotemplate(tpl: str, data: Any) -> str:
                     cur = str(cur)
                 elif name in ("toJson", "toYaml"):
                     cur = json.dumps(cur) if name == "toJson" else yaml_dump(cur)
+                elif name in ("nindent", "indent"):
+                    pad = " " * int(arg)
+                    cur = ("\n" if name == "nindent" else "") + "\n".join(pad + line for line in str(cur).split("\n"))
+                elif name == "trimSuffix":
+                    cur = str(cur).removesuffix(str(arg))
                 elif name == "trunc":
                     cur = str(cur)[:int(arg)]
                 else:
@@ -335,6 +373,14 @@ def gotemplate(tpl: str, data: Any) -> str:
         toks = shlex.split(expr, posix=False)
         fn, args = toks[0], toks[1:]
         vals = [val(a, dot, vars_) for a in args]
+        if fn == "include":
+            return include(vals[0], vals[1] if len(vals) > 1 else dot).strip("\n")
+        if fn == "toYaml":
+            return yaml_dump(vals[0])
+        if fn == "required":
+            if vals[1] in (None, ""):
+                raise K8sError(f"error: execution error: {vals[0]}")
+            return vals[1]
         if fn == "len":
             return len(vals[0]) if vals[0] is not None else 0
         if fn == "index":
@@ -376,6 +422,14 @@ def gotemplate(tpl: str, data: Any) -> str:
                 i += 1
                 continue
             body = c[2:-2].strip().strip("-").strip()
+            if body.startswith("/*"):
+                i += 1
+                continue
+            if body.startswith("template "):
+                words = body.split()
+                out += include(words[1].strip('"'), val(words[2], dot, vars_) if len(words) > 2 else dot)
+                i += 1
+                continue
             if body.startswith(("range ", "if ", "with ")):
                 depth, j, else_at = 1, i + 1, None
                 while j < len(chunks):
@@ -428,7 +482,7 @@ def gotemplate(tpl: str, data: Any) -> str:
             i += 1
         return out
 
-    return render(parts, data, {})
+    return render(parts, data, {"$": data})
 
 
 # --------------------------------------------------------------------------- custom-columns

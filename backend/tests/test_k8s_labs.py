@@ -289,7 +289,7 @@ class K8sLabTests(SimpleTestCase):
     def test_unsupported_commands_fail_honestly(self):
         sid = self.start(CMD)
         for line, needle in (("kubectl top pods", "Metrics API not available"), ("kubectl edit deployment api -n shop", "interactive editor"),
-                             ("kubectl port-forward svc/api 8080:8080 -n shop", "tunnel"), ("kubectl debug node/worker-1", "not available"),
+                             ("kubectl port-forward svc/api 8080:8080 -n shop", "tunnel"), ("kubectl attach api -n shop", "not available"),
                              ("kubectl proxy", "not available"), ("kubectl get pods --bogus", "unknown flag"),
                              ("kubectl get widgets", "doesn't have a resource type"), ("kubectl frobnicate", "unknown command"),
                              ("kubectl run -it tmp --image=busybox", "interactive"), ("vi api.yaml", "Manifest editor")):

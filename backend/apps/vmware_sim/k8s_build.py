@@ -173,7 +173,7 @@ def contract_for(image: dict, digest: str) -> tuple[dict, dict]:
             contract["startup_error"] = {"code": 0, "log": []}  # an interpreter with no script and no terminal exits
         elif script:
             path = posixpath.normpath(posixpath.join(workdir, script))
-            if path in fs and name.startswith("python") and contract["listen"]:
+            if path in fs and (name.startswith("python") or name in ("node", "nodejs")) and contract["listen"]:
                 rest = args[args.index(script) + 1:]
                 content = {"kind": "code", "files": _app_files(fs, workdir, path), "args": rest,
                            "script": _app_path(workdir, path)}
