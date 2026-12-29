@@ -43,6 +43,7 @@ export const aimlApi = {
     actionReq(sessionId, 'connect', branch ? { from, to, branch } : { from, to }),
   disconnect: (sessionId, from, to, branch) =>
     actionReq(sessionId, 'disconnect', branch ? { from, to, branch } : { from, to }),
+  moveNode: (sessionId, id, x, y) => actionReq(sessionId, 'move_node', { id, x, y }),
   configureNode: (sessionId, id, config, merge = true) =>
     actionReq(sessionId, 'configure_node', { id, config, merge }),
   setTriggerInput: (sessionId, id, input) =>

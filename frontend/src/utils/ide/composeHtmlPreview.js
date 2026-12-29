@@ -304,6 +304,25 @@ export function unlinkedCssPaths(files = {}, htmlPath) {
   return linked.size ? listCssPaths(files).filter((p) => !linked.has(p)) : []
 }
 
+/** Module and JSX sources cannot be appended to the page as a classic script. */
+function needsBundler(path, source) {
+  return /\.(jsx|tsx?|mjs)$/i.test(path) || /\bimport\s+|^\s*export\s+/m.test(String(source || ''))
+}
+
+/** Scripts the preview does not run: the page does not load them and they cannot be added as plain scripts. */
+export function skippedScriptPaths(files = {}, htmlPath) {
+  const primary = htmlPath && files[htmlPath] != null ? htmlPath : preferredHtmlPath(files)
+  if (!primary) return []
+  const loaded = new Set()
+  for (const tag of String(files[primary] || '').match(/<script\b[^>]*>/gi) || []) {
+    const m = tag.match(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)
+    if (m) loaded.add(resolvePreviewRef(files, m[1] ?? m[2] ?? m[3] ?? '', primary))
+  }
+  return Object.keys(files).filter((p) => /\.([mc]?jsx?|tsx?)$/i.test(p)
+    && !/(^|\/)(solution|check|test|grader)\.[a-z]+$/i.test(p)
+    && !loaded.has(p) && needsBundler(p, files[p]))
+}
+
 /**
  * Compose a full HTML document string suitable for iframe srcDoc.
  *
@@ -429,12 +448,7 @@ export function composeHtmlPreview(
     .filter((p) => p !== primary && !inlinedJs.has(p))
     // Never dump module/JSX sources into a classic catch-all <script> — that
     // throws SyntaxError on import/export and is worse than omitting them.
-    .filter((p) => {
-      const src = String(files[p] || '')
-      if (/\bimport\s+|^\s*export\s+/m.test(src)) return false
-      if (/\.(jsx|tsx|mjs)$/i.test(p)) return false
-      return true
-    })
+    .filter((p) => !needsBundler(p, files[p]))
     .map((p) => `/* ${p} */\n${files[p] || ''}`)
     .join('\n\n')
 

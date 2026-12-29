@@ -236,6 +236,9 @@ export const baremetalApi = {
   syncImages(sessionId, releases) {
     return baremetalApi.action(sessionId, 'maas_sync_images', releases ? { releases } : {})
   },
+  deleteBootResource(sessionId, name) {
+    return baremetalApi.action(sessionId, 'maas_delete_boot_resource', { name })
+  },
   uploadBootResource(sessionId, fields = {}) {
     return baremetalApi.action(sessionId, 'maas_upload_boot_resource', fields)
   },

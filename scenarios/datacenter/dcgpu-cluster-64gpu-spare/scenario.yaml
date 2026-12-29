@@ -1,0 +1,168 @@
+title: '64-GPU Training Is Down: One Server of Eight Failed'
+slug: dcgpu-cluster-64gpu-spare
+technology: datacenter
+category: Fix
+scenario_type: fix
+difficulty: hard
+lab_mode: simulation
+simulation_type: datacenter
+infrastructure_type: docker
+time_limit: 1800
+max_score: 100
+is_free: false
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: The AI platform on-call team raised a ticket: 64-GPU Training Is Down: One Server of Eight Failed.
+
+
+  ENVIRONMENT: Ten modelled Dell PowerEdge XE9680 (HGX H200 8-GPU) servers in five racks, one of them a hot spare, plus a GB300 NVL72 rack. Operated through typed actions and a read-only server shell.
+
+
+  SYMPTOM AND OBJECTIVE: moe-pretrain-64gpu (j-1501) spans hgx-01 to hgx-08 and stopped because of a GPU fault in one server. Compare the scale of the jobs, move the job onto the hot spare, repair the server offline and return it as the new spare.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the live lab state and nothing healthy may be disturbed. Nothing is checked by a marker file.
+
+
+  LIMITATIONS: No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system. Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual. The console is a 2D panel with typed actions; the server shell accepts read-only commands only.'
+initial_state: moe-pretrain-64gpu (j-1501) spans hgx-01 to hgx-08 and stopped because of a GPU fault in one server. Compare the scale of the jobs, move the job onto the hot spare, repair the server offline and return it as the new spare.
+objectives:
+- Compare single-server, NVLink-domain and multi-server jobs
+- Restart the 64-GPU job using the hot spare
+- Repair the failed server offline
+- Return it as the new spare
+hints:
+- order: 1
+  cost: 0
+  content: A synchronous job stops when any one of its servers fails; the fastest way back is to replace the server in the job, not to wait for the repair.
+- order: 2
+  cost: 10
+  content: 'Run the Scale report action and read the status of each server: one reports a GPU memory error that a reset does not clear.'
+- order: 3
+  cost: 25
+  content: Drain hgx-06. Then use Start job for j-1501 with eight healthy servers, including the idle hgx-09.
+- order: 4
+  cost: 40
+  content: 'Repair hgx-06 while the job runs: power off, lockout tag, replace gpu_baseboard, remove the tag, power on, tag the old parts.'
+- order: 5
+  cost: 60
+  content: Finish with Run validation and Return to service on hgx-06. Leave j-1501 on the spare.
+summary: moe-pretrain-64gpu (j-1501) spans hgx-01 to hgx-08 and stopped because of a GPU fault in one server. Compare the scale of the jobs, move the job onto the hot spare, repair the server offline and return it as the new spare.
+estimated_minutes: 30
+xp_reward: 250
+prerequisites:
+- Basic hardware troubleshooting concepts
+tags:
+- fix
+- hands-on
+- datacenter
+- gpu
+- simulation
+- hgx
+- h200
+- cluster
+- spare
+linked_tutorial: bare-metal-datacenter-zero-hero
+what_you_will_learn:
+- Blast radius of single-server, rack-domain and multi-server jobs
+- Using a hot spare to restore a distributed job
+- Repairing a node offline while training continues
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab Physical Data Center (DCIM) environment
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - dcim-floor-console
+  credentials:
+  - user: tech
+    password: lab123
+tasks:
+- id: task_1
+  title: '64-GPU Training Is Down: One Server of Eight Failed'
+  description: moe-pretrain-64gpu (j-1501) spans hgx-01 to hgx-08 and stopped because of a GPU fault in one server. Compare the scale of the jobs, move the job onto the hot spare, repair the server offline and return it as the new spare.
+  background: Ten modelled Dell PowerEdge XE9680 (HGX H200 8-GPU) servers in five racks, one of them a hot spare, plus a GB300 NVL72 rack. Operated through typed actions and a read-only server shell.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not every task is complete on the live lab state, or something healthy was disturbed.
+solution:
+  summary: site_scale; site_drain asset=hgx-06 reason=xid64; site_submit job=j-1501 assets=hgx-01,hgx-02,hgx-03,hgx-04,hgx-05,hgx-07,hgx-08,hgx-09; site_power asset=hgx-06 op=off; site_loto asset=hgx-06 op=apply; site_replace asset=hgx-06 part=gpu_baseboard; site_loto asset=hgx-06 op=remove; site_power asset=hgx-06 op=on; site_tag_rma asset=hgx-06; site_validate asset=hgx-06; site_undrain asset=hgx-06.
+  files_changed: []
+  commands_run:
+  - site_scale
+  - site_drain asset=hgx-06 reason=xid64
+  - site_submit job=j-1501 assets=hgx-01,hgx-02,hgx-03,hgx-04,hgx-05,hgx-07,hgx-08,hgx-09
+  - site_power asset=hgx-06 op=off
+  - site_loto asset=hgx-06 op=apply
+  - site_replace asset=hgx-06 part=gpu_baseboard
+  - site_loto asset=hgx-06 op=remove
+  - site_power asset=hgx-06 op=on
+  - site_tag_rma asset=hgx-06
+  - site_validate asset=hgx-06
+  - site_undrain asset=hgx-06
+  reference_docs: datacenter-fundamentals
+consoles:
+- datacenter
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: compare
+    command: '# task:compare'
+    next_on: task_check
+    title: Compare the reach of the jobs with the scale report
+    instruction: Run the Scale report action. Then check this task; the check reads the live lab state.
+    expected_output: Compare the reach of the jobs with the scale report
+  - step: 2
+    task: failover
+    command: '# task:failover'
+    next_on: task_check
+    title: Restart j-1501 on seven healthy servers plus the spare
+    instruction: Drain the failed server and start the job on eight healthy servers. Then check this task; the check reads the live lab state.
+    expected_output: Restart j-1501 on seven healthy servers plus the spare
+  - step: 3
+    task: repair
+    command: '# task:repair'
+    next_on: task_check
+    title: Replace the GPU baseboard and tag the old GPUs
+    instruction: Service the drained server with the lockout procedure. Then check this task; the check reads the live lab state.
+    expected_output: Replace the GPU baseboard and tag the old GPUs
+  - step: 4
+    task: spare
+    command: '# task:spare'
+    next_on: task_check
+    title: Validate the repaired server and return it as the new spare
+    instruction: Run validation, then return to service. Then check this task; the check reads the live lab state.
+    expected_output: Validate the repaired server and return it as the new spare
+limitations:
+- 'No hardware exists behind this lab: temperatures, power, coolant flow, firmware version strings, BMC log text and service steps are computed by a small model and were never compared with a real system.'
+- Service steps (drain, lockout, coolant connectors, spare handling, validation) are a simplified training procedure, not a vendor service manual.
+- The console is a 2D panel with typed actions; the server shell accepts read-only commands only.
+solution_explanation: 'Reference solution, in order:
+
+
+  1. site_scale
+
+  2. site_drain asset=hgx-06 reason=xid64
+
+  3. site_submit job=j-1501 assets=hgx-01,hgx-02,hgx-03,hgx-04,hgx-05,hgx-07,hgx-08,hgx-09
+
+  4. site_power asset=hgx-06 op=off
+
+  5. site_loto asset=hgx-06 op=apply
+
+  6. site_replace asset=hgx-06 part=gpu_baseboard
+
+  7. site_loto asset=hgx-06 op=remove
+
+  8. site_power asset=hgx-06 op=on
+
+  9. site_tag_rma asset=hgx-06
+
+  10. site_validate asset=hgx-06
+
+  11. site_undrain asset=hgx-06'

@@ -11,10 +11,10 @@ import { baremetalApi } from '../../api/baremetal'
 const POWER_TYPES = ['ipmi', 'redfish', 'amt', 'manual', 'virsh', 'webhook']
 const PRIV_LEVELS = [['ADMIN', 'Administrator'], ['OPERATOR', 'Operator'], ['USER', 'User']]
 const BOND_MODES = ['balance-rr', 'active-backup', 'balance-xor', 'broadcast', '802.3ad', 'balance-tlb', 'balance-alb']
-const TEST_SCRIPTS = ['smartctl-validate', 'memtester', 'stress-ng-cpu-short', 'fio', 'internet-connectivity']
+const TEST_SCRIPTS = ['smartctl-validate', 'memtester', 'stress-ng-cpu-short', 'fio', 'internet-connectivity', 'gpu-sanity']
 const DEFAULT_TESTS = ['smartctl-validate', 'memtester', 'stress-ng-cpu-short']
 const WORK_KINDS = [
-  ['replace_dimm', 'Replace a DIMM'], ['replace_disk', 'Replace a disk'], ['replace_fan', 'Replace a fan'],
+  ['replace_dimm', 'Replace a DIMM'], ['replace_disk', 'Replace a disk'], ['replace_fan', 'Replace a fan'], ['reseat_gpu', 'Reseat a GPU'],
   ['clear_airflow', 'Clear an airflow obstruction'], ['restore_bmc_link', 'Re-seat the BMC management cable'],
 ]
 
@@ -99,7 +99,7 @@ export function HardwarePanel({ machine, busy, onAction }) {
   const [component, setComponent] = useState('')
   const [note, setNote] = useState('')
   if (!hw) return <div className="maas-empty">No hardware inventory for this machine.</div>
-  const hint = { replace_dimm: 'slot, e.g. B2', replace_disk: 'disk, e.g. sdb', replace_fan: 'fan, e.g. FAN2' }[kind] || 'no component needed'
+  const hint = { replace_dimm: 'slot, e.g. B2', replace_disk: 'disk, e.g. sdb', replace_fan: 'fan, e.g. FAN2', reseat_gpu: 'GPU slot, e.g. GPU0' }[kind] || 'no component needed'
   const orders = machine.work_orders || []
   return (
     <div data-testid="bm-hardware">

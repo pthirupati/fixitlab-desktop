@@ -90,6 +90,11 @@ const SCOPED_CSS = `
   min-height: 460px;
 }
 .agent-sim .ag-canvas-inner { position: relative; width: 1280px; height: 560px; }
+.agent-sim .ag-sim-badge {
+  position: sticky; top: 8px; left: 8px; z-index: 6; display: inline-flex; margin: 8px 0 -30px 8px;
+  padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.04em;
+  text-transform: uppercase; background: #241a05; color: var(--ag-amber); border: 1px solid var(--ag-amber);
+}
 .agent-sim .ag-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 
 /* node card */
@@ -170,13 +175,16 @@ const TYPE_META = {
   transform:{ Icon: Shuffle,   color: '#60a5fa', label: 'Transform' },
   condition:{ Icon: GitBranch, color: '#fb923c', label: 'Condition' },
   output:   { Icon: Flag,      color: '#4ade80', label: 'Output' },
+  agent:    { Icon: Bot,       color: '#c084fc', label: 'Agent' },
 }
 
 /* lucide map for the palette icon names the engine sends */
 const PALETTE_ICON = {
   bolt: Zap, sparkles: Sparkles, wrench: Wrench, plug: Plug,
-  shuffle: Shuffle, 'git-branch': GitBranch, flag: Flag,
+  shuffle: Shuffle, 'git-branch': GitBranch, flag: Flag, bot: Bot,
 }
+
+const AGENT_TOOLS = ['http_get', 'db_query', 'send_notification']
 
 function metaFor(type) { return TYPE_META[type] || { Icon: Bot, color: '#9a90c0', label: type } }
 
@@ -191,6 +199,7 @@ function configSummary(node) {
     case 'transform': return `op: ${c.op || 'set'}`
     case 'condition': return `${c.field || '?'} ${c.op || '=='} ${c.value ?? ''}`
     case 'output': return 'captures result'
+    case 'agent': return `max ${c.max_iters || 5} steps · ${(c.tools || AGENT_TOOLS).length} tools`
     default: return ''
   }
 }
@@ -397,6 +406,10 @@ export default function AgentWorkflowSimulator({
     setBusy(false)
   }, [sessionId, applyResult])
 
+  const moveNode = useCallback(async (id, x, y) => {
+    applyResult(await aimlApi.moveNode(sessionId, id, x, y))
+  }, [sessionId, applyResult])
+
   const configureNode = useCallback(async (id, patch) => {
     setBusy(true)
     const res = await aimlApi.configureNode(sessionId, id, patch, true)
@@ -449,13 +462,14 @@ export default function AgentWorkflowSimulator({
       const scrollT = canvasRef.current?.scrollTop || 0
       const nx = Math.max(0, Math.round(e.clientX - rect.left + scrollL - dragRef.current.offsetX))
       const ny = Math.max(0, Math.round(e.clientY - rect.top + scrollT - dragRef.current.offsetY))
-      dragRef.current.moved = true
+      const id = dragRef.current.id
+      Object.assign(dragRef.current, { moved: true, x: nx, y: ny })
       setState(prev => {
         if (!prev) return prev
         const g = prev.graph || {}
         return {
           ...prev,
-          graph: { ...g, nodes: (g.nodes || []).map(n => n.id === dragRef.current.id ? { ...n, x: nx, y: ny } : n) },
+          graph: { ...g, nodes: (g.nodes || []).map(n => n.id === id ? { ...n, x: nx, y: ny } : n) },
         }
       })
     }
@@ -477,13 +491,19 @@ export default function AgentWorkflowSimulator({
           }
         }
       }
+      const drag = dragRef.current
       dragRef.current = null
+      // Save where the node was dropped, otherwise the next refresh puts it back.
+      if (drag?.moved) moveNode(drag.id, drag.x, drag.y)
     }
     window.addEventListener('mousemove', onMove)
     window.addEventListener('mouseup', onUp)
     return () => { window.removeEventListener('mousemove', onMove); window.removeEventListener('mouseup', onUp) }
-  }, [nodes, connect])
+  }, [nodes, connect, moveNode])
 
+  const canvasW = Math.max(1280, ...nodes.map(n => (n.x || 0) + NODE_W + 40))
+  const canvasH = Math.max(560, ...nodes.map(n => (n.y || 0) + 140))
+  const usage = lastRun?.usage
   const finalOutput = lastRun?.final_output || {}
   const notifications = lastRun?.notifications || []
 
@@ -578,6 +598,11 @@ export default function AgentWorkflowSimulator({
           ))}
         </div>
 
+        <p className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-simulated-note">
+          Simulated: no AI model or network is used. LLM steps are keyword rules, HTTP, database, notification and MCP calls
+          return prepared lab data, and tokens, cost and latency are estimates.
+        </p>
+
         <div className="grid grid-cols-1 lg:grid-cols-[180px_1fr_300px] gap-3">
           {/* ── PALETTE ── */}
           <div className="ag-card p-3 h-max">
@@ -603,7 +628,8 @@ export default function AgentWorkflowSimulator({
 
           {/* ── CANVAS ── */}
           <div className="ag-canvas" ref={canvasRef} onClick={() => setSelectedId(null)}>
-            <div className="ag-canvas-inner">
+            <span className="ag-sim-badge" data-testid="agent-simulated">Simulated</span>
+            <div className="ag-canvas-inner" style={{ width: canvasW, height: canvasH }}>
               <Edges nodes={nodes} edges={edges} traceVisited={traceVisited} />
               {nodes.map(n => (
                 <div key={n.id} data-node-id={n.id} style={{ display: 'contents' }}>
@@ -639,6 +665,7 @@ export default function AgentWorkflowSimulator({
               </div>
             ) : (
               <ConfigPanel
+                key={selected.id}
                 node={selected}
                 edges={edges}
                 nodes={nodes}
@@ -663,6 +690,13 @@ export default function AgentWorkflowSimulator({
               </button>
             ))}
           </div>
+
+          {usage && (
+            <div className="text-[11px] mb-2" style={{ color: 'var(--ag-muted)' }} data-testid="agent-usage">
+              Simulated usage of the last run: {usage.total_tokens ?? 0} tokens · ${Number(usage.cost_usd || 0).toFixed(6)} ·{' '}
+              {usage.latency_ms ?? 0} ms · {usage.tool_calls ?? 0} tool call(s)
+            </div>
+          )}
 
           {!lastRun ? (
             <div className="ag-card p-10 text-center text-sm" style={{ color: 'var(--ag-muted)' }}>
@@ -712,7 +746,7 @@ export default function AgentWorkflowSimulator({
             <div className="space-y-3">
               {notifications.length > 0 && (
                 <div className="ag-card p-3">
-                  <div className="ag-label">Notifications sent</div>
+                  <div className="ag-label">Notifications (simulated, nothing was sent)</div>
                   {notifications.map((n, i) => (
                     <div key={i} className="flex items-start gap-2 text-xs mb-1">
                       <span className="ag-badge ag-b-ok"><CheckCircle2 size={11} /> {n.channel}</span>
@@ -758,7 +792,7 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
         {node.type === 'trigger' && (
           <>
             <Field label="Kind">
-              <input className="ag-input" value={c.kind || ''} onChange={e => set({ kind: e.target.value })} placeholder="ticket / webhook / chat" />
+              <TextField value={c.kind} onCommit={v => set({ kind: v })} placeholder="ticket / webhook / chat" />
             </Field>
             <Field label="Seed input (JSON)">
               <JsonField value={c.input} onCommit={(v) => set({ input: v })} rows={5} />
@@ -773,7 +807,7 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
                       onChange={v => set({ mode: v })} />
             </Field>
             <Field label="Input field">
-              <input className="ag-input" value={c.input_field || ''} onChange={e => set({ input_field: e.target.value })} placeholder="text" />
+              <TextField value={c.input_field} onCommit={v => set({ input_field: v })} placeholder="text" />
             </Field>
           </>
         )}
@@ -797,10 +831,45 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
             )}
             {c.kind === 'send_notification' && (
               <>
-                <Field label="Channel"><input className="ag-input" value={c.channel || ''} onChange={e => set({ channel: e.target.value })} placeholder="ops / billing-team" /></Field>
-                <Field label="Message (supports {field})"><input className="ag-input" value={c.message || ''} onChange={e => set({ message: e.target.value })} placeholder="Escalating {ticket_id}" /></Field>
+                <Field label="Channel"><TextField value={c.channel} onCommit={v => set({ channel: v })} placeholder="ops / billing-team" /></Field>
+                <Field label="Message (supports {field})"><TextField value={c.message} onCommit={v => set({ message: v })} placeholder="Escalating {ticket_id}" /></Field>
               </>
             )}
+          </>
+        )}
+
+        {node.type === 'tool' && (
+          <Field label="Max attempts (retry)">
+            <Select value={String(c.retry?.max_attempts || 1)} options={['1', '2', '3', '4', '5']}
+                    onChange={v => set({ retry: { ...(c.retry || {}), max_attempts: Number(v) } })} />
+          </Field>
+        )}
+
+        {node.type === 'agent' && (
+          <>
+            <Field label="Max steps (1-8)">
+              <Select value={String(c.max_iters || 5)} options={['1', '2', '3', '4', '5', '6', '7', '8']}
+                      onChange={v => set({ max_iters: Number(v) })} />
+            </Field>
+            <Field label="Goal field">
+              <TextField value={c.goal_field} onCommit={v => set({ goal_field: v })} placeholder="text" />
+            </Field>
+            <div>
+              <span className="ag-label">Tools the agent may use</span>
+              {AGENT_TOOLS.map(t => {
+                const allowed = c.tools || AGENT_TOOLS
+                return (
+                  <label key={t} className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" checked={allowed.includes(t)}
+                           onChange={e => set({ tools: e.target.checked ? [...allowed, t] : allowed.filter(x => x !== t) })} />
+                    {t}
+                  </label>
+                )
+              })}
+              {c.tools?.length === 0 && (
+                <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>With none selected the agent falls back to all tools.</div>
+              )}
+            </div>
           </>
         )}
 
@@ -814,33 +883,41 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
                       options={['', ...((catalog.mcp_servers?.[c.server]?.tools) || [])]}
                       onChange={v => set({ tool: v })} />
             </Field>
+            {c.tool && (
+              <>
+                <Field label="Arguments (JSON)">
+                  <JsonField value={c.args} onCommit={(v) => set({ args: v })} rows={3} />
+                </Field>
+                <ArgHint schema={catalog.mcp_servers?.[c.server]?.tool_schemas?.[c.tool]} />
+              </>
+            )}
           </>
         )}
 
         {node.type === 'transform' && (
           <>
             <Field label="Operation">
-              <Select value={c.op || 'set'} options={catalog.transform_ops || ['set', 'template', 'pick', 'json_parse']} onChange={v => set({ op: v })} />
+              <Select value={c.op || 'set'} options={catalog.transform_ops || ['set', 'template', 'pick', 'json_parse', 'sanitize']} onChange={v => set({ op: v })} />
             </Field>
             {(c.op || 'set') === 'set' && (
               <>
-                <Field label="Field"><input className="ag-input" value={c.field || ''} onChange={e => set({ field: e.target.value })} /></Field>
-                <Field label="Value"><input className="ag-input" value={c.value || ''} onChange={e => set({ value: e.target.value })} /></Field>
+                <Field label="Field"><TextField value={c.field} onCommit={v => set({ field: v })} /></Field>
+                <Field label="Value"><TextField value={c.value} onCommit={v => set({ value: v })} /></Field>
               </>
             )}
             {c.op === 'template' && (
               <>
-                <Field label="Field"><input className="ag-input" value={c.field || ''} onChange={e => set({ field: e.target.value })} /></Field>
-                <Field label="Template (supports {field})"><input className="ag-input" value={c.template || ''} onChange={e => set({ template: e.target.value })} /></Field>
+                <Field label="Field"><TextField value={c.field} onCommit={v => set({ field: v })} /></Field>
+                <Field label="Template (supports {field})"><TextField value={c.template} onCommit={v => set({ template: v })} /></Field>
               </>
             )}
             {c.op === 'json_parse' && (
-              <Field label="Source field"><input className="ag-input" value={c.field || 'body'} onChange={e => set({ field: e.target.value })} placeholder="body" /></Field>
+              <Field label="Source field"><TextField value={c.field || 'body'} onCommit={v => set({ field: v })} placeholder="body" /></Field>
             )}
             {c.op === 'pick' && (
               <Field label="Fields (comma-separated)">
-                <input className="ag-input" value={(c.fields || []).join(',')}
-                       onChange={e => set({ fields: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} />
+                <TextField value={(c.fields || []).join(',')}
+                           onCommit={v => set({ fields: v.split(',').map(s => s.trim()).filter(Boolean) })} />
               </Field>
             )}
           </>
@@ -848,11 +925,11 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
 
         {node.type === 'condition' && (
           <>
-            <Field label="Field"><input className="ag-input" value={c.field || ''} onChange={e => set({ field: e.target.value })} placeholder="priority / category" /></Field>
+            <Field label="Field"><TextField value={c.field} onCommit={v => set({ field: v })} placeholder="priority / category" /></Field>
             <Field label="Operator">
               <Select value={c.op || 'equals'} options={catalog.condition_ops || ['equals', 'not_equals', 'contains', 'gt', 'lt', 'exists', 'in']} onChange={v => set({ op: v })} />
             </Field>
-            <Field label="Value"><input className="ag-input" value={c.value ?? ''} onChange={e => set({ value: e.target.value })} placeholder="high" /></Field>
+            <Field label="Value"><TextField value={c.value} onCommit={v => set({ value: v })} placeholder="high" /></Field>
           </>
         )}
 
@@ -880,9 +957,9 @@ function ConfigPanel({ node, edges, nodes, catalog, onConfigure, onDisconnect, o
                     className="ag-badge ag-b-branch"
                     title="Flip the branch this edge fires on"
                     aria-label={`Flip branch (currently ${e.branch || 'any'})`}
-                    onClick={() => {
+                    onClick={async () => {
                       const next = e.branch === 'true' ? 'false' : 'true'
-                      onDisconnect(node.id, e.to, e.branch)
+                      await onDisconnect(node.id, e.to, e.branch)
                       onConnect(node.id, e.to, next)
                     }}
                   ><GitBranch size={10} /> {e.branch || 'any'}</button>
@@ -918,7 +995,7 @@ function Select({ value, options, onChange, freeText = false, onText }) {
   if (freeText && !inList) {
     return (
       <div className="space-y-1">
-        <input className="ag-input" value={value || ''} onChange={e => (onText || onChange)(e.target.value)} placeholder="type or pick below" />
+        <TextField value={value} onCommit={onText || onChange} placeholder="type or pick below" />
         <select className="ag-select" value="" onChange={e => e.target.value && onChange(e.target.value)}>
           <option value="">— pick a known value —</option>
           {options.filter(Boolean).map(o => <option key={o} value={o}>{o}</option>)}
@@ -933,11 +1010,38 @@ function Select({ value, options, onChange, freeText = false, onText }) {
   )
 }
 
+/* Text input that keeps what is being typed and saves on blur or Enter, not on every key. */
+function TextField({ value, onCommit, placeholder }) {
+  const saved = value == null ? '' : String(value)
+  const [text, setText] = useState(saved)
+  useEffect(() => { setText(saved) }, [saved])
+  return (
+    <input
+      className="ag-input" value={text} placeholder={placeholder}
+      onChange={e => setText(e.target.value)}
+      onBlur={() => { if (text !== saved) onCommit(text) }}
+      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur() }}
+    />
+  )
+}
+
+/* what an MCP tool accepts, from the schema the engine sends */
+function ArgHint({ schema }) {
+  const names = Object.keys(schema?.inputSchema?.properties || {})
+  return (
+    <div className="text-[11px]" style={{ color: 'var(--ag-muted)' }}>
+      {names.length ? `Accepted arguments: ${names.join(', ')}` : 'This tool takes no arguments.'}
+    </div>
+  )
+}
+
 /* JSON textarea that only commits valid JSON on blur (keeps the engine happy) */
 function JsonField({ value, onCommit, rows = 4 }) {
-  const [text, setText] = useState(() => JSON.stringify(value ?? {}, null, 2))
+  // Compare by content: every refresh sends a new object, which must not wipe what is being typed.
+  const saved = JSON.stringify(value ?? {}, null, 2)
+  const [text, setText] = useState(saved)
   const [err, setErr] = useState('')
-  useEffect(() => { setText(JSON.stringify(value ?? {}, null, 2)) }, [value])
+  useEffect(() => { setText(saved) }, [saved])
   return (
     <div>
       <textarea

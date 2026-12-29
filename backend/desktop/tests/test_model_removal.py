@@ -133,3 +133,46 @@ class VoicePackRemovalTests(RemovalBase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"items": [], "ask": True})
         self.assertEqual(client.post("/api/desktop/downloads/", {"ids": "all"}, format="json").status_code, 400)
+
+
+@override_settings(SCENARIO_PACKS_DIR=Path(_TMP) / "scenario_packs")
+class PackAndInstallerRemovalTests(RemovalBase):
+    def setUp(self):
+        super().setUp()
+        self.serve([])
+        shutil.rmtree(Path(_TMP) / "scenario_packs", ignore_errors=True)
+        shutil.rmtree(Path(_TMP) / "downloads", ignore_errors=True)
+        (Path(_TMP) / "scenario_packs" / "core-labs" / "1.2.0").mkdir(parents=True)
+        (Path(_TMP) / "scenario_packs" / "core-labs" / "1.2.0" / "scenario.yaml").write_text("x" * 100)
+        config_store.save({"packs": {"core-labs": "1.2.0"}})
+        folder = Path(_TMP) / "downloads"
+        folder.mkdir()
+        (folder / "FixItLab-9.9.9-mac.dmg").write_bytes(b"y" * 50)
+        (folder / "last.json").write_text(json.dumps({"file": "FixItLab-9.9.9-mac.dmg", "version": "9.9.9"}))
+
+    def test_interview_scope_does_not_list_packs_or_installers(self):
+        self.assertEqual([i["id"] for i in downloads.items() if i["id"].startswith(("pack:", "installer:"))], [])
+
+    def test_all_scope_lists_them_with_what_stays(self):
+        rows = {i["id"]: i for i in downloads.items("all")}
+        self.assertEqual(rows["pack:core-labs"]["bytes"], 100)
+        self.assertEqual(rows["installer:FixItLab-9.9.9-mac.dmg"]["bytes"], 50)
+        self.assertTrue(all(i["stays"] for i in rows.values()))
+
+    def test_removing_them_forgets_them(self):
+        result = downloads.remove(["pack:core-labs", "installer:FixItLab-9.9.9-mac.dmg"], "all")
+        self.assertEqual(result["failed"], [])
+        self.assertEqual(config_store.load()["packs"], {})
+        self.assertFalse((Path(_TMP) / "scenario_packs" / "core-labs").exists())
+        self.assertFalse((Path(_TMP) / "downloads" / "last.json").exists())
+
+    def test_names_outside_the_folders_are_refused(self):
+        result = downloads.remove(["pack:..", "installer:../config.json", "installer:last.json"], "all")
+        self.assertEqual(len(result["failed"]), 3)
+        self.assertEqual(config_store.load()["packs"], {"core-labs": "1.2.0"})
+
+    def test_http_scope(self):
+        client = APIClient()
+        ids = [i["id"] for i in client.get("/api/desktop/downloads/?scope=all").json()["items"]]
+        self.assertIn("pack:core-labs", ids)
+        self.assertNotIn("pack:core-labs", [i["id"] for i in client.get("/api/desktop/downloads/").json()["items"]])

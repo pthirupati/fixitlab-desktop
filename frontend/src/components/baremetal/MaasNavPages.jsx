@@ -371,6 +371,7 @@ export function ImagesPage({ state, busy, sessionId, run }) {
               <th className="no-sort">Size</th>
               <th className="no-sort">Status</th>
               <th className="no-sort">Source</th>
+              <th className="no-sort">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -383,10 +384,25 @@ export function ImagesPage({ state, busy, sessionId, run }) {
                 <td>{r.size_gb != null ? `${r.size_gb} GB` : '—'}</td>
                 <td><MaasStatusBadge status={r.status || 'Synced'} /></td>
                 <td style={{ fontSize: '0.75rem', color: '#666' }}>{r.source || 'images.maas.io'}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="maas-btn maas-btn-sm"
+                    disabled={busy}
+                    aria-label={`Delete ${r.name}`}
+                    onClick={() => {
+                      if (window.confirm(`Delete boot resource ${r.name}?`)) {
+                        run(() => baremetalApi.deleteBootResource(sessionId, r.name), 'Boot resource deleted')
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </td>
               </tr>
             ))}
             {!resources.length && (
-              <tr><td colSpan={7}><div className="maas-empty">No boot resources — import or sync images.</div></td></tr>
+              <tr><td colSpan={8}><div className="maas-empty">No boot resources — import or sync images.</div></td></tr>
             )}
           </tbody>
         </table>

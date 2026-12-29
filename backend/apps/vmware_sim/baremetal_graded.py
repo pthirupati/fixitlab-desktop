@@ -387,11 +387,19 @@ def work_order(state: dict, payload: dict) -> dict:
     elif kind == "clear_airflow":
         hw["airflow_blocked"] = False
         what = "airflow obstruction"
+    elif kind == "reseat_gpu":
+        if not hw.get("gpu"):
+            return _err(f"{m['hostname']} has no GPUs")
+        slot = comp.upper().replace(" ", "")
+        if slot not in P.GPU_SLOTS:
+            return _err(f"No GPU slot {comp!r} (slots: {', '.join(P.GPU_SLOTS)})")
+        hw["gpu_missing"] = [g for g in hw.get("gpu_missing", []) if g != slot]
+        what = slot
     elif kind == "restore_bmc_link":
         m["bmc"]["net"] = "up"
         what = "BMC management cable"
     else:
-        return _err("Work order type must be replace_dimm, replace_disk, replace_fan, clear_airflow or restore_bmc_link")
+        return _err("Work order type must be replace_dimm, replace_disk, replace_fan, reseat_gpu, clear_airflow or restore_bmc_link")
     seq = P.next_seq(state)
     hw["replaced"].append(what)
     m["work_orders"].append({"id": f"WO-{seq}", "kind": kind, "component": what, "note": payload.get("note", ""),

@@ -6,6 +6,7 @@ import {
   PREVIEW_NAV_TYPE,
   PREVIEW_INSPECT_TYPE,
   unlinkedCssPaths,
+  skippedScriptPaths,
 } from '../../utils/ide/composeHtmlPreview'
 
 const DEVICE_PRESETS = [
@@ -80,6 +81,8 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
   )
 
   const unused = useMemo(() => unlinkedCssPaths(files || {}, htmlPath), [files, htmlPath])
+
+  const skipped = useMemo(() => skippedScriptPaths(files || {}, htmlPath), [files, htmlPath])
 
   const frameWidth = DEVICE_PRESETS.find((d) => d.id === device)?.width
 
@@ -179,6 +182,11 @@ export default function HtmlPreviewPane({ files, htmlPath, onRefresh, onLog, onN
       {unused.length > 0 && (
         <div data-testid="preview-unlinked" className="px-2 py-1 text-[10px] border-b border-[var(--vsc-border,#333)] text-amber-400">
           Not applied: {unused.join(', ')}. The page does not link {unused.length === 1 ? 'it' : 'them'}.
+        </div>
+      )}
+      {skipped.length > 0 && (
+        <div data-testid="preview-skipped" className="px-2 py-1 text-[10px] border-b border-[var(--vsc-border,#333)] text-amber-400">
+          Not run in the preview: {skipped.join(', ')}. The preview has no bundler, so module and JSX files the page does not load are left out; edits to them do not change what you see.
         </div>
       )}
       {inspect && (

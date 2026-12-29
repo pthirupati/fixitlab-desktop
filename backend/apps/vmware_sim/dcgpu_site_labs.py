@@ -394,3 +394,57 @@ _lab("dcgpu-capacity-placement", _capacity, title="Rack Two New GPU Servers and 
                       "not every queued job is running on powered units within budget")),
      ],
      constraints=[lambda S: untouched(S, "hgx-01"), lambda S: P(running(S, "j-1401"), "the serving pool was interrupted")])
+
+
+# ── 11. cluster scale: a 64-GPU job over eight servers and a hot spare ──────────────────────────────────────────────────
+_POOL = [f"hgx-{i:02d}" for i in range(1, 9)]
+_BAD, _SPARE = "hgx-06", "hgx-09"
+
+
+def _cluster(S):
+    for i in range(1, 11):
+        rid = f"a{(i + 1) // 2}"
+        if rid not in S["racks"]:
+            D.add_rack(S, rid, f"Rack {rid.upper()}", power_kw=22.0)
+        D.add_server(S, f"hgx-{i:02d}", "xe9680-h200", rid, 2 if i % 2 else 12)
+    D.add_nvl72(S, "nvl1")
+    D.add_job(S, "j-1501", "moe-pretrain-64gpu", list(_POOL)).update(gpus=64, elastic=True)
+    D.add_job(S, "j-1502", "eval-8gpu", ["hgx-10"])
+    D.add_job(S, "j-1503", "nvl-inference-32gpu", [f"ct{i:02d}" for i in range(1, 9)], nvlink=True)
+    bad = A(S, _BAD)
+    bad["gpus"][2]["fault"] = "memory"
+    S["orig"] = bad["gpus"][2]["serial"]
+    D.event(S, bad, "Critical", "Xid 64 on GPU2: row remapping failure, the GPU baseboard needs replacement")
+    _spares(S, "gpu_baseboard")
+
+
+def _failed_over(S):
+    j = S["jobs"]["j-1501"]
+    return P(A(S, _BAD)["drains"] >= 1 and j["state"] == "RUNNING" and _SPARE in j["assets"] and _BAD not in j["assets"],
+             "j-1501 is not running on the seven healthy servers plus the spare, with the bad server drained")
+
+
+_lab("dcgpu-cluster-64gpu-spare", _cluster, title="64-GPU Training Is Down: One Server of Eight Failed",
+     ticket="moe-pretrain-64gpu (j-1501) spans eight HGX H200 servers over InfiniBand and stopped on a GPU fault in one of them. "
+            "hgx-09 is the hot spare. First compare the jobs on the site: an 8-GPU single-server job, a 32-GPU job inside one NVLink "
+            "domain and the 64-GPU job across servers. Then take the bad server out, restart j-1501 from its checkpoint on the seven "
+            "healthy servers plus the spare, repair the server offline and return it to service as the new spare.",
+     tasks=[
+         ("compare", "Compare the reach of the jobs with the scale report",
+          "Run the Scale report action: note how many GPUs one failed unit stops in each job.",
+          lambda S: P(looked(S, "", "site_scale"), "the scale report has not been read")),
+         ("failover", "Restart j-1501 on seven healthy servers plus the spare, with the bad server drained",
+          "Drain the failed server, then Start job j-1501 with a list of eight servers that includes hgx-09.", _failed_over),
+         ("repair", "Replace the GPU baseboard of the drained server and tag the old GPUs",
+          "Power off, apply the lockout tag, replace part gpu_baseboard, remove the tag, power on, then tag the removed parts.",
+          lambda S: P(tagged(S, S["orig"]) and not any(g["fault"] for g in A(S, _BAD)["gpus"]) and D.up(A(S, _BAD)),
+                      "the failed baseboard has not been replaced and sent back")),
+         ("spare", "Validate the repaired server and return it as the new spare",
+          "Run validation, then return to service. j-1501 stays where it is.",
+          lambda S: P(returned(S, _BAD) and running(S, "j-1501") and _BAD not in S["jobs"]["j-1501"]["assets"],
+                      "the repaired server has not been validated and returned")),
+     ],
+     constraints=[lambda S: untouched(S, *[x for x in _POOL if x != _BAD], _SPARE, "hgx-10"),
+                  lambda S: P(len(S["spares"]["gpu_baseboard"]) >= 1, "more than one spare GPU baseboard was used"),
+                  lambda S: P(running(S, "j-1502", "j-1503") and S["jobs"]["j-1502"]["requeues"] == 0, "another job was interrupted")])
+

@@ -4,6 +4,7 @@ Families (imported lazily by `LABS`):
     baremetal_labs_power  - BMC credentials, IPMI account privilege, power type
     baremetal_labs_boot   - PXE: DHCP on the right VLAN, relay, TFTP, boot images
     baremetal_labs_life   - hardware tests, storage and network at deploy, release/erase, thermal
+    baremetal_labs_gpu    - GPU hosts: a custom deploy image, a GPU missing from the PCI bus
     baremetal_labs_classic- rebuilds of the four hand-made MAAS labs (address typo, BMC link down, wrong NIC VLAN, airflow)
 
 Every task is a predicate over the engine state (`baremetal_physical` model), never a marker the engine clears as a side
@@ -15,7 +16,7 @@ from __future__ import annotations
 from . import baremetal_physical as P
 from . import graded_labs
 
-LABS = graded_labs.LabSet("baremetal", families=("baremetal_labs_power", "baremetal_labs_boot", "baremetal_labs_life", "baremetal_labs_classic", "baremetal_labs_ops", "baremetal_labs_fleet"))
+LABS = graded_labs.LabSet("baremetal", families=("baremetal_labs_power", "baremetal_labs_boot", "baremetal_labs_life", "baremetal_labs_classic", "baremetal_labs_ops", "baremetal_labs_fleet", "baremetal_labs_gpu"))
 
 VAULT_MAAS = "Maas-Rotated-0426"
 VAULT_ADMIN = "Rack-A-admin-26"
@@ -35,7 +36,7 @@ def ready(state: dict, m: dict, *, pool: str | None = None) -> dict:
     seq = P.next_seq(state)
     marks.update(seq=seq, commissioned=seq, last_commission_ok=True, hw_changed=False)
     P._fill_inventory(m)
-    m["commissioning_results"] = [{"name": s, "status": "passed", "runtime": 1.5} for s in P.COMMISSION_SCRIPTS]
+    m["commissioning_results"] = P.commissioning_rows(m)
     if pool:
         m["pool"] = pool
     return m

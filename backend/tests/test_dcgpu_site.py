@@ -68,6 +68,12 @@ FIXES = {
         a("submit", job="j-1404", assets=",".join(f"ct{i:02d}" for i in range(1, 9))),
         a("submit", job="j-1402", assets="new-01"),
         a("submit", job="j-1403", assets="ct09,ct10,ct11,ct12")],
+    "dcgpu-cluster-64gpu-spare": [
+        a("scale"), a("drain", "hgx-06", reason="xid64 gpu2"),
+        a("submit", job="j-1501", assets="hgx-01,hgx-02,hgx-03,hgx-04,hgx-05,hgx-07,hgx-08,hgx-09"),
+        a("power", "hgx-06", op="off"), a("loto", "hgx-06", op="apply"), a("replace", "hgx-06", part="gpu_baseboard"),
+        a("loto", "hgx-06", op="remove"), a("power", "hgx-06", op="on"), a("tag_rma", "hgx-06"),
+        *validate_and_return("hgx-06")],
 }
 
 
@@ -131,6 +137,18 @@ class SiteLabs(TestCase):
 class SiteRules(TestCase):
     def setUp(self):
         cache.clear()
+
+    def test_scale_report_compares_the_jobs(self):
+        sid = session("dcgpu-cluster-64gpu-spare")
+        out = E.apply_action(sid, "site_scale", {})["output"]
+        self.assertIn("64 GPUs on 8 unit(s) in 4 rack(s)", out)
+        self.assertIn("one NVLink domain", out)
+        self.assertIn("hgx-09", out)
+
+    def test_only_an_elastic_job_is_restarted_on_other_units(self):
+        sid = session("dcgpu-hgx-b300-ib-cable")
+        r = E.apply_action(sid, "site_submit", {"job": "j-701", "assets": "b300-01,b300-02"})
+        self.assertFalse(r["ok"])
 
     def test_drain_is_required_before_power_off(self):
         sid = session("dcgpu-mi300x-gpu-lost")
