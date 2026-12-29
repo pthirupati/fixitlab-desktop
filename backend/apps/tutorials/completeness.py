@@ -423,5 +423,8 @@ def enrich_body(topic: str, title: str, body: str, heading: str = "", is_first: 
         )
 
     if additions:
-        return body.rstrip() + f"\n\n{ENRICHMENT_HEADER}\n\n" + "\n\n".join(additions)
+        # A hero image or a callout alone does not earn a heading of its own.
+        if any(not block.lstrip().startswith(("![", "> [!")) for block in additions):
+            additions.insert(0, ENRICHMENT_HEADER)
+        return body.rstrip() + "\n\n" + "\n\n".join(additions)
     return body

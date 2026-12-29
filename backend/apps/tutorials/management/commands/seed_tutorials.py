@@ -523,7 +523,8 @@ TUTORIALS: list[dict] = [
                 "Run it in the browser",
                 "Reading Python only gets you so far. Open the Python compiler playground, paste these snippets, and "
                 "experiment — change the values, break things on purpose, and read the errors. That feedback loop is the "
-                "fastest way to learn.",
+                "fastest way to learn."
+                + '\n\n### Run it from a terminal\n\nThe same code runs from a shell. `-c` executes a short program passed as a string; save longer ones to a file and run `python3 file.py`.\n\n```bash\n$ printf \'servers = ["web-01", "db-01"]\\nfor s in servers:\\n    print(s, len(s))\\n\' > hello.py && python3 hello.py\nweb-01 6\ndb-01 5\n$ python3 -c \'age = 36; print(type(age).__name__, age + 1)\'\nint 37\n```',
                 "",
                 "",
                 "",

@@ -45,7 +45,12 @@ def _clean_deep(text: str) -> str:
     text = (text or "").strip()
     for h in _LEGACY_HEADINGS:
         if text.startswith(h):
-            text = text[len(h):].lstrip("\n").lstrip()
+            rest = text[len(h):]
+            # "## Architecture — <module>": drop the whole line, not just the prefix,
+            # or "— <module>" is left behind as a line of its own.
+            if rest.lstrip(" ").startswith("—"):
+                rest = rest.partition("\n")[2]
+            text = rest.lstrip("\n").lstrip()
             break
     return text
 
