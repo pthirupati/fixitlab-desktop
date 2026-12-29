@@ -1,6 +1,5 @@
 """Nmap labs, family C: audit-style work on the extended model (stateless filters, output files and ndiff, list scans, target
-files, more NSE scripts, scan rate against a fragile host, IPv6, CVE triage). Each is graded on the scans the learner ran and
-the findings they recorded, like families A and B."""
+files and more NSE scripts). Each is graded on the scans the learner ran and the findings they recorded, like families A and B."""
 
 from __future__ import annotations
 
@@ -52,7 +51,7 @@ lab("nmap-fin-null-xmas-audit",
                             and answered(e, "10.10.10.60") and answered(e, "10.10.10.61"), "no Xmas scan of both hosts yet")),
         ("compare", "Read the difference: acl01 reports open|filtered where print01 reports everything closed",
          "A stack that follows RFC 793 stays silent on an open port; Windows answers RST on every port, so the scan cannot tell anything.",
-         lambda s: ((True, "") if port_obs(s, "10.10.10.60", "tcp", 22, "open|filtered", kind="X") and port_obs(s, "10.10.10.61", "tcp", 445, "closed", kind="X")
+         lambda s: ((True, "") if port_obs(s, "10.10.10.60", "tcp", 22, "open|filtered", kind="X") and port_obs(s, "10.10.10.61", "tcp", 22, "closed", kind="X")
                     else (False, "run the Xmas scan so both behaviours are on screen"))),
         ("confirm", "Confirm with a SYN scan which acl01 port really accepts connections",
          "open|filtered is not an answer. Use -sS on the same ports; a SYN-ACK is proof.",
@@ -237,7 +236,8 @@ lab("nmap-http-methods-audit",
     setup=_s6,
     tasks=[
         ("find", "Find the web port with -sV on all ports", "nmap -sV -p- 10.10.10.75",
-         lambda s: ((True, "") if port_obs(s, "10.10.10.75", "tcp", 8081, "open", versioned=True) else (False, "port 8081 has not been version-scanned yet"))),
+         lambda s: any_scan(s, lambda e: e["version"] and covers_all(e, "tcp", [1, 8081, 65535]) and answered(e, "10.10.10.75"),
+                            "no -sV scan of every TCP port of api75 yet")),
         ("methods", "Run http-methods against it", "nmap -sV -p 8081 --script http-methods 10.10.10.75", _script_task("http-methods", "10.10.10.75", 8081)),
         ("risky", "The output lists risky methods", "Read 'Potentially risky methods'.", _saw("PUT", "10.10.10.75", "http-methods", 8081)),
         ("finding", "Record the finding", "Record 10.10.10.75 8081/tcp open, service http, medium or high.",
@@ -323,7 +323,7 @@ lab("nmap-smb-signing-shares",
         ("mode", "Run smb-security-mode on both", "nmap -p 445 --script smb-security-mode 10.10.10.90-91",
          lambda s: any_scan(s, lambda e: all(_ran("smb-security-mode", f"10.10.10.{n}", 445)(e) for n in (90, 91)), "run it on both hosts")),
         ("proto", "Run smb-protocols", "nmap -p 445 --script smb-protocols 10.10.10.90-91",
-         lambda s: any_scan(s, lambda e: _ran("smb-protocols", "10.10.10.90", 445)(e), "smb-protocols not run yet")),
+         lambda s: any_scan(s, lambda e: all(_ran("smb-protocols", f"10.10.10.{n}", 445)(e) for n in (90, 91)), "run smb-protocols on both hosts")),
         ("shares", "Run smb-enum-shares and see the anonymous share", "nmap -p 445 --script smb-enum-shares 10.10.10.90-91", _saw("READ/WRITE", "10.10.10.90", "smb-enum-shares", 445)),
         ("finding", "Record the weakest server", "Record 10.10.10.90 445/tcp open, service microsoft-ds (smb), high or critical.",
          finding_task(issue("10.10.10.90", 445, services=("smb", "microsoft", "ds", "netbios"), risks=("high", "critical")))),
@@ -374,7 +374,7 @@ lab("nmap-db-auth-exposure",
     tasks=[
         ("redis", "Run redis-info against 6379", "nmap -p 6379 --script redis-info 10.10.10.95", _saw("not required", "10.10.10.95", "redis-info", 6379)),
         ("mysql", "Run mysql-empty-password on both MySQL hosts", "nmap -p 3306 --script mysql-empty-password 10.10.10.96-97",
-         lambda s: any_scan(s, lambda e: _ran("mysql-empty-password", "10.10.10.96", 3306)(e) or "mysql-empty-password" in e["scripts"], "run it")),
+         lambda s: any_scan(s, lambda e: all(_ran("mysql-empty-password", f"10.10.10.{n}", 3306)(e) for n in (96, 97)), "run it on both hosts")),
         ("f1", "Record the Redis finding", "Record 10.10.10.95 6379/tcp open, service redis, high or critical.",
          finding_task(issue("10.10.10.95", 6379, services=("redis",), risks=("high", "critical")))),
         ("f2", "Record the MySQL finding", "Record 10.10.10.96 3306/tcp open, service mysql, high or critical.",

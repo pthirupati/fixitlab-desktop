@@ -215,7 +215,7 @@ def device_lines(data: dict, names: list[str], commands: list[str]) -> list[tupl
 
 
 # The consoles with a command line of their own: console -> (action, payload key)
-CONSOLE_CLI = {"docker": ("cli", "line"), "k8s": ("kubectl", "line"), "mesh": ("run_command", "command"),
+CONSOLE_CLI = {"nmap": ("scan", "command"), "docker": ("cli", "line"), "k8s": ("kubectl", "line"), "mesh": ("run_command", "command"),
                "otel": ("run_command", "command"), "gpu": ("cli", "line")}
 
 

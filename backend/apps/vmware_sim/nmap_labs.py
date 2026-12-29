@@ -4,7 +4,7 @@ A lab plants a simulated network (`world`), an authorised scope and a ticket. It
 learner really ran (kept in `state["evidence"]` by `nmap_scan.run_scan`) and the findings they recorded, never on a
 flag the engine clears. Every lab also carries four constraints: stay inside the authorised scope, record no
 finding that is wrong or unsupported, cause no incident (a crashed fragile host, a tripped IDS) and finish inside the
-maintenance-window budget when the lab sets one. Family modules (`nmap_labs_a`, `nmap_labs_b`) call `lab(...)`.
+maintenance-window budget when the lab sets one. Family modules (`nmap_labs_a`, `nmap_labs_b`, `nmap_labs_c`) call `lab(...)`.
 """
 
 from __future__ import annotations
@@ -15,11 +15,11 @@ from . import graded_labs
 from . import nmap_model as nm
 from .nmap_scan import RISKS, covers
 
-LABS = graded_labs.LabSet("nmap", families=("nmap_labs_a", "nmap_labs_b", "nmap_labs_practice"))
+LABS = graded_labs.LabSet("nmap", families=("nmap_labs_a", "nmap_labs_b", "nmap_labs_c", "nmap_labs_practice"))
 
 LAB_LIMITS = [
     "A training model of nmap over a lab network, not the real tool: nothing is ever sent to a real address. Options the model "
-    "does not implement (decoys, spoofing, FIN/Xmas scans, output files, most NSE scripts) are refused rather than guessed.",
+    "does not implement (decoys, spoofing, Maimon and IP protocol scans, many NSE scripts) are refused rather than guessed.",
     "The default 'top 1000' port list is an approximation of nmap's frequency table, UDP answers are modelled per service, "
     "and scan times are modelled seconds, not measurements.",
 ]
