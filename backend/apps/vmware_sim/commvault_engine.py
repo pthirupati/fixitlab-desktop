@@ -674,7 +674,7 @@ def _resources(entry: dict) -> list[dict]:
         deps = [f"vmware:vm:{view['name']}"] if view and view.get("present") else []
         out.append(sim_store.resource("commvault", "backup_client", c["name"], status, depends_on=deps,
                                       attrs={"backup_health": c.get("backup_health"), "source": c.get("source")}))
-    out += [sim_store.resource("commvault", "recovery_copy", f"{p['engine']}:{p['kind']}:{p['name']}")
+    out += [sim_store.resource("commvault", "recovery_copy", f"{p['engine']}:{p['kind']}:{p['name']}", "up")
             for p in state.get("cloud_points", [])]
     return out
 

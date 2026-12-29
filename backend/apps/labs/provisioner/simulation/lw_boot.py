@@ -327,6 +327,9 @@ def reboot(shell, at: float | None = None) -> dict:
     b["started"] = []
     b["history"].append({"n": b["n"], "id": b["id"], "start": now, "kernel": getattr(state, "kernel", KERNEL), "end": None})
     state.boot_time = now
+    for process in state.processes:  # a boot starts every process again, so all but init get another id
+        if process.pid > 1:
+            process.pid += 217
     # journal: volatile unless /var/log/journal exists
     j = lw_sys.journal(state)
     from . import lw_host
