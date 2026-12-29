@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useOS } from '../store'
-import { Dialog } from '../ui'
+import { Dialog, notSimulated } from '../ui'
 
 export default function Notepad({ win }) {
   const { readFile, writeFile, setWindowTitle, listDir, vfs } = useOS()
@@ -35,7 +35,7 @@ export default function Notepad({ win }) {
       {menu === name && (
         <div className="winos-ctx" style={{ position: 'absolute', top: 24, left: 0 }} onMouseLeave={() => setMenu(null)}>
           {items.map((it, i) => it.sep ? <div key={i} className="winos-ctx-sep" />
-            : <div key={i} className="winos-ctx-item" onClick={() => { it.onClick?.(); setMenu(null) }}>{it.label}{it.right && <span className="chev">{it.right}</span>}</div>)}
+            : <div key={i} className="winos-ctx-item" onClick={() => { if (it.onClick) it.onClick(); else notSimulated(it.label); setMenu(null) }}>{it.label}{it.right && <span className="chev">{it.right}</span>}</div>)}
         </div>
       )}
     </div>

@@ -1434,6 +1434,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             return {"ok": False, "error": f"No such container: {name}"}
         if c["state"] != "running":
             return {"ok": False, "error": f"Container '{name}' is not running"}
+        # The same container always reports the same traffic: these are not measurements.
+        figures = random.Random(str(c.get("id") or c["name"]))
         return {
             "ok": True,
             "stats": {
@@ -1442,11 +1444,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                 "memUsageMb": c["memUsageMb"],
                 "memLimitMb": c["memLimitMb"],
                 "memPercent": c["memPercent"],
-                "netInputMb": round(random.uniform(0.1, 50.0), 2),
-                "netOutputMb": round(random.uniform(0.1, 20.0), 2),
-                "blockReadMb": round(random.uniform(0.0, 5.0), 2),
-                "blockWriteMb": round(random.uniform(0.0, 2.0), 2),
-                "pids": random.randint(1, 30),
+                "netInputMb": round(figures.uniform(0.1, 50.0), 2),
+                "netOutputMb": round(figures.uniform(0.1, 20.0), 2),
+                "blockReadMb": round(figures.uniform(0.0, 5.0), 2),
+                "blockWriteMb": round(figures.uniform(0.0, 2.0), 2),
+                "pids": figures.randint(1, 30),
             },
         }
 

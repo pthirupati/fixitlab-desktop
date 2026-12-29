@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Cpu, Monitor } from 'lucide-react'
 import { useOS } from '../store'
-import { useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
+import { useCtxMenu, Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
 
 export default function DeviceManager() {
   const os = useOS()
@@ -39,7 +39,7 @@ export default function DeviceManager() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Help']} />
         <span style={{ flex: 1 }} />
         <button className="winos-btn" onClick={scanDevices}>Scan for hardware changes</button>
       </div>

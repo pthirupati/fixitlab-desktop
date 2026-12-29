@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ChevronRight, Folder, Lock } from 'lucide-react'
 import { useOS } from '../store'
-import { useCtxMenu, Dialog } from '../ui'
+import { useCtxMenu, Dialog, MenuBar } from '../ui'
 
 function getNode(reg, pathArr) {
   let n = reg
@@ -90,7 +90,7 @@ export default function RegistryEditor() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; Edit &nbsp; View &nbsp; Favorites &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'Edit', 'View', 'Favorites', 'Help']} /></div>
       <div style={{ padding: '4px 10px', borderBottom: '1px solid #e2e2e2', fontSize: 12, fontFamily: 'Consolas, monospace', background: '#fafafa' }}>
         Computer\{pathArr.join('\\')}
       </div>

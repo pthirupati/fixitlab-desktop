@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { ChevronRight, Users, User, Folder, UserPlus, Search } from 'lucide-react'
 import { useOS } from '../store'
-import { useCtxMenu, Dialog, Tabs, NotSimButton } from '../ui'
+import { useCtxMenu, Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
 
 export default function ADUC() {
   const os = useOS()
@@ -72,7 +72,7 @@ export default function ADUC() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Help']} />
         <span style={{ width: 1, height: 20, background: '#ddd' }} />
         <button className="winos-btn" onClick={() => setWizard(true)}><UserPlus size={13} /> New User</button>
         <button className="winos-btn" onClick={() => setGroupWizard(true)}><Users size={13} /> New Group</button>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Plus, Shield, Globe, Gauge, Palette } from 'lucide-react'
 import { useOS } from '../store'
-import { Dialog, Tabs, NotSimButton } from '../ui'
+import { Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
 
 const gpos = [
   'Default Domain Policy', 'Default Domain Controllers Policy', 'Workstation-Baseline-Security',
@@ -59,7 +59,7 @@ export function GPMC() {
   return (
     <div className="winos-app">
       <div className="winos-toolbar">
-        <span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Window &nbsp; Help</span>
+        <MenuBar menus={['File', 'Action', 'View', 'Window', 'Help']} />
         <span style={{ flex: 1 }} />
         <button type="button" className="winos-btn primary" disabled={busy || !labAction} onClick={createGpo}><Plus size={13} /> New GPO</button>
       </div>
@@ -232,7 +232,7 @@ export function IISManager() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'View', 'Help']} /></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 260 }}>
           <div className="winos-tree-row">Start Page</div>
@@ -377,7 +377,7 @@ export function DHCPManager() {
 
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><span style={{ fontSize: 12 }}>File &nbsp; Action &nbsp; View &nbsp; Help</span></div>
+      <div className="winos-toolbar"><MenuBar menus={['File', 'Action', 'View', 'Help']} /></div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 280 }}>
           <TreeLine d={0} label="DHCP" open />
