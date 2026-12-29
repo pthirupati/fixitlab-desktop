@@ -2291,7 +2291,8 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     if not tokens:
         return "", 0
     prog = tokens[0]
-    before_sig = json.dumps(state.get("objs", {}), sort_keys=True, default=str)
+    # Provider changes (an add-on, a node pool) move the cluster too, so they count as much as object changes.
+    before_sig = json.dumps([state.get("objs", {}), state.get("cloud")], sort_keys=True, default=str)
     from . import k8s_kubeadm
     down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm") else ""
     if down and tokens[1:2] not in (["config"], ["version"]):
@@ -2347,7 +2348,7 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     if redirect_to:
         state.setdefault("files", {})[redirect_to if redirect_to.startswith("/") else f"/home/lab/{redirect_to}"] = text
         return "", 0
-    after_sig = json.dumps(state.get("objs", {}), sort_keys=True, default=str)
+    after_sig = json.dumps([state.get("objs", {}), state.get("cloud")], sort_keys=True, default=str)
     if after_sig != before_sig:
         A.tick(state)
         C.reconcile(state)

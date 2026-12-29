@@ -630,6 +630,8 @@ def _class_for(state: dict, pvc: dict) -> dict | None:
 def _can_provision(state: dict, pvc: dict, sc: dict) -> bool:
     if sc.get("provisioner") in (None, "kubernetes.io/no-provisioner"):
         return False
+    if sc.get("provisioner") == "ebs.csi.aws.com" and state.get("cloud") and "aws-ebs-csi-driver" not in state["cloud"]["addons"]:
+        return False  # no driver, no volume: the pod waits unscheduled
     modes = set((pvc["spec"] or {}).get("accessModes") or [])
     supported = set((sc.get("parameters") or {}).get("_accessModes", "ReadWriteOnce,ReadWriteOncePod").split(","))
     return modes <= supported
@@ -1563,6 +1565,12 @@ def _sig(state: dict) -> str:
     return json.dumps(parts, sort_keys=True, default=str)
 
 
+def _service_accounts(state: dict) -> None:
+    """Every namespace gets its `default` ServiceAccount from the controller, however the namespace was created."""
+    from . import k8s_world
+    k8s_world._namespace_defaults(state)
+
+
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
     from . import k8s_gpu, k8s_hami, k8s_kubeadm
@@ -1576,6 +1584,7 @@ def reconcile(state: dict) -> None:
         _nodes(state)
         _pvc_binding(state)
         if controllers_up:
+            _service_accounts(state)
             _deployments(state)
             _replicasets(state)
             X.workloads(state)
