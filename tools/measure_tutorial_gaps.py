@@ -44,6 +44,23 @@ def key(block: str, title: str, topic: str) -> str:
     return " ".join(text.split())
 
 
+def as_markdown(section: dict) -> str:
+    """The body plus the diagrams, examples and failures that fully written lessons export as separate keys."""
+    body = section.get("body", "")
+    if section.get("diagrams") and "concept" in section["heading"].lower():
+        body = "### How it works\n\n" + body  # that part of a written lesson has no sub-heading of its own
+    for d in section.get("diagrams", []):
+        items = d.get("steps") or d.get("layers") or d.get("nodes") or []
+        drawn = "\n".join(f"{i['name']}: {i['detail']}" for i in items)
+        body += f"\n\n### Diagram: {d['title']}\n\n```text\n{drawn}\n```"
+    for e in section.get("examples", []):
+        body += f"\n\n### Example: {e['title']}\n\n```{e.get('lang') or 'text'}\n{e.get('code', '')}\n```"
+    if section.get("failures"):
+        rows = "\n".join(f"| {f['symptom']} | {f['cause']} | {f['fix']} |" for f in section["failures"])
+        body += f"\n\n### Troubleshooting\n\n| Symptom | Cause | Fix |\n|---|---|---|\n{rows}"
+    return body
+
+
 def load(data: Path) -> list[dict]:
     rows = []
     for course in json.loads((data / "tutorials" / "index.json").read_text(encoding="utf-8")):
@@ -52,7 +69,8 @@ def load(data: Path) -> list[dict]:
         bodies = json.loads((data / "tutorials" / f"{course['slug']}.json").read_text(encoding="utf-8"))
         for t in course["tutorials"]:
             rows.append({"course": course["slug"], "topic": course["topic"], "slug": t["slug"], "title": t["title"],
-                         "level": t.get("track") or t["level"], "sections": bodies.get(t["slug"], [])})
+                         "level": t.get("track") or t["level"],
+                         "sections": [{**s, "body": as_markdown(s)} for s in bodies.get(t["slug"], [])]})
     return rows
 
 
