@@ -515,11 +515,15 @@ class CicdConsole(_FileConsole):
             if app is None:
                 return f"argocd: no application {w[2]}", 1
             return json.dumps(app.get("history", [])[:3], indent=2, default=str)[:4000], 0
+        if w[:2] == ["argocd", "app"] and len(w) == 4 and w[2] in ("diff", "sync"):
+            res = self.act(f"argo_{w[2]}", name=w[3])
+            self.before_shell()
+            return _answer(res, str(res.get("diff") or ""))
         if w[:3] == ["kubectl", "rollout", "restart"] and len(w) >= 4:
             name = w[3].split("/")[-1]
             namespace = w[w.index("-n") + 1] if "-n" in w[:-1] else "default"
             return _answer(self.act("rollout_restart", namespace=namespace, name=name))
-        return "usage: pipeline runs|log WORKFLOW.yml; argocd history APP; kubectl rollout restart deployment/NAME -n NS", 2
+        return "usage: pipeline runs|log WORKFLOW.yml; argocd history APP|app diff APP|app sync APP; kubectl rollout restart deployment/NAME -n NS", 2
 
 
 CONSOLES: dict[str, type[Console]] = {

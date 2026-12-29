@@ -100,8 +100,8 @@ DB_INTERMEDIATE = lesson(
     consoles=(("sqlite", "events"),),
     steps=[
         run("look", "Balances", "Note both balances.", [S("SELECT * FROM accounts")], [_SQ + "accounts"], how="team-a 500, team-b 100."),
-        run("refuse", "Try to overdraw", "Take 900 from team-b.", [S("UPDATE accounts SET credit = credit - 900 WHERE name = 'team-b'") + " || true"],
-            [_SQ + "UPDATE"], how="CHECK constraint failed, so nothing changed."),
+        run("refuse", "Try to overdraw", "Take 900 from team-b.", [S("UPDATE accounts SET credit = credit - 900 WHERE name = 'team-b'") ],
+            [_SQ + "UPDATE"], ok_codes=(1,), how="CHECK constraint failed, so nothing changed."),
         task("transfer", "Transfer safely", "Move 200 from team-a to team-b inside one transaction.",
              _sql("sqlite", "SELECT name, credit FROM accounts ORDER BY name", [("team-a", 300), ("team-b", 300)],
                   "team-a and team-b should both end with 300."),
