@@ -13,6 +13,7 @@ from collections import OrderedDict
 from functools import lru_cache
 
 from .lesson_consoles import CONSOLES
+from .lesson_consoles_more import CONSOLES as MORE_CONSOLES
 from .lessons.base import RUN, TASK, Lesson, Step
 
 MAX_COMMAND_LEN = 1000
@@ -54,7 +55,7 @@ class LessonEnv:
         lw_boot.snapshot_persistent(self.state)
         linux_world.install(self.shell)
         for name, lab in lesson.consoles:
-            self.consoles[name] = CONSOLES[name](self, lab)
+            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES}[name](self, lab)
         self.state.cwd = lesson.cwd
         self.state.last_exit_code = 0
 
@@ -73,7 +74,7 @@ class LessonEnv:
     def _dispatch(self, command: str, words: list[str]) -> tuple[str, int]:
         console = next((c for c in self.consoles.values() if c.owns(words)), None)
         if console is not None:
-            output, code = console.run(command.removeprefix("sudo "))
+            output, code = console.run(command if getattr(console, "keeps_sudo", False) else command.removeprefix("sudo "))
             self.state.last_exit_code = code
             return output, code
         for other in self.consoles.values():
