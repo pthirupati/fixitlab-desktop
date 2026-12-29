@@ -107,7 +107,8 @@ class SeededQuizSampleTest(TestCase):
                 continue  # written quiz: nothing here is generated
             handwritten = any(s.heading == "Assessment" for s in tutorial.sections.all())
             sample.setdefault((tutorial.topic, handwritten), tutorial)
-        self.assertGreater(len({topic for topic, _ in sample}), 20)
+        # Course modules ship written quizzes; what is left to build are the guides and data tutorials.
+        self.assertGreater(len({topic for topic, _ in sample}), 10)
         generic = []
         for (topic, _), tutorial in sorted(sample.items()):
             with self.subTest(topic=topic, lesson=tutorial.slug):

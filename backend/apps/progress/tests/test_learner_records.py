@@ -14,6 +14,7 @@ from apps.notifications.email import send_email
 from apps.progress.models import UserScenarioProgress
 from apps.progress.services import compute_current_streak, record_attempt_started
 from apps.question_bank.models import Scenario, Technology
+from apps.tutorials.course_diagrams import command_sequence_diagram, course_architecture_diagram
 
 
 class LearnerRecordTests(TestCase):
