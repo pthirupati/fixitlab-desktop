@@ -622,6 +622,7 @@ tl.LABS.register_cross(S, title="Create the backup bucket", ticket=T, setup=_s11
 
 
 def _s11_k8s(state):
+    state["lab_ns"] = "shop"
     image = "registry.fixitlab.local/backup-agent:1.4"
     W.add_image(state, image, W.imgdef())
     W.ensure_namespace(state, "shop")

@@ -249,12 +249,9 @@ def _tasks(blocks):
     return [(f"{blk_no}{tid}", text, hint, pred) for blk_no, blk in blocks for tid, text, hint, pred in blk.tasks]
 
 
-def _open_on_lab_namespace(state: dict) -> None:
-    """The console lists one namespace at a time: open it on the one the ticket is about (kube-system for a device plugin)."""
+def _workload_namespaces(state: dict) -> set[str]:
     from apps.vmware_sim import k8s_model as M
-    mine = [M.name_of(d) for d in M.listing(state, "Namespace")]
-    mine = [n for n in mine if n != "default" and not n.startswith("kube-") and M.listing(state, "Deployment", n)]
-    state["lab_ns"] = mine[0] if mine else "kube-system"
+    return {d["metadata"].get("namespace", "") for d in M.listing(state, "Deployment")}
 
 
 def _register_side(slug: str, side: str, title: str, ticket: str, numbered: list) -> None:
@@ -266,8 +263,10 @@ def _register_side(slug: str, side: str, title: str, ticket: str, numbered: list
         from apps.vmware_sim import k8s_labs, k8s_world
 
         def setup(state, run=_compose(blocks)):
+            platform = _workload_namespaces(state)  # the cluster's own add-ons, before the ticket's workloads
             run(state)
-            _open_on_lab_namespace(state)
+            # The console lists one namespace at a time: open it on the ticket's (kube-system for a device plugin alone).
+            state["lab_ns"] = min(_workload_namespaces(state) - platform, default="kube-system")
             k8s_world.finish_setup(state)
         k8s_labs.LABS.register_cross(slug, title=name, ticket=ticket, setup=setup, tasks=tasks, constraints=constraints, limitations=LIMITS)
     elif side == "aws":
