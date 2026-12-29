@@ -152,3 +152,52 @@ class RebootLeavesNothingBehindTests(GuestCase):
         snapshot = next(v for v in self.open("")["inventory"]["vms"] if v["name"] == "api-prod-01")["snapshots"][-1]
         self.act("", "revert_snapshot", {"vm_name": "api-prod-01", "snapshot_id": snapshot["id"]})
         self.assertIn("before", fresh.run("cat /root/note"))
+
+
+@override_settings(CACHES=LOCMEM)
+class RemainingPlatformCellTests(GuestCase):
+    SCAN = 'echo "- - -" > /sys/class/scsi_host/host0/scan'
+
+    def test_gcp_machine_type_change_shows_after_the_start(self):
+        name = self.open("gcp")["state"]["instances"][0]["name"]
+        self.act("gcp", "login", {"user": "admin"})
+        shell = self.login(name)
+        self.act("gcp", "stop_instance", {"instance_name": name})
+        self.act("gcp", "set_machine_type", {"instance_name": name, "machine_type": "e2-standard-4"})
+        self.act("gcp", "start_instance", {"instance_name": name})
+        self.assert_new_boot(shell)
+        self.assertEqual(shell.run("nproc"), "4")
+
+    def test_openstack_volume_attach_and_detach(self):
+        state = self.open("openstack")["state"]
+        name = state["instances"][0]["name"]
+        volume = next(v for v in state["volumes"] if v["status"] == "available")["name"]
+        self.act("openstack", "login", {"user": "admin"})
+        shell = self.login(name)
+        before = shell.run("lsblk")
+        self.act("openstack", "attach_volume", {"volume_id": volume, "instance_id": name})
+        self.assertGreater(len(shell.run("lsblk").splitlines()), len(before.splitlines()))
+        self.act("openstack", "detach_volume", {"volume_id": volume})
+        self.assertEqual(shell.run("lsblk"), before)
+
+    def test_vsphere_disk_removal(self):
+        self.open("")
+        shell = self.login("api-prod-01")
+        self.act("", "add_disk", {"vm_name": "api-prod-01", "size_gb": 37})
+        shell.run(self.SCAN)
+        self.assertIn("37G", shell.run("lsblk"))
+        vm = next(v for v in self.open("")["inventory"]["vms"] if v["name"] == "api-prod-01")
+        disk = next(d for d in vm["disks"] if d["capacity_gb"] == 37)
+        self.act("", "remove_disk", {"vm_name": "api-prod-01", "disk_id": disk["id"]})
+        self.assertNotIn("37G", shell.run("lsblk"))
+
+    def test_a_reboot_drops_the_session_on_a_cloud_server_too(self):
+        first, other = [i for i in self.open("aws")["state"]["instances"] if i["state"] == "running"][:2]
+        shell = self.login(first["name"])
+        shell._host_ips = {other["privateIp"]: other["name"]}
+        shell.run(f"echo '{other['privateIp']} {other['name']}' >> /etc/hosts")
+        shell.run(f"ssh root@{other['name']}")
+        if shell.state.hostname != other["name"]:
+            self.skipTest("the cloud firewall keeps this pair apart")
+        self.act("aws", "reboot_instance", {"instance_id": other["id"]})
+        self.assertIn("closed by remote host", shell.run("uptime"))
