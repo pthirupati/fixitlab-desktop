@@ -920,7 +920,8 @@ class Command(BaseCommand):
             # One short transaction each: the app stays usable while content updates.
             with transaction.atomic():
                 authored = spec.pop("sections", [])
-                # Track tutorials arrive complete (dicts); the older specs are rows still to be enriched.
+                # Track tutorials arrive complete (dicts) and only gain their hand-written depth; the older specs are rows
+                # still to be enriched.
                 written = bool(authored) and isinstance(authored[0], dict)
                 sections = authored if written else _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
                 if not spec.get("scenario_slug"):
@@ -938,7 +939,8 @@ class Command(BaseCommand):
                 # Replace sections wholesale so editing content here re-syncs cleanly.
                 obj.sections.all().delete()
                 if written:
-                    rows = [{"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections]
+                    rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
+                        {"code": "", "code_language": "bash", "code_caption": "", **row} for row in sections])
                 else:
                     rows = apply_enrichment(spec["slug"], spec.get("title", ""), [
                         {
