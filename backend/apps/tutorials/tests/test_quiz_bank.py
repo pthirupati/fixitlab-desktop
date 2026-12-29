@@ -113,7 +113,8 @@ class SeededQuizSampleTest(TestCase):
                 assert_well_formed(self, quiz)
                 specific = sum(bool(re.match(r"(You hit|Which command|Walkthrough|Which of these|Which description)",
                                              q["question"])) for q in quiz["questions"])
-                if specific < 3:
+                # A lesson that ships its own written quiz is served that, not the built one.
+                if specific < 3 and not any(s.quiz_json for s in tutorial.sections.all()):
                     generic.append(tutorial.slug)
         # The simulation-engine introduction is prose about the app itself.
         self.assertLessEqual(len(generic), 1, generic)

@@ -86,8 +86,8 @@ def _quiz(topic: str, title: str, sections: list, authored: list[dict]) -> dict:
 
 def apply_notes(spec: dict, sections: list) -> tuple[list, dict[int, dict]]:
     """(sections with this lesson's notes added, {section index: quiz})."""
-    _, lessons = _files().get(spec.get("course_slug") or "", ({}, {}))
-    lesson = lessons.get(spec.get("module_order") or 0)
+    head, lessons = _files().get(spec.get("course_slug") or "", ({}, {}))
+    lesson = None if head else lessons.get(spec.get("module_order") or 0)  # new courses are already complete
     if not lesson:
         return sections, {}
     out = [list(row) for row in sections]
@@ -110,6 +110,31 @@ def added_text(course_slug: str, module_order: int) -> list[str]:
     head, lessons = _files().get(course_slug or "", ({}, {}))
     lesson = {} if head else lessons.get(module_order or 0, {})
     return [lesson[part] for part in _PLACES if lesson.get(part)]
+
+
+def _failures(text: str) -> list[tuple[str, str]]:
+    return [(s.strip(" ."), f.strip()) for s, f in
+            re.findall(r"(?ms)^\*\*\d+\.\s+(.+?)\*\*\s*\n\s*\n(.+?)(?=\n\s*\n|\Z)", text)]
+
+
+def _course_quiz(title: str, lesson: dict, lessons: dict[int, dict]) -> dict:
+    """The written questions, then this lesson's failures with other lessons' fixes as wrong answers."""
+    def plain(text):
+        return text.replace("`", "").replace("**", "")
+
+    mine = _failures(lesson["fail"])
+    others = [fix for other in lessons.values() for _, fix in _failures(other["fail"])
+              if fix not in {f for _, f in mine}]
+    questions = list(lesson["quiz"])
+    for symptom, fix in mine:
+        if len(questions) >= 5:
+            break
+        wrong = sorted(others, key=lambda o: hashlib.sha256((symptom + o).encode()).hexdigest())[:3]
+        options = sorted([fix, *wrong], key=lambda o: hashlib.sha256((title + symptom + o).encode()).hexdigest())
+        questions.append({"question": f"You hit this problem: {plain(symptom)}. Which action fixes it?",
+                          "options": [plain(o) for o in options], "answer": options.index(fix),
+                          "explanation": plain(f"{symptom}: {fix}")})
+    return {"title": f"{title} — module quiz", "pass_score": PASS_SCORE, "questions": questions}
 
 
 def new_course_specs(base_order: int = 2000) -> list[dict]:
@@ -152,7 +177,7 @@ def new_course_specs(base_order: int = 2000) -> list[dict]:
                 "seo_description": f"Module {number} of {head['title']}: {title}.",
                 "seo_keywords": f"{head['topic'].lower()}, {title.lower()}",
                 "sections": sections,
-                "quiz": _quiz(head["topic"], title, sections, lesson["quiz"]),
+                "quiz": _course_quiz(f"{head['topic']}: {title}", lesson, lessons),
             }
             specs.append(spec)
             order += 1
