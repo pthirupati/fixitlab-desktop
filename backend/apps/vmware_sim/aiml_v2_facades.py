@@ -266,34 +266,27 @@ def count_tokens(text: str) -> int:
     return max(1, total)
 
 
-def seed_v2() -> dict[str, Any]:
+def _seed_run(run_id: str, experiment_id: str, lr: str, epochs: int) -> dict[str, Any]:
+    """An earlier run of the lab's history, computed by the same formula as a run the learner logs."""
+    params = {"lr": lr, "bs": 32, "epochs": epochs}
     return {
-        "experiments": [
-            {
-                "id": "exp1", "name": "bert-text-classification",
-                "created": "2024-06-20T10:00:00Z", "runs": 48, "tags": ["NLP", "BERT"],
-            },
-            {
-                "id": "exp2", "name": "xgboost-churn-prediction",
-                "created": "2024-06-18T10:00:00Z", "runs": 127, "tags": ["Tabular", "XGB"],
-            },
-        ],
-        "ml_runs": [
-            {
-                "id": "run_abc123", "experiment_id": "exp1", "name": "run_abc123",
-                "status": "FINISHED", "duration_s": 5027,
-                "metrics": {"acc": 0.942, "f1": 0.938, "loss": 0.123},
-                "params": {"lr": "2e-5", "bs": 32, "epochs": 5},
-                "user": "labuser", "created": _now(),
-            },
-            {
-                "id": "run_bcd456", "experiment_id": "exp1", "name": "run_bcd456",
-                "status": "FINISHED", "duration_s": 2700,
-                "metrics": {"acc": 0.931, "f1": 0.927, "loss": 0.142},
-                "params": {"lr": "5e-5", "bs": 32, "epochs": 3},
-                "user": "labuser", "created": _now(),
-            },
-        ],
+        "id": run_id, "experiment_id": experiment_id, "name": run_id, "status": "FINISHED",
+        "duration_s": _duration_from_params(params), "metrics": _metrics_from_params(params), "params": params,
+        "user": "labuser", "created": _now(),
+    }
+
+
+def seed_v2() -> dict[str, Any]:
+    runs = [_seed_run("run_abc123", "exp1", "2e-5", 5), _seed_run("run_bcd456", "exp2", "5e-5", 3)]
+    experiments = [
+        {"id": "exp1", "name": "bert-text-classification", "created": "2024-06-20T10:00:00Z", "tags": ["NLP", "BERT"]},
+        {"id": "exp2", "name": "xgboost-churn-prediction", "created": "2024-06-18T10:00:00Z", "tags": ["Tabular", "XGB"]},
+    ]
+    for experiment in experiments:
+        experiment["runs"] = sum(1 for r in runs if r["experiment_id"] == experiment["id"])
+    return {
+        "experiments": experiments,
+        "ml_runs": runs,
         "model_registry": [
             {
                 "name": "bert-text-classifier", "latest_version": 8, "stage": "Production",
