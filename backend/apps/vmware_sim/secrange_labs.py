@@ -2,5 +2,5 @@
 
 from __future__ import annotations
 
-from . import secrange_labs_basics, secrange_labs_detect, secrange_labs_offense, secrange_labs_response  # noqa: F401
+from . import secrange_labs_basics, secrange_labs_detect, secrange_labs_identity, secrange_labs_offense, secrange_labs_response  # noqa: F401
 from .secrange_kit import SPECS  # noqa: F401

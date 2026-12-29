@@ -17,6 +17,12 @@ change the behaviour of another. A page that only lists another module's data is
 A fault that a lab starts with is not carried into other technologies: only changes made after a console was opened
 are. So one lab's seeded fault cannot break another graded lab's solution.
 
+## End-to-end projects
+
+The capstone projects (`tutorials/lessons/capstones.py`) are one environment each: every console of the project and the
+terminal use one session id (`tutorials/lesson_consoles_projects.py`), so the links below apply between their stages.
+`chg` publishes the incident desk's change gate for that session.
+
 ## Rules that apply to every console
 
 | Rule | What it does | Where |

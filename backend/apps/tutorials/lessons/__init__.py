@@ -5,6 +5,7 @@ from . import (ansible, cloud, databases, datacenter, development, docker, enter
                linux_basics, linux_network, linux_services, netapp, networking, observability, operations, projects, security,
                shell_scripting, terraform, tracks_b)
 from . import engine_depth, gpu_depth, linux_depth, tracks_cloud, tracks_gpu_ai, tracks_infra, tracks_net, tracks_platform
+from . import capstones, security_practicals
 from .base import Lesson
 from .tracks import in_track_order
 
@@ -24,6 +25,7 @@ LESSONS: tuple[Lesson, ...] = in_track_order((
     *security.LESSONS,
     *datacenter.LESSONS,
     *projects.LESSONS,
+    *capstones.LESSONS,
     *gpu.LESSONS,
     *hardware.LESSONS,
     *databases.LESSONS,
@@ -40,6 +42,7 @@ LESSONS: tuple[Lesson, ...] = in_track_order((
     *gpu_depth.LESSONS,
     *engine_depth.LESSONS,
     *linux_depth.LESSONS,
+    *security_practicals.LESSONS,
 ))
 _BY_SLUG = {lesson.slug: lesson for lesson in LESSONS}
 
