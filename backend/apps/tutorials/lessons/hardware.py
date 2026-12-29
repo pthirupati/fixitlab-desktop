@@ -71,7 +71,7 @@ NVIDIA_HW = Lesson(
 
 def _held(env):
     holds = set(env.state["drv"].get("holds") or [])
-    return {"nvidia-driver", "nvidia-fabricmanager"} <= holds, "nvidia-driver and nvidia-fabricmanager are not both held."
+    return {"nvidia-driver-535-server", "nvidia-fabricmanager-535"} <= holds, "The driver and Fabric Manager packages are not both held."
 
 
 def _versions(env):
@@ -100,8 +100,8 @@ QUALIFY = Lesson(
         task("record", "Record the baseline", "Write driver=V and fabricmanager=V into /root/baseline.txt.",
              _expect("/root/baseline.txt", _versions), ["echo driver=535.129.03 fabricmanager=535.129.03 > /root/baseline.txt"],
              ["nvidia-smi shows the driver version.", "Both must match."]),
-        task("hold", "Hold the packages", "Hold nvidia-driver and nvidia-fabricmanager.", _held,
-             ["apt-mark hold nvidia-driver nvidia-fabricmanager"], ["apt-mark hold PACKAGE PACKAGE"]),
+        task("hold", "Hold the packages", "Hold nvidia-driver-535-server and nvidia-fabricmanager-535.", _held,
+             ["apt-mark hold nvidia-driver-535-server nvidia-fabricmanager-535"], ["apt-mark hold PACKAGE PACKAGE"]),
         quiz("quiz", "Check your understanding", "Why must Fabric Manager match the driver version?",
              ["Licensing", "They share an interface that changes between releases", "It does not", "To save disk"], 1,
              "A mismatched Fabric Manager fails to start."),
@@ -192,6 +192,7 @@ _ROSTER = "name,mac,ip\ngpu01,02:00:00:00:00:01,10.20.0.11\ngpu02,02:00:00:00:00
 def _provision_setup(env):
     s = env.state
     mkdir(s, "/srv/provision")
+    mkfile(s, "/usr/sbin/dnsmasq", "dnsmasq\n", "755")
     mkfile(s, "/srv/provision/nodes.csv", _ROSTER)
     mkfile(s, "/etc/dnsmasq.conf", "interface=eth0\ndhcp-range=10.20.0.100,10.20.0.150,12h\n")
     add_unit(s, "dnsmasq", "[Unit]\nDescription=DHCP and TFTP\n\n[Service]\nExecStart=/usr/sbin/dnsmasq -k\n\n"

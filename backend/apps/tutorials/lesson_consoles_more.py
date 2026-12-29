@@ -68,6 +68,9 @@ class SqlConsole(Console):
         for stmt in sql_dialect.split_statements(FIXTURES[self.slug], self.dialect):
             self.db.execute(stmt)
         self.db.lock()
+        # The server's own schemas are attached by now.  Drop the connection's authorizer for a moment so that
+        # sql_guard.confine can set its limits (the pragmas it uses are locked for learner SQL).
+        sqlite3.Connection.set_authorizer(self.con, None)
         sql_guard.confine(self.con)
 
     def alive(self):
