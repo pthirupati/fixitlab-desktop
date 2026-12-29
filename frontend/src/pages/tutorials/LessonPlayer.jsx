@@ -5,6 +5,9 @@ import { FixitPanel } from '../../components/design'
 import TutorialMermaid from '../../components/tutorials/TutorialMermaid'
 import LessonStep from '../../components/tutorials/LessonStep'
 import LessonTerminal from '../../components/tutorials/LessonTerminal'
+import TechHero from '../../components/tutorials/design/TechHero'
+import ProgressRing from '../../components/tutorials/design/ProgressRing'
+import { accentVars } from '../../components/tutorials/design/techTheme'
 import { usePageTitle } from '../../hooks/usePageTitle'
 import { tutorialApi } from '../../api/tutorials'
 
@@ -139,13 +142,19 @@ function Player({ slug }) {
   const done = graded > 0 && passed.length >= graded
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
+    <div className="tutorial-page tech-scope max-w-7xl mx-auto px-4 sm:px-6 py-8" style={accentVars(lesson.tech)}>
       {back}
-      <h1 className="font-display text-2xl font-bold text-white">{lesson.title}</h1>
-      <p className="text-sm text-surface-400 mb-1">{lesson.summary}</p>
-      <p className="text-xs text-surface-500 mb-6" role="status">
-        {passed.length} of {graded} steps verified{done ? '. Lesson complete.' : ''}
-      </p>
+      <div className="mb-6">
+        <TechHero topic={lesson.tech} title={lesson.title} summary={lesson.summary} compact>
+          <div className="td-actions">
+            <ProgressRing pct={graded ? (passed.length / graded) * 100 : 0} label="of this lesson verified" />
+            <p className="text-sm text-surface-300" role="status">
+              {passed.length} of {graded} steps verified{done ? '. Lesson complete.' : ''}
+            </p>
+            {done && <Link to="/tutorials/learn" className="btn-primary text-sm">Choose the next lesson</Link>}
+          </div>
+        </TechHero>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-2 items-start">
         <div className="space-y-4 min-w-0">
@@ -168,7 +177,7 @@ function Player({ slug }) {
 
           <FixitPanel padding="p-4">
             <h2 className="font-semibold text-white mb-2">How the pieces fit</h2>
-            <TutorialMermaid chart={lesson.diagram} />
+            <TutorialMermaid chart={lesson.diagram} topic={lesson.tech} />
             <Table caption="Parts" head={['Part', 'What it does', 'What breaks without it']} rows={lesson.parts.map((p) => [p.name, p.does, p.breaks])} />
           </FixitPanel>
 

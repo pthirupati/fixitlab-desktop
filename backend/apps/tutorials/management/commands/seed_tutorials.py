@@ -14,6 +14,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from apps.tutorials.completeness import default_linked_lab_slug, enrich_body
+from apps.tutorials.deep_dives import with_deep_dive
 from apps.tutorials.models import Tutorial, TutorialSection
 
 
@@ -907,7 +908,8 @@ class Command(BaseCommand):
         for spec in specs:
             # One short transaction each: the app stays usable while content updates.
             with transaction.atomic():
-                sections = _ensure_assessment_section(spec.pop("sections", []))
+                authored = spec.pop("sections", [])
+                sections = _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:
@@ -943,7 +945,7 @@ class Command(BaseCommand):
                     ]
                 )
                 # Restore sections key for idempotent re-runs within one process.
-                spec["sections"] = sections
+                spec["sections"] = authored
                 if was_created:
                     created += 1
                 else:
