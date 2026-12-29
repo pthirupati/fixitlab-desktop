@@ -16,7 +16,7 @@ from __future__ import annotations
 import time
 import uuid
 
-from django.core.cache import cache
+from . import sim_store
 
 FAULT_TTL = 7200
 
@@ -29,20 +29,16 @@ VALID_FAULT_TYPES = frozenset({
 })
 
 
-def _key(session_id: str) -> str:
-    return f"chaos:{session_id}"
-
-
 def _now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _load(session_id: str) -> list[dict]:
-    return list(cache.get(_key(str(session_id))) or [])
+    return list(sim_store.load_or_remember(str(session_id), "chaos", []) or [])
 
 
 def _save(session_id: str, faults: list[dict]) -> None:
-    cache.set(_key(str(session_id)), faults, FAULT_TTL)
+    sim_store.save(str(session_id), "chaos", faults)
 
 
 def inject(session_id: str, fault_type: str, target: str, *, detail: dict | None = None) -> dict:
@@ -96,4 +92,8 @@ def clear_faults(session_id: str, *, fault_type: str | None = None, target: str 
 
 
 def drop_session(session_id: str) -> None:
-    cache.delete(_key(str(session_id)))
+    sim_store.delete(str(session_id), "chaos")
+
+
+# Kept with the lab, so a change in flight survives a restart and an app update.
+sim_store.register("chaos", prefix="chaos", ttl=FAULT_TTL)

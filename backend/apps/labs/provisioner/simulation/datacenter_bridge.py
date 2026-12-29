@@ -9,17 +9,13 @@ from __future__ import annotations
 
 import json
 
-from django.core.cache import cache
+from . import sim_store
 
 BRIDGE_TTL = 7200
 
 
-def _key(session_id: str) -> str:
-    return f"datacenter_bridge:{session_id}"
-
-
 def _load(session_id: str) -> dict:
-    raw = cache.get(_key(str(session_id)))
+    raw = sim_store.load_or_remember(str(session_id), "datacenter_bridge", {})
     if raw is None:
         return {"pending_disk": None, "pending_nic": None, "instance_power": None, "power_asset_id": None}
     data = json.loads(raw) if isinstance(raw, str) else raw
@@ -31,7 +27,7 @@ def _load(session_id: str) -> dict:
 
 
 def _save(session_id: str, data: dict) -> None:
-    cache.set(_key(str(session_id)), json.dumps(data, default=str), BRIDGE_TTL)
+    sim_store.save(str(session_id), "datacenter_bridge", data)
 
 
 def record_power(session_id: str, action: str, *, asset_id: str = "") -> None:
@@ -132,3 +128,7 @@ def kernel_lines(session_id: str, hostname: str = "") -> list[str]:
     replacing the part removes the message."""
     failed = [part for part in failed_parts(session_id, hostname) if part in _KERNEL_LINES]
     return [f"[ 1042.{i:06d}] {_KERNEL_LINES[part]}" for i, part in enumerate(failed)]
+
+
+# Kept with the lab, so a change in flight survives a restart and an app update.
+sim_store.register("datacenter_bridge", prefix="datacenter_bridge", ttl=BRIDGE_TTL)

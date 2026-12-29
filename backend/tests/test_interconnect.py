@@ -129,3 +129,20 @@ class CloudFirewallTests(EnvironmentCase):
         out = self.shell().run(f"ssh azureuser@{vm['private_ip']}")
         self.assertIn("Connection timed out", out)
         self.assertIn("DenyAllInbound", out)
+
+
+class InFlightTests(EnvironmentCase):
+    def test_a_disk_added_in_vcenter_and_not_yet_rescanned_survives_an_app_update(self):
+        self.open("")
+        self.act("", "add_disk", {"vm_name": "web-prod-01", "size_gb": 25})
+        cache.clear()
+        shell = self.shell()
+        shell.run("rescan-scsi-bus.sh")
+        self.assertIn("25G", shell.run("lsblk"))
+
+    def test_an_injected_fault_survives_an_app_update(self):
+        from apps.labs.provisioner.simulation import chaos_engine
+
+        chaos_engine.inject(self.sid, "drop_nic", "eth0")
+        cache.clear()
+        self.assertEqual([f["target"] for f in chaos_engine.list_faults(self.sid, active_only=True)], ["eth0"])

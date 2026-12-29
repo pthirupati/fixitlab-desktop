@@ -65,6 +65,17 @@ ENGINE_MODULES = (
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
     "apps.labs.provisioner.simulation.company_env",
+    "apps.labs.provisioner.simulation.aws_bridge",
+    "apps.labs.provisioner.simulation.azure_bridge",
+    "apps.labs.provisioner.simulation.commvault_bridge",
+    "apps.labs.provisioner.simulation.datacenter_bridge",
+    "apps.labs.provisioner.simulation.dellemc_bridge",
+    "apps.labs.provisioner.simulation.gcp_bridge",
+    "apps.labs.provisioner.simulation.netapp_bridge",
+    "apps.labs.provisioner.simulation.openstack_bridge",
+    "apps.labs.provisioner.simulation.soc_bridge",
+    "apps.labs.provisioner.simulation.vmware_bridge",
+    "apps.labs.provisioner.simulation.chaos_engine",
 )
 MAX_EVENTS_PER_SAVE = 20
 LOCK_WAIT_SECONDS = 10

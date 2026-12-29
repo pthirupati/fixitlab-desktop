@@ -4,17 +4,13 @@ from __future__ import annotations
 
 import json
 
-from django.core.cache import cache
+from . import sim_store
 
 BRIDGE_TTL = 7200
 
 
-def _key(session_id: str) -> str:
-    return f"openstack_bridge:{session_id}"
-
-
 def _load(session_id: str) -> dict:
-    raw = cache.get(_key(str(session_id)))
+    raw = sim_store.load_or_remember(str(session_id), "openstack_bridge", {})
     if raw is None:
         return {"pending_resize": None, "instance_power": None}
     data = json.loads(raw) if isinstance(raw, str) else raw
@@ -24,7 +20,7 @@ def _load(session_id: str) -> dict:
 
 
 def _save(session_id: str, data: dict) -> None:
-    cache.set(_key(str(session_id)), json.dumps(data, default=str), BRIDGE_TTL)
+    sim_store.save(str(session_id), "openstack_bridge", data)
 
 
 def record_instance_resize(session_id: str, size: dict, *, trace_id: str | None = None) -> None:
@@ -108,3 +104,7 @@ def record_disk_detach(session_id: str, device: str, *, trace_id: str | None = N
         aws_bridge.record_volume_detach(session_id, device, trace_id=trace_id)
     except Exception:
         pass
+
+
+# Kept with the lab, so a change in flight survives a restart and an app update.
+sim_store.register("openstack_bridge", prefix="openstack_bridge", ttl=BRIDGE_TTL)
