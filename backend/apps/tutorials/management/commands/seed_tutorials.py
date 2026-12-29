@@ -901,6 +901,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  + expanded {len(catalog)} tutorials from course_catalog")
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
+        from apps.tutorials import authored_ops
         from apps.tutorials.notes_dev import add_notes, new_course_specs
 
         specs.extend(new_course_specs())
@@ -915,6 +916,14 @@ class Command(BaseCommand):
             with transaction.atomic():
                 authored = spec.pop("sections", [])
                 sections = _ensure_assessment_section(with_deep_dive(spec["slug"], authored))
+                written = authored_ops.lessons().get(spec["slug"])
+                if written:  # replaces the generated lesson
+                    sections = [(s["heading"], s["body"], "", "", "") for s in written["sections"]]
+                    spec["summary"] = written["summary"] or spec.get("summary", "")
+                    spec["estimated_minutes"] = written["minutes"] or spec.get("estimated_minutes", 25)
+                    quizzes[spec["slug"]] = {"Practice & assess": {
+                        "title": f"{spec['title']} — module quiz", "pass_score": 0.8,
+                        "questions": written["quiz"]}}
                 if not spec.get("scenario_slug"):
                     spec["scenario_slug"] = default_linked_lab_slug(spec.get("topic", ""))
                 elif spec["scenario_slug"]:

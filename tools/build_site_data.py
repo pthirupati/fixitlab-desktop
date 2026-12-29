@@ -31,6 +31,7 @@ MERMAID = ROOT / "frontend" / "node_modules" / "mermaid"
 QUIZ_BANK = ROOT / "backend" / "apps" / "tutorials" / "quiz_bank.py"
 # Headings the app treats as the end-of-module quiz (apps/tutorials/serializers.py).
 QUIZ_HEADINGS = ("assess", "assessment", "quiz", "checkpoint", "practice question")
+AUTHORED = ROOT / "backend" / "apps" / "tutorials" / "authored_ops" / "__init__.py"
 APP_PACKAGE = ROOT / "desktop-app" / "package.json"
 
 # Only these posts are published: the other seeded posts describe the old hosted product.
@@ -97,6 +98,14 @@ def load_quiz_bank():
     return module.build_module_quiz
 
 
+def load_authored() -> dict:
+    """{slug: {heading: section}} for the fully written lessons."""
+    spec = importlib.util.spec_from_file_location("authored_ops", AUTHORED)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return {slug: {s["heading"]: s for s in lesson["sections"]} for slug, lesson in module.lessons().items()}
+
+
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "general"
 
@@ -130,6 +139,7 @@ def export(con: sqlite3.Connection, catalog_dir: Path) -> dict:
     dump(DATA / "technologies.json", technologies)
 
     build_quiz = load_quiz_bank()
+    authored = load_authored()
     courses: dict[str, dict] = {}
     artwork: set[str] = set()
     for tid, slug, title, summary, topic, level, minutes, cslug, ctitle, track in q(
@@ -149,9 +159,12 @@ def export(con: sqlite3.Connection, catalog_dir: Path) -> dict:
         ).fetchall()
         lesson = [r[:4] for r in rows]  # what the quiz is built from, as in the app
         for heading, body, code, lang, caption, quiz_json in rows:
+            written = authored.get(slug, {}).get(heading)
+            if written and written["rich"]:
+                body = body.replace("\n\n" + written["rich"], "")  # sent as keys below instead
             artwork.update(IMAGE.findall(body))
             body = repair_mermaid(body).replace("](/tutorials/illustrations/", "](/data/illustrations/")
-            section = {"heading": heading, "body": body}
+            section = {"heading": heading, "body": body, **(written["keys"] if written else {})}
             if code.strip():
                 section.update(code=code, lang=lang, caption=caption)
             quiz = json.loads(quiz_json) if quiz_json else None
