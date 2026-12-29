@@ -1031,6 +1031,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     _advance_lifecycle(state)
     region = state.get("region", "us-east-1")
 
+    from . import cloud_netsnap
+    done = cloud_netsnap.handle("aws", state, action, payload)
+    if done is not None:
+        if done.get("ok"):
+            _event(state, done["message"], "info")
+            _save(session_id, entry)
+        return done
+
     # ── graded labs: refuse shortcuts / requests AWS would reject, then the lab-only actions ──
     from . import aws_guards, aws_lab_ops
     refusal = aws_guards.guard(state, action, payload)

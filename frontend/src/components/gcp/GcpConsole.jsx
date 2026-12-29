@@ -26,6 +26,7 @@ import {
 } from './GcpOpsPanels'
 import '../../styles/sim-products.css'
 import './gcp.css'
+import MachineNetworkActions from '../sim/MachineNetworkActions'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -451,6 +452,11 @@ export default function GcpConsole({
           </div>
         ) },
       ]} searchKeys={['name', 'status', 'machine_type', 'internal_ip', 'zone']} rows={instances} onRowClick={(r) => openDetail('instances', r.name)} />
+      <MachineNetworkActions machineKey="instance_name" snapshotKey="snapshot_name" detachKey="nic" busy={busy}
+        restore="restore_boot_disk" attach="add_network_interface" detach="remove_network_interface"
+        machines={instances.map((v) => ({ value: v.name, nics: v.extra_nics }))}
+        snapshots={(st.snapshots || []).filter((s) => instances.some((v) => v.boot_disk === s.source_disk)).map((s) => ({ value: s.name }))}
+        onRun={(action, payload) => run(() => gcpApi.action(sessionId, action, payload), 'Done')} />
     </div>
   )
 

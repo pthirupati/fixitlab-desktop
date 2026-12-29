@@ -2186,6 +2186,13 @@ class PromptValidateView(APIView):
                 status=400,
             )
 
+        from apps.vmware_sim import company_net
+
+        company_net.note_use(session.id, "prompt")
+        unreachable = company_net.reach(session.id, "prompt")
+        if unreachable:
+            return Response({"error": f"The model gateway on app-prod-01 cannot be reached: {unreachable}"}, status=503)
+
         verdict = evaluate_course(spec.get("prompt_config", {}) or {}, submissions)
 
         if verdict["all_passed"]:

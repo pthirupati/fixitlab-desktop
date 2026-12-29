@@ -290,6 +290,14 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     if action == "cli":
         return run_command(session_id, str(payload.get("command") or ""))
 
+    from . import cloud_netsnap
+    done = cloud_netsnap.handle("openstack", state, action, payload)
+    if done is not None:
+        if done.get("ok"):
+            _event(state, done["message"], "success")
+            _save(session_id, entry)
+        return done
+
     if state.get("graded"):
         res = openstack_world.act(state, action, payload)
         if res is not None:

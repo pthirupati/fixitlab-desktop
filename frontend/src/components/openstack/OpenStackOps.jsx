@@ -22,6 +22,14 @@ export const OPS = [
   { action: 'reboot_instance', group: 'Compute', label: 'Hard reboot instance', fields: [{ key: 'instance', label: 'Instance', opts: (st) => names(st.instances) }] },
   { action: 'resize_instance', group: 'Compute', label: 'Resize instance', fields: [
     { key: 'instance', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'flavor', label: 'New flavor', opts: (st) => names(st.flavors) }] },
+  { action: 'create_server_image', group: 'Compute', label: 'Create image of instance', fields: [
+    { key: 'name', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'image_name', label: 'Image name' }] },
+  { action: 'rebuild_instance', group: 'Compute', label: 'Rebuild instance from image', fields: [
+    { key: 'name', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'image', label: 'Image', opts: (st) => names(st.images) }] },
+  { action: 'attach_interface', group: 'Network', label: 'Attach interface to instance', fields: [
+    { key: 'name', label: 'Instance', opts: (st) => names(st.instances) }] },
+  { action: 'detach_interface', group: 'Network', label: 'Detach interface from instance', fields: [
+    { key: 'name', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'port', label: 'Interface', ph: 'nic1' }] },
   { action: 'live_migrate', group: 'Compute', label: 'Live migrate instance', fields: [
     { key: 'instance', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'host', label: 'Destination host (blank = scheduler)', opts: (st) => names(st.hosts) }] },
   { action: 'set_compute_service', group: 'Compute', label: 'Enable / disable nova-compute', fields: [

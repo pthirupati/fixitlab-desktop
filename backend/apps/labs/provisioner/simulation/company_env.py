@@ -32,6 +32,10 @@ PLACEMENT = {
 }
 
 
+def graded(env_id, engine: str) -> bool:
+    return bool(_state(env_id, engine).get("graded"))
+
+
 def _state(env_id, engine: str) -> dict:
     """The saved state of ``engine`` here, or {}."""
     sim_store._load_engines()
@@ -59,10 +63,12 @@ def note_changes(env_id: str, engine: str, old: dict[str, dict], new: dict[str, 
         if row["kind"] not in _POWER_KINDS:
             continue
         went = was is not None and was["status"] != "down" and (now is None or now["status"] == "down")
-        if went:
+        unplugged = (was is not None and now is not None and now["status"] != "down"
+                     and (was["attrs"] or {}).get("link") is not False and (now["attrs"] or {}).get("link") is False)
+        if went or unplugged:
             ledger[ident] = {"engine": engine, "name": row["name"], "ip": str((was["attrs"] or {}).get("ip") or ""),
-                             "removed": now is None}
-        elif now is not None and now["status"] != "down":
+                             "removed": now is None, **({"link": True} if unplugged else {})}
+        elif now is not None and now["status"] != "down" and (now["attrs"] or {}).get("link") is not False:
             ledger.pop(ident, None)
     if ledger != before:
         sim_store.save(env_id, LEDGER, ledger)
@@ -94,6 +100,11 @@ def _note_machine_events(env_id, engine: str, old: dict, new: dict) -> None:
         if now is None:
             found.append({**base, "op": "off", "removed": True})
             continue
+        # Before any boot of the same save: a restored disk is what the machine then starts from.
+        for snap in [s for s in b.get("snapshots") or [] if s not in (a.get("snapshots") or [])]:
+            found.append({**base, "op": "snapshot", "snapshot": snap})
+        if (b.get("reverts") or 0) > (a.get("reverts") or 0):
+            found.append({**base, "op": "revert", "snapshot": b.get("reverted_to")})
         if now["status"] == "down" and was["status"] != "down":
             found.append({**base, "op": "off", "suspended": bool(b.get("suspended"))})
         # A new boot: the platform restarted it, or it runs again after being off (resuming from suspend is not one).
@@ -106,13 +117,20 @@ def _note_machine_events(env_id, engine: str, old: dict, new: dict) -> None:
             found.append({**base, "op": "hardware", "cpu": b["cpu"], "mem_mb": b["mem_mb"]})
         if a.get("ip") and b.get("ip") and a["ip"] != b["ip"]:
             found.append({**base, "op": "ip", "new_ip": str(b["ip"])})
+        if (a.get("link") is False) != (b.get("link") is False):
+            found.append({**base, "op": "link_down" if b.get("link") is False else "link_up"})
+        had_nics, has_nics = dict(a.get("nics") or []), dict(b.get("nics") or [])
+        found += [{**base, "op": "nic_remove", "nic": n} for n in had_nics if had_nics[n] != has_nics.get(n)]
+        found += [{**base, "op": "nic_add", "nic": n, "nic_ip": str(has_nics[n])}
+                  for n in has_nics if has_nics[n] != had_nics.get(n)]
         had, has = dict(a.get("disks") or []), dict(b.get("disks") or [])
         found += [{**base, "op": "disk_add", "disk": d, "size_gb": has[d]} for d in has if d not in had]
         found += [{**base, "op": "disk_remove", "disk": d} for d in had if d not in has]
-        for snap in [s for s in b.get("snapshots") or [] if s not in (a.get("snapshots") or [])]:
-            found.append({**base, "op": "snapshot", "snapshot": snap})
-        if (b.get("reverts") or 0) > (a.get("reverts") or 0):
-            found.append({**base, "op": "revert", "snapshot": b.get("reverted_to")})
+    add_machine_events(env_id, found)
+
+
+def add_machine_events(env_id, found: list[dict]) -> None:
+    """Append what was done to machines, for their guests to apply."""
     if not found:
         return
     log = sim_store.load(str(env_id), MACHINE_EVENTS) or {"seq": 0, "events": []}
@@ -145,14 +163,16 @@ def outages(env_id) -> list[dict]:
 
 def outage(env_id, ref: str) -> dict | None:
     """Why the machine called ``ref`` (host name, FQDN or address) is down here, or None."""
+    from .company_machines import canonical
+
     ref = str(ref or "").strip()
     if not env_id or not ref:
         return None
-    name = short_name(ref)
+    name = canonical(ref)
     for entry in outages(env_id):
-        if ref == entry.get("ip") or name == short_name(entry.get("name")):
-            return {**entry, "reason": f"{entry['engine']} reports {entry['name']} "
-                                       f"{'removed' if entry.get('removed') else 'down'}"}
+        if ref == entry.get("ip") or name == canonical(entry.get("name")):
+            state = "removed" if entry.get("removed") else "off the network" if entry.get("link") else "down"
+            return {**entry, "reason": f"{entry['engine']} reports {entry['name']} {state}"}
     return None
 
 
@@ -244,20 +264,14 @@ def dns_lookup(env_id, name: str) -> str | None:
         hit = records.get(wanted) or (None if "." in wanted else next(
             (v for k, v in records.items() if k.split(".")[0] == wanted), None))
         if not hit:
-            return _catalogue_address(wanted)
+            from .company_machines import address
+
+            return address(env_id, wanted)
         if hit[0] == "CNAME":
             wanted = hit[1].lower().rstrip(".")
         else:
             return hit[1] if hit[0] == "A" else None
     return None
-
-
-def _catalogue_address(name: str) -> str | None:
-    """The address the company's inventory has for one of its own machines."""
-    from apps.itsm.company import CATALOGUE
-
-    return next((ci["ip"] for ci in CATALOGUE if ci["ip"] and name in (ci["name"].lower(), ci["name"].lower().split(".")[0])),
-                None)
 
 
 # ── firewall: the cloud rules in front of a machine ──────────────────────

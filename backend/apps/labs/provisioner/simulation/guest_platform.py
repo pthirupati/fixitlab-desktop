@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 import time
 
 from . import company_env
@@ -59,9 +60,41 @@ def restore(state, kept: dict) -> None:
     state.firewall.runtime, state.firewall.permanent = kept["firewall"]["runtime"], kept["firewall"]["permanent"]
 
 
+def restore_disk(state, kept: dict, disk: str) -> None:
+    """Put back what was on one data disk: the files of its file systems as they were when the copy was taken, mounted
+    or not. The rest of the machine stays as it is."""
+    dev = state.__dict__.get("_disk_devs", {}).get(disk)
+    if not dev:  # the lab server's disks arrive by the console's own bridge: its one data device, if it is clear
+        data = {re.sub(r"\d+$", "", str(m.get("device"))) for point, m in (kept.get("mounts") or {}).items()
+                if str(m.get("device", "")).startswith("/dev/sd") and not str(m.get("device")).startswith("/dev/sda")}
+        dev = data.pop() if len(data) == 1 else ""
+    if not dev:
+        return
+    mounted = {m.get("device"): point for point, m in state.mounts.items()}
+    then = ((kept.get("lx") or {}).get("blk")) or {}
+    now = (state.__dict__.get("lx") or {}).get("blk") or {}
+    for point, mount in (kept.get("mounts") or {}).items():
+        device = str(mount.get("device", ""))
+        if not device.startswith(dev):
+            continue
+        inside = point.rstrip("/") + "/"
+        files = {p: copy.deepcopy(v) for p, v in kept["vfs"].items() if p.startswith(inside)}
+        if mounted.get(device) == point:
+            for path in [p for p in state.vfs if p.startswith(inside)]:
+                del state.vfs[path]
+            state.vfs.update(files)
+        elif device in now:
+            now[device]["files"] = {p[len(inside):]: v.get("content") or "" for p, v in files.items()
+                                    if v.get("type") == "file"}
+    for device, entry in then.items():
+        if device.startswith(dev) and device not in mounted and device in now and not any(
+                m.get("device") == device for m in (kept.get("mounts") or {}).values()):
+            now[device].update(copy.deepcopy(entry))
+
+
 # What the terminal remembers about its platform, kept with the rest of the machine.
 _KEPT = ("_guest_seq", "_guest_synced", "_disk_devs", "_vm_snapshots", "_machine_removed", "_host_powered_off",
-         "_first_boot_time")
+         "_first_boot_time", "_nic_devs")
 
 
 def to_dict(state) -> dict:
@@ -127,7 +160,7 @@ def follow(shell) -> str | None:
     names, addresses = _identity(shell)
     mine = [e for e in events if _mine(state, e, names, addresses)]
     home = state.__dict__.get("_peer_of")
-    if home is not None and connected and any(e["op"] in ("off", "boot", "revert") for e in mine):
+    if home is not None and connected and any(e["op"] in ("off", "boot", "revert", "link_down") for e in mine):
         shell.state = home
         return (f"client_loop: send disconnect: Broken pipe\r\nConnection to {state.hostname} closed by remote host.")
     for event in mine:
@@ -157,6 +190,17 @@ def _apply(shell, event: dict) -> None:
         state.set_hardware(cpu=event["cpu"], mem_mb=event["mem_mb"])
     elif op == "ip":
         state.set_host_ip(event["new_ip"])
+    elif op in ("link_down", "link_up"):
+        if "eth0" in state.network_ifs:
+            state.network_ifs["eth0"]["up"] = op == "link_up"
+    elif op == "nic_add":
+        nics = state.__dict__.setdefault("_nic_devs", {})
+        if event["nic"] not in nics:
+            nics[event["nic"]] = next(f"eth{i}" for i in range(1, 32) if f"eth{i}" not in state.network_ifs)
+        state.set_host_ip(event["nic_ip"], iface=nics[event["nic"]])
+    elif op == "nic_remove":
+        device = state.__dict__.get("_nic_devs", {}).pop(event["nic"], None)
+        state.network_ifs.pop(device, None)
     elif op == "disk_add":
         _add_disk(state, event["disk"], int(event["size_gb"] or 10), rescan=event["engine"] == "vmware")
     elif op == "disk_remove":
@@ -167,7 +211,9 @@ def _apply(shell, event: dict) -> None:
         state.__dict__.setdefault("_vm_snapshots", {})[event["snapshot"]] = capture(state)
     elif op == "revert":
         kept = state.__dict__.get("_vm_snapshots", {}).get(event["snapshot"])
-        if kept:
+        if kept and event.get("disk"):
+            restore_disk(state, kept, event["disk"])
+        elif kept:
             restore(state, kept)
 
 

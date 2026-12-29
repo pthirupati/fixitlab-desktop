@@ -1,10 +1,10 @@
 """What the company imposes on every console's actions, applied where their routes are declared.
 
 * Accounts. Signing in with a directory account (the lab's Active Directory) that is disabled or locked is refused,
-  and so is anything such an account does after it is disabled or locked. A member of a read-only group may look but
-  not change. Accounts the directory does not know are the console's own and are not affected.
-* Hosting. Stand-alone applications run on a company machine; while that machine is down they cannot be used, and
-  what is done in them is put on the environment's event feed.
+  and so is anything such an account does after it is disabled or locked. What a directory account may do follows its
+  groups (``company_roles``). Accounts the directory does not know are the console's own and are not affected.
+* Hosting. Stand-alone applications run on a company machine; while it cannot be reached (``company_net``: power,
+  network link, DNS, distributed firewall) they cannot be used, and what is done in them is put on the event feed.
 """
 from __future__ import annotations
 
@@ -16,26 +16,37 @@ from django.http import JsonResponse
 
 from apps.labs.provisioner.simulation import company_env, sim_store
 
+from . import company_net, company_roles
+
 LOGINS = "console_logins"
 # console -> the company machine its service runs on.
-HOSTED = {
-    "peoplesoft": "db-prod-01", "mesh": "app-prod-01", "otel": "monitor-prod-01", "cicd": "app-prod-01",
-    "secops": "app-prod-01", "nmap": "monitor-prod-01", "wireshark": "monitor-prod-01",
-}
-_READ_ONLY_GROUP = re.compile(r"read.?only|auditors?|viewers?", re.I)
+HOSTED = {app: host for app, (host, _, _) in company_net.APPS.items() if app != "prompt"}
 _READS = re.compile(r"^(login|logout|sign_?in|sign_?out|select|view|list|get|show|describe|refresh|search|filter|inspect)")
 
 sim_store.register(LOGINS, prefix=LOGINS, ttl=4 * 3600)
 
 
-def account_refusal(env_id, user: str, action: str) -> str:
+def account_refusal(env_id, user: str, action: str, console: str = "", payload: dict | None = None) -> str:
     account = company_env.directory_user(env_id, user)
     if not account:
         return ""
+    name, groups = account["name"], [g for g, _ in account["groups"]]
     if not account["enabled"] or account["locked"]:
-        return f"Sign-in failed: the directory account {account['name']} is {'locked' if account['locked'] else 'disabled'}"
-    if not _READS.match(action) and any(_READ_ONLY_GROUP.search(g) for g, _ in account["groups"]):
-        return f"Permission denied: {account['name']} is in a read-only directory group"
+        return f"Sign-in failed: the directory account {name} is {'locked' if account['locked'] else 'disabled'}"
+    if action in ("login", "logout"):
+        return ""
+    read_only = any(company_roles.READ_ONLY_GROUP.search(g) for g in groups)
+    if console not in company_roles.PLATFORMS:  # an application: only the read-only groups limit it
+        return f"Permission denied: {name} is in a read-only directory group" if read_only and not _READS.match(action) else ""
+    role = company_roles.role_of(console, groups)
+    platform = company_roles.PLATFORMS[console][0]
+    if console == "k8s" and action == "kubectl":
+        return company_roles.kubectl_refusal(role, name, str((payload or {}).get("line") or ""))
+    if role == "viewer" and not _READS.match(action):
+        why = "is in a read-only directory group" if read_only else f"has no {platform} role in the directory (read-only)"
+        return f"Permission denied: {name} {why}"
+    if role == "operator" and company_roles.privileged(action, payload or {}):
+        return f"Permission denied: {name} is a {platform} operator; this needs a {platform} administrator"
     return ""
 
 
@@ -67,13 +78,15 @@ def guard(view, console: str):
             return view(request, *args, **kwargs)
         signing_in = action == "login"
         user = str(payload.get("user") or payload.get("username") or "") if signing_in else _signed_in(env_id, console)
-        refusal = account_refusal(env_id, user, action) if user else ""
+        refusal = account_refusal(env_id, user, action, console, payload) if user else ""
         if refusal:
             return _refuse(refusal)
         host = HOSTED.get(console)
-        down = company_env.outage(env_id, host) if host else None
-        if down:
-            return _refuse(f"{console} runs on {host}, which cannot be reached: {down['reason']}", 503)
+        if host:
+            company_net.note_use(env_id, console)
+        unreachable = company_net.reach(env_id, console) if host else ""
+        if unreachable:
+            return _refuse(f"{console} runs on {host}, which cannot be reached: {unreachable}", 503)
         response = view(request, *args, **kwargs)
         if signing_in and company_env.directory_user(env_id, user):
             # A console with no sign-in of its own still takes a directory account.
@@ -93,10 +106,27 @@ def guard(view, console: str):
     return gated
 
 
+def access_lists(view, console: str):
+    """A console's state route: the directory's platform groups are listed in its access control before it answers."""
+
+    @functools.wraps(view)
+    def listed(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        if request.method == "GET" and response.status_code == 200 and company_roles.project(kwargs.get("session_id"), console):
+            response = view(request, *args, **kwargs)
+        return response
+
+    return listed
+
+
 def guard_all(patterns) -> None:
     """Gate every per-session action route in a urlpatterns list."""
     for pattern in patterns:
         route = str(pattern.pattern)
+        if "sessions/<uuid:session_id>/" not in route:
+            continue
+        console = route.split("sessions/")[0].strip("/")
         if route.endswith("sessions/<uuid:session_id>/action/"):
-            console = route.split("sessions/")[0].strip("/")
             pattern.callback = guard(pattern.callback, console)
+        elif route.endswith("sessions/<uuid:session_id>/") and console in company_roles.PLATFORMS:
+            pattern.callback = access_lists(pattern.callback, console)

@@ -625,12 +625,14 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if set(entry["state"].keys()) != keys_before:
         _save(session_id, entry)
     advanced = _advance_jobs(entry["state"])
+    advanced = cloud_protect.run_due(entry["state"], str(session_id), _now_iso()) or advanced
     if _sync_vmware(entry, session_id, scenario_slug) or advanced:
         _save(session_id, entry)
     lab = _lab_block(entry["state"], entry.get("scenario_slug") or scenario_slug)
     ops.refresh(entry["state"])
     state = copy.deepcopy(entry["state"])
     _redact_internal(state)
+    cloud_protect.view(state)
     if state.get("cvx"):
         state["cvx"] = ops.view(entry["state"])
     if lab:

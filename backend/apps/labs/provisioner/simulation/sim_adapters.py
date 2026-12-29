@@ -101,6 +101,12 @@ def _unbridged_disks(entry, pairs: list, *machine) -> dict:
     return {} if company_env.lab_machine(entry.get("session_id"), *machine) else {"disks": pairs}
 
 
+def _platform_extras(machine: dict, snapshots: list) -> dict:
+    """Extra network adapters, the copies of the system disk and the restores from them, for the guest to follow."""
+    return {"nics": [[n["name"], n["ip"]] for n in _rows(machine.get("extra_nics"))], "snapshots": snapshots,
+            "reverts": machine.get("reverts"), "reverted_to": machine.get("reverted_to")}
+
+
 def _protection(idx, data: str, name, protected: bool, how: str) -> None:
     """Whether a cloud data store has something to recover it from, as its own console has it now. Not a machine: it
     changes no health, it is what the company's backup view reads."""
@@ -141,6 +147,8 @@ def aws(entry) -> list[dict]:
                                       if v.get("attachedTo") == inst.get("id") and v.get("id") != inst.get("rootVolume")],
                                inst.get("id"), inst.get("name"), inst.get("privateIp")),
             uid=inst.get("id"), boots=inst.get("boots"),
+            **_platform_extras(inst, [s.get("id") for s in _rows(state.get("snapshots"))
+                                      if s.get("volumeId") and s.get("volumeId") == inst.get("rootVolume")]),
             **_size("aws_engine", "INSTANCE_TYPES", inst.get("type"), "vcpu", "memGiB"),
             depends_on=[idx.ref("subnet", inst.get("subnetId")), idx.ref("disk", inst.get("rootVolume"))]
             + [idx.ref("firewall", g) for g in inst.get("securityGroups") or []],
@@ -171,7 +179,9 @@ def azure(entry) -> list[dict]:
         idx.add(
             "server", vm.get("name"), _power(vm.get("power_state"), on=("running",), pending=("starting",)),
             ip=vm.get("private_ip"), public_ip=vm.get("public_ip"), size=vm.get("size"),
-            uid=vm.get("id"), boots=vm.get("boots"), disks=_data_disks(state, vm.get("name"), system=(vm.get("os_disk"),)), **_size("azure_engine", "VM_SIZES", vm.get("size"), "vcpus", "ram_gb"),
+            uid=vm.get("id"), boots=vm.get("boots"),
+            **_platform_extras(vm, [s.get("id") for s in _rows(state.get("snapshots"))
+                                    if s.get("source_disk") and s.get("source_disk") == vm.get("os_disk")]), disks=_data_disks(state, vm.get("name"), system=(vm.get("os_disk"),)), **_size("azure_engine", "VM_SIZES", vm.get("size"), "vcpus", "ram_gb"),
             depends_on=[idx.ref("subnet", f"{vm.get('vnet')}/{vm.get('subnet')}"), idx.ref("firewall", vm.get("nsg")),
                         idx.ref("disk", vm.get("os_disk"))],
         )
@@ -197,6 +207,8 @@ def gcp(entry) -> list[dict]:
             "server", inst.get("name"), _power(inst.get("status"), on=("running",), pending=("provisioning", "staging")),
             ip=inst.get("internal_ip"), public_ip=inst.get("external_ip"), size=inst.get("machine_type"),
             uid=inst.get("id"), boots=inst.get("boots"), disks=_data_disks(state, inst.get("name")),
+            **_platform_extras(inst, [s.get("name") for s in _rows(state.get("snapshots"))
+                                      if s.get("source_disk") and s.get("source_disk") == inst.get("boot_disk")]),
             **_size("gcp_engine", "MACHINE_TYPES", inst.get("machine_type"), "vcpus", "ram_gb"),
             depends_on=[idx.ref("subnet", inst.get("subnet")), idx.ref("disk", inst.get("boot_disk"))],
         )
@@ -225,6 +237,8 @@ def openstack(entry) -> list[dict]:
                                       if v.get("attached_to") == inst.get("id") and not v.get("bootable")],
                                inst.get("name"), inst.get("private_ip")),
                 uid=inst.get("id"), boots=inst.get("boots"),
+                **_platform_extras(inst, [i.get("id") for i in _rows(state.get("images"))
+                                          if i.get("source_instance") == inst.get("id")]),
                 suspended=inst.get("status") in ("SUSPENDED", "PAUSED") or None,
                 **_size("openstack_engine", "FLAVORS", inst.get("flavor"), "vcpus", "ram_gb"), depends_on=[idx.ref("subnet", inst.get("network"))])
     for vol in _rows(state.get("volumes")):
@@ -248,6 +262,7 @@ def datacenter(entry) -> list[dict]:
             "server", srv.get("hostname") or srv.get("id"), status, key=srv.get("id"), serial=srv.get("service_tag"),
             vendor=srv.get("vendor"), model=srv.get("model"), rack=srv.get("rack"), u_slot=srv.get("u_slot"),
             role=srv.get("role"), failed=", ".join(failed), uid=srv.get("id"), boots=srv.get("boots"),
+            link=False if "nic" in failed else None,
         )
     return idx.out
 

@@ -251,6 +251,10 @@ def ssh_peer_allowed(
         return match, f"ssh: connect to host {host} port 22: No route to host"
 
     closed = company_env.ssh_firewall(session_id, str(match.get("primary_ip") or "")) if plat in _CLOUD_PLATFORMS else ""
+    if not closed:
+        from apps.vmware_sim.company_net import firewall_block
+
+        closed = firewall_block(session_id, str(match.get("hostname") or ""), "SSH")
     if closed:
         return match, f"ssh: connect to host {host} port 22: Connection timed out\n({closed})"
 

@@ -149,6 +149,21 @@ export default function CompanyCmdb() {
         </div>
       )}
 
+      {data.machines?.length > 0 && (
+        <div className="glass-card p-4 text-sm space-y-1">
+          <h2 className="font-semibold text-surface-100">Every machine the consoles of your running labs hold</h2>
+          {data.machines.map((m) => (
+            <p key={m.name} className="text-surface-300">
+              <span className={`mr-2 ${STATUS_COLOUR[m.status] || 'text-accent-red'}`}>{m.status}</span>
+              {m.name}
+              {m.aliases.length > 0 && <span className="text-surface-500"> ({m.aliases.join(', ')})</span>}
+              <span className="font-mono text-xs text-surface-500 ml-2">{m.ip}</span>
+              <span className="text-surface-500 ml-2">{m.platforms.join(', ')} · {m.lab}</span>
+            </p>
+          ))}
+        </div>
+      )}
+
       {data.protection?.length > 0 && (
         <div className="glass-card p-4 text-sm space-y-1">
           <h2 className="font-semibold text-surface-100">Cloud data protection in your running labs</h2>

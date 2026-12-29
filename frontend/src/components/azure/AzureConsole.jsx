@@ -20,6 +20,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import CloudResourceDetail, { collectionOf } from '../sim/shared/CloudResourceDetail'
 import '../../styles/sim-products.css'
 import './azure.css'
+import MachineNetworkActions from '../sim/MachineNetworkActions'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -503,6 +504,11 @@ export default function AzureConsole({
           </div>
         ) },
       ]} searchKeys={['name', 'power_state', 'size', 'private_ip', 'public_ip', 'resource_group']} rows={vms} onRowClick={(r) => openDetail('vms', r.name)} />
+      <MachineNetworkActions machineKey="vm_name" snapshotKey="snapshot_id" detachKey="nic" busy={busy}
+        restore="swap_os_disk" attach="attach_nic" detach="detach_nic" setIp="set_private_ip"
+        machines={vms.map((v) => ({ value: v.name, nics: v.extra_nics, ip: v.private_ip }))}
+        snapshots={snapshots.filter((s) => vms.some((v) => v.os_disk === s.source_disk)).map((s) => ({ value: s.id, label: s.name }))}
+        onRun={(action, payload) => run(() => azureApi.action(sessionId, action, payload), 'Done')} />
     </div>
   )
 
