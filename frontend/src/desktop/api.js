@@ -21,6 +21,8 @@ export const desktopApi = {
   ollamaPull: (model) => http.post('/ollama/pull/', { model }).then((r) => r.data),
   downloads: () => http.get('/downloads/', { timeout: 30000 }).then((r) => r.data),
   removeDownloads: (ids) => http.post('/downloads/', { ids }, { timeout: 90000 }).then((r) => r.data),
+  allDownloads: () => http.get('/downloads/', { params: { scope: 'all' }, timeout: 30000 }).then((r) => r.data),
+  removeFromAllDownloads: (ids) => http.post('/downloads/', { ids, scope: 'all' }, { timeout: 90000 }).then((r) => r.data),
   job: (id) => http.get(`/jobs/${id}/`).then((r) => r.data),
   updates: () => http.get('/updates/', { timeout: 20000 }).then((r) => r.data),
   checkUpdates: () => http.post('/updates/', null, { timeout: 30000 }).then((r) => r.data),

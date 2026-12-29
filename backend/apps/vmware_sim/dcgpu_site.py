@@ -26,7 +26,7 @@ FLEET_FW = {"gpu": "1.4.2", "bmc": "3.2.0"}   # illustrative labels, not vendor 
 OLD_FW = {"gpu": "1.3.0", "bmc": "3.2.0"}
 DRIVER = "575.57.08"
 
-READONLY = ("site_status", "site_bmc_log", "site_metrics", "site_alerts", "site_cmdb", "site_shell")
+READONLY = ("site_status", "site_bmc_log", "site_metrics", "site_alerts", "site_cmdb", "site_shell", "site_scale")
 MUTATING = ("site_drain", "site_undrain", "site_power", "site_loto", "site_slide", "site_coolant", "site_replace", "site_tag_rma",
             "site_flash", "site_validate", "site_leak_check", "site_imex", "site_requeue", "site_rack", "site_submit")
 
@@ -712,7 +712,8 @@ def _rack(S, a, p):
 def _submit(S, p):
     jid = str(p.get("job") or "")
     j = S["jobs"].get(jid)
-    if not j or j["state"] != "QUEUED":
+    # An elastic job may also be restarted on other units after it stopped (from its checkpoint).
+    if not j or not (j["state"] == "QUEUED" or (j.get("elastic") and j["state"] in ("FAILED", "PENDING"))):
         raise Refused("pick a queued job")
     ids = [x.strip() for x in str(p.get("assets") or "").split(",") if x.strip()]
     if not ids or len(set(ids)) != len(ids) or any(x not in S["assets"] or not S["assets"][x]["gpus"] for x in ids):
@@ -732,6 +733,8 @@ def _submit(S, p):
     why = blocked(S, probe)
     if why:
         raise Refused(why)
+    if j["state"] != "QUEUED":
+        j["requeues"] += 1
     j.update(assets=ids, state="RUNNING", reason="")
     return f"{jid} is running on {', '.join(ids)}"
 
@@ -808,6 +811,31 @@ def _simple(S, action, a, p):
     raise Refused(f"unknown action {action}")
 
 
+def scale_report(S: dict) -> str:
+    """Compare how far each job reaches: GPUs, units, racks, interconnect, and what losing one unit costs."""
+    rows = ["Jobs by scale (modelled). Every job here is synchronous: one failed unit stops the whole job."]
+    for j in S["jobs"].values():
+        ids = j["assets"]
+        gpus = j.get("gpus") or sum(len(S["assets"][x]["gpus"]) for x in ids)
+        head = f"{j['id']} {j['name']} [{j['state']}]: {gpus} GPUs"
+        if not ids:
+            rows.append(f"{head}, not placed")
+            continue
+        racks = sorted({S["assets"][x]["rack"] for x in ids})
+        if len(ids) == 1:
+            net = "NVLink inside one server"
+        elif j["nvlink"] and all(S["assets"][x]["type"] == "compute_tray" for x in ids) and len(racks) == 1:
+            net = "one NVLink domain across the trays of one rack"
+        else:
+            net = "NVLink inside each server, InfiniBand between servers"
+        each = len(S["assets"][ids[0]]["gpus"])
+        rows.append(f"{head} on {len(ids)} unit(s) in {len(racks)} rack(s); {net}; losing one unit ({each} GPUs) stops all {gpus}")
+    spare = [a["id"] for a in S["assets"].values() if a["type"] == "server" and up(a) and a["sched"] == "idle"
+             and not jobs_on(S, a["id"]) and not any(g["fault"] for g in a["gpus"])]
+    rows.append(f"Idle healthy servers (spare capacity): {', '.join(spare) or 'none'}")
+    return "\n".join(rows)
+
+
 def run(S: dict, action: str, p: dict) -> dict:
     """One operator action. Returns {"ok", "message"|"error", "output"?}."""
     try:
@@ -816,6 +844,8 @@ def run(S: dict, action: str, p: dict) -> dict:
             if action == "site_status":
                 out = "\n".join(f"{a['id']:<10}{a['power']:<5}{a['sched']:<7}{'; '.join(t for _, _, t in problems(S, a)) or 'ok'}"
                                 for a in S["assets"].values())
+            elif action == "site_scale":
+                out = scale_report(S)
             elif action == "site_alerts":
                 out = "\n".join(f"{x['severity']:<9}{x['asset']:<10}{x['text']}" for x in alerts(S)) or "no active alerts"
             elif action == "site_cmdb":
@@ -863,7 +893,7 @@ def action_forms(S: dict) -> list[dict]:
     return [
         form("site_shell", "Server shell (read-only)", asset, _param("command", "Command")),
         form("site_bmc_log", "BMC event log", asset), form("site_metrics", "Metrics", asset), form("site_alerts", "Alerts"),
-        form("site_status", "Status"), form("site_cmdb", "CMDB records", asset),
+        form("site_status", "Status"), form("site_cmdb", "CMDB records", asset), form("site_scale", "Scale report (jobs)"),
         form("site_drain", "Drain", asset, _param("reason", "Reason")), form("site_undrain", "Return to service", asset),
         form("site_power", "Power", asset, _param("op", "Operation", ["off", "on", "cycle"])),
         form("site_loto", "Lockout tag", asset, _param("op", "Operation", ["apply", "remove"])),

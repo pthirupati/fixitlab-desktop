@@ -1,5 +1,6 @@
 """REST API for VMware, Kubernetes, and Docker Simulator UIs."""
 
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -168,6 +169,22 @@ def _require_any_tech_access(request, *technology_slugs: str):
     return last
 
 
+class _SimActionView(APIView):
+    """Base of the simulator action views: the body must have the shape the engines expect, else 400 (not a 500)."""
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)  # authentication and permissions first
+        if request.method != "POST":
+            return
+        data = request.data
+        if not isinstance(data, dict):
+            raise ValidationError({"error": "The request body must be a JSON object."})
+        payload = data.get("payload")
+        if not isinstance(data.get("action") or "", str) or not isinstance(data.get("scenario") or "", str) \
+                or (payload and not isinstance(payload, dict)):
+            raise ValidationError({"error": "action and scenario must be text and payload an object."})
+
+
 # ---------------------------------------------------------------------------
 # VMware views
 # ---------------------------------------------------------------------------
@@ -185,7 +202,7 @@ class VMwareSimDemoStateView(APIView):
         return Response(get_state(sid, slug))
 
 
-class VMwareSimDemoActionView(APIView):
+class VMwareSimDemoActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -220,7 +237,7 @@ class VMwareSimStateView(APIView):
         return Response(get_state(session_id, slug))
 
 
-class VMwareSimActionView(APIView):
+class VMwareSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -278,7 +295,7 @@ class K8sSimStateView(APIView):
         return Response(k8s_get_state(session_id, slug))
 
 
-class K8sSimActionView(APIView):
+class K8sSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -315,7 +332,7 @@ class K8sWorkspaceStateView(APIView):
         return Response(k8s_workspace.get_state(request.user))
 
 
-class K8sWorkspaceActionView(APIView):
+class K8sWorkspaceActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -343,7 +360,7 @@ class DockerSimStateView(APIView):
         return Response(docker_get_state(session_id, slug))
 
 
-class DockerSimActionView(APIView):
+class DockerSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -393,7 +410,7 @@ class MonitoringSimDemoStateView(APIView):
         return Response(monitoring_get_state(sid, slug))
 
 
-class MonitoringSimDemoActionView(APIView):
+class MonitoringSimDemoActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -424,7 +441,7 @@ class MonitoringSimStateView(APIView):
         return Response(monitoring_get_state(session_id, slug))
 
 
-class MonitoringSimActionView(APIView):
+class MonitoringSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -468,7 +485,7 @@ class NmapSimStateView(APIView):
         return Response(nmap_get_state(session_id, slug))
 
 
-class NmapSimActionView(APIView):
+class NmapSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -511,7 +528,7 @@ class SecopsSimStateView(APIView):
         return Response(secops_get_state(session_id, slug))
 
 
-class SecopsSimActionView(APIView):
+class SecopsSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -553,7 +570,7 @@ class WiresharkSimStateView(APIView):
         return Response(wireshark_get_state(session_id, slug))
 
 
-class WiresharkSimActionView(APIView):
+class WiresharkSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -598,7 +615,7 @@ class DatascienceSimStateView(APIView):
         return Response(datascience_get_state(session_id, slug))
 
 
-class DatascienceSimActionView(APIView):
+class DatascienceSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -643,7 +660,7 @@ class AimlSimStateView(APIView):
         return Response(aiml_get_state(session_id, slug))
 
 
-class AimlSimActionView(APIView):
+class AimlSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -688,7 +705,7 @@ class WindowsSimStateView(APIView):
         return Response(windows_get_state(session_id, slug))
 
 
-class WindowsSimActionView(APIView):
+class WindowsSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -730,7 +747,7 @@ class PeoplesoftSimStateView(APIView):
         return Response(peoplesoft_get_state(session_id, slug))
 
 
-class PeoplesoftSimActionView(APIView):
+class PeoplesoftSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -769,7 +786,7 @@ class AwxSimStateView(APIView):
         return Response(awx_get_state(session_id, slug))
 
 
-class AwxSimActionView(APIView):
+class AwxSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -807,7 +824,7 @@ class CicdSimStateView(APIView):
         return Response(cicd_get_state(session_id, slug))
 
 
-class CicdSimActionView(APIView):
+class CicdSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -846,7 +863,7 @@ class TerraformSimStateView(APIView):
         return Response(terraform_get_state(session_id, slug))
 
 
-class TerraformSimActionView(APIView):
+class TerraformSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -885,7 +902,7 @@ class BaremetalSimStateView(APIView):
         return Response(baremetal_get_state(session_id, slug))
 
 
-class BaremetalSimActionView(APIView):
+class BaremetalSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -925,7 +942,7 @@ class AwsSimStateView(APIView):
         return Response(aws_get_state(session_id, slug))
 
 
-class AwsSimActionView(APIView):
+class AwsSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1025,7 +1042,7 @@ class AzureSimStateView(APIView):
         return Response(azure_get_state(session_id, slug))
 
 
-class AzureSimActionView(APIView):
+class AzureSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1064,7 +1081,7 @@ class CommvaultSimStateView(APIView):
         return Response(commvault_get_state(session_id, slug))
 
 
-class CommvaultSimActionView(APIView):
+class CommvaultSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1103,7 +1120,7 @@ class NetappSimStateView(APIView):
         return Response(netapp_get_state(session_id, slug))
 
 
-class NetappSimActionView(APIView):
+class NetappSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1142,7 +1159,7 @@ class DellemcSimStateView(APIView):
         return Response(dellemc_get_state(session_id, slug))
 
 
-class DellemcSimActionView(APIView):
+class DellemcSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1200,7 +1217,7 @@ class GcpSimStateView(APIView):
         return Response(gcp_get_state(session_id, slug))
 
 
-class GcpSimActionView(APIView):
+class GcpSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1239,7 +1256,7 @@ class OpenStackSimStateView(APIView):
         return Response(openstack_get_state(session_id, slug))
 
 
-class OpenStackSimActionView(APIView):
+class OpenStackSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1296,7 +1313,7 @@ class DatacenterSimStateView(APIView):
         return Response(_datacenter_state_with_gpu_hall(session_id, slug))
 
 
-class DatacenterSimActionView(APIView):
+class DatacenterSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1344,7 +1361,7 @@ class SocSimStateView(APIView):
         return Response(soc_get_state(session_id, slug))
 
 
-class SocSimActionView(APIView):
+class SocSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1388,7 +1405,7 @@ class OtelSimStateView(APIView):
         return Response(otel_get_state(session_id, slug))
 
 
-class OtelSimActionView(APIView):
+class OtelSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):
@@ -1430,7 +1447,7 @@ class MeshSimStateView(APIView):
         return Response(mesh_get_state(session_id, slug))
 
 
-class MeshSimActionView(APIView):
+class MeshSimActionView(_SimActionView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, session_id):

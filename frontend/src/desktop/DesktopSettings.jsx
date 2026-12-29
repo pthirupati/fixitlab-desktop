@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import BackupSection from './BackupSection'
+import StorageSection from './StorageSection'
 import RemoveDownloadsDialog from '../components/interviews/RemoveDownloadsDialog'
 import { desktopApi, waitForJob, errMsg } from './api'
 import { ChoiceCard, Pill, ProgressBar, Spinner } from './ui'
@@ -213,6 +214,8 @@ export default function DesktopSettings() {
         </button>
         {freeing && <RemoveDownloadsDialog manual onClose={async () => { setFreeing(false); await load(); setFreed((n) => n + 1) }} />}
       </Section>
+
+      <StorageSection key={freed} onRemoved={async () => { await load(); setFreed((n) => n + 1) }} />
 
       <BackupSection />
 

@@ -165,7 +165,8 @@ def expand(text: str, ctx: dict, record=None) -> str:
 
 def eval_expr(expr: str, ctx: dict, status: str = "success"):
     src = expr
-    if not re.fullmatch(r"[\w\s.'\"()=!&|<>,\-/:*${}\[\]]*", src) or "__" in src:
+    # No ".format": on a string it can read the attributes (and so the module globals) behind the objects passed in.
+    if not re.fullmatch(r"[\w\s.'\"()=!&|<>,\-/:*${}\[\]]*", src) or "__" in src or re.search(r"\.\s*format", src):
         return False
     src = src.replace("&&", " and ").replace("||", " or ")
     src = re.sub(r"!(?!=)", " not ", src)

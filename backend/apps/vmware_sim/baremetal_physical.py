@@ -32,7 +32,8 @@ GRADED_SHORTCUTS = {
     "reset_commission": "Abort the stuck run, fix the cause and commission again; there is no one-click reset.",
 }
 
-TEST_SCRIPTS = ("smartctl-validate", "memtester", "stress-ng-cpu-short", "fio", "internet-connectivity")
+TEST_SCRIPTS = ("smartctl-validate", "memtester", "stress-ng-cpu-short", "fio", "internet-connectivity", "gpu-sanity")
+GPU_SLOTS = tuple(f"GPU{i}" for i in range(8))
 DEFAULT_TESTS = ("smartctl-validate", "memtester", "stress-ng-cpu-short")
 COMMISSION_SCRIPTS = (
     "20-maas-01-install-lldpd", "maas-lshw", "maas-get-fruid-api-data", "maas-list-modaliases",
@@ -562,8 +563,15 @@ def plan_test(m: dict, tests: list[str]) -> dict:
             if t["cpu_load"] >= 90:
                 status, detail = "failed", (f"CPU temperature reached {t['cpu_load']} C (limit 90 C): thermal throttling, "
                                             "run aborted - check fans and airflow")
-        elif name == "internet-connectivity":
-            pass
+        elif name == "gpu-sanity":
+            missing = hw.get("gpu_missing") or []
+            if not hw.get("gpu"):
+                status, detail = "skipped", "no GPU in this machine"
+            elif missing:
+                status, detail = "failed", (f"expected {len(GPU_SLOTS)} GPUs, found {len(GPU_SLOTS) - len(missing)}: "
+                                            f"{', '.join(missing)} not on the PCI bus")
+            else:
+                detail = f"{len(GPU_SLOTS)} of {len(GPU_SLOTS)} GPUs present (modelled presence check, no GPU workload was run)"
         results.append({"name": name, "status": status, "detail": detail})
     failed = [r for r in results if r["status"] == "failed"]
     return {"kind": "test", "outcome": "fail" if failed else "ok", "duration": 6, "results": results, "reason": "",
@@ -611,7 +619,7 @@ def finish_phase(m: dict, status: str, state: dict | None = None) -> bool:
         if ok:
             _fill_inventory(m)
             m["status"], m["power"] = "Ready", "off"
-            m["commissioning_results"] = [{"name": s, "status": "passed", "runtime": 1.5} for s in COMMISSION_SCRIPTS]
+            m["commissioning_results"] = commissioning_rows(m)
             marks["commissioned"] = marks["seq"] = seqn
             marks["hw_changed"] = False
             bm._machine_event(m, "Node changed status - Ready")
@@ -676,10 +684,21 @@ def finish_phase(m: dict, status: str, state: dict | None = None) -> bool:
     return True
 
 
+def commissioning_rows(m: dict) -> list[dict]:
+    rows = [{"name": s, "status": "passed", "runtime": 1.5} for s in COMMISSION_SCRIPTS]
+    if (m.get("hw") or {}).get("gpu"):
+        # The inventory script passes with whatever it finds: MAAS does not know how many GPUs the server should have.
+        found = sum(1 for d in m.get("pci_devices", []) if d.get("type") == "gpu")
+        rows.append({"name": "50-fixitlab-gpu-check", "status": "passed", "runtime": 6.0, "detail": f"{found} GPU(s) enumerated"})
+    return rows
+
+
 def _fill_inventory(m: dict) -> None:
     from . import baremetal_engine as bm
     host = m.get("hostname") or ""
-    m["pci_devices"] = bm._build_pci_inventory(host, m.get("gpu_key", ""))
+    pci = bm._build_pci_inventory(host, m.get("gpu_key", ""))
+    gone = {f"0000:{0x10 + GPU_SLOTS.index(g):02x}:00.0" for g in (m.get("hw") or {}).get("gpu_missing", [])}
+    m["pci_devices"] = [d for d in pci if d["slot"] not in gone]
     m["usb_devices"] = bm._build_usb_inventory(host)
     m["inventory"] = {"dimms": [d["slot"] for d in m["hw"]["dimms"]], "disks": [d["name"] for d in m["hw"]["disks"]]}
     if not m.get("ip"):

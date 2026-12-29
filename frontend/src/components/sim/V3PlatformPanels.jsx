@@ -520,8 +520,6 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
           <button type="button" className="px-3 py-1.5 rounded bg-[#7C3AED] text-white text-sm" disabled={busy}
             onClick={() => run(() => aimlApi.createKnowledgeBase(sessionId, {
               name: `kb-${Date.now().toString(36).slice(-4)}`,
-              documents: 12,
-              chunks: 180,
             }), 'Knowledge base created')}>
             Create knowledge base
           </button>
@@ -552,7 +550,7 @@ function AimlPlaygroundPanel({ st, sessionId, busy, run }) {
   return (
     <div className="space-y-3 p-3 max-w-3xl">
       <h2 className="text-lg font-semibold text-[#E2E2F0]">LLM Playground</h2>
-      <p className="text-xs text-[#9CA3AF]">Lab Environment chat — grounded responses for training (not a live model API).</p>
+      <p className="text-xs text-[#9CA3AF]">Simulated: no model is called. The answer is the best matching text from the lab knowledge base, whichever model name is selected.</p>
       <label className="block text-xs text-[#9CA3AF]">
         Model
         <select className="mt-1 w-full bg-[#1A1B26] border border-[#2A2B3D] rounded px-3 py-2 text-sm text-[#E2E2F0]"
@@ -574,7 +572,7 @@ function AimlPlaygroundPanel({ st, sessionId, busy, run }) {
         <div className="rounded border border-[#2A2B3D] bg-[#12131C] p-3 text-sm text-[#E2E2F0] whitespace-pre-wrap">
           {playground.last_response}
           <div className="text-[10px] text-[#9CA3AF] mt-2">
-            Tokens · in {usage.input || 0} · out {usage.output || 0}
+            Tokens (estimated) · in {usage.input || 0} · out {usage.output || 0}
             {playground.last_model ? ` · ${playground.last_model}` : ''}
           </div>
         </div>

@@ -1783,6 +1783,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save_session(str(session_id), entry)
         return {"ok": True, "message": f"Configured node {node_id}", "node": node}
 
+    if action == "move_node":
+        # Canvas layout only: positions never affect execution or grading.
+        node = _node_by_id(graph, payload.get("id") or payload.get("node_id"))
+        if not node:
+            return {"ok": False, "error": "node not found"}
+        try:
+            x, y = int(payload.get("x")), int(payload.get("y"))
+        except (TypeError, ValueError, OverflowError):
+            return {"ok": False, "error": "x and y must be numbers"}
+        node["x"], node["y"] = max(0, min(x, 4000)), max(0, min(y, 4000))
+        _save_session(str(session_id), entry)
+        return {"ok": True, "message": f"Moved node {node['id']}"}
+
     if action == "set_trigger_input":
         # Convenience: override the seed payload of a trigger node.
         node_id = payload.get("id") or payload.get("node_id")

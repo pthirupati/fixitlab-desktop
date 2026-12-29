@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest'
-import { composeHtmlPreview, hasHtmlPreview, editorLanguageForPath, preferredHtmlPath, resolvePreviewRef, previewAssetDataUrl, PREVIEW_LOG_TYPE, PREVIEW_NAV_TYPE, PREVIEW_INSPECT_TYPE, unlinkedCssPaths } from './composeHtmlPreview'
+import { composeHtmlPreview, hasHtmlPreview, editorLanguageForPath, preferredHtmlPath, resolvePreviewRef, previewAssetDataUrl, PREVIEW_LOG_TYPE, PREVIEW_NAV_TYPE, PREVIEW_INSPECT_TYPE, unlinkedCssPaths, skippedScriptPaths } from './composeHtmlPreview'
 
 describe('composeHtmlPreview', () => {
   it('detects html projects', () => {
@@ -380,5 +380,20 @@ describe('preview links and forms', () => {
     expect(doc).toContain('location.hash = href')
     expect(doc).toContain('Link not opened in the preview: ')
     expect(doc).toContain("window.addEventListener('submit'")
+  })
+})
+
+describe('skippedScriptPaths', () => {
+  it('names module and JSX files the preview leaves out, not loaded or harness scripts', () => {
+    const files = {
+      'index.html': '<script type="module" src="main.js"></script>',
+      'main.js': "import x from './util.js'",
+      'util.js': 'export default 1',
+      'App.jsx': 'const a = 1',
+      'plain.js': 'console.log(1)',
+      'solution.js': 'export const grade = 1',
+    }
+    expect(skippedScriptPaths(files)).toEqual(['util.js', 'App.jsx'])
+    expect(skippedScriptPaths({ 'index.html': '<p>', 'app.js': 'console.log(1)' })).toEqual([])
   })
 })

@@ -106,6 +106,38 @@ def ensure_v2(state: dict) -> None:
     maas["dhcp"] = dhcp
 
 
+_SYNC_CATALOG = {
+    "ubuntu/jammy": {"title": "Ubuntu 22.04 LTS", "size_gb": 2.1},
+    "ubuntu/noble": {"title": "Ubuntu 24.04 LTS", "size_gb": 2.4},
+    "ubuntu/focal": {"title": "Ubuntu 20.04 LTS", "size_gb": 1.9},
+    "centos/8": {"title": "CentOS 8", "size_gb": 3.0},
+    "rhel/9": {"title": "RHEL 9", "size_gb": 3.2},
+}
+UPLOAD_ARCHITECTURES = ("amd64/generic", "arm64/generic", "ppc64el/generic", "s390x/generic")
+
+
+def _delete_boot_resource(maas: dict, name: str) -> dict:
+    resources = maas.get("boot_resources") or []
+    row = next((r for r in resources if r.get("name") == name), None)
+    if not row:
+        return {"ok": False, "error": f"No boot resource {name!r}"}
+    series = (maas.get("settings") or {}).get("commissioning_distro_series") or "jammy"
+    if name == f"ubuntu/{series}":
+        return {"ok": False, "error": f"{name} is the commissioning image: change the commissioning series before deleting it"}
+    busy = [m.get("hostname") for m in maas.get("machines", [])
+            if m.get("status") == "Deploying" and m.get("boot_resource") == name]
+    if busy:
+        return {"ok": False, "error": f"{name} is being deployed to {', '.join(busy)}: wait for it or abort first"}
+    resources.remove(row)
+    selected = (maas.get("image_stream") or {}).get("selected")
+    if selected and name in selected:
+        selected.remove(name)
+    keep = [m.get("hostname") for m in maas.get("machines", [])
+            if m.get("status") == "Deployed" and m.get("boot_resource") == name]
+    note = f"; {', '.join(keep)} keeps running the OS already written to disk" if keep else ""
+    return {"ok": True, "message": f"Deleted boot resource {name}{note}", "boot_resources": resources}
+
+
 def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> dict | None:
     payload = payload or {}
     ensure_v2(state)
@@ -241,22 +273,22 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
             "boot_resources": resources,
         }
 
+    if action == "maas_delete_boot_resource":
+        return _delete_boot_resource(maas, (payload.get("name") or payload.get("boot_resource") or "").strip())
+
     if action == "maas_sync_images":
         stream = maas.setdefault("image_stream", seed_v2()["image_stream"])
+        selected = payload.get("releases") or stream.get("selected") or ["ubuntu/jammy", "ubuntu/noble"]
+        unknown = [str(n) for n in selected if n not in _SYNC_CATALOG]
+        if unknown:
+            return {"ok": False, "error": f"The image stream does not offer {', '.join(unknown)} "
+                                          f"(it offers {', '.join(_SYNC_CATALOG)}); upload custom images instead"}
         stream["syncing"] = True
         stream["last_sync"] = _now()
-        selected = payload.get("releases") or stream.get("selected") or ["ubuntu/jammy", "ubuntu/noble"]
         stream["selected"] = list(selected)
         resources = maas.setdefault("boot_resources", [])
-        catalog = {
-            "ubuntu/jammy": {"title": "Ubuntu 22.04 LTS", "size_gb": 2.1},
-            "ubuntu/noble": {"title": "Ubuntu 24.04 LTS", "size_gb": 2.4},
-            "ubuntu/focal": {"title": "Ubuntu 20.04 LTS", "size_gb": 1.9},
-            "centos/8": {"title": "CentOS 8", "size_gb": 3.0},
-            "rhel/9": {"title": "RHEL 9", "size_gb": 3.2},
-        }
         for name in selected:
-            meta = catalog.get(name) or {"title": name, "size_gb": 2.0}
+            meta = _SYNC_CATALOG[name]
             existing = next((r for r in resources if r.get("name") == name), None)
             row = {
                 "name": name,
@@ -286,6 +318,9 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
             return {"ok": False, "error": "Image name required (e.g. custom/h100-jammy)"}
         if not name.startswith("custom/"):
             name = f"custom/{name}"
+        arch = (payload.get("architecture") or "amd64/generic").strip()
+        if arch not in UPLOAD_ARCHITECTURES:
+            return {"ok": False, "error": f"Unknown architecture {arch!r} (use one of {', '.join(UPLOAD_ARCHITECTURES)})"}
         return apply_v2_action(state, "maas_publish_boot_resource", {
             **payload,
             "boot_resource": name,

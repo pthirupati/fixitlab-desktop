@@ -135,17 +135,21 @@ class OllamaPullView(_LoopbackOnly):
 
 
 class DownloadsView(_LoopbackOnly):
-    """GET: what this app downloaded for interviews. POST {"ids": [...]}: remove some of it."""
+    """GET: what this app downloaded for interviews (?scope=all adds content packs and installers).
+    POST {"ids": [...], "scope"?: "all"}: remove some of it."""
 
     def get(self, request):
-        return Response({"items": downloads.items(), "ask": config_store.load()["offer_model_removal"]})
+        scope = "all" if request.query_params.get("scope") == "all" else "interviews"
+        return Response({"items": downloads.items(scope), "kept": downloads.KEPT,
+                         "ask": config_store.load()["offer_model_removal"]})
 
     def post(self, request):
         ids = request.data.get("ids") if isinstance(request.data, dict) else None
         if not (isinstance(ids, list) and 0 < len(ids) <= 50
                 and all(isinstance(i, str) and len(i) <= 120 for i in ids)):
             return Response({"error": "ids must be a list of downloads"}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(downloads.remove(ids))
+        scope = "all" if request.data.get("scope") == "all" else "interviews"
+        return Response(downloads.remove(ids, scope))
 
 
 class JobView(_LoopbackOnly):

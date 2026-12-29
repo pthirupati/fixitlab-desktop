@@ -548,10 +548,11 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
         row = {
             "id": f"kb-{_hex(4)}", "name": name,
             "vector_store": payload.get("vector_store") or "pgvector",
-            "documents": int(payload.get("documents") or 0),
-            "chunks": int(payload.get("chunks") or 0),
-            "embedding_model": payload.get("embedding_model") or "text-embedding-3-small",
-            "status": "ready", "last_indexed": _now(),
+            # Nothing is ingested by this action, so it must not report documents the client made up.
+            "documents": 0,
+            "chunks": 0,
+            "embedding_model": "hashed bag-of-words (lab)",
+            "status": "empty", "last_indexed": None,
         }
         state.setdefault("knowledge_bases", []).append(row)
         return {"ok": True, "message": f"Created knowledge base {name}", "knowledge_base": row}
@@ -593,12 +594,12 @@ def apply_v2_action(state: dict, action: str, payload: dict | None = None) -> di
             # Keep the grounded excerpt bounded — the panel renders it inline.
             excerpt = body if len(body) <= 700 else body[:700].rsplit(" ", 1)[0] + "…"
             response = (
-                f"[{model}] {excerpt}\n\nSources: {cited}"
+                f"[simulated {model}] {excerpt}\n\nSources: {cited}"
             )
             grounded = True
         else:
             response = (
-                f"[{model}] The knowledge base has no chunk matching that question, "
+                f"[simulated {model}] The knowledge base has no chunk matching that question, "
                 "so there is nothing to ground an answer on. Index a relevant document "
                 "or rephrase the query."
             )
