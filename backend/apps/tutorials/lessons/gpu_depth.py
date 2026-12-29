@@ -662,7 +662,7 @@ AI_NCCL = lesson(
     "flowchart LR\n  g0[\"GPU 0\"] <-->|\"NVLink (P2P)\"| g1[\"GPU 1\"]\n  g0 -.\"P2P disabled: via host memory\".-> host[\"CPU and RAM\"] -.-> g1",
     ["nccl-tests | a known workload | blame lands on the model", "NCCL_DEBUG=INFO | shows the chosen path | guessing",
      "clean environment | NCCL picks the best path | a debugging flag stays forever"],
-    ["Low bus bandwidth | NCCL_DEBUG=INFO | read the transport used", "Fast on one node, slow on another | env | grep NCCL | remove leftover settings",
+    ["Low bus bandwidth | NCCL_DEBUG=INFO | read the transport used", "Fast on one node, slow on another | print the NCCL variables with env | remove leftover settings",
      "Hang at start | network interface selection | check NCCL_SOCKET_IFNAME and fabric health"],
     "Keep a baseline result per node type and compare after every change. All bandwidth figures here are modelled.",
     (see("measure", "Measure", "Run the all-reduce benchmark.", ["all_reduce_perf -g 8"], how="Note Avg bus bandwidth."),
