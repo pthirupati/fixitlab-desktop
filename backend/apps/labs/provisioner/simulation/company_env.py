@@ -361,13 +361,14 @@ sim_store.register(MACHINE_EVENTS, prefix="sim_machine_events")
 
 def lab_machine(session_id, *refs) -> bool:
     """Whether any of ``refs`` (host name, address, instance id) is the machine the lab's terminal runs on. The older
-    console-to-terminal bridges act only for that machine; every other machine is served by the machine events."""
+    console-to-terminal bridges act only for that machine; every other machine is served by the machine events.
+    A session with no server of its own (a console alone) has nothing to mistake it for."""
     from .server_identity import get_primary
 
     primary = get_primary(str(session_id)) or {}
     tags = primary.get("tags") or {}
     if tags.get("role") != "primary":
-        return False
+        return True
     mine = {short_name(primary.get("hostname") or ""), short_name(tags.get("name") or ""),
             str(tags.get("instance_id") or ""), str(primary.get("primary_ip") or "")} - {""}
     return any(ref and (str(ref) in mine or short_name(str(ref)) in mine) for ref in refs)

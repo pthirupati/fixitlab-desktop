@@ -1179,11 +1179,13 @@ def stop_cloud_instance(session_id: str, hostname: str = "") -> str:
     The instance is the one with the terminal's host name, or the only cloud instance this lab has registered. When
     neither tells which one it is, nothing is changed. Returns the name of the instance stopped, or ""."""
     cloud = [s for s in list_servers(session_id)
-             if s.get("tags", {}).get("persona") in _CLOUD_STOP and s.get("tags", {}).get("role") == "primary"]
+             if s.get("tags", {}).get("persona") in _CLOUD_STOP]
     wanted = str(hostname or "").lower().split(".")[0]
     match = [s for s in cloud if str(s.get("hostname") or "").lower().split(".")[0] == wanted]
     if len(match) != 1:
-        match = cloud if len(cloud) == 1 else []
+        # no instance of that name: the only one, unless the lab's own server is something else
+        own = [s for s in list_servers(session_id) if s.get("tags", {}).get("role") == "primary"]
+        match = cloud if len(cloud) == 1 and (not own or own[0]["id"] == cloud[0]["id"]) else []
     if not match:
         return ""
     server, persona = match[0], match[0]["tags"]["persona"]
