@@ -103,6 +103,8 @@ class SeededQuizSampleTest(TestCase):
     def test_every_technology(self):
         sample = {}
         for tutorial in Tutorial.objects.filter(is_published=True).prefetch_related("sections").order_by("slug"):
+            if any(s.quiz_json for s in tutorial.sections.all()):
+                continue  # written quiz: nothing here is generated
             handwritten = any(s.heading == "Assessment" for s in tutorial.sections.all())
             sample.setdefault((tutorial.topic, handwritten), tutorial)
         self.assertGreater(len({topic for topic, _ in sample}), 20)

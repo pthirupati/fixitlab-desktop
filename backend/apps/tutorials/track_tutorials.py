@@ -69,7 +69,7 @@ def table(head: tuple, rows) -> str:
 
 
 def shell_block(command: str, output: str) -> str:
-    lines = output.rstrip().replace("```", "'''").split("\n") if output.strip() else []
+    lines = output.strip("\n").rstrip().replace("```", "'''").split("\n") if output.strip() else []
     if len(lines) > _MAX_LINES:
         lines = lines[:_MAX_LINES] + [f"... ({len(lines) - _MAX_LINES} more lines)"]
     return "\n".join(["```bash", f"$ {command}", *lines, "```"])
