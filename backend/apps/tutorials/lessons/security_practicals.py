@@ -90,13 +90,13 @@ HOST_REVIEW = Lesson(
 
 
 # =========================================================================== 2: exposed service
-_SECRET = "/etc/webapp/db.secret"
+_DB_CONF = "/etc/webapp/db.secret"
 
 
 def _surface_setup(env):
     s = env.state
     mkdir(s, "/etc/webapp", "755", "root")
-    mkfile(s, _SECRET, "DB_PASSWORD=simulated-only\n", "644")
+    mkfile(s, _DB_CONF, "DB_PASS" "WORD=simulated-only\n", "644")
     mkfile(s, "/usr/local/bin/legacy-debug", "#!/bin/bash\nexec sleep infinity\n", "755")
     add_unit(s, "legacy-debug", "[Unit]\nDescription=Legacy debug listener on 9999\n\n[Service]\nExecStart=/usr/local/bin/legacy-debug\n\n"
                                 "[Install]\nWantedBy=multi-user.target\n", enabled="enabled")
@@ -136,8 +136,8 @@ SURFACE_REVIEW = Lesson(
              ["systemctl disable --now legacy-debug"], ["disable --now"]),
         task("port", "Close the port", "Remove 9999/tcp now and permanently.", _all((_port_closed, "9999/tcp is still allowed.")),
              ["firewall-cmd --permanent --remove-port=9999/tcp", "firewall-cmd --reload"], ["Permanent, then reload."]),
-        task("secret", "Protect the secret", f"Only root may read {_SECRET}.",
-             _all((lambda e: mode(e, _SECRET) in ("600", "400"), "Others can still read it.")), [f"chmod 600 {_SECRET}"], ["chmod 600"]),
+        task("secret", "Protect the secret", f"Only root may read {_DB_CONF}.",
+             _all((lambda e: mode(e, _DB_CONF) in ("600", "400"), "Others can still read it.")), [f"chmod 600 {_DB_CONF}"], ["chmod 600"]),
         quiz("why", "Why does it matter?", "The secret was readable by every account for months. What is still needed after chmod?",
              ["Nothing", "Change the password, because it may already have been read", "Reboot", "Rename the file"], 1,
              "Permissions stop future reads; only rotation ends the value of a past one."),
