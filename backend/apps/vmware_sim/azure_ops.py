@@ -847,7 +847,7 @@ def op_attach_disk(state: dict, p: dict, *, session_id: str | None = None) -> di
     try:
         from apps.labs.provisioner.simulation import azure_bridge
         if company_env.lab_machine(session_id, vm.get("name"), vm.get("private_ip")):
-            azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128))
+            azure_bridge.record_disk_attach(str(session_id), disk["name"], size_gb=disk.get("size_gb", 128), vm=vm["name"])
     except Exception:
         pass
     return _ok(f"Attached {disk['name']} to {vm['name']} at LUN {lun} (caching {caching})")
