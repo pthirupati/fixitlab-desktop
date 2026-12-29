@@ -64,15 +64,15 @@ beginner to production.
 | guides-git | 4 | 0 | 1 | 771 > 771 | 0 > 0 | 0 > 0 | 4 > 4 | 0 > 0 | 0 > 0 | 4 > 4 |
 | guides-simulation | 1 | 0 | 1 | 246 > 246 | 0 > 0 | 1 > 1 | 0 > 0 | 0 > 0 | 0 > 0 | 1 > 1 |
 | database-engineering-zero-hero | 10 | 0 | 7 | 170 > 170 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| frontend-web-zero-hero | 10 | 0 | 9 | 74 > 71 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| frontend-web-zero-hero | 10 | 0 | 9 | 74 > 73 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | backend-api-zero-hero | 10 | 0 | 10 | 58 > 56 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | bitbucket-git-zero-hero | 10 | 0 | 10 | 62 > 62 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| cloudformation-iac-zero-hero | 10 | 0 | 10 | 47 > 45 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| cloudformation-iac-zero-hero | 10 | 0 | 10 | 47 > 47 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | containerd-runtime-zero-hero | 10 | 0 | 10 | 79 > 79 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | css-styling-zero-hero | 10 | 0 | 10 | 11 > 11 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | cybersecurity-zero-hero | 10 | 0 | 10 | 41 > 38 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | django-backend-zero-hero | 10 | 0 | 10 | 24 > 24 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| elk-stack-zero-hero | 10 | 0 | 10 | 59 > 57 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| elk-stack-zero-hero | 10 | 0 | 10 | 59 > 59 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | expressjs-api-zero-hero | 10 | 0 | 10 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | fastapi-backend-zero-hero | 10 | 0 | 10 | 46 > 46 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | fixitlab-simulation-zero-hero | 10 | 0 | 10 | 57 > 54 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
@@ -90,11 +90,11 @@ beginner to production.
 | nodejs-express-zero-hero | 10 | 0 | 10 | 50 > 50 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | nodejs-zero-hero | 10 | 0 | 10 | 23 > 23 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | openshift-platform-zero-hero | 10 | 0 | 10 | 86 > 86 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| packer-images-zero-hero | 10 | 0 | 10 | 67 > 64 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| packer-images-zero-hero | 10 | 0 | 10 | 67 > 66 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | podman-containers-zero-hero | 10 | 0 | 10 | 113 > 113 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | prometheus-grafana-zero-hero | 10 | 0 | 10 | 92 > 92 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | pulumi-iac-zero-hero | 10 | 0 | 10 | 38 > 38 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
-| react-frontend-zero-hero | 10 | 0 | 10 | 34 > 31 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
+| react-frontend-zero-hero | 10 | 0 | 10 | 34 > 32 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | redis-caching-zero-hero | 10 | 0 | 10 | 71 > 69 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | siem-engineering-zero-hero | 10 | 0 | 10 | 11 > 11 | 0 > 0 | 1 > 1 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
 | sqlite-embedded-zero-hero | 10 | 0 | 10 | 85 > 85 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 | 0 > 0 |
@@ -137,7 +137,7 @@ Only tutorials that still lack something are listed.
 | cloudformation-iac-zero-hero-m03-resources-and-dependencies | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cloudformation-iac-zero-hero-m04-nested-stacks-and-modules | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cloudformation-iac-zero-hero-m05-change-sets-and-drift | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| cloudformation-iac-zero-hero-m06-stacksets-multi-account | advanced | 203 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
+| cloudformation-iac-zero-hero-m06-stacksets-multi-account | advanced | 221 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cloudformation-iac-zero-hero-m07-iam-and-security | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cloudformation-iac-zero-hero-m08-ci-cd-integration | advanced | 33 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | cloudformation-iac-zero-hero-m09-troubleshooting-failures | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -210,7 +210,7 @@ Only tutorials that still lack something are listed.
 | django-backend-zero-hero-m09-deployment-and-scaling | advanced | 231 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | django-backend-zero-hero-m10-enterprise-django-ops | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m01-elasticsearch-cluster-topology | beginner | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| elk-stack-zero-hero-m02-index-templates-and-mappings | beginner | 216 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
+| elk-stack-zero-hero-m02-index-templates-and-mappings | beginner | 234 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m03-logstash-pipelines-and-grok | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m04-kibana-dashboards-and-discover | intermediate | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | elk-stack-zero-hero-m05-beats-and-elastic-agent | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -256,7 +256,7 @@ Only tutorials that still lack something are listed.
 | frontend-web-zero-hero-m05-react-components-and-hooks | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | frontend-web-zero-hero-m06-state-management-patterns | advanced | 144 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | frontend-web-zero-hero-m07-next.js-routing-and-ssr | advanced | 36 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| frontend-web-zero-hero-m08-testing-and-performance | advanced | 319 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
+| frontend-web-zero-hero-m08-testing-and-performance | advanced | 337 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | frontend-web-zero-hero-m09-security-xss-csp-auth | advanced | 36 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | frontend-web-zero-hero-m10-enterprise-design-systems | advanced | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | git-cicd-zero-hero-m03-pull-requests-and-code-review | intermediate | 174 | quiz of its own |
@@ -477,7 +477,7 @@ Only tutorials that still lack something are listed.
 | openshift-platform-zero-hero-m08-upgrades-and-disconnected | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | openshift-platform-zero-hero-m09-multi-cluster-management | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | openshift-platform-zero-hero-m10-enterprise-openshift-ops | advanced | 27 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| packer-images-zero-hero-m01-packer-workflow-and-builders | beginner | 172 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
+| packer-images-zero-hero-m01-packer-workflow-and-builders | beginner | 188 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | packer-images-zero-hero-m02-provisioners-and-templates | beginner | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | packer-images-zero-hero-m03-multi-cloud-amis | intermediate | 28 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | packer-images-zero-hero-m04-golden-image-pipelines | intermediate | 135 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
@@ -534,7 +534,7 @@ Only tutorials that still lack something are listed.
 | pulumi-iac-zero-hero-m09-drift-and-refresh | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | pulumi-iac-zero-hero-m10-enterprise-iac-platforms | advanced | 26 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | react-frontend-zero-hero-m01-components-and-jsx | beginner | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
-| react-frontend-zero-hero-m02-props-state-and-hooks | beginner | 195 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
+| react-frontend-zero-hero-m02-props-state-and-hooks | beginner | 211 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | react-frontend-zero-hero-m03-context-and-composition | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | react-frontend-zero-hero-m04-routing-and-data-fetching | intermediate | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
 | react-frontend-zero-hero-m05-forms-and-validation | advanced | 0 | why, diagram of its own, example of its own, failures, use at work, quiz of its own |
