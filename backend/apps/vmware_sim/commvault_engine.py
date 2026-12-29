@@ -834,6 +834,18 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             _save(session_id, entry)
             return {"ok": False, "error": err}
 
+        target = (payload.get("dest_client") or "").strip() or client_name
+        unreachable = ops.client_unreachable(state, target)
+        down = company_env.outage(session_id, target) or company_env.outage(session_id, (_find_client(state, target) or {}).get("ip") or "")
+        if not unreachable and down and (_find_client(state, target) or {}).get("source") != "VMware":
+            unreachable = down["reason"]
+        if not unreachable and (_find_client(state, target) or {}).get("status") == "offline":
+            unreachable = "the client is offline"
+        if unreachable:
+            msg = f"Cannot restore to {target}: {unreachable}"
+            _event(state, f"Restore for {client_name} rejected: {msg}", "error")
+            _save(session_id, entry)
+            return {"ok": False, "error": msg}
         job = _make_job(state, kind="restore", subclient=f"default ({client_name})",
                          policy=point.get("policy") or payload.get("policy") or "Gold-Retention-30d",
                          job_type="Restore", will_fail=False)

@@ -196,10 +196,13 @@ def _bridge(session_id: str, state: dict, before: dict, srdf_before: dict) -> No
     """A LUN that a host newly sees surfaces as a block device in the same lab's Linux terminal after a rescan."""
     try:
         from apps.labs.provisioner.simulation import dellemc_bridge
+        served: set[str] = set()
         for h in state["hosts"]:
             now = {x["volume"]: x for x in m.host_view(state, h["name"])["luns"]}
+            served |= set(now)
             for vid in set(now) - before.get(h["name"], set()):
-                dellemc_bridge.record_volume_mapped(str(session_id), vid, now[vid]["size_gb"], device="/dev/sdx")
+                dellemc_bridge.record_volume_mapped(str(session_id), vid, now[vid]["size_gb"])
+        dellemc_bridge.sync_volumes(str(session_id), served)
         for g in state["srdf"]:
             if g["state"] == "Failed Over" and srdf_before.get(g["name"]) != "Failed Over":
                 dellemc_bridge.record_srdf_failover(str(session_id), g["name"])

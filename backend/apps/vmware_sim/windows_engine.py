@@ -1159,6 +1159,17 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
 
     # ---- Login / lock screen gate (session lifecycle; not graded) ----
     if act in ("login", "sign_in"):
+        short = str(payload.get("user") or "").split("\\")[-1].split("@")[0].lower()
+        account = _find_user(world, short) if short else None
+        refusal = ""
+        if short and short in (world["ad"].get("deleted_users") or []) and not account:
+            refusal = "The user name or password is incorrect."
+        elif account and not account.get("enabled", True):
+            refusal = "Your account has been disabled. Please see your system administrator."
+        elif account and account.get("locked"):
+            refusal = "The referenced account is currently locked out and may not be logged on to."
+        if refusal:
+            return {"ok": False, "error": refusal}
         now = _now()
         sess = world["session"]
         logon_type = "RemoteInteractive" if payload.get("rdp") else (
@@ -1250,6 +1261,9 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
         if role["installed"]:
             return {"ok": True, "message": f"{role['name']} is already installed"}
         role["installed"] = True
+        removed = (world.get("removed_services") or {}).pop(role["id"], None)
+        if removed:
+            world["services"].append({**removed, "status": "running"})
         _event(state, f"Installed role/feature: {role['name']}")
         return {"ok": True, "message": f"Installed {role['name']}"}
 
@@ -1261,6 +1275,13 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
         if not role["installed"]:
             return {"ok": True, "message": f"{role['name']} is not installed"}
         role["installed"] = False
+        # The role takes its service with it: it no longer runs, and cannot be started until reinstalled.
+        service = {"DNS": "DNS", "DHCP": "DHCPServer", "Web-Server": "W3SVC", "AD-Domain-Services": "NTDS"}.get(role["id"])
+        gone = _find_service(world, service) if service else None
+        if gone:
+            _cascade_stop(world, gone)
+            world["services"].remove(gone)
+            world.setdefault("removed_services", {})[role["id"]] = gone
         _event(state, f"Removed role/feature: {role['name']}")
         return {"ok": True, "message": f"Removed {role['name']}"}
 
@@ -1347,6 +1368,7 @@ def _dispatch(world: dict, state: dict, action: str, payload: dict) -> dict:
             return {"ok": False, "error": "User not found"}
         users = world.setdefault("ad", {}).setdefault("users", [])
         world["ad"]["users"] = [u for u in users if u is not user and u.get("name") != user.get("name")]
+        world["ad"].setdefault("deleted_users", []).append(str(user["name"]).lower())
         _event(state, f"Deleted AD user: {user['name']}")
         return {"ok": True, "message": f"Deleted user {user['name']}"}
 
