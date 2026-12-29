@@ -1031,7 +1031,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
     region = state.get("region", "us-east-1")
 
     # ── graded labs: refuse shortcuts / requests AWS would reject, then the lab-only actions ──
-    from . import aws_lab_ops
+    from . import aws_guards, aws_lab_ops
+    refusal = aws_guards.guard(state, action, payload)
+    if refusal:
+        return refusal
     if state.get("graded"):
         refusal = aws_lab_ops.guard(state, action, payload)
         if refusal:
@@ -1406,8 +1409,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             [s for s in state.get("subnets", []) if s.get("vpcId") == vid]
             or [i for i in state.get("instances", []) if i.get("vpcId") == vid and i.get("state") != "terminated"]
         )
+        deps = deps or aws_guards.vpc_blockers(state, vid)
         if deps:
             return {"ok": False, "error": f"DependencyViolation: The vpc '{vid}' has dependencies and cannot be deleted."}
+        aws_guards.drop_vpc_children(state, vid)
         state["vpcs"] = [v for v in state["vpcs"] if v["id"] != vid]
         _event(state, f"VPC {vid} deleted", "info")
         _save(session_id, entry)

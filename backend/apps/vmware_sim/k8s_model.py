@@ -62,6 +62,7 @@ KINDS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "ValidatingWebhookConfiguration": ("validatingwebhookconfigurations", "admissionregistration.k8s.io/v1", False, ()),
     "VerticalPodAutoscaler": ("verticalpodautoscalers", "autoscaling.k8s.io/v1", True, ("vpa",)),
     "DeviceConfig": ("deviceconfigs", "amd.com/v1alpha1", True, ()),
+    "PriorityClass": ("priorityclasses", "scheduling.k8s.io/v1", False, ("pc",)),
 }
 KIND_ORDER = list(KINDS)
 PLURAL = {v[0]: k for k, v in KINDS.items()}

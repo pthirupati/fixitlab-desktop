@@ -18,16 +18,26 @@ _MAX_KEPT = 50
 
 logger = logging.getLogger(__name__)
 
+class Cancelled(Exception):
+    pass
+
+
 @dataclass
 class Job:
     id: str
     kind: str
-    state: str = "running"      # running | done | error
+    state: str = "running"      # running | done | error | cancelled
     percent: float = 0.0
     message: str = ""
     error: str = ""
     started_at: float = field(default_factory=time.time)
     finished_at: float | None = None
+    cancel_requested: bool = False
+
+    def checkpoint(self) -> None:
+        """Called between chunks of a download: stops the job here if the learner cancelled it."""
+        if self.cancel_requested:
+            raise Cancelled()
 
     def update(self, percent: float | None = None, message: str | None = None) -> None:
         with _lock:
@@ -70,6 +80,9 @@ def start(kind: str, target, *args, **kwargs) -> Job:
             target(job, *args, **kwargs)
             if job.state == "running":
                 job.finish()
+        except Cancelled:
+            with _lock:
+                job.state, job.message, job.finished_at = "cancelled", "Cancelled", time.time()
         except Exception as exc:  # a failed download must never crash the app
             logger.exception("Background job %s failed", kind)
             job.fail(str(exc) or exc.__class__.__name__)
@@ -81,6 +94,16 @@ def start(kind: str, target, *args, **kwargs) -> Job:
 def get(job_id: str) -> Job | None:
     with _lock:
         return _jobs.get(job_id)
+
+
+def cancel(job_id: str) -> Job | None:
+    """Ask a running job to stop. It stops at its next checkpoint."""
+    job = get(job_id)
+    if job is not None:
+        with _lock:
+            if job.state == "running":
+                job.cancel_requested, job.message = True, "Cancelling…"
+    return job
 
 
 def latest(kind: str) -> Job | None:

@@ -51,6 +51,8 @@ def pod_status(pod: dict) -> str:
         if t and t.get("reason"):
             return t["reason"]
     if not pod["spec"].get("nodeName"):
+        if any(c.get("reason") == "SchedulingGated" for c in st.get("conditions") or []):
+            return "SchedulingGated"
         return "Pending"
     return st.get("phase", "Pending")
 
@@ -318,6 +320,9 @@ def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: b
                 addr = ((n.get("status") or {}).get("addresses") or [{}])[0].get("address", "")
                 row += [addr, "<none>", ni.get("osImage", ""), ni.get("kernelVersion", ""), ni.get("containerRuntimeVersion", "")]
             R.append(row)
+    elif kind == "PriorityClass":
+        H = ["NAME", "VALUE", "GLOBAL-DEFAULT", "AGE"]
+        R = [[M.name_of(o), str(o.get("value", 0)), str(bool(o.get("globalDefault"))).lower(), ag(o)] for o in items]
     elif kind == "Namespace":
         H = ["NAME", "STATUS", "AGE"]
         R = [[M.name_of(o), "Active", ag(o)] for o in items]
@@ -533,7 +538,8 @@ def _tolerations(spec: dict) -> list[str]:
 
 def describe_pod(state: dict, p: dict) -> str:
     spec, st = p["spec"], p.get("status") or {}
-    L = [_kv("Name", M.name_of(p)), _kv("Namespace", M.ns_of(p)), _kv("Priority", 0),
+    L = [_kv("Name", M.name_of(p)), _kv("Namespace", M.ns_of(p)), _kv("Priority", spec.get("priority", 0)),
+         *([_kv("Priority Class Name", spec["priorityClassName"])] if spec.get("priorityClassName") else []),
          _kv("Service Account", spec.get("serviceAccountName", "default")),
          _kv("Node", f'{spec["nodeName"]}/{(st.get("hostIP") or "")}' if spec.get("nodeName") else "<none>"),
          _kv("Start Time", p["metadata"].get("creationTimestamp", "")) if spec.get("nodeName") else _kv("Start Time", "<unset>"),
@@ -542,7 +548,7 @@ def describe_pod(state: dict, p: dict) -> str:
          _kv("IP", p["metadata"].get("_ip", "") if spec.get("nodeName") else ""), "IPs:", f"  IP:           {p['metadata'].get('_ip', '')}" if spec.get("nodeName") else "  <none>"]
     ref = C.owner_ref(p)
     if ref:
-        L.insert(9, _kv("Controlled By", f'{ref["kind"]}/{ref["name"]}'))
+        L.insert(next(i for i, line in enumerate(L) if line.startswith("IP:")), _kv("Controlled By", f'{ref["kind"]}/{ref["name"]}'))
     if spec.get("initContainers"):
         L.append("Init Containers:")
         istat = {c["name"]: c for c in st.get("initContainerStatuses") or []}
@@ -1013,6 +1019,11 @@ def describe_generic(state: dict, o: dict) -> str:
         L.append(_kv("VolumeBindingMode", o.get("volumeBindingMode", "Immediate")))
     elif kind == "Namespace":
         L.append(_kv("Status", "Active"))
+    elif kind == "PriorityClass":
+        L.append(_kv("Value", o.get("value", 0)))
+        L.append(_kv("GlobalDefault", str(bool(o.get("globalDefault"))).lower()))
+        L.append(_kv("PreemptionPolicy", o.get("preemptionPolicy", "PreemptLowerPriority")))
+        L.append(_kv("Description", o.get("description", "")))
     elif kind == "PersistentVolume":
         L.append(_kv("Status", (o.get("status") or {}).get("phase", "Available")))
         L.append(_kv("Capacity", (o["spec"].get("capacity") or {}).get("storage", "")))

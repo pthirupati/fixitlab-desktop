@@ -1,6 +1,8 @@
 """Desktop-only endpoints: local session, system probe, wizard settings."""
 from __future__ import annotations
 
+import threading
+
 from django.conf import settings
 from django.db import DataError, IntegrityError
 from rest_framework import status
@@ -55,6 +57,7 @@ class DesktopStatusView(_LoopbackOnly):
             try:
                 self_update.mark_started()
                 DesktopStatusView.started_marked = True
+                threading.Thread(target=self_update.auto_update_on_start, daemon=True, name="fxl-auto-update").start()
             except OSError:
                 pass
         cfg = config_store.load()
@@ -78,7 +81,8 @@ class DesktopProbeView(_LoopbackOnly):
 # Keys the UI may change. Internal bookkeeping (installed packs, catalog version)
 # is written only by the updater/seeder, never through this endpoint.
 USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
-                           "telemetry", "update_channel", "offer_model_removal"})
+                           "telemetry", "update_channel", "offer_model_removal",
+                           "auto_update"})
 
 
 class DesktopSetupView(_LoopbackOnly):
@@ -162,20 +166,34 @@ class JobView(_LoopbackOnly):
         return Response(job.to_dict())
 
 
+def _update_status(res: dict) -> Response:
+    job = jobs.latest("app-download")
+    return Response({**res, "any_update": updater.any_update_available(res),
+                     "failed_version": self_update.failed_version(),
+                     "in_place": self_update.install_target() is not None,
+                     "downloaded": updater.downloaded_version(),
+                     "download_job": job.to_dict() if job and job.state == "running" else None,
+                     "auto_update": config_store.load()["auto_update"]})
+
+
 class UpdateCheckView(_LoopbackOnly):
     """GET: cached status (cheap). POST: force a fresh check against the signed manifest."""
 
     def get(self, request):
-        res = updater.check(force=False)
-        return Response({**res, "any_update": updater.any_update_available(res),
-                         "failed_version": self_update.failed_version(),
-                         "in_place": self_update.install_target() is not None})
+        return _update_status(updater.check(force=False))
 
     def post(self, request):
-        res = updater.check(force=True)
-        return Response({**res, "any_update": updater.any_update_available(res),
-                         "failed_version": self_update.failed_version(),
-                         "in_place": self_update.install_target() is not None})
+        return _update_status(updater.check(force=True))
+
+
+class JobCancelView(_LoopbackOnly):
+    """POST: stop a running download."""
+
+    def post(self, request, job_id):
+        job = jobs.cancel(job_id)
+        if job is None:
+            return Response({"error": "Unknown job"}, status=status.HTTP_404_NOT_FOUND)
+        return Response(job.to_dict())
 
 
 class UpdateInstallPackView(_LoopbackOnly):

@@ -208,6 +208,10 @@ def register_modules(engine: "UnifiedSimulationEngine", shell: RHELShell | None 
             modules |= {"kubernetes", "docker"}
     elif any(k in slug for k in ("maas", "lxd", "packer", "vyos", "pxe", "bmc")):
         modules.add("baremetal")
+    from apps.labs import crosstech
+    cross = crosstech.LABS.get(slug)
+    if cross is not None and "terraform" in cross.consoles:  # the terminal drives the same state as the Terraform console
+        modules.add("terraform")
     if "gpu" in modules:
         _register_gpu(engine, sh)
     if "kubernetes" in modules:

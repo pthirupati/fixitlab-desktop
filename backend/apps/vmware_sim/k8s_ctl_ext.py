@@ -21,6 +21,7 @@ import shlex
 from typing import Any
 
 from . import k8s_api as A
+from . import k8s_sched
 from . import k8s_admission
 from . import k8s_ctl as C
 from . import k8s_model as M
@@ -1076,6 +1077,9 @@ def _domain(state: dict, node_name: str, key: str) -> str | None:
 
 def placement_reason(state: dict, pod: dict, node: dict) -> str | None:
     """The scheduler's reason for refusing `node` because of pod affinity / anti-affinity / topology spread, or None."""
+    conflict = k8s_sched.port_conflict(state, pod, node)
+    if conflict:
+        return conflict
     aff = pod["spec"].get("affinity") or {}
     for term in ((aff.get("podAntiAffinity") or {}).get("requiredDuringSchedulingIgnoredDuringExecution")) or []:
         key = term.get("topologyKey", "kubernetes.io/hostname")
@@ -1131,7 +1135,7 @@ def placement_score(state: dict, pod: dict, node: dict) -> float:
             mine = M.labels_of(node).get(key)
             n = sum(1 for q in _term_pods(state, pod, term) if _domain(state, q["spec"]["nodeName"], key) == mine)
             score += sign * n * float(w.get("weight", 1)) / 10.0
-    return score
+    return score + k8s_sched.preference_penalty(state, pod, node)
 
 
 # --------------------------------------------------------------------------- driver hooks called by k8s_ctl.reconcile

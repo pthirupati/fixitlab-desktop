@@ -230,6 +230,7 @@ def pull_model(job: Job, model: str) -> None:
     job.update(0, f"Starting download of {model}…")
     with urllib.request.urlopen(req, timeout=60) as resp:  # noqa: S310 loopback
         for raw in resp:
+            job.checkpoint()  # closing the connection stops Ollama's download; a later pull resumes it
             line = raw.decode().strip()
             if not line:
                 continue

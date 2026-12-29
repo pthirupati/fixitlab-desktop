@@ -376,7 +376,8 @@ class RHELShell:
         # Pipelines: run each stage, feeding the previous stdout as stdin to the
         # next. Only a handful of stages consume stdin (grep, awk, wc, sort,
         # head, tail, sed); the rest ignore it as a real shell would.
-        if "|" in line and not self._is_quoted_pipe(line):
+        own_pipe = getattr(self, "_own_pipe", None)  # a console query language with `|` stages (tech_cli_console)
+        if "|" in line and not self._is_quoted_pipe(line) and not (own_pipe and own_pipe(line)):
             stages = [s.strip() for s in self._split_pipes(line)]
             if len(stages) > 1:
                 data = ""
@@ -587,6 +588,7 @@ class RHELShell:
             "flux": self._cmd_flux,
             "az": self._cmd_az,
             "gcloud": self._cmd_gcloud,
+            "gsutil": self._cmd_gsutil,
             "mysql": self._cmd_mysql,
             "psql": self._cmd_psql,
             "python3": self._cmd_python3,

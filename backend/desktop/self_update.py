@@ -33,7 +33,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from . import config_store, updater
+from . import config_store, jobs, updater
 
 logger = logging.getLogger(__name__)
 
@@ -368,6 +368,27 @@ def mark_started() -> None:
     for old in updater.downloads_dir().glob("FixItLab-*"):
         if f"-{version}-" in old.name:  # the installer of the version now running
             old.unlink(missing_ok=True)
+
+
+def auto_update_on_start() -> None:
+    """With "update automatically" on: install an update downloaded earlier, else download a new one in the
+    background. A version is installed automatically only once, so a failed install cannot loop."""
+    try:
+        if not config_store.load()["auto_update"]:
+            return
+        version = updater.downloaded_version()
+        if version:
+            tried = updater.downloads_dir() / "auto.txt"
+            if install_target() is None or version == failed_version() or (tried.is_file() and tried.read_text() == version):
+                return
+            tried.write_text(version)
+            apply_update()
+            return
+        app = updater.check(force=False).get("app") or {}
+        if app.get("update_available") and app.get("download_url"):
+            jobs.start("app-download", updater.download_app)
+    except (updater.UpdateError, OSError, sqlite3.Error):
+        logger.warning("automatic update did not run", exc_info=True)
 
 
 def failed_version() -> str:
