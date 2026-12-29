@@ -29,7 +29,7 @@ export const desktopApi = {
   checkUpdates: () => http.post('/updates/', null, { timeout: 30000 }).then((r) => r.data),
   installPack: (id) => http.post('/updates/install-pack/', { id }).then((r) => r.data),
   connectivity: () => http.get('/connectivity/', { timeout: 12000 }).then((r) => r.data),
-  downloadApp: () => http.post('/updates/download-app/').then((r) => r.data),
+  downloadApp: (version) => http.post('/updates/download-app/', version ? { version } : {}).then((r) => r.data),
   openInstaller: () => http.post('/updates/open-installer/').then((r) => r.data),
   catalog: () => http.get('/catalog/').then((r) => r.data),
   refreshCatalog: () => http.post('/catalog/').then((r) => r.data),
