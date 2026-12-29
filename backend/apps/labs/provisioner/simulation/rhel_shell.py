@@ -6956,6 +6956,15 @@ class RHELShell:
             record_guest_power(sid, action)
         except Exception:
             pass
+        if action != "poweroff":
+            return
+        try:
+            from apps.labs import crosstech  # its terminal host is not the console's instance
+            if not crosstech.has_lab(getattr(self.state, "scenario_slug", "")):
+                from .server_identity import stop_cloud_instance
+                stop_cloud_instance(sid, getattr(self.state, "hostname", ""))
+        except Exception:
+            logger.warning("could not stop the cloud instance for %s", sid, exc_info=True)
 
     def _change_block(self, action: str) -> str | None:
         """Refusal text when this lab is under change control and ``action`` has no approved change."""

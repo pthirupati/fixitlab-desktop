@@ -3,7 +3,8 @@
 from django.test import override_settings
 
 from apps.itsm import company
-from apps.labs.provisioner.simulation import datacenter_bridge, sim_store
+from apps.labs.provisioner.simulation import datacenter_bridge, server_identity, sim_store
+from apps.vmware_sim import aws_engine as aws
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import monitoring_engine as monitoring
 
@@ -56,3 +57,20 @@ class FloorFaultTests(SimStoreTestCase):
         floor["servers"][0]["components"] = {"gpu": "ok"}
         sim_store.save(sid, "datacenter", {"state": floor})
         self.assertEqual(datacenter_bridge.kernel_lines(sid, "gpu-01"), [])
+
+
+@override_settings(CACHES=LOCMEM)
+class GuestShutdownTests(SimStoreTestCase):
+    def test_powering_off_in_the_terminal_stops_the_cloud_instance(self):
+        sid = str(self._session().id)
+        aws.get_state(sid)
+        instance = next(i for i in aws_state(sid)["instances"] if i["state"] == "running")
+        server_identity.sync_aws_instance(sid, instance, instance_types=aws.INSTANCE_TYPES)
+
+        self.assertTrue(server_identity.stop_cloud_instance(sid, "unrelated-host"))
+        after = next(i for i in aws_state(sid)["instances"] if i["id"] == instance["id"])
+        self.assertIn(after["state"], ("stopping", "stopped"))
+
+
+def aws_state(sid):
+    return sim_store.load(sid, "aws")["state"]

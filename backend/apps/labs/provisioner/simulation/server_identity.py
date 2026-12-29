@@ -12,6 +12,7 @@ in this session can refresh.
 from __future__ import annotations
 
 import copy
+from importlib import import_module
 import json
 import logging
 import time
@@ -1160,6 +1161,31 @@ def sync_openstack_instance(session_id: str, instance: dict | None, *, flavors: 
             session_id, hostname=hostname, ip=private_ip, ssh_user="ubuntu", source="openstack",
         )
     return server
+
+
+# The console action that stops an instance, per cloud.
+_CLOUD_STOP = {"aws": "stop_instance", "azure": "stop_vm", "gcp": "stop_instance", "openstack": "stop_instance"}
+
+
+def stop_cloud_instance(session_id: str, hostname: str = "") -> str:
+    """The guest powered itself off in the terminal: stop the instance in the cloud console too, as the cloud would.
+
+    The instance is the one with the terminal's host name, or the only cloud instance this lab has registered. When
+    neither tells which one it is, nothing is changed. Returns the name of the instance stopped, or ""."""
+    cloud = [s for s in list_servers(session_id)
+             if s.get("tags", {}).get("persona") in _CLOUD_STOP and s.get("tags", {}).get("role") == "primary"]
+    wanted = str(hostname or "").lower().split(".")[0]
+    match = [s for s in cloud if str(s.get("hostname") or "").lower().split(".")[0] == wanted]
+    if len(match) != 1:
+        match = cloud if len(cloud) == 1 else []
+    if not match:
+        return ""
+    server, persona = match[0], match[0]["tags"]["persona"]
+    engine = import_module(f"apps.vmware_sim.{persona}_engine")
+    name = server.get("hostname") or ""
+    result = engine.apply_action(str(session_id), _CLOUD_STOP[persona],
+                                 {"instance_id": server["tags"].get("instance_id") or name, "name": name})
+    return name if result.get("ok") else ""
 
 
 def sync_aws_instance(session_id: str, instance: dict | None, *, instance_types: dict | None = None) -> dict | None:
