@@ -4083,7 +4083,8 @@ def _save_docker_auth(shell: RHELShell, logins: dict) -> None:
 
     auths = {registry: {"auth": base64.b64encode(f"{user}:(simulated)".encode()).decode()}
              for registry, user in logins.items()}
-    shell.state.write_file(shell.state.resolve_path("~/.docker/config.json"), json.dumps({"auths": auths}, indent=2) + "\n")
+    user = shell.state.users.get(shell.state.current_user)
+    shell.state.write_file(f"{user.home if user else '/root'}/.docker/config.json", json.dumps({"auths": auths}, indent=2) + "\n")
 
 
 _DOCKER_UPDATE_FLAGS = {"--restart": "restart", "--memory": "memory", "-m": "memory", "--memory-swap": "memory_swap",
