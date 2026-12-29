@@ -54,6 +54,10 @@ CONSOLES = {
     "gcp": "gcp/gcp-attach-persistent-disk",
     "openstack": "openstack/openstack-attach-cinder-volume",
 }
+# Live telemetry that drifts on every read, by design; not state the learner made.
+TELEMETRY = {"datacenter": re.compile(r"\.(util_pct|errors|latency_ns)$")}
+# Rebuilt into its own object on load, which drops keys it does not know; its changes are checked below.
+REWRITES_ITS_ROW = {"vyos"}
 _CLOCK = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d|^\d\d:\d\d:\d\d")
 MARKER = "_recovery_marker"
 
@@ -101,7 +105,7 @@ class ConsoleRestartTests(LabRows):
                 rows = list(SimDocument.objects.filter(env_id=sid))
                 self.assertTrue(rows, "nothing was saved for this lab")
                 marked = []
-                for row in rows:
+                for row in [r for r in rows if r.engine not in REWRITES_ITS_ROW]:
                     data = json.loads(row.data)
                     if isinstance(data, dict):
                         data[MARKER] = True
@@ -111,10 +115,19 @@ class ConsoleRestartTests(LabRows):
                 restart()
                 third = json.loads(json.dumps(self.get(url), default=str))
                 changed = differences(second, third) - differences(first, second)
-                self.assertFalse({p for p in changed if MARKER not in p}, "differs after the restart")
+                telemetry = TELEMETRY.get(name)
+                self.assertFalse({p for p in changed if MARKER not in p and not (telemetry and telemetry.search(p))},
+                                 "differs after the restart")
                 for row in SimDocument.objects.filter(pk__in=marked):
                     self.assertIn(MARKER, json.loads(row.data), f"{row.engine}: the saved state was replaced")
                 LabSession.objects.filter(pk=sid).update(status="TERMINATED")
+
+    def test_a_committed_router_change_survives_a_restart(self):
+        sid = self.session_for(CONSOLES["vyos"])
+        for line in ("configure", "set system host-name recovered-router", "commit"):
+            self.act("vyos", sid, "cli", {"line": line})
+        restart()
+        self.assertIn("recovered-router", self.act("vyos", sid, "cli", {"line": "show configuration"})["output"])
 
     def test_wrong_requests_are_refused_and_never_crash(self):
         stranger = APIClient()

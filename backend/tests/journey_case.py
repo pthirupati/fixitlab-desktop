@@ -73,6 +73,12 @@ class JourneyCase(TestCase):
         self.post(f"/api/labs/{sid}/stop/")
 
     def assert_solved(self, slug: str) -> None:
+        """A passed check is recorded as solved once the learner closes the lab's ticket, so close it."""
+        session = LabSession.objects.filter(
+            user=self.user, scenario__slug=slug, validation_passed=True).order_by("-started_at").first()
+        self.assertIsNotNone(session, slug)
+        self.assertTrue(session.jira_issue_key, slug)
+        self.post(f"/api/jira/issues/{session.jira_issue_key}/transition/", {"status": "Done"})
         progress = UserScenarioProgress.objects.get(user=self.user, scenario__slug=slug)
         self.assertTrue(progress.completed, slug)
         self.assertGreater(progress.best_score, 0, slug)

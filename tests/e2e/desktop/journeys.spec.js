@@ -87,7 +87,9 @@ test('security lab: start it, have the check refuse the untouched lab', async ({
   await open(page, '/scenarios/cyr-alert-triage');
   await page.getByRole('button', { name: /Start Lab|Launch Again|Resume Lab/ }).first().click();
   await expect(page).toHaveURL(/\/lab\//);
-  await page.getByRole('button', { name: /Check Solution/ }).first().click();
-  await expect(page.getByText(/Objective|not yet|Keep trying|Failed/i).first()).toBeVisible();
+  const checked = page.waitForResponse((r) => r.url().includes('/validate/'));
+  await page.getByRole('button', { name: /^Check( Solution)?$/ }).first().click();
+  expect((await (await checked).json()).passed).toBe(false);
+  await expect(page.getByText('Validation failed. Keep trying!').first()).toBeVisible();
   await expect(page).toHaveURL(/\/lab\//);
 });

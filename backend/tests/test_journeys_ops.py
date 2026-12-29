@@ -26,6 +26,7 @@ class DatacenterToMonitoringJourney(JourneyCase):
 
     def test_a_server_powered_off_on_the_floor_is_seen_down_and_comes_back(self):
         sid = self.start_lab("dc-failed-nic-reseat")
+        self.get(self.console("datacenter", sid))  # monitoring scrapes the floor once it has been opened
         self.assertEqual(self.target_health(sid, "db-prod-01"), {"up"})
         self.act("datacenter", sid, "bmc_power", {"asset_id": "srv-r02-u10", "mode": "off"})
         self.assertEqual(self.target_health(sid, "db-prod-01"), {"down"})

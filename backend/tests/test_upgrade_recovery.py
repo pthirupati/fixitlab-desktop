@@ -3,6 +3,7 @@
 The files in tests/data/upgrade/ were written by those releases themselves (tools/make_upgrade_fixtures.py)."""
 import gzip
 import json
+import uuid
 
 from django.utils import timezone
 
@@ -21,6 +22,7 @@ DATA = ROOT / "backend" / "tests" / "data" / "upgrade"
 
 class UpgradeTests(JourneyCase):
     def session(self, saved: dict, **extra) -> LabSession:
+        extra.setdefault("container_id", f"sim-{uuid.uuid4().hex[:12]}")
         technology, _ = Technology.objects.get_or_create(slug=saved["folder"],
                                                          defaults={"name": saved["folder"], "icon": "terminal"})
         scenario, _ = Scenario.objects.get_or_create(slug=saved["slug"], defaults={
