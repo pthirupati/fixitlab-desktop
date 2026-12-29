@@ -24,7 +24,7 @@ from .terraform_lang import (
 RESERVED_ROOTS = {"var", "local", "module", "data", "each", "count", "path", "terraform", "self"}
 META_ARGS = {"count", "for_each", "depends_on", "provider", "lifecycle"}
 LIFECYCLE_KEYS = {"create_before_destroy", "prevent_destroy", "ignore_changes", "replace_triggered_by"}
-TOP_BLOCKS = {"terraform", "provider", "variable", "locals", "output", "resource", "data", "module", "moved", "import", "removed"}
+TOP_BLOCKS = {"terraform", "provider", "variable", "locals", "output", "resource", "data", "module", "moved", "import", "removed", "check"}
 
 
 class SkipBlock(Exception):
@@ -104,6 +104,7 @@ class ModuleCfg:
     moved: list = field(default_factory=list)       # (from_expr, to_expr, file, line)
     imports: list = field(default_factory=list)     # (to_expr, id_expr, file, line)
     removed: list = field(default_factory=list)     # (from_expr, destroy: bool, file, line)
+    checks: list = field(default_factory=list)      # (name, [(condition Attr, error_message Attr)], file, line)
     required_version: str = ""
     required_providers: dict = field(default_factory=dict)   # local name -> {"source","version","line","file"}
     backend: dict | None = None                     # {"type","attrs":{name:Attr},"file","line"}
@@ -315,6 +316,25 @@ def _load_block(mc: ModuleCfg, bl: Block, fname: str) -> None:
             raise TFError("Missing required argument", 'The arguments "to" and "id" are required in an import block.', fname, bl.line)
         mc.imports.append((to.expr, iid.expr, fname, bl.line))
         return
+    if t == "check":
+        if len(labels) != 1:
+            raise TFError("Missing name for check", "All check blocks must have 1 labels (name).", fname, bl.line)
+        asserts = []
+        for sub in body.blocks:
+            if sub.type != "assert":
+                raise TFError("Unsupported block type", f'Blocks of type "{sub.type}" are not expected here. This simulator supports only "assert" inside check blocks.',
+                              fname, sub.line)
+            cond, msg = sub.body.attrs.get("condition"), sub.body.attrs.get("error_message")
+            if cond is None or msg is None:
+                missing = "condition" if cond is None else "error_message"
+                raise TFError("Missing required argument", f'The argument "{missing}" is required, but no definition was found.', fname, sub.line)
+            asserts.append((cond, msg))
+        if not asserts:
+            raise TFError("Missing assert blocks", "Check blocks must have at least one assert block.", fname, bl.line)
+        if any(c[0] == labels[0] for c in mc.checks):
+            raise TFError("Duplicate check configuration", f'A check block named "{labels[0]}" was already declared.', fname, bl.line)
+        mc.checks.append((labels[0], asserts, fname, bl.line))
+        return
 
 
 def resolve_source(parent_dir: str, source: str) -> str | None:
@@ -420,6 +440,10 @@ def _validate_module(cfg: Config, mc: ModuleCfg, out: list[TFError]) -> None:
                             f'the resource block has been deleted from the configuration.', rfile, rline))
     for ob in mc.outputs.values():
         _validate_refs(cfg, mc, ob.expr, ob.file, ob.line, f'output "{ob.name}"', out, where, {})
+    for name, asserts, cfile, _line in mc.checks:
+        for cond, msg in asserts:
+            for a in (cond, msg):
+                _validate_refs(cfg, mc, a.expr, cfile, a.line, f'check "{name}"', out, where, {})
     for name, a in mc.locals.items():
         _validate_refs(cfg, mc, a.expr, mc.files[0] if mc.files else "", a.line, "locals", out, where, {}, a.file or mc.files[0])
     for call in mc.modules.values():
@@ -1196,6 +1220,29 @@ class Planner:
                     c.scope[iname] = saved[0]
                 else:
                     c.scope.pop(iname, None)
+
+    def run_checks(self, mi: ModInst) -> list[str]:
+        """`check` blocks of `mi` and its child modules. A failed assertion is a warning: it never stops a plan or apply."""
+        out: list[str] = []
+        for name, asserts, file, _line in mi.cfg.checks:
+            for cond, msg in asserts:
+                c = self.ctx(mi, file, f'check "{name}"')
+                where = f'  on {file} line {cond.line}, in check "{name}":\n'
+                try:
+                    ok = evaluate(cond.expr, c)
+                    if ok is UNKNOWN or has_unknown(ok):
+                        out.append(f"Warning: Check block assertion known after apply\n\n{where}\nThe condition could not be evaluated at this time. Terraform will evaluate it again during apply.\n")
+                    elif ok is not True:
+                        text = str(evaluate(msg.expr, c)) if ok is False else f"The condition value must be bool, not {value_type_name(ok)}."
+                        out.append(f"Warning: Check block assertion failed\n\n{where}\n{text}\n")
+                except SkipBlock:
+                    continue
+                except TFError as exc:
+                    out.append(f"Warning: Check block assertion failed\n\n{where}\n{exc.summary}: {exc.detail}\n")
+        for name in mi.cfg.modules:
+            for child in self.module_instances(mi, name)["insts"].values():
+                out += self.run_checks(child)
+        return out
 
     def _check_condition(self, c: EvalCtx, rb: RBlock, kind: str, cond: Attr, msg: Attr, self_obj: Any = None) -> None:
         if self_obj is not None:
