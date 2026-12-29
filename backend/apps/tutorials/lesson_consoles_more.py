@@ -342,7 +342,7 @@ class WiresharkConsole(EngineConsole):
         w = _words(command)[1:]
         if w[:1] == ["show"]:
             view = self.engine.get_state(self.sid, self.slug)
-            rows = (view.get("state") or view).get("packets") or []
+            rows = (view.get("inventory") or view).get("packets") or []
             columns = tuple(k for k in (rows[0] if rows else {}) if k not in ("l4", "l4_stream", "cap_len", "length"))
             return (_rows(rows[:40], columns), 0) if rows else ("no packets", 0)
         if len(w) >= 1 and w[0] == "filter":

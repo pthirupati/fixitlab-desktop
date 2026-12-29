@@ -54,7 +54,7 @@ export default function Lessons() {
             {group.tech}
           </h2>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {group.lessons.map((lesson) => (
+            {group.lessons.map((lesson, index) => (
               <li key={lesson.slug}>
                 <Link to={`/tutorials/learn/${lesson.slug}`} className="td-panel td-panel-link flex h-full items-start gap-3">
                   <ProgressRing pct={lesson.steps_total ? (lesson.steps_passed / lesson.steps_total) * 100 : 0} size={46} label="verified" />
@@ -65,6 +65,7 @@ export default function Lessons() {
                     </h3>
                     <p className="text-sm text-surface-400 mt-1">{lesson.summary}</p>
                     <p className="text-xs text-surface-500 mt-2 flex flex-wrap items-center gap-3">
+                      <span>{index + 1} of {group.lessons.length} in this track</span>
                       <span className="capitalize">{lesson.level}</span>
                       <span className="inline-flex items-center gap-1"><Clock size={12} /> {lesson.minutes} min</span>
                       <span>{lesson.steps_passed} of {lesson.steps_total} steps verified</span>
