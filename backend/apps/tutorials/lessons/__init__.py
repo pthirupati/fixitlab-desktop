@@ -6,6 +6,7 @@ from . import (ansible, cloud, databases, datacenter, development, docker, enter
                shell_scripting, terraform, tracks_b)
 from . import engine_depth, gpu_depth, linux_depth, tracks_cloud, tracks_gpu_ai, tracks_infra, tracks_net, tracks_platform
 from . import capstones, security_practicals
+from . import ansible_depth, aws_depth, git_depth, net_depth, tf_depth
 from .base import Lesson
 from .tracks import in_track_order
 
@@ -43,6 +44,11 @@ LESSONS: tuple[Lesson, ...] = in_track_order((
     *engine_depth.LESSONS,
     *linux_depth.LESSONS,
     *security_practicals.LESSONS,
+    *net_depth.LESSONS,
+    *tf_depth.LESSONS,
+    *git_depth.LESSONS,
+    *ansible_depth.LESSONS,
+    *aws_depth.LESSONS,
 ))
 _BY_SLUG = {lesson.slug: lesson for lesson in LESSONS}
 

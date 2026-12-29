@@ -450,6 +450,36 @@ class Shell:
     def cmd_printf(self, args):
         return [(args[0] if args else "").replace("\\n", "\n")], 0
 
+    def cmd_sed(self, args):
+        """`sed [-i] 's/basic regex/replacement/[g]' file...`, the form used to edit a playbook or variables file."""
+        flags = [a for a in args if a.startswith("-")]
+        pos = [a for a in args if not a.startswith("-")]
+        script = pos[0] if pos else ""
+        parts = re.split(r"(?<!\\)" + re.escape(script[1]), script[2:]) if len(script) > 3 and script[0] == "s" else []
+        if len(parts) != 3 or parts[2] not in ("", "g") or len(pos) < 2 or any(f != "-i" for f in flags):
+            raise CliError(["sed: only `sed [-i] 's/old/new/[g]' FILE` is available in the training shell"], 1)
+        old, new, every = parts
+        delimiter = "\\" + script[1]
+        # basic regular expressions: ( ) { } + ? | are ordinary characters unless escaped
+        pattern = re.sub(r"\\.|[(){}+?|]", lambda m: m.group(0)[1] if m.group(0)[1:] and m.group(0)[1] in "(){}+?|"
+                         else m.group(0) if len(m.group(0)) == 2 else "\\" + m.group(0), old.replace(delimiter, script[1]))
+        repl = re.sub(r"(?<!\\)&", r"\\g<0>", new.replace(delimiter, script[1]))
+        out = []
+        for name in pos[1:]:
+            target = self.abspath(name)
+            text = self.read(target)
+            if text is None:
+                raise CliError([f"sed: can't read {name}: No such file or directory"], 2)
+            try:
+                lines = [re.sub(pattern, repl, line, count=0 if every else 1) for line in text.splitlines()]
+            except re.error as exc:
+                raise CliError([f"sed: -e expression #1: {exc}"], 1) from exc
+            if "-i" in flags:
+                self.write(target, "".join(f"{line}\n" for line in lines))
+            else:
+                out += lines
+        return out, 0
+
     def cmd_rm(self, args):
         out, rc = [], 0
         for p in [a for a in args if not a.startswith("-")]:
@@ -762,7 +792,7 @@ class Shell:
                 hosts = [h for h in hosts if h in lim]
             out = [_warn(f"[WARNING]: Could not match supplied host pattern, ignoring: {m}") for m in missing]
             return out + [f"  hosts ({len(hosts)}):"] + [f"    {h}" for h in hosts], 0
-        module = o.get("module") or "command"
+        module = (o.get("module") or "command").removeprefix("ansible.builtin.")
         margs = o.get("args")
         if module in ("command", "shell", "raw") and not margs:
             raise CliError([f"ERROR! No argument passed to {module} module"], 1)
@@ -806,7 +836,7 @@ class Shell:
             r = run.host_results.get(host) or {}
             lines += self._adhoc_format(host, r, module, bool(o.get("oneline")))
             if r.get("unreachable"):
-                rc = max(rc, 3)
+                rc = max(rc, 4)
             elif r.get("failed"):
                 rc = max(rc, 2)
         return lines, rc

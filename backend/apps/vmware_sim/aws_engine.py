@@ -1030,6 +1030,32 @@ def _event(state: dict, message: str, severity: str = "info") -> None:
     state.setdefault("events", []).insert(0, {"time": _now_iso(), "message": message, "severity": severity})
 
 
+def _keep_version(bucket: dict, key: str) -> None:
+    """Before a versioned object is overwritten or deleted, keep the current one as a noncurrent version."""
+    for row in bucket.get("objects", []):
+        if row.get("key") == key:
+            bucket.setdefault("noncurrent", []).append({**row, "versionId": row.get("versionId") or "null"})
+
+
+def _delete_version(bucket: dict, key: str, version: str) -> bool:
+    """Permanently remove one version; the newest one left becomes current again unless it is a delete marker."""
+    current = next((o for o in bucket.get("objects", []) if o.get("key") == key), None)
+    older = bucket.setdefault("noncurrent", [])
+    if current and (current.get("versionId") or "null") == version:
+        bucket["objects"].remove(current)
+    else:
+        found = next((o for o in older if o["key"] == key and o["versionId"] == version), None)
+        if found is None:
+            return False
+        older.remove(found)
+    if not any(o.get("key") == key for o in bucket["objects"]):
+        latest = next((o for o in reversed(older) if o["key"] == key), None)
+        if latest and not latest.get("marker"):
+            older.remove(latest)
+            bucket["objects"].append(latest)
+    return True
+
+
 @sim_store.locked
 @gated("aws")
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
@@ -1287,6 +1313,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         device = payload.get("device") or "/dev/sdf"
         inst = _find_instance(state, inst_id) if inst_id else None
         vol = next((v for v in state.get("volumes", []) if v.get("id") == vol_id), None)
+        if vol and inst and vol.get("az") and inst.get("az") and vol["az"] != inst["az"]:
+            return {"ok": False, "error": (f"InvalidVolume.ZoneMismatch: The volume '{vol_id}' is not in the same availability zone "
+                                           f"as instance '{inst_id}'")}
         if vol is None:
             vol = {
                 "id": vol_id or new_volume_id(), "region": region,
@@ -1470,6 +1499,15 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": True, "message": "CreateVpc succeeded", "vpc_id": vpc["id"]}
 
     if action == "create_volume":
+        source = None
+        if payload.get("snapshot_id"):
+            source = next((x for x in state.get("snapshots", []) if x.get("id") == payload["snapshot_id"]), None)
+            if source is None:
+                return {"ok": False, "error": f"InvalidSnapshot.NotFound: The snapshot '{payload['snapshot_id']}' does not exist."}
+            wanted = int(payload.get("size_gb") or payload.get("size") or source.get("size") or 8)
+            if wanted < int(source.get("size") or 0):
+                return {"ok": False, "error": "InvalidParameterValue: the volume cannot be smaller than the snapshot."}
+            payload = {**payload, "size": wanted, "size_gb": wanted, "encrypted": source.get("encrypted") or payload.get("encrypted")}
         vol = {
             "id": payload.get("volume_id") or new_volume_id(),
             "region": region,
@@ -1482,6 +1520,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             "device": None,
             "created": _now_iso(),
         }
+        if source:
+            vol["snapshotId"] = source["id"]
         state.setdefault("volumes", []).append(vol)
         _event(state, f"Volume {vol['id']} created", "success")
         _save(session_id, entry)
@@ -2547,8 +2587,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not key:
             return {"ok": False, "error": "Object key is required"}
         storage = (payload.get("storage_class") or payload.get("storageClass") or "STANDARD").upper()
+        if bucket.get("versioning"):
+            _keep_version(bucket, key)
         bucket["objects"] = [o for o in bucket.get("objects", []) if o.get("key") != key]
         bucket["objects"].append({
+            "versionId": _hex(32) if bucket.get("versioning") else "null",
             "key": key,
             "size": int(payload.get("size") or 0),
             "modified": _now_iso(),
@@ -2717,7 +2760,17 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if not bucket:
             return {"ok": False, "error": f"NoSuchBucket: The specified bucket '{name}' does not exist"}
         key = payload.get("key")
-        bucket["objects"] = [o for o in bucket.get("objects", []) if o.get("key") != key]
+        version = payload.get("version_id")
+        if version:
+            if not _delete_version(bucket, key, version):
+                return {"ok": False, "error": f"NoSuchVersion: The specified version does not exist: {version}"}
+        elif bucket.get("versioning"):
+            # a versioned bucket keeps the object and hides it behind a delete marker
+            _keep_version(bucket, key)
+            bucket["objects"] = [o for o in bucket.get("objects", []) if o.get("key") != key]
+            bucket.setdefault("noncurrent", []).append({"key": key, "versionId": _hex(32), "marker": True, "modified": _now_iso()})
+        else:
+            bucket["objects"] = [o for o in bucket.get("objects", []) if o.get("key") != key]
         _event(state, f"Deleted {key} from {name}", "info")
         _save(session_id, entry)
         return {"ok": True, "message": "DeleteObject succeeded"}

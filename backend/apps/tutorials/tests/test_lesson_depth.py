@@ -3,10 +3,11 @@
 from django.test import SimpleTestCase
 
 from apps.tutorials import lesson_runtime as runtime
-from apps.tutorials.lessons import engine_depth, get_lesson, gpu_depth, linux_depth
+from apps.tutorials.lessons import (LESSONS, ansible_depth, aws_depth, engine_depth, get_lesson, git_depth, gpu_depth, linux_depth, net_depth,
+                                    tf_depth)
 from apps.tutorials.lessons.base import RUN, TASK
 
-DEEPER = (gpu_depth, engine_depth, linux_depth)
+DEEPER = (gpu_depth, engine_depth, linux_depth, net_depth, tf_depth, git_depth, ansible_depth, aws_depth)
 
 _SLO = "/root/slo.txt"
 _REL = "/root/release.txt"
@@ -61,6 +62,17 @@ ANSWER_ONLY = (
 )
 
 
+# one typed answer must not pass in the newer tracks either
+ANSWER_ONLY += (
+    ("networking-interface-shut", "up", ["echo up > /root/done.txt"]),
+    ("git-review-before-commit", "commit", ["echo pool=20 > notes.txt"]),
+    ("aws-iam-first-user", "attach", ["echo ReadOnlyAccess > /root/policy.txt"]),
+)
+
+# a level should never be a single lesson in these tracks
+DEEPENED = ("Networking", "Terraform", "Git", "Ansible", "AWS")
+
+
 def _step(lesson, step_id):
     return next(step for step in lesson.steps if step.id == step_id)
 
@@ -93,3 +105,12 @@ class DeeperLessonTests(SimpleTestCase):
                             self.assertIn(code, step.ok_codes if step.kind == RUN else (0,), f"{command}\n{output}")
                         done, detail = runtime.check_step(env, step)
                         self.assertTrue(done, f"{detail} :: {env.transcript[-len(step.commands):]}")
+
+
+class TrackCoverageTests(SimpleTestCase):
+    def test_three_lessons_at_every_level(self):
+        for tech in DEEPENED:
+            for level in ("beginner", "intermediate", "advanced", "production"):
+                with self.subTest(track=tech, level=level):
+                    found = [item.slug for item in LESSONS if item.tech == tech and item.level == level]
+                    self.assertGreaterEqual(len(found), 3, found)

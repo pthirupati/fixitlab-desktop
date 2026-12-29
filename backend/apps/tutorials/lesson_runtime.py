@@ -13,6 +13,7 @@ from collections import OrderedDict
 from functools import lru_cache
 
 from .lesson_consoles import CONSOLES
+from .lesson_consoles_depth import CONSOLES as DEPTH_CONSOLES
 from .lesson_consoles_more import CONSOLES as MORE_CONSOLES
 from .lesson_consoles_projects import CONSOLES as PROJECT_CONSOLES
 from .lesson_consoles_tracks import CONSOLES as TRACK_CONSOLES
@@ -57,7 +58,7 @@ class LessonEnv:
         lw_boot.snapshot_persistent(self.state)
         linux_world.install(self.shell)
         for name, lab in lesson.consoles:
-            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES, **PROJECT_CONSOLES}[name](self, lab)
+            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES, **PROJECT_CONSOLES, **DEPTH_CONSOLES}[name](self, lab)
         self.state.cwd = lesson.cwd
         self.state.last_exit_code = 0
 
@@ -67,7 +68,7 @@ class LessonEnv:
 
     @property
     def prompt(self) -> str:
-        if "control-node" in self.consoles:
+        if "control-node" in self.consoles or "control-node-world" in self.consoles:
             return "runner@awx-control:~/project$ "
         if self.node is not None:
             return f"root@{self.lesson.hostname}:~# "
