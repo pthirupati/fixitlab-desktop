@@ -3,6 +3,23 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
+## [1.3.0]
+
+Managed and self-built Kubernetes clusters, separate NVIDIA and AMD GPU labs, and labs that keep their state.
+
+New
+- Kubernetes: EKS, AKS and GKE with `aws`, `az` and `gcloud` in the lab terminal; `kubeadm` init, join, certificates, static pods and etcd backup and restore; GPU sharing with HAMi on mock GPUs; Gateway API; Pod Security Admission; node pool autoscaling; a two-cluster migration lab.
+- GPUs: NVIDIA and AMD labs are now separate, with driver, software stack, partitioning, log and health labs and ROCm commands on AMD nodes.
+- Lessons for shell, Ansible, Terraform, the three clouds, NetApp, security, datacenter, networking and GPU nodes.
+- Incidents raised from the simulated systems that close only after recovery, change approval for destructive actions, and views of what depends on what.
+- Dell EMC: PowerStore restore and thin clone and Data Domain replication labs.
+
+Fixed
+- GPU, service mesh, OpenTelemetry and router labs keep your work instead of losing it after two hours.
+- Desktop backup and restore include environments kept between labs.
+- Controls in the Windows, Grafana and vSphere consoles that did nothing or claimed success.
+- The Windows calculator crash.
+
 ## [1.2.0]
 
 A Kubernetes workspace of your own, interactive lessons, and two new technologies.

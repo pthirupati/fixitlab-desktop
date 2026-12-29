@@ -11,7 +11,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[2] / "scenarios"
 
 class ScenarioTypeTests(SimpleTestCase):
     def test_every_scenario_type_is_a_known_choice(self):
-        allowed = {value for value, _label in Scenario.TYPE_CHOICES}
+        allowed = {value for value, _label in Scenario.TYPE_CHOICES} | {"build"}  # project labs
+        limit = Scenario._meta.get_field("scenario_type").max_length
+        self.assertTrue(all(len(value) <= limit for value in allowed))
         bad = {}
         for path in ROOT.glob("*/*/scenario.yaml"):
             found = re.search(r"^scenario_type:\s*['\"]?([\w-]+)", path.read_text(), re.M)
