@@ -61,7 +61,7 @@ class MakeFixtures(TestCase):
         assert k8s_engine.run_command(str(lab.id), "kubectl create namespace before-upgrade")["ok"]
         keep(lab.id, "kubernetes", slug=lab.scenario.slug, folder="kubernetes")
 
-        lab = self.session(user, "gpu", "nv-xid-log-triage")
+        lab = self.session(user, "gpu", "gn-driver-cuda-too-old")
         gpu_engine.get_state(str(lab.id), lab.scenario.slug)
         assert gpu_engine.apply_action(str(lab.id), "write_file", {"path": "/root/notes.txt", "content": "kept\n"})["ok"]
         keep(lab.id, "gpu", slug=lab.scenario.slug, folder="gpu")
