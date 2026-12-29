@@ -1,5 +1,6 @@
 from rest_framework import serializers
 from .companions import has_vcenter
+from .crosstech import consoles_for
 from .models import LabSession
 from apps.question_bank.serializers import ScenarioListSerializer
 from apps.jira_integration.helpers import resolve_jira_issue_url
@@ -17,6 +18,7 @@ class LabSessionSerializer(serializers.ModelSerializer):
         data = super().to_representation(obj)
         if data.get("scenario_detail") is not None:
             data["scenario_detail"]["vmware_link"] = has_vcenter(obj.scenario)
+            data["scenario_detail"]["crosstech_consoles"] = consoles_for(obj.scenario)
         return data
 
     def get_jira_issue_url(self, obj):

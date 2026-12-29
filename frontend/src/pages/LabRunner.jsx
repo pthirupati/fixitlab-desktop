@@ -33,6 +33,7 @@ import PrimaryLabSim from '../components/lab/PrimaryLabSim'
 import LazySimPanel from '../components/lab/LazySimPanel'
 import { LabChromeControls } from '../components/lab/LabChromeBar'
 import CompanionToolStrip from '../components/lab/CompanionToolStrip'
+import CrossTechConsoles, { crossTechConsoles } from '../components/lab/CrossTechConsoles'
 import SimErrorBoundary from '../components/SimErrorBoundary'
 import {
   resolvePrimarySimFromConsoles,
@@ -460,6 +461,9 @@ export default function LabRunner() {
   const [showDatacenterSim, setShowDatacenterSim] = useState(false)
   const [showPackerSim, setShowPackerSim] = useState(false)
   const [showVyosSim, setShowVyosSim] = useState(false)
+  // The console of a cross-technology lab that is open over the terminal.
+  const [crossConsole, setCrossConsole] = useState(null)
+  const closeCrossConsole = useCallback(() => setCrossConsole(null), [])
   // Bumped by the sim error-boundary "Reset saved state" action to force a
   // clean remount of the primary simulator subtree after re-seeding its store.
   const [simResetNonce, setSimResetNonce] = useState(0)
@@ -825,7 +829,7 @@ export default function LabRunner() {
           // UI. Cross-technology labs are NOT redirected — they open the Linux
           // terminal and merely surface an "Open VMware" link (handled below), since
           // the fix happens in the terminal after the VMware-side hardware change.
-          const isCrossTech = Boolean(lab.scenario?.cross_technology)
+          const isCrossTech = Boolean(lab.scenario?.cross_technology) || crossTechConsoles(lab.scenario).length > 0
           if (!isCrossTech && (lab.scenario?.simulation_type === 'vmware' || lab.scenario?.technology?.slug === 'vmware')) {
             // replace:false so browser Back can leave the fullscreen login gate
             // (audit §H1 — replace:true stranded learners who could not guess SSO).
@@ -1481,6 +1485,7 @@ export default function LabRunner() {
   // consoles, unless Packer/VyOS already owns the first screen.
   useEffect(() => {
     if (!sessionId || loading || provisioning || !scenario) return undefined
+    if (crossTechConsoles(scenario).length) return undefined // CrossTechConsoles offers them
     const hay = `${scenario?.slug || ''} ${scenario?.title || ''} ${scenario?.topic || ''}`.toLowerCase()
     const vyos = consolesInclude(scenario?.consoles, 'vyos') || /(?:^|[-_/])vyos(?:[-_/]|$)/.test(hay)
     const packer = consolesInclude(scenario?.consoles, 'packer')
@@ -1596,7 +1601,10 @@ export default function LabRunner() {
   // Cross-technology labs (shared server in both VMware + terminal) open the Linux
   // terminal but expose an "Open VMware" link so the hypervisor-side step can be
   // performed in the SAME lab session.
-  const isCrossTech = Boolean(scenario?.cross_technology)
+  const ticketConsoles = crossTechConsoles(scenario)
+  // Such a lab has its own console list, so none of the single-console or companion heuristics below apply to it.
+  const hasTicketConsoles = ticketConsoles.length > 0
+  const isCrossTech = Boolean(scenario?.cross_technology) || hasTicketConsoles
   // Prefer YAML/API consoles when present; empty → keep slug heuristics below.
   const consolesKind = !isCrossTech ? resolvePrimarySimFromConsoles(scenario?.consoles) : null
   const isVmwareLab = !isCrossTech && (
@@ -1904,12 +1912,12 @@ export default function LabRunner() {
     || isCommvaultLab || isNetappLab || isDellemcLab || isDatacenterLab || isSocLab || isAzureLab || isGcpLab
     || isOpenStackLab || isK8sLab || isDockerLab || isNetlabLab || isGpuLab
   )
-  const simOverlayOpen = !isSimPrimaryLab && (
+  const simOverlayOpen = Boolean(crossConsole) || (!isSimPrimaryLab && (
     showMonitoringSim || showNmapSim || showWiresharkSim
     || showDataDashboardSim || showAgentSim || showWindowsSim || showPeopleSoftSim
     || showAwxSim || showBaremetalSim || showLxdSim || showTerraformSim || showAwsSim || showCicdSim
     || showDatacenterSim || showPackerSim || showAzureSim || showGcpSim || showVyosSim
-  )
+  ))
   const primarySimKind = isSecopsLab ? 'secops'
     : isAwsLab ? 'aws'
     : isK8sLab ? 'k8s'
@@ -1963,7 +1971,7 @@ export default function LabRunner() {
   // Hints/Check/+30m/Stop — never pass embedded=true (that hid chrome).
   // `absolute` inside the lab screen, offset by the lab panel so hints stay readable.
   const companionOverlayClass = 'absolute inset-y-0 right-0 left-0 sm:left-[var(--lab-panel-left,0px)] z-[80] bg-surface-950 flex flex-col min-h-0'
-  const isCrossTechMonitoring = isCrossTech && (
+  const isCrossTechMonitoring = isCrossTech && !hasTicketConsoles && (
     ['grafana', 'prometheus'].includes(scenario?.technology?.slug)
     || /monitor|grafana|prometheus/.test((scenario?.slug || '').toLowerCase())
   )
@@ -2017,7 +2025,7 @@ export default function LabRunner() {
   const canDatacenterCompanion = techSlugLc === 'ai-infra'
     || userHasTechAccess(techSubs, 'ai-infra')
     || userHasTechAccess(techSubs, 'datacenter')
-  const showDatacenterLink = !isDatacenterLab && explicitDatacenterScenario && (
+  const showDatacenterLink = !hasTicketConsoles && !isDatacenterLab && explicitDatacenterScenario && (
     techSlugLc === 'ai-infra'
       ? canDatacenterCompanion
       : canOpenCompanionConsole(techSubs, true, 'datacenter')
@@ -2036,7 +2044,7 @@ export default function LabRunner() {
   const canAwxConsole = userHasTechAccess(techSubs, 'ansible')
     || userHasTechAccess(techSubs, 'ansible-awx')
 
-  const showHostedAwsLink = !isAwsLab && canAwsConsole && (
+  const showHostedAwsLink = !hasTicketConsoles && !isAwsLab && canAwsConsole && (
     isAwsAcademyLab
     || hostPlatform === 'aws'
     || techSlugLc === 'aws'
@@ -2053,7 +2061,7 @@ export default function LabRunner() {
     || techSlugLc === 'terraform'
     || isTerraformSimLab
     || (isVyosLab && (userHasTechAccess(techSubs, 'vyos') || techSlugLc === 'vyos'))
-  const showHostedBaremetalLink = !isBaremetalGuiLab && canBaremetalCompanion && (
+  const showHostedBaremetalLink = !hasTicketConsoles && !isBaremetalGuiLab && canBaremetalCompanion && (
     techSlugLc === 'ai-infra'
     || isVyosLab
     || scenario?.baremetal_link === true
@@ -2063,7 +2071,7 @@ export default function LabRunner() {
   )
   // Prefer dedicated LXD console whenever the lab is LXD-shaped — even if MAAS
   // is also primary (AI Infra GPU passthrough / batch jobs).
-  const showLxdLink = (
+  const showLxdLink = !hasTicketConsoles && (
     consolesInclude(scenario?.consoles, 'lxd')
     || /lxd|lxc/.test((scenario?.slug || '').toLowerCase())
     || scenario?.lxd_link === true
@@ -2076,10 +2084,10 @@ export default function LabRunner() {
       )
     )
   )
-  const showHostedAzureLink = !isAzureLab && canAzureConsole && (
+  const showHostedAzureLink = !hasTicketConsoles && !isAzureLab && canAzureConsole && (
     hostPlatform === 'azure' || techSlugLc === 'azure'
   )
-  const showHostedGcpLink = !isGcpLab && canGcpConsole && (
+  const showHostedGcpLink = !hasTicketConsoles && !isGcpLab && canGcpConsole && (
     hostPlatform === 'gcp' || techSlugLc === 'gcp'
   )
   // When a dedicated console is primary, keep a visible "Lab console" chip so
@@ -2114,13 +2122,13 @@ export default function LabRunner() {
     peoplesoft: 'PeopleSoft',
     baremetal: 'Bare Metal',
   }[primarySimKind] || null
-  const showVmwareCompanionLink = !isVmwareLab && canOpenCompanionConsole(techSubs, explicitVmwareScenario, 'vmware')
+  const showVmwareCompanionLink = !hasTicketConsoles && !isVmwareLab && canOpenCompanionConsole(techSubs, explicitVmwareScenario, 'vmware')
   // Ansible terminal labs run playbooks from the shell, so the terminal stays
   // primary (we do NOT make them AWX-primary). Surface Open AWX for Ansible tech
   // labs (and explicit AWX/controller slugs) when the learner has ansible access.
   // ai-infra (+ consoles awx) always get Open AWX even on cross_technology packs;
   // other ansible labs still hide the chip on cross-tech to avoid chrome noise.
-  const showAwxLink = !isAwxLab && canAwxConsole
+  const showAwxLink = !hasTicketConsoles && !isAwxLab && canAwxConsole
     && (
       techSlugLc === 'ai-infra'
       || consolesInclude(scenario?.consoles, 'awx')
@@ -2136,8 +2144,8 @@ export default function LabRunner() {
     )
   // YAML-driven companion set (entitlements still gate the chips below).
   const yamlCompanionChips = companionChipsFromConsoles(scenario?.consoles, { techSlug: techSlugLc })
-  const showVyosLink = isVyosLab || yamlCompanionChips.includes('vyos')
-  const showPackerLink = isPackerLab || yamlCompanionChips.includes('packer')
+  const showVyosLink = !hasTicketConsoles && (isVyosLab || yamlCompanionChips.includes('vyos'))
+  const showPackerLink = !hasTicketConsoles && (isPackerLab || yamlCompanionChips.includes('packer'))
   // Plain helpers (not useCallback/useMemo): LabRunner early-returns while
   // loading/provisioning above this block, so hooks here would violate rules-of-hooks.
   const openCompanion = (kind) => {
@@ -4300,6 +4308,20 @@ export default function LabRunner() {
             {...simChromeProps}
           />
         </div>
+      )}
+
+      {hasTicketConsoles && (
+        <CrossTechConsoles
+          consoles={ticketConsoles}
+          active={crossConsole}
+          onOpen={setCrossConsole}
+          onClose={closeCrossConsole}
+          sessionId={sessionId}
+          scenario={scenario}
+          overlayClassName={companionOverlayClass}
+          chromeProps={simChromeProps}
+          terminalProps={{ terminalSession, terminalHost, blockedCommands: blockedCmds, isMobile }}
+        />
       )}
 
       {showFloatingCompanionStrip && (

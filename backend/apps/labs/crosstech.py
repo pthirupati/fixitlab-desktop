@@ -86,6 +86,18 @@ def has_lab(slug: str | None) -> bool:
     return (slug or "").lower() in LABS
 
 
+def consoles_for(scenario) -> list[str]:
+    """The consoles the lab page offers for a cross-technology lab (empty for every other lab).
+
+    The lab-session payload carries the list serializer of the scenario, which has no `consoles`, so it is added from here.
+    The scenario's own list wins; an unseeded row falls back to the sides registered for the lab."""
+    lab = LABS.get((getattr(scenario, "slug", "") or "").lower())
+    if lab is None:
+        return []
+    declared = [str(c).strip().lower() for c in (getattr(scenario, "consoles", None) or []) if str(c).strip()]
+    return declared or [*lab.consoles, *(["terminal"] if lab.host else [])]
+
+
 def apply_host(slug: str, shell) -> bool:
     """Plant the Linux side of `slug` on a freshly built terminal host. False when the lab has no Linux side."""
     lab = LABS.get((slug or "").lower())
