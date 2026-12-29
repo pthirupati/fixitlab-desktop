@@ -135,7 +135,7 @@ def derive(state: dict, view: dict, now: float | None = None) -> bool:
         history = host["perf_history"]
         for metric in HOST_METRICS:
             shown[HOST_FIELDS[metric]] = history[metric][-1]
-        shown["perf_history"] = history
+        shown["perf_history"] = dict(history)  # not the stored object: the next sample rewrites that
         shown.pop("_load", None)
     for shown in view.get("vms", []):
         vm = vms.get(shown.get("id"))
@@ -148,5 +148,5 @@ def derive(state: dict, view: dict, now: float | None = None) -> bool:
         history = vm["perf_history"]
         for metric in VM_METRICS:
             shown[FIELDS[metric]] = history[metric][-1]
-        shown["perf_history"] = history
+        shown["perf_history"] = dict(history)  # not the stored object: the next sample rewrites that
     return changed
