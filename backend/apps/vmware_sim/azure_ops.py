@@ -935,6 +935,10 @@ def op_delete_disk(state: dict, p: dict) -> dict:
         return _err("Disk not found", "ResourceNotFound")
     if disk.get("state") == "Attached" or disk.get("attached_to"):
         return _err(f"Disk '{disk['name']}' is attached to {disk.get('attached_to')}: detach it before deleting it", "OperationNotAllowed")
+    from . import cloud_delete
+    lock = cloud_delete.azure_lock(state, disk.get("resource_group") or "", disk["name"])
+    if lock:
+        return _err(cloud_delete.locked_error(lock, f"disk '{disk['name']}'")["error"], "ScopeLocked")
     if disk.get("lock"):
         return _err(f"The scope '{rid(disk.get('resource_group') or '', 'Microsoft.Compute', 'disks', disk['name'])}' cannot perform delete operation because "
                     f"the resource has a {disk['lock']} lock. Remove the lock first (it was placed by the owner of the data).", "ScopeLocked")
