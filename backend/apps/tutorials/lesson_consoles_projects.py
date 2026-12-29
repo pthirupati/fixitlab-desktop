@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from django.core.cache import cache
 
 from apps.itsm import change as itsm_change
-from apps.labs.provisioner.simulation import sim_store
+from apps.labs.provisioner.simulation import server_identity, sim_store
 
 from .lesson_consoles import AwsConsole, Console, TerraformConsole
 from .lesson_consoles_more import CommvaultConsole, EngineConsole, MonitoringConsole, _answer, _pairs, _rows, _words
@@ -34,6 +34,11 @@ class _Shared:
         if env_id is None:
             env_id = env.env_id = str(uuid.uuid4())
             env.state.session_id = env_id
+            # The machine the learner is on is this environment's own server: without this, the first machine a
+            # console mentions would be taken for it and powering that one off would close the terminal.
+            host = env.lesson.hostname
+            server_identity.upsert_server(env_id, {"id": host, "hostname": host, "power": "on",
+                                                   "tags": {"role": "primary"}}, source="lesson")
         self.env, self.slug, self.sid = env, slug, env_id
         self.open()
 
@@ -154,6 +159,17 @@ class ProjectCommvaultConsole(_Shared, CommvaultConsole):
 
 class ProjectMonitoringConsole(_Shared, MonitoringConsole):
     engine_name = "monitoring"
+    # Machines of the other technologies that already run node_exporter, so Prometheus can be pointed at them.
+    EXPORTERS = {"api-prod-01": "10.20.30.42", "gpu-node-01": "10.90.0.31"}
+
+    def open(self):
+        super().open()
+        entry = self.engine._load_session(self.sid)  # noqa: SLF001
+        world = entry["state"]["mon"]["world"]
+        for host, address in self.EXPORTERS.items():
+            world["hosts"].setdefault(host, address)
+            world["listeners"].setdefault(f"{host}:9100", json.loads(json.dumps(world["listeners"]["node-1:9100"])))
+        self.engine._save_session(self.sid, entry)  # noqa: SLF001
 
     def targets(self) -> dict:
         """{instance: health}, as the Targets page shows it now."""

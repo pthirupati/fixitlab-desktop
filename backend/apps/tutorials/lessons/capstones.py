@@ -399,8 +399,8 @@ AI_SERVICE = Lesson(
 
 
 # =========================================================================== 3: datacenter to cloud
-_MIG_REQ = """Requirements: move the shop web server to AWS
-- source: web-prod-01 (vSphere). Target: an EC2 instance named shop-tf-01, t3.small, built with Terraform
+_MIG_REQ = """Requirements: move the orders API server to AWS
+- source: api-prod-01 (vSphere). Target: an EC2 instance named shop-tf-01, t3.small, built with Terraform
 - a VM backup of the source exists before anything changes, and is kept after it is gone
 - SSH to the target only from 10.0.0.0/8
 - the source is powered off first and deleted only after the target has been checked
@@ -435,11 +435,11 @@ def _sg_closed(env):
 
 
 def _source_down(env):
-    return company_env.outage(getattr(env, "env_id", None), "web-prod-01") is not None
+    return company_env.outage(getattr(env, "env_id", None), "api-prod-01") is not None
 
 
 def _source_gone(env):
-    return not _vm(env, "web-prod-01")
+    return not _vm(env, "api-prod-01")
 
 
 MIGRATION = Lesson(
@@ -466,22 +466,22 @@ MIGRATION = Lesson(
     steps=(
         run("requirements", "Stage 1: requirements", "Read them.", ["cat /root/REQUIREMENTS.md"], [r"cat\s+\S*REQUIREMENTS"],
             how="Note what must exist before anything is deleted."),
-        run("inventory", "Stage 2: inventory", "Read the source VM's size and disks.", ["vc vm show web-prod-01"],
-            [r"vc\s+vm\s+show\s+web-prod-01"], how="CPU, memory, disk and address: the target must cover them."),
+        run("inventory", "Stage 2: inventory", "Read the source VM's size and disks.", ["vc vm show api-prod-01"],
+            [r"vc\s+vm\s+show\s+api-prod-01"], how="CPU, memory, disk and address: the target must cover them."),
         task("plan", "Stage 3: plan", "Write /root/MIGRATION.txt with source=, target= and cpu= (the source's real CPU count).",
-             _all((lambda e: _says("/root/MIGRATION.txt", "source=web-prod-01", "target=shop-tf-01",
-                                   f"cpu={_vm(e, 'web-prod-01')['cpu']}")(e), "MIGRATION.txt needs source=, target= and the real cpu=.")),
-             ["echo source=web-prod-01 > /root/MIGRATION.txt", "echo target=shop-tf-01 >> /root/MIGRATION.txt",
+             _all((lambda e: _says("/root/MIGRATION.txt", "source=api-prod-01", "target=shop-tf-01",
+                                   f"cpu={_vm(e, 'api-prod-01')['cpu']}")(e), "MIGRATION.txt needs source=, target= and the real cpu=.")),
+             ["echo source=api-prod-01 > /root/MIGRATION.txt", "echo target=shop-tf-01 >> /root/MIGRATION.txt",
               "echo cpu=2 >> /root/MIGRATION.txt"], ["vc vm show tells the CPU count."]),
         task("protect", "Stage 4: protect the source", "Make room on the datastore and complete a VM backup.",
-             _all((lambda e: _points(e, WEB), "There is no VM recovery point of web-prod-01.")),
-             ["vc datastore expand datastore-ssd-01 500", f"cv backup {WEB} Full", f"cv points {WEB}"],
-             ["If the backup is refused, the reason names the datastore."]),
+             _all((lambda e: _points(e, API), "There is no VM recovery point of api-prod-01.")),
+             [f"cv add-vm {API}", "vc datastore expand datastore-ssd-01 500", f"cv backup {API} Full", f"cv points {API}"],
+             ["cv add-vm CLIENT puts it in the backup group.", "If the backup is refused, the reason names the datastore."]),
         run("gate", "Stage 5: change control", "Initialise Terraform, adopt the existing bucket, then try to apply.",
             ["terraform apply -auto-approve"], [r"terraform\s+apply"], ok_codes=(1,), how="Refused until a change is approved."),
         task("approved", "Stage 6: approved change", "Raise and start a change for deploy, poweroff and delete.",
              _all((_approved("deploy", "poweroff", "delete"), "No change in implementation covers deploy, poweroff and delete.")),
-             [_raise("deploy,poweroff,delete", "Move the shop web server to AWS before the datacenter contract ends",
+             [_raise("deploy,poweroff,delete", "Move the orders API server to AWS before the datacenter contract ends",
                      "deploy with Terraform, power off the source, delete it after checks",
                      "power the source VM on again, or restore it from Commvault"), "chg start CHG0001"],
              ["The plan must mention deploy, power-off and delete."]),
@@ -497,25 +497,25 @@ MIGRATION = Lesson(
         run("validate", "Stage 9: validate the target", "Sign in to the new server.", ["ssh root@shop-tf-01", "exit"],
             [r"ssh\s+root@shop-tf-01", r"exit"], how="It answers before the old one is touched."),
         task("cutover", "Stage 10: cut over", "Power off the source.",
-             _all((_built, "Build the target first."), (_source_down, "web-prod-01 is still running.")),
-             ["vc vm poweroff web-prod-01", "ssh root@web-prod-01"], ["vc vm poweroff"]),
+             _all((_built, "Build the target first."), (_source_down, "api-prod-01 is still running.")),
+             ["vc vm poweroff api-prod-01", "ssh root@api-prod-01"], ["vc vm poweroff"]),
         task("rehearse", "Stage 11: rehearse the way back", "Power the source on again, sign in, leave, and power it off again.",
-             _all((lambda e: any(h["cmd"].startswith("vc vm poweron web-prod-01") for h in e.history), "Power the source on once to prove the way back."),
+             _all((lambda e: any(h["cmd"].startswith("vc vm poweron api-prod-01") for h in e.history), "Power the source on once to prove the way back."),
                   (_source_down, "Finish with the source powered off.")),
-             ["vc vm poweron web-prod-01", "ssh root@web-prod-01", "exit", "vc vm poweroff web-prod-01"],
+             ["vc vm poweron api-prod-01", "ssh root@api-prod-01", "exit", "vc vm poweroff api-prod-01"],
              ["A rollback that was never tried is a hope."]),
         task("decommission", "Stage 12: decommission", "Delete the source VM. Its backup must remain.",
-             _all((_source_gone, "web-prod-01 still exists."), (lambda e: _points(e, WEB), "The recovery point is gone."),
+             _all((_source_gone, "api-prod-01 still exists."), (lambda e: _points(e, API), "The recovery point is gone."),
                   (_built, "The target is not running.")),
-             ["vc vm delete web-prod-01"], ["vc vm delete"]),
+             ["vc vm delete api-prod-01"], ["vc vm delete"]),
         task("closure", "Stage 13: documentation and closure",
              "Close the change and write /root/CLOSURE.txt: source, target and the source's recovery point id.",
              _all((_closed, "The change is still open."),
-                  (_says("/root/CLOSURE.txt", "web-prod-01", "shop-tf-01"), "CLOSURE.txt needs the source and the target."),
-                  (_names_point("/root/CLOSURE.txt", WEB), "CLOSURE.txt does not name a real recovery point (cv points).")),
+                  (_says("/root/CLOSURE.txt", "api-prod-01", "shop-tf-01"), "CLOSURE.txt needs the source and the target."),
+                  (_names_point("/root/CLOSURE.txt", API), "CLOSURE.txt does not name a real recovery point (cv points).")),
              ["chg close CHG0001 'target validated, source removed, backup retained'",
-              "echo 'web-prod-01 moved to shop-tf-01' > /root/CLOSURE.txt", "echo 'retained rp-1002' >> /root/CLOSURE.txt"],
-             ["cv points web-prod-01.fixitlab.local lists the ids."]),
+              "echo 'api-prod-01 moved to shop-tf-01' > /root/CLOSURE.txt", "echo 'retained rp-1002' >> /root/CLOSURE.txt"],
+             ["cv points api-prod-01.fixitlab.local lists the ids."]),
         quiz("why", "Explain it", "Why was the source powered off for a while before it was deleted?",
              ["To save power", "Powering off can be undone in minutes; deletion cannot",
               "AWS requires it", "Commvault requires it"], 1, "Keep the cheap way back until the new system has proven itself."),
@@ -525,7 +525,7 @@ MIGRATION = Lesson(
 
 # =========================================================================== 4: a security incident
 _ATTACKER = "198.51.100.23"
-_ALERT = """Alert: web-prod-01 is making periodic connections nobody can explain.
+_ALERT = """Alert: api-prod-01 is making periodic connections nobody can explain.
 You own the response: find how they got in, keep evidence, contain, remove every foothold, harden and report.
 Reset and snapshot need care: a reset needs an approved change.
 """
@@ -535,11 +535,11 @@ _UNIT = ("[Unit]\nDescription=System update helper\n\n[Service]\nType=simple\nEx
 _UNIT_PATH = "/etc/systemd/system/sys-update.service"
 _KEYS = ("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPSTEAMSIMULATEDKEY ops@fixitlab\n"
          "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINTRUDERSIMULATEDKEY x@kali\n")
-_LOG = "".join(f"Dec 28 02:{m:02d}:11 web-prod-01 sshd[2211]: Failed password for support from {_ATTACKER} port 4{m:02d}22 ssh2\n"
+_LOG = "".join(f"Dec 28 02:{m:02d}:11 api-prod-01 sshd[2211]: Failed password for support from {_ATTACKER} port 4{m:02d}22 ssh2\n"
                for m in range(1, 9)) + (
-    f"Dec 28 02:09:40 web-prod-01 sshd[2231]: Accepted password for support from {_ATTACKER} port 40922 ssh2\n"
-    "Dec 28 02:11:02 web-prod-01 sudo:  support : TTY=pts/1 ; USER=root ; COMMAND=/bin/bash\n"
-    "Dec 28 07:30:12 web-prod-01 sshd[3102]: Accepted publickey for root from 10.20.30.10 port 51012 ssh2\n")
+    f"Dec 28 02:09:40 api-prod-01 sshd[2231]: Accepted password for support from {_ATTACKER} port 40922 ssh2\n"
+    "Dec 28 02:11:02 api-prod-01 sudo:  support : TTY=pts/1 ; USER=root ; COMMAND=/bin/bash\n"
+    "Dec 28 07:30:12 api-prod-01 sshd[3102]: Accepted publickey for root from 10.20.30.10 port 51012 ssh2\n")
 
 
 def _incident_setup(env):
@@ -615,7 +615,7 @@ INCIDENT = Lesson(
               ("Cannot prove the file is unchanged", "compare hashes", "hash evidence as you collect it")),
     real_world="Every artefact here is simulated text: the implant only sleeps. Real incidents also involve a team, legal "
                "advice and rebuilding from a known-good image.",
-    setup=_incident_setup, hostname="web-prod-01",
+    setup=_incident_setup, hostname="api-prod-01",
     consoles=(("p-vsphere", ""), ("p-change", "")),
     steps=(
         run("requirements", "Stage 1: the alert", "Read it.", ["cat /root/ALERT.txt"], [r"cat\s+\S*ALERT"], how="Your brief."),
@@ -627,26 +627,26 @@ INCIDENT = Lesson(
              ["The line that says Accepted password."]),
         task("preserve", "Stage 4: preserve evidence",
              "Before changing anything, snapshot the VM as forensic and copy the unit, the binary and the keys to /root/evidence with SHA256SUMS.",
-             _all((_snapshot("web-prod-01", "forensic"), "Take a vSphere snapshot named forensic."),
+             _all((_snapshot("api-prod-01", "forensic"), "Take a vSphere snapshot named forensic."),
                   (_copied, "/root/evidence needs copies of the unit, the binary and authorized_keys."),
                   (_hashed, "/root/evidence/SHA256SUMS needs the SHA-256 of each copy.")),
-             ["vc vm snapshot web-prod-01 forensic", "mkdir -p /root/evidence",
+             ["vc vm snapshot api-prod-01 forensic", "mkdir -p /root/evidence",
               f"cp /usr/local/bin/.sysd {_UNIT_PATH} /root/.ssh/authorized_keys /root/evidence/",
               "sha256sum /root/evidence/.sysd /root/evidence/sys-update.service /root/evidence/authorized_keys > /root/evidence/SHA256SUMS"],
-             ["vc vm snapshot web-prod-01 forensic", "sha256sum FILES > /root/evidence/SHA256SUMS"]),
+             ["vc vm snapshot api-prod-01 forensic", "sha256sum FILES > /root/evidence/SHA256SUMS"]),
         task("contain", "Stage 5: contain", f"Drop all traffic from {_ATTACKER}, now and permanently.",
              _all((_blocked, "The address is not dropped both now and permanently.")),
              [f"firewall-cmd --permanent --add-rich-rule='rule family=\"ipv4\" source address=\"{_ATTACKER}\" drop'",
               "firewall-cmd --reload"], ["A rich rule with source address and drop."]),
         task("approved", "Stage 6: change control", "Raise and start a change that allows a reset for the response.",
              _all((_approved("reboot"), "No change in implementation covers a reboot.")),
-             [_raise("reboot", "Security incident response on web-prod-01", "stop the implant, reboot and verify it is gone",
+             [_raise("reboot", "Security incident response on api-prod-01", "stop the implant, reboot and verify it is gone",
                      "revert the forensic snapshot"), "chg start CHG0001"], ["actions=reboot"]),
         task("firstfix", "Stage 7: the fix that does not work", "Stop the service, reset the VM and look again.",
              _all((_new_boot, "Reset the VM and run a command in the guest."),
                   (lambda e: service_is(e, "sys-update", active="active"), "Look at sys-update after the reset.")),
-             ["systemctl stop sys-update", "vc vm reset web-prod-01", "systemctl is-active sys-update"],
-             ["vc vm reset web-prod-01 after stopping the service."]),
+             ["systemctl stop sys-update", "vc vm reset api-prod-01", "systemctl is-active sys-update"],
+             ["vc vm reset api-prod-01 after stopping the service."]),
         task("eradicate", "Stage 8: eradicate", "Remove the unit, the binary, the intruder's key, the sudo rule and the account.",
              _all((_clean, "The unit or its program is still there."), (_no_key, "Remove only the intruder's key."),
                   (_no_account, "The support account or its sudo rule is still there."), (_copied, "The evidence copies are missing.")),
@@ -660,7 +660,7 @@ INCIDENT = Lesson(
         task("verify", "Stage 10: verify", "Reset once more and prove nothing returned and the block survived.",
              _all((lambda e: sum(h["cmd"].startswith("vc vm reset") for h in e.history) >= 2, "Reset the VM again after cleaning."),
                   (_clean, "Something came back."), (_blocked, "The block did not survive the reboot.")),
-             ["vc vm reset web-prod-01", "systemctl is-active sys-update || echo gone", "firewall-cmd --list-all"],
+             ["vc vm reset api-prod-01", "systemctl is-active sys-update || echo gone", "firewall-cmd --list-all"],
              ["Permanent rules survive a reboot; runtime ones do not."]),
         task("report", "Stage 11: report and close", "Close the change and write /root/REPORT.txt: source, persistence and the lesson.",
              _all((_closed, "The change is still open."),
@@ -676,4 +676,4 @@ INCIDENT = Lesson(
     ),
 )
 
-LESSONS = (WEB_PLATFORM, AI_SERVICE, MIGRATION, INCIDENT)
+LESSONS = (API_PLATFORM, AI_SERVICE, MIGRATION, INCIDENT)
