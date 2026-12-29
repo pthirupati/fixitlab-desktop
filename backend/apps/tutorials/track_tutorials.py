@@ -98,7 +98,7 @@ def _walkthrough(lesson, steps) -> str:
     shown = _outputs(lesson)
     diagram = lesson.diagram.lstrip()
     lines = ["Work through the steps in order. Each one shows the commands and what they print.", "", SIMULATOR_NOTE]
-    if diagram.startswith(("flowchart", "graph")):
+    if not diagram.startswith("sequenceDiagram"):  # one flow of the steps, unless the lesson is one already
         lines += ["", _sequence(steps)]
     for number, step in enumerate(steps, 1):
         lines += ["", f"### {number}. {step.title}", "", step.say]
@@ -143,6 +143,8 @@ def _quiz(lesson, title: str) -> dict:
     for i, (term, meaning) in enumerate(words):
         questions.append(question(f"Which term means: {meaning}?", term,
                                   [t for t, _ in _rotate(words, i + 1)], f"{term}: {meaning}."))
+    # A short table cannot offer enough choices; the terms further down the list take its place.
+    questions = questions[:1] + [q for q in questions[1:] if len(q["options"]) >= 3]
     return {"title": f"{title}: check your understanding", "pass_score": PASS_SCORE, "questions": questions[:5]}
 
 
