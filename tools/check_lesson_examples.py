@@ -44,9 +44,14 @@ def load():
     return module
 
 
+def tidy(text: str) -> str:
+    """Drop colour codes and trailing blanks, which a reader cannot see."""
+    return "\n".join(line.rstrip() for line in re.sub(r"\x1b\[[0-9;]*m", "", text).rstrip().split("\n"))
+
+
 def clean(text: str, work: str) -> str:
-    text = re.sub(r"\x1b\[[0-9;]*m", "", text).replace(os.path.realpath(work), ".").replace(work, ".")
-    return "\n".join(line.rstrip() for line in text.rstrip().split("\n"))
+    """Also write the throwaway directory as ``.``."""
+    return tidy(text.replace(os.path.realpath(work), ".").replace(work, "."))
 
 
 def run(lang: str, code: str, node_dir: Path) -> str:
@@ -133,7 +138,7 @@ def main() -> int:
     def check(case):
         course, number, x = case
         actual = run(x["lang"], x["code"], node_dir)
-        if actual == clean(x["output"], "\0"):
+        if actual == tidy(x["output"]):
             return None
         return {"course": course, "lesson": number, "title": x["title"], "lang": x["lang"],
                 "expected": x["output"], "actual": actual}
