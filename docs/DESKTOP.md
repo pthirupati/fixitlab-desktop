@@ -9,6 +9,25 @@
 ## Data and persistence
 Everything lives in the per-OS app-data folder (override with `FIXITLAB_DATA_DIR`). SQLite runs with `synchronous=FULL`, so progress survives closing the app, a crash or a reboot. `make e2e` proves this by killing and restarting the engine.
 
+## Lab engines and state
+Engines, console routes, data models, API roots and lab counts are listed in [engine-inventory.md](engine-inventory.md), generated from the source by `python3 tools/inventory.py`.
+
+- **Simulator engines** (`backend/apps/vmware_sim/`): each owns its state and registers with `sim_store` (`backend/apps/labs/provisioner/simulation/sim_store.py`), which keeps a `SimDocument` row in the database with the cache in front. State of a lab is removed when the lab ends; the learner's own Kubernetes cluster is kept and is part of the backup.
+- **Terminal**: `UnifiedSimulationEngine`, held in memory and saved to `LabSession.simulation_snapshot` shortly after each command.
+- **Across consoles**: engines publish rows to a shared resource index (`sim_adapters.py`, `sim_graph.py`), which monitoring and the company inventory read. The data-centre floor reaches the lab terminal (`dmesg`), GPU tools and monitoring; it does not reach Kubernetes clusters.
+- **Lessons**: the machine of an interactive lesson is rebuilt from the commands stored for it.
+
+## Integrations
+- **Docker** (optional): container labs, when the learner chooses that runtime. Everything else is simulated.
+- **Ollama** (optional): a local model for interviews and hints; rules are used without it.
+- **Update service**: the signed manifest and GitHub Releases (see Updates).
+- **Simulated, no outside service**: Jira, ITSM, the cloud providers, vCenter, Kubernetes and the other consoles.
+
+## Tests across the product
+- `backend/tests/test_journeys_*.py`: a learner's path through the HTTP routes (clusters, training and serving, agents, data centre to monitoring, security labs, an FDE project, lessons).
+- `backend/tests/test_recovery.py`: every console across a restart, damaged state, cleanup, backup and restore, wrong requests. `test_upgrade_recovery.py` opens state written by earlier releases (`tools/make_upgrade_fixtures.py`).
+- `tests/e2e/desktop/`: browser journeys against the served app, run by the Full checks workflow.
+
 ## Backup and restore
 Settings → Export backup writes one JSON file: progress, lab history, interview transcripts and reports, certificates, bookmarks, notes and preferences. Resumes and recorded video are not included. Restore only adds what is missing and never changes a record that is already there. Terminal output and recordings beyond 40 MB are left out, oldest sessions first. See `backend/desktop/backup.py` and `backup_history.py`.
 
