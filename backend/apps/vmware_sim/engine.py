@@ -1077,6 +1077,9 @@ def _resources(entry: dict) -> list[dict]:
         if not vm.get("name"):
             continue
         on = vm.get("power") == "poweredOn"
+        # Data disks of a VM the lab's disk bridge does not serve reach its guest through the machine events.
+        disks = None if _terminal_linked(state, entry.get("scenario_slug"), vm) else [
+            [d["id"], d.get("capacity_gb")] for d in vm.get("disks") or [] if d.get("scsi_unit")]
         out.append(sim_store.resource(
             "vmware", "vm", vm["name"], ("degraded" if vm.get("storage_state") else "up") if on else "down",
             depends_on=[x for x in (hosts.get(vm.get("host_id")), stores.get(vm.get("datastore_id"))) if x],
@@ -1084,7 +1087,7 @@ def _resources(entry: dict) -> list[dict]:
                    "uid": vm.get("id"), "boots": vm.get("boots") or 0, "suspended": vm.get("power") == "suspended",
                    "cpu": vm.get("cpu"), "mem_mb": vm.get("memory_mb"), "reverts": vm.get("reverts") or 0,
                    "reverted_to": vm.get("reverted_to_id"), "snapshots": [s.get("id") for s in vm.get("snapshots") or []],
-                   **(_usage(vm) if on else {})},
+                   **({"disks": disks} if disks is not None else {}), **(_usage(vm) if on else {})},
         ))
     return out
 

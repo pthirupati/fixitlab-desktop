@@ -7,7 +7,7 @@ from unittest import mock
 from django.test import override_settings
 
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
-from apps.vmware_sim import aws_engine
+from apps.vmware_sim import aws_engine, azure_engine
 
 from .test_interconnect import EnvironmentCase
 from .test_sim_store import LOCMEM
@@ -58,6 +58,28 @@ class VCenterGuestTests(GuestCase):
         self.vm("power_off")
         self.vm("power_on")
         self.assert_new_boot(shell)
+
+    def test_new_cpu_and_memory_show_after_power_on_and_a_deleted_vm_stays_off(self):
+        self.open("")
+        shell = self.login("api-prod-01")
+        self.vm("power_off")
+        self.vm("edit_vm", cpu=6, memory_mb=12288)
+        self.vm("power_on")
+        self.assert_new_boot(shell)
+        self.assertEqual(shell.run("nproc"), "6")
+        self.assertIn("11", shell.run("free -g"))
+        self.vm("power_off")
+        self.vm("delete_vm")
+        self.assert_off(shell)
+
+    def test_a_hot_added_disk_appears_after_a_scsi_rescan(self):
+        self.open("")
+        shell = self.login("api-prod-01")
+        before = len(shell.run("lsblk").splitlines())
+        self.vm("add_disk", size_gb=37)
+        shell.run('echo "- - -" > /sys/class/scsi_host/host0/scan')
+        self.assertIn("37G", shell.run("lsblk"))
+        self.assertGreater(len(shell.run("lsblk").splitlines()), before)
 
     def test_power_off_closes_the_terminal_of_that_machine_only(self):
         self.open("")
@@ -111,7 +133,7 @@ class CloudGuestTests(GuestCase):
         self.assert_off(shell)
         with mock.patch.object(aws_engine, "_now", return_value=time.time() + 600):
             self.open("aws")
-        self.act("aws", "modify_instance_type", {**ident, "instance_type": "t3.large"})
+        self.act("aws", "modify_instance_type", {**ident, "type": "t3.large"})
         self.act("aws", "start_instance", ident)
         self.assert_new_boot(shell)
         self.assertEqual(shell.run("nproc"), "2")
@@ -128,6 +150,8 @@ class CloudGuestTests(GuestCase):
         self.act("azure", "vm_action", {"vm_name": name, "op": "stop"})
         self.act("azure", "vm_action", {"vm_name": name, "op": "start"})
         self.assert_new_boot(shell)
+        with mock.patch.object(azure_engine, "_now", return_value=time.time() + 600):
+            self.open("azure")  # the start completes
         self.act("azure", "resize_vm", {"vm_name": name, "size": "Standard_B2ms"})
         self.assertIn("7", shell.run("free -g"))
         before = shell.run("lsblk")
@@ -137,6 +161,12 @@ class CloudGuestTests(GuestCase):
         self.act("azure", "detach_disk", {"disk_name": "disk-data-unattached"})
         self.assertEqual(shell.run("lsblk"), before)
         self.act("azure", "delete_vm", {"vm_name": name})
+        self.assert_off(shell)
+
+    def test_aws_terminate_powers_the_guest_off(self):
+        instance = next(i for i in self.open("aws")["state"]["instances"] if i["state"] == "running")
+        shell = self.login(instance["name"])
+        self.act("aws", "terminate_instance", {"instance_id": instance["id"]})
         self.assert_off(shell)
 
     def test_gcp_reset_stop_start_and_disks(self):
@@ -153,6 +183,9 @@ class CloudGuestTests(GuestCase):
         self.assertGreater(len(shell.run("lsblk").splitlines()), len(before.splitlines()))
         self.act("gcp", "detach_disk", {"disk_name": "disk-data-unattached"})
         self.assertEqual(shell.run("lsblk"), before)
+        self.act("gcp", "set_deletion_protection", {"instance_name": name, "enabled": False})
+        self.act("gcp", "delete_instance", {"instance_name": name})
+        self.assert_off(shell)
 
     def test_openstack_reboot_and_stop_start(self):
         name = self.open("openstack")["state"]["instances"][0]["name"]
@@ -164,6 +197,10 @@ class CloudGuestTests(GuestCase):
         self.assert_off(shell)
         self.act("openstack", "start_instance", {"name": name})
         self.assert_new_boot(shell)
+        self.act("openstack", "resize_instance", {"name": name, "flavor": "m1.large"})
+        self.assertEqual(shell.run("nproc"), "4")
+        self.act("openstack", "delete_instance", {"name": name})
+        self.assert_off(shell)
 
 
 @override_settings(CACHES=LOCMEM)

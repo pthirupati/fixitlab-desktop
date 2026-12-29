@@ -64,6 +64,8 @@ def follow(shell) -> str | None:
     if not sid:
         return None
     seen = state.__dict__.get("_guest_seq", 0)
+    connected = state.__dict__.get("_guest_synced", False)  # not the first line of this shell
+    state._guest_synced = True
     events = company_env.machine_events(sid, after=seen)
     if not events:
         return None
@@ -71,7 +73,7 @@ def follow(shell) -> str | None:
     names, addresses = _identity(shell)
     mine = [e for e in events if _mine(state, e, names, addresses)]
     home = state.__dict__.get("_peer_of")
-    if home is not None and seen and any(e["op"] in ("off", "boot", "revert") for e in mine):
+    if home is not None and connected and any(e["op"] in ("off", "boot", "revert") for e in mine):
         shell.state = home
         return (f"client_loop: send disconnect: Broken pipe\r\nConnection to {state.hostname} closed by remote host.")
     for event in mine:
@@ -99,7 +101,7 @@ def _apply(shell, event: dict) -> None:
     elif op == "ip":
         state.set_host_ip(event["new_ip"])
     elif op == "disk_add":
-        _add_disk(state, event["disk"], int(event["size_gb"] or 10))
+        _add_disk(state, event["disk"], int(event["size_gb"] or 10), rescan=event["engine"] == "vmware")
     elif op == "disk_remove":
         dev = state.__dict__.get("_disk_devs", {}).pop(event["disk"], None)
         if dev:
@@ -113,8 +115,9 @@ def _apply(shell, event: dict) -> None:
             setattr(state, name, copy.deepcopy(value))
 
 
-def _add_disk(state, name: str, size_gb: int) -> None:
-    """A data disk attached in a cloud console arrives bare, on the next free device."""
+def _add_disk(state, name: str, size_gb: int, rescan: bool = False) -> None:
+    """A data disk attached in a console arrives bare, on the next free device. A vSphere hot add is there only after
+    the guest rescans its SCSI bus (or reboots); a cloud attach shows at once."""
     from .rhel_os import SimBlockDevice
 
     devices = state.__dict__.setdefault("_disk_devs", {})
@@ -124,8 +127,11 @@ def _add_disk(state, name: str, size_gb: int) -> None:
                 and f"/dev/sd{c}" not in state.hidden_block_devices), None)
     if dev:
         devices[name] = dev
-        state.block_devices[dev] = SimBlockDevice(dev, f"{size_gb}G", "disk", present=True)
-        state._register_world_disk(dev, size_gb)
+        if rescan:
+            state.hidden_block_devices[dev] = SimBlockDevice(dev, f"{size_gb}G", "disk", present=False)
+        else:
+            state.block_devices[dev] = SimBlockDevice(dev, f"{size_gb}G", "disk", present=True)
+            state._register_world_disk(dev, size_gb)
 
 
 def _reconnect(state) -> None:
