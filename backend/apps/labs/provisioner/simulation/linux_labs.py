@@ -308,6 +308,7 @@ def apply_lab(slug: str, state) -> bool:
     state.scenario_slug = slug
     from . import lw_boot
     lw_boot.snapshot_persistent(state)
+    lx(state)["live"] = True  # from here on, journal entries are the learner's own actions
     return True
 
 

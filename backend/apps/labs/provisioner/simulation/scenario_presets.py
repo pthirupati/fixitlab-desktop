@@ -318,6 +318,10 @@ def _preset_firewalld_blocked(state: RHELOSState) -> None:
         state.services["nginx"] = SimService("nginx", "active", "enabled", "nginx web server")
     state.services["nginx"].active = "active"
     state.services["nginx"].sub_state = "running"
+    # The firewall is what blocks the port here, so it must be running (a stopped firewalld blocks nothing and
+    # refuses every firewall-cmd change).
+    state.services["firewalld"] = SimService("firewalld", "active", "enabled", "firewalld - dynamic firewall daemon")
+    state.services["firewalld"].sub_state = "running"
     # Strip default "http" service so list-ports / is_port_open(80) fail-closes
     # until the learner opens port 80 (grader-integrity).
     state.firewall.runtime["public"] = {"services": ["ssh", "dhcpv6-client"], "ports": []}

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import time
 import shlex
 from typing import Callable, Optional
 
@@ -41,7 +42,10 @@ def journal(state) -> list:
 def jlog(state, unit: str, ident: str, msg: str, prio: int = 6, ts: Optional[int] = None) -> None:
     j = journal(state)
     t = ts if ts is not None else (j[-1]["t"] + 1 if j else 0)
-    j.append({"t": t, "unit": unit, "ident": ident, "msg": msg, "prio": prio, "b": int(lx(state).get("boot", {}).get("n", 1))})
+    entry = {"t": t, "unit": unit, "ident": ident, "msg": msg, "prio": prio, "b": int(lx(state).get("boot", {}).get("n", 1))}
+    if ts is None and lx(state).get("live"):
+        entry["w"] = time.time()  # happened while the learner was working: stamped with the host clock
+    j.append(entry)
     if len(j) > 600:
         del j[:100]
 
@@ -50,6 +54,54 @@ def _clock(t: int) -> str:
     base = 14 * 3600 + 2 * 60  # 14:02
     s = base + int(t)
     return f"{HOST_DATE} {s // 3600 % 24:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
+
+
+def _stamp(e: dict) -> str:
+    if e.get("w"):
+        return time.strftime("%b %d %H:%M:%S", time.gmtime(e["w"]))
+    return _clock(e["t"])
+
+
+# --------------------------------------------------------------------------- daemons without a modelled unit file
+# The base shell keeps their state; here they get the process (and therefore ps, pgrep, ss, kill) that goes with it.
+PLAIN_DAEMONS = {
+    "nginx": ("nginx: master process /usr/sbin/nginx", "root"), "httpd": ("/usr/sbin/httpd -DFOREGROUND", "root"),
+    "sshd": ("/usr/sbin/sshd -D", "root"), "crond": ("/usr/sbin/crond -n", "root"),
+    "chronyd": ("/usr/sbin/chronyd -F 2", "chrony"), "rsyslog": ("/usr/sbin/rsyslogd -n", "root"),
+    "firewalld": ("/usr/bin/python3 -s /usr/sbin/firewalld --nofork --nopid", "root"),
+}
+
+
+def forget_daemon(state, unit: str) -> None:
+    """A restart replaces the process: drop the old one so the next sync starts a new pid."""
+    s = sd(state)
+    if unit in s["loaded"] or not s.get("seen", {}).get(unit):
+        return
+    stop_unit_processes(state, unit)
+    s["seen"][unit] = False
+
+
+def sync_daemons(state) -> None:
+    s = sd(state)
+    seen = s.setdefault("seen", {})
+    live = {p.pid: p for p in state.processes}
+    for unit, (exe, user) in PLAIN_DAEMONS.items():
+        svc = state.services.get(unit)
+        if svc is None or unit in s["loaded"] or "ExecStart" in (disk_unit(state, unit)[1] or ""):
+            continue
+        pids = [p for p in s["pids"].get(unit, []) if p in live]
+        if svc.active != "active":
+            if unit == "sshd" and 412 in live:
+                pids.append(412)
+            for pid in pids:
+                kill_pid(state, pid)
+        elif not pids and not seen.get(unit):
+            if unit == "sshd" and 412 in live:
+                s["pids"][unit] = [412]
+                lx(state).setdefault("proc", {})["412"] = {"unit": unit, "ppid": 1, "stat": "Ss", "cpu_base": 0.1, "ignore": [], "nice": 0}
+            else:
+                spawn_unit_process(state, unit, exe, user)
+        seen[unit] = svc.active == "active"
 
 
 # --------------------------------------------------------------------------- unit files
@@ -167,7 +219,7 @@ def spawn_unit_process(state, unit: str, exe_line: str, user: str) -> int:
     prof = lx(state).get("proc_profile", {}).get(unit, {})
     pid = _new_pid(state)
     state.processes.append(SimProcess(pid, user, float(prof.get("cpu", 0.2)), float(prof.get("mem", 0.4)), exe_line))
-    meta[str(pid)] = {"unit": unit, "ppid": 1, "stat": "Ss", "cpu_base": float(prof.get("cpu", 0.2)),
+    meta[str(pid)] = {"unit": unit, "ppid": 1, "stat": "Ss", "cpu_base": float(prof.get("cpu", 0.2)), "started": time.time(),
                       "ignore": list(prof.get("ignore", [])), "nice": 0}
     sd(state)["pids"][unit] = [pid]
     for path in prof.get("opens", []):
@@ -371,6 +423,17 @@ def cmd_systemctl(shell, args: list[str]):
             return r
     if raw_unit.endswith((".socket", ".timer", ".target", ".mount", ".path")) and verb not in ("set-default", "isolate"):
         return None
+    if verb in ("is-active", "is-enabled", "is-failed") and len(words) > 2:
+        outs, codes = [], []
+        for w in words[1:]:
+            res = cmd_systemctl(shell, [verb, w])
+            if res is None:
+                text, code = shell._cmd_systemctl(["systemctl", verb, w]), state.last_exit_code  # noqa: SLF001
+            else:
+                text, code = str(res), res.code
+            outs.append(str(text).rstrip("\n"))
+            codes.append(code or 0)
+        return CmdOut("\n".join(outs), 0 if 0 in codes else codes[-1])
     s = sd(state)
     known_verbs = {"start", "stop", "restart", "reload", "try-restart", "reload-or-restart", "enable", "disable", "status",
                    "is-active", "is-enabled", "is-failed", "show", "cat", "mask", "unmask", "daemon-reload", "reset-failed",
@@ -438,6 +501,19 @@ def cmd_systemctl(shell, args: list[str]):
     if svc is None:
         from .rhel_os import SimService
         svc = state.services[unit] = SimService(unit, description=unit)
+    if verb in ("start", "restart", "try-restart", "reload-or-restart") and not managed and unit not in s["loaded"]:
+        # A hooked daemon without a modelled unit file: the hook may refuse the start, everything else is the base shell's.
+        hook = START_HOOKS.get(unit)
+        res = hook(state, shell) if hook and svc.loaded != "masked" else None
+        if not res:
+            return None
+        for line in res.get("journal", []):
+            jlog(state, unit, res.get("ident", unit), line, 3)
+        jlog(state, unit, "systemd[1]", f"{unit}.service: Failed with result 'exit-code'.", 3)
+        forget_daemon(state, unit)
+        svc.active, svc.sub_state = "failed", "failed"
+        s["fail"][unit] = {"status": res["status"], "result": "exit-code", "exec": "", "pid": 0}
+        return CmdOut(_job_failed(unit), 1)
     if verb in ("start", "restart", "try-restart", "reload-or-restart"):
         if verb == "try-restart" and svc.active != "active":
             return ok("")
@@ -606,7 +682,9 @@ def _status(state, unit, svc, flags) -> CmdOut:
         dot, active = "●", "active (running)" if svc.sub_state == "running" else f"active ({svc.sub_state})"
     elif svc.active == "failed":
         dot = "×"
-        active = f"failed (Result: {fl['result'] if fl else 'exit-code'}) since {HOST_DATE} 14:02:{20 + 0:02d}; 3s ago"
+        last = next((e for e in reversed(journal(state)) if e["unit"] == unit), None)
+        when = _stamp(last) if last else f"{HOST_DATE} 14:02:20"
+        active = f"failed (Result: {fl['result'] if fl else 'exit-code'}) since {when}; 3s ago"
     else:
         dot, active = "○", "inactive (dead)"
     lines = [f"{dot} {unit}.service - {desc}", loaded_line, f"     Active: {active}" if False else f"   Active: {active}"]
@@ -627,7 +705,7 @@ def _status(state, unit, svc, flags) -> CmdOut:
     lines.append("")
     entries = [e for e in journal(state) if e["unit"] == unit][-8:]
     for e in entries:
-        lines.append(f"{_clock(e['t'])} {state.hostname} {e['ident']}: {e['msg']}")
+        lines.append(f"{_stamp(e)} {state.hostname} {e['ident']}: {e['msg']}")
     if drift:
         lines.append("")
         lines.append(f"Warning: The unit file, source configuration file or drop-ins of {unit}.service changed on disk. "
@@ -716,7 +794,7 @@ def cmd_journalctl(shell, args: list[str]):
         if mode == "cat":
             lines.append(e["msg"])
         else:
-            lines.append(f"{_clock(e['t'])} {state.hostname} {e['ident']}: {e['msg']}")
+            lines.append(f"{_stamp(e)} {state.hostname} {e['ident']}: {e['msg']}")
     if not lines:
         return ok("-- No entries --")
     return ok("\n".join(lines))
@@ -785,7 +863,9 @@ def _proc_rows(state):
         rows.append({"pid": p.pid, "ppid": m.get("ppid", 1 if p.pid > 1 else 0), "user": p.user, "cpu": effective_cpu(state, p),
                      "mem": p.mem, "comm": comm[:15], "args": p.command, "stat": m.get("stat", "Ss" if p.pid > 1 else "Ss"),
                      "nice": m.get("nice", 0), "rss": int(p.mem * 163840 / 10), "vsz": int(p.mem * 163840 / 10) * 3,
-                     "etime": m.get("etime", "01:12:44" if p.pid > 1 else "01:12:46"), "tty": "?", "start": "12:50", "time": "0:03"})
+                     "etime": m.get("etime", "01:12:44" if p.pid > 1 else "01:12:46"), "tty": "?",
+                     "start": time.strftime("%H:%M", time.gmtime(m.get("started") or getattr(state, "boot_time", time.time()))),
+                     "time": "0:03"})
     return rows
 
 

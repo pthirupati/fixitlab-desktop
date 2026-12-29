@@ -5,6 +5,7 @@ from apps.labs.provisioner.simulation.git_state import GitSimState, seed_repo
 from apps.labs.provisioner.simulation.linux_labs import mkdir, mkfile
 
 from ._kit import cat, data, doc, files, has, lesson, run, task, write
+from .track_kit import after
 from .util import all_tasks, engine_task, mode, no_setup, text_of
 
 # --------------------------------------------------------------------------- Ansible
@@ -185,7 +186,8 @@ DEVOPS_PRODUCTION = lesson(
              ["echo v1 > current"], ["The previous file names the last good one."]),
         run("verify", "Verify", "Check the health of what is live now.", ["cat releases/$(cat current)/health"], [r"cat\s+releases/"], how="ok."),
         task("record", "Record it", "Write incident.txt naming the bad release, the action and the cause.",
-             has("/srv/shop/incident.txt", r"v2", r"(?i)roll", r"(?i)migration", why="incident.txt needs v2, the rollback and the migration cause."),
+             after(has("/srv/shop/incident.txt", r"v2", r"(?i)roll", r"(?i)migration", why="incident.txt needs v2, the rollback and the migration cause."),
+                   (r"cat\b.*health", "a read of the health files")),
              ["echo 'v2 failed health: migration missing. Rolled back to v1.' > incident.txt"], ["One honest sentence is enough."]),
     ],
     ask=("Production is down after a release. What first?", "Restore the last good version", ["Find the root cause", "Write the postmortem", "Add more servers"],

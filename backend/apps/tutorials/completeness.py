@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
+from apps.tutorials.notes_dev import added_text
 from .quiz_bank import quiz_for_tutorial
 from .tutorial_enrichment import (
     ENRICHMENT_HEADER,
@@ -113,9 +114,13 @@ def validate_tutorial(tutorial) -> TutorialCompleteness:
     is_course_module = bool(tutorial.course_slug)
     gaps: list[str] = []
 
-    mermaid_count = len(MERMAID_RE.findall(blob))
-    flowcharts = len(FLOWCHART_RE.findall(blob))
-    sequences = len(SEQUENCE_RE.findall(blob))
+    # Written notes may add their own diagrams; the limit is on the generated lesson.
+    generated = blob
+    for text in added_text(tutorial.course_slug, tutorial.module_order):
+        generated = generated.replace(text, "")
+    mermaid_count = len(MERMAID_RE.findall(generated))
+    flowcharts = len(FLOWCHART_RE.findall(generated))
+    sequences = len(SEQUENCE_RE.findall(generated))
 
     # ── Diagrams ──────────────────────────────────────────────────────────
     if mermaid_count == 0:
@@ -418,5 +423,8 @@ def enrich_body(topic: str, title: str, body: str, heading: str = "", is_first: 
         )
 
     if additions:
-        return body.rstrip() + f"\n\n{ENRICHMENT_HEADER}\n\n" + "\n\n".join(additions)
+        # A hero image or a callout alone does not earn a heading of its own.
+        if any(not block.lstrip().startswith(("![", "> [!")) for block in additions):
+            additions.insert(0, ENRICHMENT_HEADER)
+        return body.rstrip() + "\n\n" + "\n\n".join(additions)
     return body

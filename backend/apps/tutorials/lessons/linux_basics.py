@@ -7,6 +7,7 @@ from apps.labs.provisioner.simulation.lw_fs import can
 from apps.labs.provisioner.simulation.rhel_os import SimProcess
 
 from .base import Lesson, quiz, read, run, task
+from .track_kit import after
 from .util import group_of, in_group, mode, text_of
 
 # =========================================================================== 1: finding your way around
@@ -167,7 +168,7 @@ READING_LOGS = Lesson(
              _errors_saved, ["grep ERROR /var/log/webshop/app.log > /root/errors.txt"],
              ["You already have the command that prints them.", "> writes the output into a file."]),
         task("name", "Name the culprit", "Write the name of the service with the most errors into /root/culprit.txt.",
-             _culprit_named, ["echo payment-api > /root/culprit.txt"],
+             after(_culprit_named, (r"(?:uniq|awk|sort|grep)\b.*app\.log", "a count of the errors per service")), ["echo payment-api > /root/culprit.txt"],
              ["Look at the counting step again.", "echo NAME > /root/culprit.txt"]),
         quiz("check", "Check your understanding",
              "Errors from web say \"upstream failed\" and errors from payment-api say \"timeout talking to bank gateway\". "

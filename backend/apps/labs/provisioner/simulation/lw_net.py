@@ -348,7 +348,9 @@ def cmd_ip(shell, args: list[str]):
         verb = rest[1] if len(rest) > 1 else "show"
         tail = rest[2:]
         if verb in ("show", "list", "ls", "lst", "sh"):
-            lines = [_route_line(r) for r in sorted(n["routes"], key=lambda r: (r["dst"] != "default", r["dst"]))]
+            links = getattr(state, "network_ifs", None) or {}
+            up = [r for r in n["routes"] if (links.get(r["dev"]) or {}).get("up", True)]  # a downed link carries no routes
+            lines = [_route_line(r) for r in sorted(up, key=lambda r: (r["dst"] != "default", r["dst"]))]
             return ok("\n".join(lines))
         if verb in ("add", "replace", "del", "delete", "change"):
             if not tail:

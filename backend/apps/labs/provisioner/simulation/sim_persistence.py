@@ -190,6 +190,11 @@ def snapshot_engine(engine: UnifiedSimulationEngine) -> dict:
         "lx": st.__dict__.get("lx"),
         "selinux_mode": st.selinux_mode,
         "mounts": st.mounts,
+        # Base-shell runtime (unit PIDs and start times, journal, unmounted volumes) and live kernel settings.
+        "rt": st.__dict__.get("rt"),
+        "sel": st.__dict__.get("sel"),
+        "sysctl": getattr(st, "sysctl", None),
+        "swaps": st.swaps,
         # Git repos (branches/commits/staging) — must survive cross-worker
         # restores or `git log`/validation sees an empty repo mid-lab.
         "git": st.git.to_dict() if getattr(st, "git", None) else None,
@@ -380,6 +385,14 @@ def restore_engine(data: dict) -> UnifiedSimulationEngine | None:
         from .linux_world import install_if_lab
         install_if_lab(engine, engine.shell)  # some labs plant their Linux side after the engine is built
     st.selinux_mode = data.get("selinux_mode", st.selinux_mode)
+    if data.get("rt") is not None:
+        st.__dict__["rt"] = data["rt"]
+    if data.get("sel") is not None:
+        st.__dict__["sel"] = data["sel"]
+    if data.get("sysctl") is not None:
+        st.sysctl = data["sysctl"]
+    if isinstance(data.get("swaps"), dict):
+        st.swaps = data["swaps"]
     st.mounts = data.get("mounts", st.mounts)
     git_data = data.get("git")
     if git_data:

@@ -1,0 +1,58 @@
+# Simulation realism: consequences of actions
+
+An action that reports success must be visible everywhere a real system would show it. This file lists the places
+where that was not true, what was done, and what remains. The probes are permanent tests:
+
+- `backend/tests/test_realism_linux.py` (base Linux terminal)
+- `backend/tests/test_realism_linux_graded.py` (graded Linux, RHEL and shell-script terminal)
+- `backend/tests/test_realism_playgrounds.py` (Docker and Kubernetes playgrounds)
+- `backend/tests/test_realism_iac_cloud.py` (Terraform terminal, OpenStack and AWS consoles)
+- `backend/tests/test_realism_shell_text.py` (checksum verification, grep -f, quoting)
+
+## Fixed
+
+| Area | Action | What did not happen |
+| --- | --- | --- |
+| Linux (base) | service stop, start, kill | ps, pgrep, ss and status kept a constant PID and time |
+| Linux (base) | mask; delete sshd_config | the service still started |
+| Linux (base) | useradd, userdel -r, su -c, crontab | no home directory, command ignored, crontab lost |
+| Linux (base) | stop firewalld | firewall-cmd still answered |
+| Linux (base) | write, fallocate, dd, delete | df never changed; a full disk still accepted writes |
+| Linux (base) | link down, broken resolv.conf | routes stayed, names still resolved |
+| Linux (base) | sysctl, journal, logger | /proc/sys unchanged, fixed journal dates, nothing logged |
+| Linux (base) | reboot, session reload | only uptime reset; runtime changes and saved values wrong |
+| Linux terminals | md5sum, sha1sum, sha256sum -c | the option was ignored and the command exited 0 whatever the files held |
+| Linux terminals | grep -f | ignored in the base terminal, refused in graded labs |
+| Linux terminals | backticks inside single quotes | the quoted command ran |
+| Bare metal terminal | ipmitool sel list, info, clear | a placeholder line; now lists power, boot and hardware events |
+| Bare metal terminal | other ipmitool commands | "executed" whatever was typed; now says not supported |
+| AWS CLI | iam list-attached-user-policies and role policies | customer policies shown with an AWS-managed ARN |
+| Linux (graded) | enable a package service | no process or listening socket although curl answered |
+| Linux (graded) | stop, then start sshd or nginx | PID stayed in ps; start reported success and did nothing |
+| Linux (graded) | start without a config file | silent success |
+| Linux (graded) | is-active with several units | one answer |
+| Linux (graded) | dd past the free space | wrote nothing and left df unchanged |
+| Linux (graded) | link down | ip route still listed the routes |
+| Linux (graded) | journal | a fixed date, different from status and /var/log/messages |
+| Linux (graded) | reboot | sysctl -w survived; process start times were constant |
+| Docker playground | ports, exec, volume and network rm, events, daemon stop | placeholder or missing behaviour; now the lab engine |
+| Kubernetes playground | replicas, endpoints, delete by label, bad image, events, drain | wrong or missing; now the lab engine |
+| Terraform terminal | ls, editing .tf files | files not on disk, terminal edits never reached plan |
+| Terraform terminal | state list, state show, show, output | reported as unknown commands |
+| Terraform terminal | fmt, import, workspace and others | now say they are not supported |
+| OpenStack console | delete instance | volume stayed in-use, floating IP stayed associated |
+| OpenStack CLI | help listed `volume create` | the command does not exist |
+| AWS console | stop or start a terminated instance | the instance came back |
+| AWS console | terminate instance | root volume and Elastic IP stayed attached |
+
+## Remaining
+
+| Area | Behaviour | Reason |
+| --- | --- | --- |
+| Linux terminals | public names resolve with dig but ping cannot reach the internet | no internet underlay is modelled, by design |
+| Linux (base) | `date` does not jump after `sleep` | the clock is the host's real clock |
+| Linux (base) | mkfs and other less used storage commands | not audited |
+| Terraform terminal, then `destroy` | Lab Server can report that the host is powered off | power synchronisation between consoles and terminal is owned by separate work |
+| Platform console reboot, guest uptime | not covered here | owned by separate work |
+| Windows, networking lab, bare metal, datacenter, GCP, Azure, NetApp, Dell EMC, Commvault | only code review of delete and power paths, or none | no consequence probes written yet |
+| Graded Docker and Kubernetes labs, VMware | rely on their existing test suites | no new probes written |
