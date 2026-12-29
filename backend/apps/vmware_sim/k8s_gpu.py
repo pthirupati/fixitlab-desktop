@@ -243,7 +243,7 @@ def _owned_daemonset(state: dict, config: dict, name: str, image: str, selector:
                           "uid": config["metadata"]["uid"], "controller": True}]},
                      "spec": {"selector": {"matchLabels": {"app": name}},
                               "template": {"metadata": {"labels": {"app": name}},
-                                           "spec": {"nodeSelector": dict(selector), "containers": [{"name": "main", "image": image}]}}}}},
+                                           "spec": {"nodeSelector": dict(selector), "containers": [{"name": "main", "image": image}]}}}},
              ns)
 
 
