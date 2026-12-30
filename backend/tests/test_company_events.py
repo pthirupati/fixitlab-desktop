@@ -111,14 +111,16 @@ class DrillTests(_Case):
 
 class TerminalTests(_Case):
     def shell(self, sid, hostname):
-        state = RHELOSState(hostname=hostname, scenario_slug="nginx")  # a server with nginx installed
+        state = RHELOSState(hostname=hostname)
         state.session_id = sid
         return RHELShell(state=state)
 
     def test_a_service_stopped_in_the_terminal_takes_the_business_service_down(self):
         sid = str(self._session().id)
         shell = self.shell(sid, "web01")
-        shell.run("systemctl start nginx")
+        shell.run("dnf install -y nginx")  # a stock server has no web server until one is installed
+        started = shell.run("systemctl start nginx")
+        self.assertEqual(shell.run("systemctl is-active nginx").strip(), "active", started)
         self.assertEqual(self.incidents(), [])
         shell.run("systemctl stop nginx")
         items = self.items()
