@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { LayoutDashboard, Server, Database, Network, HardDrive, Globe, Box } from 'lucide-react'
 import { useOS } from '../store'
 import { Dialog } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 const NAV = [
   { id: 'Dashboard', icon: <LayoutDashboard size={15} /> },
@@ -29,10 +30,10 @@ export default function ServerManager() {
         <span style={{ flex: 1 }} />
         {['Manage', 'Tools', 'View', 'Help'].map((m) => (
           <div key={m} style={{ position: 'relative' }}>
-            <span style={{ padding: '4px 10px', cursor: 'default', background: menu === m ? '#3f3f46' : 'transparent' }} onClick={() => setMenu(menu === m ? null : m)}>{m}</span>
+            <span style={{ padding: '4px 10px', cursor: 'default', background: menu === m ? '#3f3f46' : 'transparent' }} {...pressable(() => setMenu(menu === m ? null : m))}>{m}</span>
             {menu === m && m === 'Manage' && (
               <div className="winos-ctx" style={{ position: 'absolute', top: 26, right: 0 }} onMouseLeave={() => setMenu(null)}>
-                <div className="winos-ctx-item" onClick={() => { setWizard(true); setMenu(null) }}>Add Roles and Features</div>
+                <div className="winos-ctx-item" {...pressable(() => { setWizard(true); setMenu(null) })}>Add Roles and Features</div>
                 <div className="winos-ctx-item">Remove Roles and Features</div>
                 <div className="winos-ctx-item">Add Servers</div>
                 <div className="winos-ctx-item">Create Server Group</div>
@@ -41,7 +42,7 @@ export default function ServerManager() {
             {menu === m && m === 'Tools' && (
               <div className="winos-ctx" style={{ position: 'absolute', top: 26, right: 0, maxHeight: 320, overflow: 'auto' }} onMouseLeave={() => setMenu(null)}>
                 {[['Active Directory Users and Computers', 'ADUC'], ['DHCP', 'DHCPManager'], ['DNS', 'DNSManager'], ['Group Policy Management', 'GPMC'], ['Internet Information Services (IIS) Manager', 'IISManager'], ['Windows Defender Firewall with Advanced Security', 'FirewallAdvanced'], ['Computer Management', 'ComputerManagement'], ['Disk Management', 'DiskManagement'], ['Event Viewer', 'EventViewer'], ['Performance Monitor', 'PerformanceMonitor'], ['Services', 'Services'], ['Task Scheduler', 'TaskScheduler'], ['Task Manager', 'TaskManager'], ['Device Manager', 'DeviceManager'], ['Registry Editor', 'RegistryEditor'], ['Print Management', 'PrintManagement'], ['Certificates (Local Computer)', 'Certificates'], ['Windows Security', 'WindowsSecurity'], ['Windows PowerShell', 'Terminal'], ['System Information', 'SystemInformation'], ['Control Panel', 'ControlPanel']].map(([label, app]) => (
-                  <div key={app} className="winos-ctx-item" onClick={() => { os.openApp(app, app === 'Terminal' ? { shell: 'ps' } : {}, { title: label }); setMenu(null) }}>{label}</div>
+                  <div key={app} className="winos-ctx-item" {...pressable(() => { os.openApp(app, app === 'Terminal' ? { shell: 'ps' } : {}, { title: label }); setMenu(null) })}>{label}</div>
                 ))}
               </div>
             )}
@@ -51,7 +52,7 @@ export default function ServerManager() {
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 200, background: '#f0f0f0' }}>
           {NAV.map((n) => (
-            <div key={n.id} className={`winos-tree-row ${nav === n.id ? 'sel' : ''}`} style={{ padding: '8px 10px' }} onClick={() => setNav(n.id)}>{n.icon} {n.id}</div>
+            <div key={n.id} className={`winos-tree-row ${nav === n.id ? 'sel' : ''}`} style={{ padding: '8px 10px' }} {...pressable(() => setNav(n.id))}>{n.icon} {n.id}</div>
           ))}
         </div>
         <div className="winos-main" style={{ padding: 16, background: '#f7f7f7' }}>

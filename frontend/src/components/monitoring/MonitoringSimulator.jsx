@@ -30,6 +30,7 @@ import {
 } from '../../simFixtures/grafana'
 import '../../styles/monitoring-sim.css'
 import { simShellClass } from '../../utils/simLayout'
+import { pressable } from '../../utils/a11y'
 
 /* ── tiny inline sparkline driven by a numeric series ── */
 function Sparkline({ values, color = '#56e0b0', height = 56 }) {
@@ -724,14 +725,14 @@ function GrafanaView({ state, sessionId, scenario, onReload, activeNav, grafanaC
                 </tr></thead>
                 <tbody>
                   {browseDashboards.filter((d) => !folderFilter || d.folder === folderFilter).map((d) => (
-                    <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" onClick={() => {
+                    <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" {...pressable(() => {
                       if ((graf.dashboards || []).some((gd) => gd.uid === d.uid)) {
                         setActiveDash(d.uid)
                         setGrafanaChildNav?.('View')
                       } else {
                         setGrafanaChildNav?.('Browse')
                       }
-                    }}>
+                    }, { role: null })}>
                       <td className="py-2 px-2 text-[#f7913b]">{d.title}</td>
                       <td className="py-2 text-[#8a93b2]">{d.folder}</td>
                       <td className="py-2">{d.tags.map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-[9px]">{t}</span>)}</td>

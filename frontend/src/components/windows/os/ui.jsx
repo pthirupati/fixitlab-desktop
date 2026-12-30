@@ -1,6 +1,9 @@
+import { useMenuKeys } from '../../../hooks/useMenuKeys'
+import { useModalA11y } from '../../ConfirmModal'
 import toast from 'react-hot-toast'
 import { useEffect, useRef, useState, createContext, useContext } from 'react'
 import { ChevronRight, X } from 'lucide-react'
+import { mouseOnly, pressable, treeRow } from '../../../utils/a11y'
 
 export function fmtBytes(n) {
   if (n == null) return ''
@@ -48,8 +51,9 @@ function ContextMenu({ x, y, items, onClose }) {
     window.addEventListener('blur', h)
     return () => { window.removeEventListener('mousedown', h); window.removeEventListener('blur', h) }
   }, [x, y, onClose])
+  const menuRef = useMenuKeys(items, onClose)
   return (
-    <div ref={ref} className="winos-ctx" style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={(el) => { ref.current = el; menuRef.current = el }} role="menu" className="winos-ctx" style={{ left: pos.x, top: pos.y }} onMouseDown={(e) => e.stopPropagation()}>
       {items.map((it, i) => it.sep
         ? <div key={i} className="winos-ctx-sep" />
         : <CtxItem key={i} item={it} onClose={onClose} />)}
@@ -61,7 +65,13 @@ function CtxItem({ item, onClose }) {
   const [subOpen, setSubOpen] = useState(false)
   if (item.sub) {
     return (
-      <div className="winos-ctx-item" onMouseEnter={() => setSubOpen(true)} onMouseLeave={() => setSubOpen(false)}>
+      <div className="winos-ctx-item" onMouseEnter={() => setSubOpen(true)} onMouseLeave={() => setSubOpen(false)}
+        role="menuitem" tabIndex={0} aria-haspopup="menu" aria-expanded={subOpen}
+        onKeyDown={(e) => {
+          if (e.target !== e.currentTarget) {
+            if (e.key === 'ArrowLeft') { e.stopPropagation(); setSubOpen(false); e.currentTarget.focus() }
+          } else if (['Enter', ' ', 'ArrowRight'].includes(e.key)) { e.preventDefault(); setSubOpen(true) }
+        }}>
         {item.icon}{item.label}<ChevronRight size={13} className="chev" />
         {subOpen && (
           <div className="winos-ctx winos-ctx-sub">
@@ -71,9 +81,10 @@ function CtxItem({ item, onClose }) {
       </div>
     )
   }
+  const run = () => { if (!item.disabled) { if (item.onClick) item.onClick(); else notSimulated(item.label); onClose() } }
   return (
-    <div className={`winos-ctx-item ${item.disabled ? 'disabled' : ''}`}
-      onClick={() => { if (!item.disabled) { if (item.onClick) item.onClick(); else notSimulated(item.label); onClose() } }}>
+    <div className={`winos-ctx-item ${item.disabled ? 'disabled' : ''}`} {...pressable(run, { role: null })}
+      role="menuitem" aria-disabled={item.disabled || undefined}>
       {item.icon}{item.label}{item.right && <span className="chev">{item.right}</span>}
     </div>
   )
@@ -98,12 +109,14 @@ export function MenuBar({ menus }) {
 
 // ── Dialog ─────────────────────────────────────────────────────────────────
 export function Dialog({ title, children, onClose, footer, width }) {
+  const dialogRef = useModalA11y(true, onClose)
   return (
     <div className="winos-dlg-backdrop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="winos-dlg" style={width ? { width } : undefined}>
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={typeof title === 'string' ? title : undefined}
+        className="winos-dlg" style={width ? { width } : undefined}>
         <div className="winos-dlg-title">
           <span>{title}</span>
-          {onClose && <X size={15} style={{ cursor: 'default' }} onClick={onClose} />}
+          {onClose && <X size={15} style={{ cursor: 'default' }} {...pressable(onClose)} aria-label="Close" />}
         </div>
         <div className="winos-dlg-body">{children}</div>
         {footer && <div className="winos-dlg-foot">{footer}</div>}
@@ -134,7 +147,7 @@ export function Tabs({ tabs, active, onChange }) {
   return (
     <div className="winos-tabs">
       {tabs.map((t) => (
-        <div key={t} className={`winos-tab ${active === t ? 'active' : ''}`} onClick={() => onChange(t)}>{t}</div>
+        <div key={t} className={`winos-tab ${active === t ? 'active' : ''}`} {...pressable(() => onChange(t))}>{t}</div>
       ))}
     </div>
   )
@@ -144,9 +157,10 @@ export function Tabs({ tabs, active, onChange }) {
 export function TreeNode({ label, icon, depth = 0, expandable, expanded, onToggle, selected, onSelect, onContext }) {
   return (
     <div className={`winos-tree-row ${selected ? 'sel' : ''}`} style={{ paddingLeft: 8 + depth * 14 }}
-      onClick={onSelect} onContextMenu={onContext}>
+      {...treeRow(onSelect, { expanded: expandable ? !!expanded : undefined, onToggle })}
+      onContextMenu={onContext}>
       {expandable
-        ? <ChevronRight size={13} style={{ transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform .1s' }} onClick={(e) => { e.stopPropagation(); onToggle?.() }} />
+        ? <ChevronRight size={13} style={{ transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform .1s' }} {...mouseOnly((e) => { e.stopPropagation(); onToggle?.() })} />
         : <span style={{ width: 13, display: 'inline-block' }} />}
       {icon}
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>

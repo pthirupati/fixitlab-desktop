@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { ChevronRight, Users, User, Folder, UserPlus, Search } from 'lucide-react'
 import { useOS } from '../store'
 import { useCtxMenu, Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 export default function ADUC() {
   const os = useOS()
@@ -32,7 +33,7 @@ export default function ADUC() {
     return (
       <div key={id}>
         <div className={`winos-tree-row ${selOU === id ? 'sel' : ''}`} style={{ paddingLeft: 8 + depth * 14 }}
-          onClick={() => { if (node.type === 'ou' || node.type === 'container') setSelOU(id); if (kids.length) setExpanded((x) => ({ ...x, [id]: !x[id] })) }}>
+          {...pressable(() => { if (node.type === 'ou' || node.type === 'container') setSelOU(id); if (kids.length) setExpanded((x) => ({ ...x, [id]: !x[id] })) })}>
           {kids.length ? <ChevronRight size={12} style={{ transform: expanded[id] ? 'rotate(90deg)' : '' }} /> : <span style={{ width: 12, display: 'inline-block' }} />}
           <Folder size={13} color={node.type === 'ou' ? '#c98a00' : '#999'} /> {node.name}
         </div>
@@ -94,7 +95,7 @@ export default function ADUC() {
                 <tr key={g.name}><td><Users size={13} /> {g.name}</td><td>Security Group - {g.scope}</td><td>{g.desc}</td></tr>
               ))}
               {objects.map((u) => (
-                <tr key={u.sam} className={selUser === u.sam ? 'sel' : ''} onClick={() => setSelUser(u.sam)} onDoubleClick={() => setProps(u)} onContextMenu={userCtx(u)}>
+                <tr key={u.sam} className={selUser === u.sam ? 'sel' : ''} {...pressable(() => setSelUser(u.sam), { onDoubleClick: () => setProps(u), role: null })} onContextMenu={userCtx(u)}>
                   <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, opacity: u.enabled ? 1 : 0.5 }}><User size={13} color={u.locked ? '#c42b1c' : '#0078d4'} /> {u.display}{u.locked ? ' 🔒' : ''}{!u.enabled ? ' (disabled)' : ''}</span></td>
                   <td>User</td><td>{u.title}</td>
                 </tr>
@@ -285,7 +286,7 @@ function FindDialog({ onClose, onOpen }) {
         <div style={{ marginBottom: 8 }}>Name: <input aria-label="Name" className="winos-input" style={{ width: 280 }} value={q} onChange={(e) => setQ(e.target.value)} autoFocus /> <span style={{ color: '#888' }}>Results filter as you type</span></div>
         <div style={{ border: '1px solid #ddd', height: 220, overflow: 'auto' }}>
           <table className="winos-table"><thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
-            <tbody>{results.map((u) => (<tr key={u.sam} onDoubleClick={() => onOpen(u)}><td><User size={12} /> {u.display}</td><td>User</td><td>{u.title}</td></tr>))}</tbody>
+            <tbody>{results.map((u) => (<tr key={u.sam} {...pressable(undefined, { onDoubleClick: () => onOpen(u), role: null })}><td><User size={12} /> {u.display}</td><td>User</td><td>{u.title}</td></tr>))}</tbody>
           </table>
           {q && results.length === 0 && <div style={{ padding: 12, color: '#888' }}>No items found.</div>}
         </div>

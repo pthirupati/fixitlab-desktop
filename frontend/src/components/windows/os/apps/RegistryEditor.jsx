@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Folder, Lock } from 'lucide-react'
 import { useOS } from '../store'
 import { useCtxMenu, Dialog, MenuBar } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 function getNode(reg, pathArr) {
   let n = reg
@@ -30,7 +31,7 @@ export default function RegistryEditor() {
       return (
         <div key={id}>
           <div className={`winos-tree-row ${pathArr.join('/') === id ? 'sel' : ''}`} style={{ paddingLeft: 8 + depth * 14 }}
-            onClick={() => { setPathArr(childPath); if (hasKids) setExpanded((x) => ({ ...x, [id]: !x[id] })) }}
+            {...pressable(() => { setPathArr(childPath); if (hasKids) setExpanded((x) => ({ ...x, [id]: !x[id] })) })}
             onContextMenu={keyCtx(childPath)}>
             {hasKids ? <ChevronRight size={12} style={{ transform: expanded[id] ? 'rotate(90deg)' : '' }} /> : <span style={{ width: 12, display: 'inline-block' }} />}
             {denied ? <Lock size={12} color="#888" /> : <Folder size={12} color="#f0b400" />} {key}
@@ -103,11 +104,11 @@ export default function RegistryEditor() {
           <table className="winos-table">
             <thead><tr><th style={{ width: '30%' }}>Name</th><th style={{ width: '20%' }}>Type</th><th>Data</th></tr></thead>
             <tbody>
-              <tr onContextMenu={valCtx({ name: '(Default)', type: 'REG_SZ', data: values.find((v) => v.name === '(Default)')?.data || '(value not set)' })}>
+              <tr {...pressable(undefined, { menu: true, role: null })} onContextMenu={valCtx({ name: '(Default)', type: 'REG_SZ', data: values.find((v) => v.name === '(Default)')?.data || '(value not set)' })}>
                 <td>🔤 (Default)</td><td>REG_SZ</td><td>{values.find((v) => v.name === '(Default)')?.data || '(value not set)'}</td>
               </tr>
               {values.filter((v) => v.name !== '(Default)').map((v) => (
-                <tr key={v.name} onDoubleClick={() => setEdit(v)} onContextMenu={valCtx(v)}>
+                <tr key={v.name} {...pressable(undefined, { onDoubleClick: () => setEdit(v), role: null })} onContextMenu={valCtx(v)}>
                   <td>{v.type === 'REG_DWORD' ? '🔢' : '🔤'} {v.name}</td><td>{v.type}</td><td>{v.data}</td>
                 </tr>
               ))}
@@ -134,11 +135,11 @@ function EditValue({ v, pathArr, onClose }) {
       }}>OK</button><button className="winos-btn" onClick={onClose}>Cancel</button></>}>
       <div style={{ fontSize: 12.5 }}>
         <div style={{ marginBottom: 6 }}>Value name:</div>
-        <input className="winos-input" style={{ width: '100%', marginBottom: 12 }} value={v.name} readOnly />
+        <input aria-label="Value name" className="winos-input" style={{ width: '100%', marginBottom: 12 }} value={v.name} readOnly />
         <div style={{ marginBottom: 6 }}>Value data:</div>
         {v.type === 'REG_MULTI_SZ'
-          ? <textarea className="winos-input" rows={4} style={{ width: '100%' }} value={data} onChange={(e) => setData(e.target.value)} />
-          : <input className="winos-input" style={{ width: '100%' }} value={data} onChange={(e) => setData(e.target.value)} />}
+          ? <textarea aria-label="Value data" className="winos-input" rows={4} style={{ width: '100%' }} value={data} onChange={(e) => setData(e.target.value)} />
+          : <input aria-label="Value data" className="winos-input" style={{ width: '100%' }} value={data} onChange={(e) => setData(e.target.value)} />}
         {v.type === 'REG_DWORD' && (
           <div style={{ marginTop: 10 }}>Base: <label style={{ marginLeft: 8 }}><input type="radio" checked={base === 'hex'} onChange={() => setBase('hex')} /> Hexadecimal</label>
             <label style={{ marginLeft: 12 }}><input type="radio" checked={base === 'dec'} onChange={() => setBase('dec')} /> Decimal</label></div>

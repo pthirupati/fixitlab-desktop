@@ -102,7 +102,7 @@ function EditRulesModal({ sg, direction, onClose }) {
             return (
               <tr key={r.id}>
                 <td>
-                  <select className="aws-select" style={{ width: 160 }} value={r.type} onChange={(e) => onTypeChange(i, e.target.value)}>
+                  <select aria-label="Rule type" className="aws-select" style={{ width: 160 }} value={r.type} onChange={(e) => onTypeChange(i, e.target.value)}>
                     {RULE_TYPES.map((t) => <option key={t.type} value={t.type}>{t.type}</option>)}
                     {!RULE_TYPES.some((t) => t.type === r.type) && <option value={r.type}>{r.type}</option>}
                   </select>
@@ -111,20 +111,20 @@ function EditRulesModal({ sg, direction, onClose }) {
                 <td>
                   {portEditable ? (
                     <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <input className="aws-input" type="number" style={{ width: 70 }} value={r.from} onChange={(e) => setRow(i, { from: Number(e.target.value), to: Number(e.target.value) })} />
+                      <input aria-label="Port" className="aws-input" type="number" style={{ width: 70 }} value={r.from} onChange={(e) => setRow(i, { from: Number(e.target.value), to: Number(e.target.value) })} />
                     </div>
                   ) : portDisplay(r)}
                 </td>
                 <td>
                   <div style={{ display: 'flex', gap: 4 }}>
-                    <select className="aws-select" style={{ width: 130 }} value={r._sourceMode} onChange={(e) => onSourceModeChange(i, e.target.value)}>
+                    <select aria-label="Source type" className="aws-select" style={{ width: 130 }} value={r._sourceMode} onChange={(e) => onSourceModeChange(i, e.target.value)}>
                       {SOURCE_PRESETS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
                     </select>
-                    <input className={`aws-input ${errors[i] ? 'aws-invalid' : ''}`} style={{ width: 150 }} value={r.source} disabled={r._sourceMode !== 'custom'} onChange={(e) => setRow(i, { source: e.target.value })} placeholder="0.0.0.0/0 or sg-id" list="aws-sg-sources" data-testid={`aws-sg-source-${i}`} />
+                    <input aria-label="Source" className={`aws-input ${errors[i] ? 'aws-invalid' : ''}`} style={{ width: 150 }} value={r.source} disabled={r._sourceMode !== 'custom'} onChange={(e) => setRow(i, { source: e.target.value })} placeholder="0.0.0.0/0 or sg-id" list="aws-sg-sources" data-testid={`aws-sg-source-${i}`} />
                   </div>
                   {errors[i] && <div className="aws-field-error">{errors[i]}</div>}
                 </td>
-                <td><input className="aws-input" value={r.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Optional" /></td>
+                <td><input aria-label="Optional" className="aws-input" value={r.description || ''} onChange={(e) => setRow(i, { description: e.target.value })} placeholder="Optional" /></td>
                 <td><Button icon={Trash2} onClick={() => removeRow(i)} title="Delete rule" /></td>
               </tr>
             )

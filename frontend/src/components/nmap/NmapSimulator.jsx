@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import toast from 'react-hot-toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -9,6 +10,7 @@ import {
 import { nmapApi } from '../../api/nmap'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { LabChromeControls } from '../lab/LabChromeBar'
+import { pressable } from '../../utils/a11y'
 
 /* ── scoped, self-contained "security tool" chrome (no shared CSS) ── */
 const SCAN_PROFILES = [
@@ -197,9 +199,10 @@ function StateBadge({ state }) {
 }
 
 function NmapModal({ title, children, onClose }) {
+  const dialog = useDialogProps(title, onClose)
   return (
     <div className="nm-modal-backdrop" onMouseDown={onClose}>
-      <div className="nm-modal" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+      <div {...dialog} className="nm-modal" onMouseDown={(e) => e.stopPropagation()}>
         <div className="nm-modal-head">
           <div className="font-semibold">{title}</div>
           <button type="button" className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-green-100" onClick={onClose} aria-label="Close dialog"><X size={16} /></button>
@@ -769,7 +772,7 @@ export default function NmapSimulator({
           <div className="flex flex-col lg:flex-row gap-3">
             <div className="w-full lg:w-56">
               <label className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--nm-muted)' }}>Ports</label>
-              <input
+              <input aria-label="Ports"
                 className="nm-input w-full mt-1"
                 value={ports}
                 spellCheck={false}
@@ -916,7 +919,7 @@ export default function NmapSimulator({
             <div className="nm-card overflow-hidden">
               <div className="flex items-center gap-2 p-2 border-b" style={{ borderColor: 'var(--nm-border)' }}>
                 <Search size={14} style={{ color: 'var(--nm-muted)' }} />
-                <input
+                <input aria-label="Filter ports — host, port, state, service, or version"
                   className="nm-input flex-1 !py-1.5 !text-[13px]"
                   value={portFilter}
                   spellCheck={false}
@@ -936,7 +939,7 @@ export default function NmapSimulator({
                   ) : filteredPorts.map((p) => {
                     const pending = pendingTransitions.find((t) => t.ip === p.host && t.port === p.port)
                     return (
-                    <tr key={`${p.host}-${p.port}-${p.proto}`} onClick={() => setSelectedHost(p.host)}>
+                    <tr key={`${p.host}-${p.port}-${p.proto}`} {...pressable(() => setSelectedHost(p.host), { role: null })}>
                       <td className="nm-mono">{p.host}</td><td className="nm-mono">{p.port}</td><td>{p.proto || 'tcp'}</td><td><StateBadge state={p.state} /></td><td>{p.service || '—'}</td>
                       <td className="nm-mono text-[11px]" style={{ color: 'var(--nm-muted)' }}>{fmtVersion(p) || '—'}</td>
                       {!graded && <td>
@@ -1100,7 +1103,7 @@ export default function NmapSimulator({
             </label>
           </div>
           <div className="flex items-center gap-2 mt-2">
-            <input className="nm-input flex-1 !py-1.5 !text-[12px]" value={fnd.note} placeholder="Note (optional)" data-testid="nmap-f-note"
+            <input aria-label="Note (optional)" className="nm-input flex-1 !py-1.5 !text-[12px]" value={fnd.note} placeholder="Note (optional)" data-testid="nmap-f-note"
               onChange={(e) => setFnd({ ...fnd, note: e.target.value })} />
             <button className="nm-btn nm-btn-primary" onClick={recordFinding} data-testid="nmap-f-record">Record finding</button>
           </div>
@@ -1233,7 +1236,7 @@ export default function NmapSimulator({
       {modal === 'search' && (
         <NmapModal title="Search Scan Results" onClose={() => setModal(null)}>
           <div className="flex gap-2">
-            <input
+            <input aria-label="Search hosts, services, versions, or ports"
               className="border rounded px-2 py-1 flex-1"
               autoFocus
               value={portFilter}

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAwsStore, scoped } from '../../store/awsStore'
 import { Badge, Button, DataTable, IDCopy, Modal, SectionLabel } from '../../ui/primitives'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 function Page({ title, action, children }) {
   return (
@@ -47,7 +48,7 @@ export function VpcDashboard() {
         <SectionLabel>Resources by Region · {region}</SectionLabel>
         <div className="aws-summary-grid" style={{ marginTop: 8 }}>
           {cards.map(([label, n, path]) => (
-            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} onClick={() => navigate(path)}>
+            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} {...pressable(() => navigate(path))}>
               <span className="v" style={{ fontSize: 24, fontWeight: 700, color: 'var(--aws-text-link)' }}>{n}</span>
               <span className="k">{label}</span>
             </div>
@@ -312,7 +313,7 @@ export function InternetGatewayList() {
             </>
           )}>
           <label className="aws-label">VPC</label>
-          <select className="aws-select" value={attachVpc} onChange={(e) => setAttachVpc(e.target.value)}>
+          <select aria-label="VPC" className="aws-select" value={attachVpc} onChange={(e) => setAttachVpc(e.target.value)}>
             <option value="">Select a VPC</option>
             {vpcs.map((v) => <option key={v.id} value={v.id}>{v.id}{v.name ? ` (${v.name})` : ''} · {v.cidr}</option>)}
           </select>
@@ -447,12 +448,12 @@ export function NatGatewayList() {
             </>
           )}>
           <label className="aws-label">Subnet</label>
-          <select className="aws-select" value={newSubnet} onChange={(e) => setNewSubnet(e.target.value)} data-testid="aws-nat-subnet" style={{ marginBottom: 12 }}>
+          <select aria-label="Subnet" className="aws-select" value={newSubnet} onChange={(e) => setNewSubnet(e.target.value)} data-testid="aws-nat-subnet" style={{ marginBottom: 12 }}>
             <option value="">Select a subnet</option>
             {subnets.map((sn) => <option key={sn.id} value={sn.id}>{sn.id} {sn.name ? `(${sn.name})` : ''} {sn.cidr} {sn.az}</option>)}
           </select>
           <label className="aws-label">Elastic IP allocation ID</label>
-          <select className="aws-select" value={newAlloc} onChange={(e) => setNewAlloc(e.target.value)} data-testid="aws-nat-eip">
+          <select aria-label="Elastic IP allocation ID" className="aws-select" value={newAlloc} onChange={(e) => setNewAlloc(e.target.value)} data-testid="aws-nat-eip">
             <option value="">Allocate a new Elastic IP</option>
             {eips.filter((e) => !e.instanceId).map((e) => <option key={e.allocationId} value={e.allocationId}>{e.allocationId} ({e.publicIp})</option>)}
           </select>

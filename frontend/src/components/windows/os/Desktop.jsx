@@ -1,3 +1,4 @@
+import { pressable } from '../../../utils/a11y'
 import { useState } from 'react'
 import { Monitor, Trash2, Network, Server, MonitorCog, User } from 'lucide-react'
 import { useOS } from './store'
@@ -37,7 +38,7 @@ export default function Desktop() {
         {ICONS.map((ic) => (
           <div key={ic.id} className={`winos-icon ${sel === ic.id ? 'sel' : ''}`}
             onMouseDown={(e) => { e.stopPropagation(); setSel(ic.id) }}
-            onDoubleClick={() => ic.open(os)}>
+            {...pressable(() => setSel(ic.id), { onDoubleClick: () => ic.open(os) })}>
             <div className="ic">{ic.icon}</div>
             <div className="lbl">{ic.label}</div>
           </div>

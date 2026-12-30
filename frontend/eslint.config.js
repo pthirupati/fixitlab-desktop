@@ -3,6 +3,7 @@ import react from 'eslint-plugin-react'
 import reactHooks from 'eslint-plugin-react-hooks'
 import a11y from 'eslint-plugin-jsx-a11y'
 import globals from 'globals'
+import noMouseOnlyClick from './eslint-rules/no-mouse-only-click.js'
 
 export default [
   js.configs.recommended,
@@ -14,7 +15,7 @@ export default [
       globals: { ...globals.browser, ...globals.es2021, __FIXITLAB_LICENSE__: 'readonly', __FIXITLAB_NOTICES__: 'readonly' },
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
-    plugins: { react, 'react-hooks': reactHooks, 'jsx-a11y': a11y },
+    plugins: { react, 'react-hooks': reactHooks, 'jsx-a11y': a11y, local: { rules: { 'no-mouse-only-click': noMouseOnlyClick } } },
     settings: { react: { version: 'detect' } },
     rules: {
       ...react.configs.recommended.rules,
@@ -47,9 +48,9 @@ export default [
       // <img> with no alt, an invalid ARIA role, or a positive tabindex now fails
       // CI. The same ratchet approach as ruff on the backend.
       //
-      // The three big remaining rules are a real backlog, not an oversight — every
-      // clickable <div> in the app needs a keyboard handler, which is a change to
-      // behaviour rather than to config.
+      // Label association is still a backlog. Click targets are covered by the local rule
+      // below: nothing may be clickable without also being reachable by keyboard.
+      'local/no-mouse-only-click': 'error',
       'jsx-a11y/alt-text': 'error',
       'jsx-a11y/anchor-has-content': 'error',
       'jsx-a11y/aria-activedescendant-has-tabindex': 'error',
@@ -74,6 +75,11 @@ export default [
       'jsx-a11y/scope': 'error',
       'jsx-a11y/tabindex-no-positive': 'error',
     },
+  },
+  {
+    // Test fixtures reproduce markup; they are not shipped controls.
+    files: ['src/**/*.test.{js,jsx}'],
+    rules: { 'local/no-mouse-only-click': 'off' },
   },
   {
     // R3F / drei use non-DOM props (args, attach, intensity, …)

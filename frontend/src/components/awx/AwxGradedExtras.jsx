@@ -6,6 +6,7 @@ import { Field, Check, Footer, inputCls, btnGhost } from './awxUi'
 import { capLines } from '../../utils/capLines'
 import { useTerminalKeys } from '../terminal/useTerminalKeys'
 import { wordCompleter } from '../terminal/lineEditing'
+import { mouseOnly } from '../../utils/a11y'
 
 /* Controller pages for the graded AWX labs beyond projects/templates: workflows, notifications, schedules (with the lab clock), users, teams
    and access (RBAC), inventory sources and the control-node Terminal. Every control maps to one engine action. */
@@ -69,7 +70,7 @@ export function SchedulesView({ inv, run, busy, sessionId }) {
         { key: 'next_runs', label: 'Next runs (UTC)', render: (r) => <span className="text-[11px]" data-testid={`awx-sched-${r.id}-next`}>{(r.next_runs || []).map(fmt).join(' · ') || '—'}</span> },
         { key: 'enabled', label: 'State', render: (r) => <SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'Enabled' : 'Disabled'} /> },
         { key: 'actions', label: '', render: (r) => (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             <button type="button" className={btnGhost} disabled={busy} data-testid={`awx-sched-${r.id}-toggle`} onClick={() => run(() => awxApi.action(sessionId, 'schedule_toggle', { schedule_id: r.id }), 'Schedule updated')}>{r.enabled ? 'Disable' : 'Enable'}</button>
             <button type="button" className={btnGhost} data-testid={`awx-sched-${r.id}-edit`} onClick={() => setEdit(r)}><Pencil size={12} /></button>
             <button type="button" className={btnGhost} disabled={busy} data-testid={`awx-sched-${r.id}-delete`} onClick={() => run(() => awxApi.action(sessionId, 'schedule_delete', { schedule_id: r.id }), 'Schedule deleted')}><Trash2 size={12} /></button>
@@ -150,7 +151,7 @@ export function NotificationsView({ inv, run, busy, sessionId }) {
         { key: 'problem', label: 'Delivery', render: (n) => (n.problem ? <span className="text-xs text-red-700" data-testid={`awx-notif-${n.id}-problem`}>Cannot deliver: {n.problem}</span> : <span className="text-xs text-emerald-700" data-testid={`awx-notif-${n.id}-ok`}>Ready</span>) },
         { key: 'attached', label: 'Used by', render: (n) => <span className="text-[11px]">{attached(n.id).join('; ') || 'no job template'}</span> },
         { key: 'actions', label: '', render: (n) => (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             <button type="button" className={`${btnGhost} flex items-center gap-1`} disabled={busy} data-testid={`awx-notif-${n.id}-test`} onClick={() => run(() => awxApi.action(sessionId, 'notification_test', { notification_id: n.id }), 'Test sent')}><Send size={11} /> Test</button>
             <button type="button" className={btnGhost} data-testid={`awx-notif-${n.id}-edit`} onClick={() => setEdit(n)}><Pencil size={12} /></button>
             <button type="button" className={btnGhost} disabled={busy} onClick={() => run(() => awxApi.action(sessionId, 'notification_delete', { notification_id: n.id }), 'Deleted')}><Trash2 size={12} /></button>
@@ -531,7 +532,7 @@ export function TerminalView({ sessionId, busy, refresh }) {
         {EXAMPLES.map((x) => <button key={x} type="button" className={`${btnGhost} font-mono`} onClick={() => setCmd(x)} data-testid={`awx-term-example-${x.split(' ')[0]}`}>{x}</button>)}
       </div>
       <div className="rounded border border-slate-700 bg-[#0d1117] text-[12px] leading-5 font-mono text-slate-200 h-[460px] overflow-auto p-3" data-testid="awx-term-output"
-        onClick={() => document.getElementById('awx-term-input')?.focus()} role="log" aria-live="polite">
+        {...mouseOnly(() => document.getElementById('awx-term-input')?.focus())} role="log" aria-live="polite">
         {lines.map((l, i) => (
           <div key={i} className={l.kind === 'cmd' ? 'text-white font-semibold' : l.kind === 'err' ? 'text-red-400' : l.kind === 'info' ? 'text-slate-400' : ''} style={{ whiteSpace: 'pre-wrap' }}>
             <Ansi text={l.text} />

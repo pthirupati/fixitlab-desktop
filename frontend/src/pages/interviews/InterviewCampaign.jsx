@@ -205,7 +205,7 @@ export default function InterviewCampaign() {
                 )}
                 {rescheduleRoundId === round.id && (
                   <div className="w-full flex gap-2 items-center mt-2">
-                    <input
+                    <input aria-label="New date and time"
                       type="datetime-local"
                       value={rescheduleAt}
                       onChange={e => setRescheduleAt(e.target.value)}

@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../../hooks/useDialogProps'
 import { useState } from 'react'
 
 const STEPS = ['Select VM', 'Target datastore', 'Migration type', 'Progress', 'Complete']
@@ -57,9 +58,10 @@ export default function StorageVmotionWizard({ vm, datastores, onClose, onAction
 
   const dsName = datastores.find(d => d.id === targetDs)?.name
 
+  const dialog = useDialogProps('Storage vMotion Wizard', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[520px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[520px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>Storage vMotion Wizard — {vm.name}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>

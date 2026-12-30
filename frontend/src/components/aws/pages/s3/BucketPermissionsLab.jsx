@@ -84,7 +84,7 @@ export default function BucketPermissionsLab({ bucket }) {
         <div className="aws-hint" style={{ margin: '6px 0 10px' }}>
           JSON policy attached to the bucket. Statements need a Principal, and Resource must be this bucket's ARN (arn:aws:s3:::{bucket.name}) or an object ARN under it.
         </div>
-        <textarea className="aws-input aws-mono" style={{ minHeight: 240, lineHeight: 1.5 }} value={policyText}
+        <textarea aria-label="Bucket policy" className="aws-input aws-mono" style={{ minHeight: 240, lineHeight: 1.5 }} value={policyText}
           placeholder="// No bucket policy configured" onChange={(e) => setPolicyText(e.target.value)} data-testid="aws-policy-text" />
         {policyError && <div className="aws-field-error" data-testid="aws-policy-error">{policyError}</div>}
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -100,20 +100,20 @@ export default function BucketPermissionsLab({ bucket }) {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div><label className="aws-label">Caller</label>
-            <select className="aws-select" value={who} onChange={(e) => setWho(e.target.value)} data-testid="aws-test-who">
+            <select aria-label="Caller" className="aws-select" value={who} onChange={(e) => setWho(e.target.value)} data-testid="aws-test-who">
               <option value="anonymous">Anonymous (the public internet)</option>
               <option value="arn">An IAM principal (ARN)</option>
             </select></div>
           {who === 'arn' && (
             <div><label className="aws-label">Principal ARN</label>
-              <input className="aws-input" style={{ width: 360 }} value={custom} onChange={(e) => setCustom(e.target.value)} data-testid="aws-test-arn" /></div>
+              <input aria-label="Principal ARN" className="aws-input" style={{ width: 360 }} value={custom} onChange={(e) => setCustom(e.target.value)} data-testid="aws-test-arn" /></div>
           )}
           <div><label className="aws-label">Action</label>
-            <select className="aws-select" value={action} onChange={(e) => setAction(e.target.value)} data-testid="aws-test-action">
+            <select aria-label="Action" className="aws-select" value={action} onChange={(e) => setAction(e.target.value)} data-testid="aws-test-action">
               {ACTIONS.map((a) => <option key={a} value={a}>{a}</option>)}
             </select></div>
           <div><label className="aws-label">Object key</label>
-            <input className="aws-input" style={{ width: 240 }} placeholder="index.html" value={key} onChange={(e) => setKey(e.target.value)} data-testid="aws-test-key" /></div>
+            <input aria-label="Object key" className="aws-input" style={{ width: 240 }} placeholder="index.html" value={key} onChange={(e) => setKey(e.target.value)} data-testid="aws-test-key" /></div>
           <Button variant="primary" onClick={test} data-testid="aws-test-run">Test access</Button>
         </div>
         {testError && <div className="aws-field-error">{testError}</div>}

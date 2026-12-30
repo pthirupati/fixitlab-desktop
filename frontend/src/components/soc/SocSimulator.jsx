@@ -127,13 +127,13 @@ export default function SocSimulator({
               <p className="text-sm text-slate-400">Sign in to the Security Operations Center console.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Analyst ID</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Analyst ID" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={SOC_LAB_USER}
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
               {loginError && (

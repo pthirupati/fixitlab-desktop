@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useOS } from '../store'
 import { useCtxMenu, NotSimButton } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 function useSeries(gen, len = 60) {
   const [data, setData] = useState(() => Array.from({ length: len }, gen))
@@ -68,7 +69,7 @@ export default function TaskManager({ win: _win }) {
     <div className="winos-app">
       <div className="winos-tabs">
         {['Processes', 'Performance', 'App history', 'Startup', 'Users', 'Details', 'Services'].map((t) => (
-          <div key={t} className={`winos-tab ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>{t}</div>
+          <div key={t} className={`winos-tab ${tab === t ? 'active' : ''}`} {...pressable(() => setTab(t))}>{t}</div>
         ))}
       </div>
 
@@ -79,13 +80,13 @@ export default function TaskManager({ win: _win }) {
             <tbody>
               <tr><td colSpan={5} style={{ fontWeight: 600, background: '#fafafa' }}>Apps ({apps.length})</td></tr>
               {apps.map((p) => (
-                <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} onClick={() => setSel(p.pid)} onContextMenu={procCtx(p)}>
+                <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} {...pressable(() => setSel(p.pid), { role: null })} onContextMenu={procCtx(p)}>
                   <td>📋 {p.desc}</td><td style={{ textAlign: 'right' }}>{p.cpu.toFixed(1)}%</td><td style={{ textAlign: 'right' }}>{p.mem.toFixed(1)} MB</td><td style={{ textAlign: 'right' }}>0 MB/s</td><td style={{ textAlign: 'right' }}>0 Mbps</td>
                 </tr>
               ))}
               <tr><td colSpan={5} style={{ fontWeight: 600, background: '#fafafa' }}>Background processes ({bg.length})</td></tr>
               {bg.map((p) => (
-                <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} onClick={() => setSel(p.pid)} onContextMenu={procCtx(p)}>
+                <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} {...pressable(() => setSel(p.pid), { role: null })} onContextMenu={procCtx(p)}>
                   <td>{p.desc}</td><td style={{ textAlign: 'right' }}>{p.cpu.toFixed(1)}%</td><td style={{ textAlign: 'right' }}>{p.mem.toFixed(1)} MB</td><td style={{ textAlign: 'right' }}>0 MB/s</td><td style={{ textAlign: 'right' }}>0 Mbps</td>
                 </tr>
               ))}
@@ -106,7 +107,7 @@ export default function TaskManager({ win: _win }) {
         <div className="winos-split">
           <div className="winos-tree" style={{ width: 180 }}>
             {[['CPU', cpu, '#0078d4', `${cpu[cpu.length - 1].toFixed(0)}%  3.00 GHz`], ['Memory', mem, '#9b59b6', `${(mem[mem.length - 1] / 100 * 16).toFixed(1)}/16.0 GB`], ['Disk 0 (C: D:)', disk, '#1abc9c', `${disk[disk.length - 1].toFixed(0)}%`], ['Ethernet0', net, '#e67e22', `S: ${net[net.length - 1].toFixed(0)} R: ${(net[net.length - 1] * 2).toFixed(0)} Kbps`]].map(([name, d, color, sub]) => (
-              <div key={name} className={`winos-tree-row ${perfSel === name ? 'sel' : ''}`} style={{ height: 56, flexDirection: 'column', alignItems: 'stretch', padding: 8 }} onClick={() => setPerfSel(name)}>
+              <div key={name} className={`winos-tree-row ${perfSel === name ? 'sel' : ''}`} style={{ height: 56, flexDirection: 'column', alignItems: 'stretch', padding: 8 }} {...pressable(() => setPerfSel(name))}>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <div style={{ width: 56, height: 30 }}><Graph data={d} color={color} h={30} /></div>
                   <div><div style={{ fontWeight: 600 }}>{String(name).split(' ')[0]}</div><div style={{ fontSize: 11, color: '#666' }}>{sub}</div></div>
@@ -147,7 +148,7 @@ export default function TaskManager({ win: _win }) {
         <div className="winos-scroll" style={{ flex: 1 }}>
           <table className="winos-table"><thead><tr><th>Name</th><th>PID</th><th>Status</th><th>User name</th><th style={{ textAlign: 'right' }}>CPU</th><th style={{ textAlign: 'right' }}>Memory</th></tr></thead>
             <tbody>{os.processes.map((p) => (
-              <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} onClick={() => setSel(p.pid)} onContextMenu={procCtx(p)}>
+              <tr key={p.pid} className={sel === p.pid ? 'sel' : ''} {...pressable(() => setSel(p.pid), { role: null })} onContextMenu={procCtx(p)}>
                 <td>{p.name}</td><td>{p.pid}</td><td>{p.status}</td><td>{p.user}</td><td style={{ textAlign: 'right' }}>{p.cpu.toFixed(0)}</td><td style={{ textAlign: 'right' }}>{Math.round(p.mem * 1024).toLocaleString()} K</td></tr>
             ))}</tbody></table>
         </div>

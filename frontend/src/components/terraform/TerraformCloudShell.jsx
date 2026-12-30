@@ -350,7 +350,7 @@ export default function TerraformCloudShell({
           {(orgSettings.general || TFC_SETTINGS_GENERAL).map(([k, v]) => (
             <div key={k} className="tfc-card p-3">
               <div className="text-[10px] uppercase text-slate-500 mb-1">{k}</div>
-              <input className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
+              <input aria-label={k} className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
                 defaultValue={v} disabled={busy}
                 onBlur={(e) => { if (e.target.value !== v) run(() => terraformApi.updateOrgSetting(sessionId, 'general', k, e.target.value), 'Saved') }} />
             </div>
@@ -364,7 +364,7 @@ export default function TerraformCloudShell({
           {(orgSettings.sso || TFC_SETTINGS_SSO).map(([k, v]) => (
             <div key={k} className="tfc-card p-3">
               <div className="text-[10px] uppercase text-slate-500 mb-1">{k}</div>
-              <input className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
+              <input aria-label={k} className="w-full text-sm bg-transparent border-b border-transparent hover:border-slate-600 focus:border-violet-400 outline-none"
                 defaultValue={v} disabled={busy}
                 onBlur={(e) => { if (e.target.value !== v) run(() => terraformApi.updateOrgSetting(sessionId, 'sso', k, e.target.value), 'Saved') }} />
             </div>
@@ -571,8 +571,8 @@ export default function TerraformCloudShell({
           setVarHcl(false)
         }}>Save variable</button>}>
         <div className="space-y-3 text-sm">
-          <input placeholder="Key" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-600" value={varKey} onChange={(e) => setVarKey(e.target.value)} />
-          <input placeholder="Value" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-600" value={varValue} onChange={(e) => setVarValue(e.target.value)} />
+          <input aria-label="Key" placeholder="Key" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-600" value={varKey} onChange={(e) => setVarKey(e.target.value)} />
+          <input aria-label="Value" placeholder="Value" className="w-full px-3 py-2 rounded bg-slate-900 border border-slate-600" value={varValue} onChange={(e) => setVarValue(e.target.value)} />
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={varSensitive} onChange={(e) => setVarSensitive(e.target.checked)} /> Sensitive</label>
           <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={varHcl} onChange={(e) => setVarHcl(e.target.checked)} /> HCL</label>
         </div>

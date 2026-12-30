@@ -3,6 +3,7 @@ import { Wifi, Volume2, Bell, ChevronUp, Shield, Search, LayoutGrid } from 'luci
 import { useOS } from './store'
 import { APPS, AppIcon } from './apps/registry'
 import { useCtxMenu, NotSimButton } from './ui'
+import { keyPressable, pressable } from '../../../utils/a11y'
 
 const PINNED = [
   { app: 'FileExplorer', props: { path: 'This PC' } },
@@ -75,10 +76,10 @@ export default function Taskbar() {
 
   return (
     <div className="winos-taskbar" onContextMenu={taskbarCtx}>
-      <div className={`winos-start ${os.startOpen ? 'on' : ''}`} onMouseDown={(e) => { e.stopPropagation(); os.setStartOpen((v) => !v) }} title="Start">
+      <div className={`winos-start ${os.startOpen ? 'on' : ''}`} onMouseDown={(e) => { e.stopPropagation(); os.setStartOpen((v) => !v) }} title="Start" aria-label="Start" {...keyPressable(() => os.setStartOpen((v) => !v))}>
         <WinLogo />
       </div>
-      <div className="winos-tray-btn" style={{ width: 200 }} onClick={() => os.setStartOpen(true)}>
+      <div className="winos-tray-btn" style={{ width: 200 }} {...pressable(() => os.setStartOpen(true))}>
         <Search size={15} /><span style={{ fontSize: 11.5, color: '#bbb' }}>Type here to search</span>
       </div>
       <button
@@ -161,7 +162,7 @@ function TaskPreview({ win, os }) {
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>{win.title}</span>
-        <span style={{ pointerEvents: 'auto', cursor: 'default', color: '#ffb3b3' }} onClick={() => os.closeWindow(win.id)}>×</span>
+        <span style={{ pointerEvents: 'auto', cursor: 'default', color: '#ffb3b3' }} {...pressable(() => os.closeWindow(win.id))}>×</span>
       </div>
     </div>
   )
@@ -180,7 +181,7 @@ function Flyout({ type, now, os, onClose }) {
             </div>
           ))}
           <div style={{ borderTop: '1px solid #444', marginTop: 8, paddingTop: 8 }}>
-            <span style={{ color: '#7fd0ff', cursor: 'default', fontSize: 12 }} onClick={() => { os.openApp('Settings', {}, { title: 'Settings' }); onClose() }}>Network &amp; Internet settings</span>
+            <span style={{ color: '#7fd0ff', cursor: 'default', fontSize: 12 }} {...pressable(() => { os.openApp('Settings', {}, { title: 'Settings' }); onClose() })}>Network &amp; Internet settings</span>
           </div>
         </div>
       )}
@@ -188,7 +189,7 @@ function Flyout({ type, now, os, onClose }) {
         <div>
           <div style={{ fontWeight: 600, marginBottom: 10 }}>Speakers (High Definition Audio)</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Volume2 size={18} /><input type="range" min={0} max={100} defaultValue={68} style={{ flex: 1 }} /><span>68</span>
+            <Volume2 size={18} /><input aria-label="Volume" type="range" min={0} max={100} defaultValue={68} style={{ flex: 1 }} /><span>68</span>
           </div>
         </div>
       )}
@@ -205,7 +206,7 @@ function Flyout({ type, now, os, onClose }) {
           <div style={{ fontSize: 12, color: '#bbb', marginBottom: 12 }}>No new notifications</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6 }}>
             {['Network', 'Volume', 'Brightness', 'VPN', 'Airplane', 'Night light', 'Connect', 'All settings'].map((q) => (
-              <div key={q} style={{ background: '#3a3a3a', borderRadius: 4, padding: '10px 4px', textAlign: 'center', fontSize: 10.5, cursor: 'default' }} onClick={() => { if (q === 'All settings') { os.openApp('Settings', {}, { title: 'Settings' }); onClose() } }}>{q}</div>
+              <div key={q} style={{ background: '#3a3a3a', borderRadius: 4, padding: '10px 4px', textAlign: 'center', fontSize: 10.5, cursor: 'default' }} {...pressable(() => { if (q === 'All settings') { os.openApp('Settings', {}, { title: 'Settings' }); onClose() } })}>{q}</div>
             ))}
           </div>
         </div>

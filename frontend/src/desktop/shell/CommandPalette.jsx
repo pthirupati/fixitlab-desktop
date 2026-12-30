@@ -5,6 +5,7 @@ import api from '../../api/client'
 import { useModalA11y } from '../../components/ConfirmModal'
 import { filterItems, loadPaletteItems } from './paletteItems'
 import { leaveThen } from './leaveGuard'
+import { mouseOnly } from '../../utils/a11y'
 
 export default function CommandPalette({ onClose }) {
   const navigate = useNavigate()
@@ -78,7 +79,7 @@ export default function CommandPalette({ onClose }) {
         <div id="palette-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto py-1">
           {results.map((item, i) => (
             <div key={`${item.kind}:${item.to}:${item.title}`} id={`palette-option-${i}`} role="option" aria-selected={i === current}
-              onMouseMove={() => setSelected(i)} onClick={() => open(item)}
+              onMouseMove={() => setSelected(i)} {...mouseOnly(() => open(item))}
               className={`flex justify-between gap-3 px-4 py-2 text-sm cursor-pointer ${i === current ? 'bg-surface-800 text-white' : 'text-surface-300'}`}>
               <span className="truncate">{item.title}</span>
               <span className="text-xs text-surface-500 shrink-0">{item.kind}</span>

@@ -78,7 +78,7 @@ function StoragePolicies({ rows = [], onAction, acting }) {
   return (
     <Panel title="VM Storage Policies">
       <div className="mb-3 flex gap-2 flex-wrap">
-        <input
+        <input aria-label="Policy name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Policy name"
@@ -117,8 +117,8 @@ function TagsPanel({ rows = [], onAction, acting }) {
   return (
     <Panel title="Tags & Categories">
       <div className="mb-3 flex gap-2 flex-wrap">
-        <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" className="vm-input !pl-3 text-xs w-36" />
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tag name" className="vm-input !pl-3 text-xs flex-1 min-w-[120px]" />
+        <input aria-label="Category" value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" className="vm-input !pl-3 text-xs w-36" />
+        <input aria-label="Tag name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Tag name" className="vm-input !pl-3 text-xs flex-1 min-w-[120px]" />
         <button
           type="button"
           disabled={acting || !name.trim()}
@@ -168,7 +168,7 @@ function DrsHaPanel({ rules = [], ha = {}, onAction, acting }) {
       </Panel>
       <Panel title="DRS Affinity Rules">
         <div className="mb-3 flex gap-2">
-          <input value={ruleName} onChange={(e) => setRuleName(e.target.value)} placeholder="Rule name" className="vm-input !pl-3 text-xs flex-1" />
+          <input aria-label="Rule name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} placeholder="Rule name" className="vm-input !pl-3 text-xs flex-1" />
           <button
             type="button"
             disabled={acting || !ruleName.trim()}
@@ -206,7 +206,7 @@ function GuestCustomizations({ rows = [], onAction, acting }) {
   return (
     <Panel title="Guest OS Customization Specifications">
       <div className="mb-3 flex gap-2">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Spec name" className="vm-input !pl-3 text-xs flex-1" />
+        <input aria-label="Spec name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Spec name" className="vm-input !pl-3 text-xs flex-1" />
         <button
           type="button"
           disabled={acting || !name.trim()}

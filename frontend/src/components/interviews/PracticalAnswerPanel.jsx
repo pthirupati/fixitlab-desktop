@@ -210,7 +210,7 @@ export default function PracticalAnswerPanel({
             )}
           </div>
           {/* Compact field to submit the exact command for grading. */}
-          <input
+          <input aria-label="Command to grade — e.g. systemctl start sshd"
             value={value}
             onChange={(e) => setValue(e.target.value)}
             onKeyDown={onKeyDown}

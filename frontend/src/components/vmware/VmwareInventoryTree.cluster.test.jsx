@@ -17,7 +17,7 @@ describe('Inventory tree: cluster node', () => {
         setSelectedNode={setSelectedNode} setActiveTab={setActiveTab} />,
     )
     const dcRow = screen.getByText('DC-Prod').closest('[role="button"]')
-    fireEvent.click(dcRow.querySelector('span[role="button"]')) // expand the datacenter
+    fireEvent.keyDown(dcRow, { key: 'ArrowRight' }) // expand the datacenter from the keyboard
     fireEvent.click(screen.getByText('Cluster-01'))
     expect(setSelectedNode).toHaveBeenLastCalledWith({ type: 'cluster', id: 'dc-prod' })
     expect(setActiveTab).toHaveBeenLastCalledWith('summary')
@@ -34,7 +34,7 @@ describe('Inventory tree: several clusters', () => {
         filterLabel={() => true} selectedNode={{ type: 'datacenter', id: 'dc-prod' }}
         setSelectedNode={setSelectedNode} setActiveTab={vi.fn()} />,
     )
-    fireEvent.click(screen.getByText('DC-Prod').closest('[role="button"]').querySelector('span[role="button"]'))
+    fireEvent.click(screen.getByText('DC-Prod').closest('[role="button"]').querySelector('span[aria-hidden="true"]'))
     fireEvent.click(screen.getByText('Edge'))
     expect(setSelectedNode).toHaveBeenLastCalledWith({ type: 'cluster', id: 'dc-prod', clusterId: 'cluster-02' })
     expect(screen.getByText('esxi-02')).toBeTruthy()

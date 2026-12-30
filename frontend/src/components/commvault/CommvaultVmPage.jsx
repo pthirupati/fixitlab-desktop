@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Play, RotateCcw, Plus } from 'lucide-react'
 import { SimDataTable, SimStatusBadge, SimModal } from '../sim/shared'
 import { commvaultApi } from '../../api/commvault'
+import { mouseOnly } from '../../utils/a11y'
 
 const POWER = { poweredOn: 'On', poweredOff: 'Off', suspended: 'Suspended' }
 
@@ -66,7 +67,7 @@ export default function CommvaultVmPage({ st, sessionId, busy, run }) {
           ? <span className="text-[11px] text-red-600" data-testid={`vm-blocker-${r.name}`}>{r.blocker}</span>
           : <span className="text-[11px] text-emerald-700">Ready</span>) },
         { key: 'actions', label: 'Actions', render: (r) => (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             {hasGroup && !r.in_vsa_group && r.present && (
               <button type="button" className="cv-btn-sm cv-btn-outline" disabled={busy}
                 onClick={() => run(() => commvaultApi.vsaAddVm(sessionId, r.client), `Added to ${group}`)}>

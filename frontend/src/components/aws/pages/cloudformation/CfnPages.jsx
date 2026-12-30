@@ -5,6 +5,7 @@ import { ACCOUNT, useAwsStore, scoped } from '../../store/awsStore'
 import { arn } from '../../lib/ids'
 import { Badge, Breadcrumb, Button, ConfirmDialog, DataTable, EmptyState, IDCopy, SectionLabel, Tabs } from '../../ui/primitives'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 const SERVICE = 'cloudformation'
 const RESOURCE = 'stacks'
@@ -48,7 +49,7 @@ export function CfnList() {
   const [deleteTarget, setDeleteTarget] = useState(null)
 
   const columns = [
-    { key: 'name', label: 'Stack name', render: (r) => <a onClick={() => navigate(`${BASE}/cloudformation/stacks/${r.id}`)}>{r.name}</a> },
+    { key: 'name', label: 'Stack name', render: (r) => <a {...pressable(() => navigate(`${BASE}/cloudformation/stacks/${r.id}`))}>{r.name}</a> },
     { key: 'status', label: 'Status', render: (r) => <Badge state={cfnBadge(r.status)}>{r.status}</Badge> },
     { key: 'resources', label: 'Resources', render: (r) => r.resources ?? (r.resourceList || []).length },
     { key: 'created', label: 'Created', render: (r) => new Date(r.created).toLocaleString() },
@@ -140,13 +141,13 @@ export function CfnCreate() {
             <Button onClick={() => setTemplate(SAMPLE_TEMPLATE)}>Use sample template</Button>
           </div>
           <div className="aws-hint" style={{ margin: '6px 0 8px' }}>Paste a JSON CloudFormation template. Resources under <span className="aws-mono">Resources</span> are provisioned and streamed as events.</div>
-          <textarea className={`aws-input aws-mono ${templateError ? 'aws-invalid' : ''}`} value={template} onChange={(e) => setTemplate(e.target.value)} spellCheck={false} style={{ minHeight: 300, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
+          <textarea aria-label="Template body" className={`aws-input aws-mono ${templateError ? 'aws-invalid' : ''}`} value={template} onChange={(e) => setTemplate(e.target.value)} spellCheck={false} style={{ minHeight: 300, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
           {templateError && <div className="aws-field-error">{templateError}</div>}
         </div>
         <div className="aws-card" style={{ marginBottom: 12 }}>
           <SectionLabel>Specify stack details</SectionLabel>
           <label className="aws-label" style={{ marginTop: 10 }}>Stack name</label>
-          <input className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-stack" style={{ maxWidth: 420 }} />
+          <input aria-label="Stack name" className={`aws-input ${nameError ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="my-stack" style={{ maxWidth: 420 }} />
           {nameError && <div className="aws-field-error">{nameError}</div>}
         </div>
         {parsedParams.length > 0 && (
@@ -167,7 +168,7 @@ export function CfnCreate() {
         <div className="aws-card" style={{ marginBottom: 16 }}>
           <SectionLabel>Parameter overrides (optional)</SectionLabel>
           <div className="aws-hint" style={{ margin: '6px 0 8px' }}>Notes recorded with the stack for reference.</div>
-          <textarea className="aws-input aws-mono" value={params} onChange={(e) => setParams(e.target.value)} spellCheck={false} style={{ minHeight: 80, lineHeight: 1.5, width: '100%', resize: 'vertical' }} placeholder="Environment=prod" />
+          <textarea aria-label="Environment=prod" className="aws-input aws-mono" value={params} onChange={(e) => setParams(e.target.value)} spellCheck={false} style={{ minHeight: 80, lineHeight: 1.5, width: '100%', resize: 'vertical' }} placeholder="Environment=prod" />
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <Button onClick={() => navigate(`${BASE}/cloudformation/stacks`)}>Cancel</Button>
@@ -307,7 +308,7 @@ export function CfnDetail() {
                 )}
               </div>
               {editing ? (
-                <textarea className="aws-input aws-mono" value={templateDraft} onChange={(e) => setTemplateDraft(e.target.value)} spellCheck={false} style={{ minHeight: 360, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
+                <textarea aria-label="Template body" className="aws-input aws-mono" value={templateDraft} onChange={(e) => setTemplateDraft(e.target.value)} spellCheck={false} style={{ minHeight: 360, lineHeight: 1.5, width: '100%', resize: 'vertical' }} />
               ) : (
                 <pre className="aws-mono" style={{ background: 'var(--aws-page-bg)', padding: 12, borderRadius: 4, overflowX: 'auto', margin: 0 }}>{typeof stack.template === 'string' ? stack.template : JSON.stringify(stack.template || {}, null, 2)}</pre>
               )}

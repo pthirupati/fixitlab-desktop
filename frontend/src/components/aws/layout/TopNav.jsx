@@ -9,6 +9,7 @@ import { useAwsStore } from '../store/awsStore'
 import { AWS_REGIONS, REGION_GEO_ORDER, regionName } from '../lib/regions'
 import { SERVICES, SERVICE_CATEGORIES, BASE } from './serviceNav'
 import AwsLabsMenu from './AwsLabsMenu'
+import { mouseOnly, pressable } from '../../../utils/a11y'
 
 function AwsLogo() {
   return (
@@ -223,7 +224,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
       {/* Unified search: Services / Features / Resources */}
       <div style={{ position: 'relative', flex: 1, maxWidth: 480, margin: '0 8px' }}>
         <Search size={15} style={{ position: 'absolute', left: 10, top: 8, color: '#8b96a5' }} />
-        <input
+        <input aria-label="Search for services, features, and resources [Alt+S]"
           ref={searchRef}
           value={query}
           onChange={(e) => { setQuery(e.target.value); setOpenMenu('search') }}
@@ -251,7 +252,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                         key={`${it.type}-${it.label}-${it.sub}`}
                         onMouseDown={(e) => e.preventDefault()}
                         onMouseEnter={() => setActiveIdx(idx)}
-                        onClick={() => go(it.path, it.serviceKey)}
+                        {...pressable(() => go(it.path, it.serviceKey))}
                         style={{ padding: '8px 12px', cursor: 'pointer', background: active ? 'var(--aws-sidebar-active-bg)' : 'transparent' }}
                       >
                         <div style={{ fontWeight: 600, color: 'var(--aws-text-link)' }}>{it.label}</div>
@@ -284,7 +285,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
             <div className="aws-topnav-dropdown" style={{ position: 'absolute', top: 38, right: 0, width: 340, maxHeight: 420, overflowY: 'auto', background: 'var(--aws-content-bg)', borderRadius: 4, boxShadow: 'var(--aws-shadow-lg)', color: 'var(--aws-text-primary)', zIndex: 300, border: '1px solid var(--aws-border)' }}>
               <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--aws-border-light)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700 }}>Notifications</span>
-                <a onClick={() => go(`${BASE}/cloudwatch/alarms`, 'cloudwatch')} style={{ fontSize: 12 }}>View alarms</a>
+                <a {...pressable(() => go(`${BASE}/cloudwatch/alarms`, 'cloudwatch'))} style={{ fontSize: 12 }}>View alarms</a>
               </div>
               {notifications.map((n, i) => {
                 const NIcon = notifIcon[n.type] || Info
@@ -315,14 +316,14 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
               <div style={{ padding: 10, borderBottom: '1px solid var(--aws-border-light)', position: 'sticky', top: 0, background: 'var(--aws-content-bg)' }}>
                 <div style={{ position: 'relative' }}>
                   <Search size={14} style={{ position: 'absolute', left: 8, top: 9, color: 'var(--aws-text-muted)' }} />
-                  <input className="aws-input" autoFocus style={{ paddingLeft: 28, height: 30 }} placeholder="Filter regions" value={regionQuery} onChange={(e) => setRegionQuery(e.target.value)} />
+                  <input aria-label="Filter regions" className="aws-input" autoFocus style={{ paddingLeft: 28, height: 30 }} placeholder="Filter regions" value={regionQuery} onChange={(e) => setRegionQuery(e.target.value)} />
                 </div>
               </div>
               {!rq && recentRegions.length > 0 && (
                 <div>
                   <div style={{ padding: '8px 14px 2px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>Recently used</div>
                   {recentRegions.map((r) => (
-                    <div key={`recent-${r.code}`} onClick={() => chooseRegion(r.code)} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
+                    <div key={`recent-${r.code}`} {...pressable(() => chooseRegion(r.code))} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
                       <span>{r.flag} {r.name}</span>
                       <span className="aws-mono" style={{ color: 'var(--aws-text-secondary)', fontSize: 12 }}>{r.code}</span>
                     </div>
@@ -336,7 +337,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                   <div key={geo}>
                     <div style={{ padding: '8px 14px 2px', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--aws-text-secondary)' }}>{geo}</div>
                     {list.map((r) => (
-                      <div key={r.code} onClick={() => chooseRegion(r.code)} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
+                      <div key={r.code} {...pressable(() => chooseRegion(r.code))} style={{ padding: '7px 14px', cursor: 'pointer', display: 'flex', justifyContent: 'space-between', background: r.code === region ? 'var(--aws-sidebar-active-bg)' : undefined }}>
                         <span>{r.flag} {r.name}</span>
                         <span className="aws-mono" style={{ color: 'var(--aws-text-secondary)', fontSize: 12 }}>{r.code}</span>
                       </div>
@@ -367,7 +368,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                 { label: 'Settings', path: `${BASE}/console/settings` },
                 { label: 'Security credentials', path: `${BASE}/iam/home` },
               ].map(({ label, path }) => (
-                <div key={label} onClick={() => go(path)} style={{ padding: '7px 8px', cursor: 'pointer' }}>{label}</div>
+                <div key={label} {...pressable(() => go(path))} style={{ padding: '7px 8px', cursor: 'pointer' }}>{label}</div>
               ))}
             </div>
           )}
@@ -392,13 +393,13 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
 
       {/* Services mega-menu: in-panel search + Recently-visited column + star-to-favorite */}
       {openMenu === 'services' && (
-        <div style={{ position: 'fixed', top: 48, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.4)', zIndex: 250 }} onClick={close}>
-          <div onClick={(e) => e.stopPropagation()} className="aws-topnav-dropdown" style={{ background: 'var(--aws-content-bg)', maxHeight: '80vh', overflowY: 'auto', padding: 20, borderBottom: '1px solid var(--aws-border)' }}>
+        <div style={{ position: 'fixed', top: 48, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.4)', zIndex: 250 }} {...mouseOnly(close)}>
+          <div {...mouseOnly((e) => e.stopPropagation())} className="aws-topnav-dropdown" style={{ background: 'var(--aws-content-bg)', maxHeight: '80vh', overflowY: 'auto', padding: 20, borderBottom: '1px solid var(--aws-border)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 16 }}>
               <h2 style={{ color: 'var(--aws-text-primary)' }}>Services</h2>
               <div style={{ position: 'relative', flex: 1, maxWidth: 360 }}>
                 <Search size={15} style={{ position: 'absolute', left: 10, top: 9, color: 'var(--aws-text-muted)' }} />
-                <input className="aws-input" autoFocus style={{ paddingLeft: 30 }} placeholder="Search services" value={megaQuery} onChange={(e) => setMegaQuery(e.target.value)} />
+                <input aria-label="Search services" className="aws-input" autoFocus style={{ paddingLeft: 30 }} placeholder="Search services" value={megaQuery} onChange={(e) => setMegaQuery(e.target.value)} />
               </div>
               <button type="button" className="aws-copy-btn min-h-[44px] min-w-[44px] inline-flex items-center justify-center" onClick={close} aria-label="Close services menu"><X size={18} /></button>
             </div>
@@ -411,7 +412,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                 {recentServiceObjs.map((s) => {
                   const Icon = serviceIcon(s)
                   return (
-                    <div key={s.key} onClick={() => go(s.path, s.key)} style={{ padding: '6px 0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div key={s.key} {...pressable(() => go(s.path, s.key))} style={{ padding: '6px 0', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8 }}>
                       <Icon size={15} style={{ color: 'var(--aws-text-secondary)' }} />
                       <span style={{ color: 'var(--aws-text-link)', fontWeight: 600 }}>{s.name}</span>
                     </div>
@@ -442,7 +443,7 @@ export default function TopNav({ onToggleSidebar, onToggleCloudShell }) {
                             >
                               <Star size={14} fill={fav ? 'var(--aws-orange)' : 'none'} color={fav ? 'var(--aws-orange)' : 'var(--aws-text-muted)'} />
                             </button>
-                            <span onClick={() => go(s.path, s.key)} style={{ cursor: 'pointer', flex: 1 }}>
+                            <span {...pressable(() => go(s.path, s.key))} style={{ cursor: 'pointer', flex: 1 }}>
                               <span style={{ color: 'var(--aws-text-link)', fontWeight: 600 }}>{s.name}</span>
                               <span style={{ fontSize: 12, color: 'var(--aws-text-secondary)', marginLeft: 6 }}>{s.desc}</span>
                             </span>

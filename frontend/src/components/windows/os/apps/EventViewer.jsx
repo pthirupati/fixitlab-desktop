@@ -3,6 +3,7 @@ import { ChevronRight, AlertCircle, AlertTriangle, Info, XCircle } from 'lucide-
 import { useOS } from '../store'
 import { Dialog, Tabs } from '../ui'
 import { eventXml } from '../events'
+import { pressable } from '../../../../utils/a11y'
 
 const LevelIcon = ({ level }) => {
   if (level === 'Critical') return <XCircle size={14} color="#c42b1c" />
@@ -46,11 +47,11 @@ export default function EventViewer() {
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 240 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}>📋 Event Viewer (Local)</div>
-          <div className="winos-tree-row" style={{ paddingLeft: 22 }} onClick={() => setExpand((x) => ({ ...x, cv: !x.cv }))}><ChevronRight size={12} style={{ transform: expand.cv ? 'rotate(90deg)' : '' }} />Custom Views</div>
-          {expand.cv && <div className={`winos-tree-row ${log === 'Administrative Events' ? 'sel' : ''}`} style={{ paddingLeft: 44 }} onClick={() => { setLog('Administrative Events'); setSel(0) }}>Administrative Events</div>}
-          <div className="winos-tree-row" style={{ paddingLeft: 22 }} onClick={() => setExpand((x) => ({ ...x, wl: !x.wl }))}><ChevronRight size={12} style={{ transform: expand.wl !== false ? 'rotate(90deg)' : '' }} />Windows Logs</div>
+          <div className="winos-tree-row" style={{ paddingLeft: 22 }} {...pressable(() => setExpand((x) => ({ ...x, cv: !x.cv })))}><ChevronRight size={12} style={{ transform: expand.cv ? 'rotate(90deg)' : '' }} />Custom Views</div>
+          {expand.cv && <div className={`winos-tree-row ${log === 'Administrative Events' ? 'sel' : ''}`} style={{ paddingLeft: 44 }} {...pressable(() => { setLog('Administrative Events'); setSel(0) })}>Administrative Events</div>}
+          <div className="winos-tree-row" style={{ paddingLeft: 22 }} {...pressable(() => setExpand((x) => ({ ...x, wl: !x.wl })))}><ChevronRight size={12} style={{ transform: expand.wl !== false ? 'rotate(90deg)' : '' }} />Windows Logs</div>
           {expand.wl !== false && logs.map((l) => (
-            <div key={l} className={`winos-tree-row ${log === l ? 'sel' : ''}`} style={{ paddingLeft: 44 }} onClick={() => openLog(l)}>{l}</div>
+            <div key={l} className={`winos-tree-row ${log === l ? 'sel' : ''}`} style={{ paddingLeft: 44 }} {...pressable(() => openLog(l))}>{l}</div>
           ))}
           <div className="winos-tree-row" style={{ paddingLeft: 22 }}><ChevronRight size={12} />Applications and Services Logs</div>
         </div>
@@ -71,7 +72,7 @@ export default function EventViewer() {
               <thead><tr><th>Level</th><th>Date and Time</th><th>Source</th><th>Event ID</th><th>Task Category</th></tr></thead>
               <tbody>
                 {events.map((e, i) => (
-                  <tr key={i} className={sel === i ? 'sel' : ''} onClick={() => setSel(i)}>
+                  <tr key={i} className={sel === i ? 'sel' : ''} {...pressable(() => setSel(i), { role: null })}>
                     <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><LevelIcon level={e.level} />{e.level}</span></td>
                     <td>{e.time}</td><td>{e.src}</td><td>{e.id}</td><td>{e.task || 'None'}</td>
                   </tr>
@@ -109,7 +110,7 @@ export default function EventViewer() {
         <Dialog title="Filter Current Log" onClose={() => setFilter(null)} width={480}
           footer={<><button className="winos-btn primary" onClick={() => { setActive(filter); setFilter(null); setSel(0) }}>OK</button><button className="winos-btn" onClick={() => setFilter(null)}>Cancel</button></>}>
           <div style={{ fontSize: 12.5 }}>
-            <div style={{ marginBottom: 10 }}>Logged: <select className="winos-input"><option>Any time</option><option>Last hour</option><option>Last 24 hours</option><option>Last 7 days</option></select></div>
+            <div style={{ marginBottom: 10 }}>Logged: <select aria-label="Logged" className="winos-input"><option>Any time</option><option>Last hour</option><option>Last 24 hours</option><option>Last 7 days</option></select></div>
             <div style={{ marginBottom: 6, color: '#666' }}>Event level:</div>
             {['Critical', 'Warning', 'Error', 'Information', 'Verbose'].map((lv) => (
               <label key={lv} style={{ marginRight: 14 }}>
@@ -117,7 +118,7 @@ export default function EventViewer() {
               </label>
             ))}
             <div style={{ marginTop: 12 }}>Includes/Excludes Event IDs:</div>
-            <input className="winos-input" style={{ width: '100%', marginTop: 4 }} placeholder="e.g. 4624,4625,7036" value={filter.ids} onChange={(e) => setFilter((f) => ({ ...f, ids: e.target.value }))} />
+            <input aria-label="Includes/Excludes Event IDs" className="winos-input" style={{ width: '100%', marginTop: 4 }} placeholder="e.g. 4624,4625,7036" value={filter.ids} onChange={(e) => setFilter((f) => ({ ...f, ids: e.target.value }))} />
           </div>
         </Dialog>
       )}

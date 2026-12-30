@@ -504,7 +504,7 @@ export function renderAimlV2Page({ nav, st, sessionId, busy, run, ragQuery, setR
       <div className="space-y-3 p-3">
         <h2 className="text-lg font-semibold text-[#E2E2F0]">RAG Retrieval Test</h2>
         <div className="flex gap-2">
-          <input className="flex-1 bg-[#1A1B26] border border-[#2A2B3D] rounded px-3 py-2 text-sm text-[#E2E2F0]"
+          <input aria-label="What is the refund policy for digital products?" className="flex-1 bg-[#1A1B26] border border-[#2A2B3D] rounded px-3 py-2 text-sm text-[#E2E2F0]"
             value={ragQuery || ''} onChange={(e) => setRagQuery(e.target.value)}
             placeholder="What is the refund policy for digital products?" />
           <button type="button" className="px-3 py-1.5 rounded bg-[#7C3AED] text-white text-sm" disabled={busy}
@@ -560,7 +560,7 @@ function AimlPlaygroundPanel({ st, sessionId, busy, run }) {
           {models.map((m) => <option key={m} value={m}>{m}</option>)}
         </select>
       </label>
-      <textarea
+      <textarea aria-label="Ask a question"
         className="w-full h-28 bg-[#1A1B26] border border-[#2A2B3D] rounded px-3 py-2 text-sm text-[#E2E2F0]"
         placeholder="Ask a question…"
         value={prompt}

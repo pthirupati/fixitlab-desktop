@@ -52,11 +52,11 @@ export default function Snapshots() {
             setCreating(false); setDesc('')
           }}>Create snapshot</Button></>}>
           <label className="aws-label">Volume</label>
-          <select className="aws-select" value={volId} onChange={(e) => setVolId(e.target.value)} style={{ marginBottom: 12 }}>
+          <select aria-label="Volume" className="aws-select" value={volId} onChange={(e) => setVolId(e.target.value)} style={{ marginBottom: 12 }}>
             {volumes.map((v) => <option key={v.id} value={v.id}>{v.id} — {v.size} GiB {v.type} ({v.state})</option>)}
           </select>
           <label className="aws-label">Description</label>
-          <input className="aws-input" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
+          <input aria-label="Description" className="aws-input" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
         </Modal>
       )}
       {deleteTarget && (

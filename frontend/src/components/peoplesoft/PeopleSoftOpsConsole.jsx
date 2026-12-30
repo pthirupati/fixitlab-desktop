@@ -173,9 +173,9 @@ function ProcessMonitor({ state, act, busy }) {
           {ops.recurrences.map((r) => <tr key={r.name}><td className={`${td} font-mono`}>{r.name}</td><td className={td}>{r.every_hours}</td><td className={td}>{r.start_time}</td><td className={td}>{r.active ? 'Yes' : 'No'}</td></tr>)}
         </Grid>
         <div className="flex flex-wrap gap-2 items-end mt-2">
-          <input className={inputCls} placeholder="NEW_RECURRENCE" value={rec.name} data-testid="ps-rec-name" onChange={(e) => setRec({ ...rec, name: e.target.value })} />
-          <input className={`${inputCls} w-24`} type="number" value={rec.every_hours} data-testid="ps-rec-hours" onChange={(e) => setRec({ ...rec, every_hours: e.target.value })} />
-          <input className={`${inputCls} w-24`} value={rec.start_time} onChange={(e) => setRec({ ...rec, start_time: e.target.value })} />
+          <input aria-label="NEW_RECURRENCE" className={inputCls} placeholder="NEW_RECURRENCE" value={rec.name} data-testid="ps-rec-name" onChange={(e) => setRec({ ...rec, name: e.target.value })} />
+          <input aria-label="Repeat every (hours)" className={`${inputCls} w-24`} type="number" value={rec.every_hours} data-testid="ps-rec-hours" onChange={(e) => setRec({ ...rec, every_hours: e.target.value })} />
+          <input aria-label="Start time" className={`${inputCls} w-24`} value={rec.start_time} onChange={(e) => setRec({ ...rec, start_time: e.target.value })} />
           <Btn testid="ps-rec-save" disabled={busy || !rec.name} onClick={() => act('save_recurrence', rec)}>Create recurrence</Btn>
         </div>
       </Panel>
@@ -208,7 +208,7 @@ function IntegrationBroker({ state, act, busy }) {
           <div key={g.id} className="text-sm space-y-2" data-testid={`ib-gw-${g.id}`}>
             <div>Gateway <strong>{g.id}</strong> — connectors loaded: <strong>{g.connectors_loaded ? 'Yes' : 'No'}</strong> — reachable and ready: <strong className={g.ok ? 'text-emerald-700' : 'text-red-700'}>{g.ok ? 'Yes' : 'No'}</strong></div>
             <div className="flex flex-wrap gap-2 items-center">
-              <input className={`${inputCls} w-[34rem] max-w-full`} value={gwUrl} data-testid="ib-gw-url" onChange={(e) => setGwUrl(e.target.value)} />
+              <input aria-label="Gateway URL" className={`${inputCls} w-[34rem] max-w-full`} value={gwUrl} data-testid="ib-gw-url" onChange={(e) => setGwUrl(e.target.value)} />
               <Btn testid="ib-gw-save" disabled={busy} onClick={() => act('ib_gateway_url', { gateway: g.id, url: gwUrl })}>Save URL</Btn>
               <Btn testid="ib-gw-load" disabled={busy} onClick={() => act('ib_load_connectors', { gateway: g.id })}>Load Gateway Connectors</Btn>
             </div>
@@ -280,12 +280,12 @@ function Security({ state, act, busy }) {
             <tr key={u.oprid} data-testid={`sec-user-${u.oprid}`}>
               <td className={`${td} font-mono`}>{u.oprid}</td><td className={`${td} text-xs`}>{u.roles.join(', ')}</td>
               <td className={td}>
-                <select className={inputCls} value={u.process_profile} data-testid={`sec-pp-${u.oprid}`} disabled={busy}
+                <select aria-label={`Process profile for ${u.oprid}`} className={inputCls} value={u.process_profile} data-testid={`sec-pp-${u.oprid}`} disabled={busy}
                   onChange={(e) => act('set_user_permlist', { oprid: u.oprid, field: 'process_profile', permlist: e.target.value })}>
                   <option value="">(none)</option>{permIds.map((p) => <option key={p}>{p}</option>)}
                 </select></td>
               <td className={td}>
-                <select className={inputCls} value={u.rowsec} data-testid={`sec-rs-${u.oprid}`} disabled={busy}
+                <select aria-label={`Row security for ${u.oprid}`} className={inputCls} value={u.rowsec} data-testid={`sec-rs-${u.oprid}`} disabled={busy}
                   onChange={(e) => act('set_user_permlist', { oprid: u.oprid, field: 'rowsec', permlist: e.target.value })}>
                   <option value="">(none)</option>{rowsec.map((p) => <option key={p}>{p}</option>)}
                 </select></td>
@@ -301,15 +301,15 @@ function Security({ state, act, busy }) {
           ))}
         </Grid>
         <div className="flex flex-wrap gap-2 items-end mt-3">
-          <input className={inputCls} placeholder="New permission list ID" value={copy.permission_list} data-testid="sec-new-id" onChange={(e) => setCopy({ ...copy, permission_list: e.target.value })} />
-          <select className={inputCls} value={copy.copy_from} data-testid="sec-copy-from" onChange={(e) => setCopy({ ...copy, copy_from: e.target.value })}>
+          <input aria-label="New permission list ID" className={inputCls} placeholder="New permission list ID" value={copy.permission_list} data-testid="sec-new-id" onChange={(e) => setCopy({ ...copy, permission_list: e.target.value })} />
+          <select aria-label="Copy from permission list" className={inputCls} value={copy.copy_from} data-testid="sec-copy-from" onChange={(e) => setCopy({ ...copy, copy_from: e.target.value })}>
             {permIds.map((p) => <option key={p}>{p}</option>)}</select>
           <Btn testid="sec-copy" disabled={busy || !copy.permission_list} onClick={() => act('create_permission_list', copy)}>Save As (copy)</Btn>
         </div>
         <div className="flex flex-wrap gap-2 items-end mt-2">
-          <select className={inputCls} value={grp.permission_list} data-testid="sec-grp-list" onChange={(e) => setGrp({ ...grp, permission_list: e.target.value })}>
+          <select aria-label="Permission list" className={inputCls} value={grp.permission_list} data-testid="sec-grp-list" onChange={(e) => setGrp({ ...grp, permission_list: e.target.value })}>
             <option value="">Permission list…</option>{permIds.map((p) => <option key={p}>{p}</option>)}</select>
-          <input className={inputCls} placeholder="Process group (e.g. GLPOST)" value={grp.group} data-testid="sec-grp" onChange={(e) => setGrp({ ...grp, group: e.target.value })} />
+          <input aria-label="Process group (e.g. GLPOST)" className={inputCls} placeholder="Process group (e.g. GLPOST)" value={grp.group} data-testid="sec-grp" onChange={(e) => setGrp({ ...grp, group: e.target.value })} />
           <Btn testid="sec-grp-add" disabled={busy || !grp.permission_list || !grp.group} onClick={() => act('permlist_process_group', grp)}>Add process group</Btn>
           <Btn tone="secondary" disabled={busy || !grp.permission_list || !grp.group} onClick={() => act('permlist_process_group', { ...grp, remove: true })}>Remove</Btn>
         </div>
@@ -343,7 +343,7 @@ function Psadmin({ state, act, busy }) {
                   const key = `${d.id}.${k}`
                   return (
                     <tr key={k}><td className={`${td} font-mono`}>{k}</td>
-                      <td className={td}><input className={`${inputCls} w-28`} data-testid={`dom-cfg-${d.id}-${k}`} value={edit[key] ?? d.cfg[k]} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} /></td>
+                      <td className={td}><input aria-label={`${k} for ${d.id}`} className={`${inputCls} w-28`} data-testid={`dom-cfg-${d.id}-${k}`} value={edit[key] ?? d.cfg[k]} onChange={(e) => setEdit({ ...edit, [key]: e.target.value })} /></td>
                       <td className={`${td} font-mono`}>{String(d.running_cfg[k])}</td>
                       <td className={td}><Btn testid={`dom-save-${d.id}-${k}`} disabled={busy} onClick={() => act('domain_configure', { domain: d.id, key: k, value: edit[key] ?? d.cfg[k] })}>Save</Btn></td></tr>
                   )
@@ -375,10 +375,10 @@ function DataSetup({ state, act, busy }) {
           {ops.set_control.map((r) => <tr key={`${r.business_unit}${r.record_group}`}><td className={`${td} font-mono`}>{r.business_unit}</td><td className={td}>{r.record_group}</td><td className={td}>{r.setid}</td></tr>)}
         </Grid>
         <div className="flex flex-wrap gap-2 items-end mt-2">
-          <select className={inputCls} value={sc.business_unit} data-testid="sc-bu" onChange={(e) => setSc({ ...sc, business_unit: e.target.value })}>
+          <select aria-label="Business unit" className={inputCls} value={sc.business_unit} data-testid="sc-bu" onChange={(e) => setSc({ ...sc, business_unit: e.target.value })}>
             {Object.keys(ops.business_units).map((b) => <option key={b}>{b}</option>)}</select>
-          <input className={inputCls} placeholder="Record group" value={sc.record_group} data-testid="sc-rg" onChange={(e) => setSc({ ...sc, record_group: e.target.value })} />
-          <select className={inputCls} value={sc.setid} data-testid="sc-setid" onChange={(e) => setSc({ ...sc, setid: e.target.value })}>
+          <input aria-label="Record group" className={inputCls} placeholder="Record group" value={sc.record_group} data-testid="sc-rg" onChange={(e) => setSc({ ...sc, record_group: e.target.value })} />
+          <select aria-label="SetID" className={inputCls} value={sc.setid} data-testid="sc-setid" onChange={(e) => setSc({ ...sc, setid: e.target.value })}>
             {ops.setids.map((s) => <option key={s}>{s}</option>)}</select>
           <Btn testid="sc-save" disabled={busy || !sc.record_group} onClick={() => act('set_set_control', sc)}>Save</Btn>
         </div>
@@ -387,8 +387,8 @@ function DataSetup({ state, act, busy }) {
         {Object.entries(ops.report_nodes).map(([name, n]) => (
           <div key={name} className="flex flex-wrap gap-2 items-center text-sm" data-testid={`rn-${name}`}>
             <strong className="font-mono">{name}</strong> {n.protocol}://
-            <input className={`${inputCls} w-36`} value={rn[`${name}.host`] ?? n.host} data-testid={`rn-host-${name}`} onChange={(e) => setRn({ ...rn, [`${name}.host`]: e.target.value })} />:
-            <input className={`${inputCls} w-20`} value={rn[`${name}.port`] ?? n.port} data-testid={`rn-port-${name}`} onChange={(e) => setRn({ ...rn, [`${name}.port`]: e.target.value })} />
+            <input aria-label={`Host of ${name}`} className={`${inputCls} w-36`} value={rn[`${name}.host`] ?? n.host} data-testid={`rn-host-${name}`} onChange={(e) => setRn({ ...rn, [`${name}.host`]: e.target.value })} />:
+            <input aria-label={`Port of ${name}`} className={`${inputCls} w-20`} value={rn[`${name}.port`] ?? n.port} data-testid={`rn-port-${name}`} onChange={(e) => setRn({ ...rn, [`${name}.port`]: e.target.value })} />
             <Btn testid={`rn-save-${name}`} disabled={busy} onClick={() => act('set_report_node', { name, host: rn[`${name}.host`] ?? n.host, port: rn[`${name}.port`] ?? n.port })}>Save</Btn>
           </div>
         ))}
@@ -413,7 +413,7 @@ function SqlAndSearch({ act, busy, state }) {
   return (
     <div className="space-y-5">
       <Panel title="SQL console (read-only SELECT)">
-        <textarea className={`${inputCls} w-full font-mono text-xs`} rows={3} value={sql} data-testid="sql-input" onChange={(e) => setSql(e.target.value)} />
+        <textarea aria-label="SQL query" className={`${inputCls} w-full font-mono text-xs`} rows={3} value={sql} data-testid="sql-input" onChange={(e) => setSql(e.target.value)} />
         <div className="mt-2"><Btn testid="sql-run" disabled={busy} onClick={run}>Run query</Btn></div>
         {out && (
           <div className="mt-2" data-testid="sql-result">
@@ -426,7 +426,7 @@ function SqlAndSearch({ act, busy, state }) {
       </Panel>
       <Panel title={`Workforce Administration — Job Data search (signed in as ${state.summary?.current_oprid || 'PS'})`}>
         <div className="flex gap-2 items-end">
-          <input className={inputCls} placeholder="Name or department (optional)" value={q} data-testid="job-q" onChange={(e) => setQ(e.target.value)} />
+          <input aria-label="Name or department (optional)" className={inputCls} placeholder="Name or department (optional)" value={q} data-testid="job-q" onChange={(e) => setQ(e.target.value)} />
           <Btn testid="job-search" disabled={busy} onClick={search}>Search</Btn>
         </div>
         {rows && (

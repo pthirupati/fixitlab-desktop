@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useState } from 'react'
 import { ChevronLeft, ChevronRight, UserPlus } from 'lucide-react'
 
@@ -10,6 +11,7 @@ export default function NewUserWizard({ open, onClose, ous = ['Users'], busy, on
     password: '', mustChange: true, groups: ['Domain Users'],
   })
 
+  const dialog = useDialogProps('New Object - User', onClose, open)
   if (!open) return null
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
@@ -33,7 +35,7 @@ export default function NewUserWizard({ open, onClose, ous = ['Users'], busy, on
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white rounded shadow-2xl w-full max-w-lg overflow-hidden border border-[var(--win-border,#e1e1e1)]">
+      <div {...dialog} className="bg-white rounded shadow-2xl w-full max-w-lg overflow-hidden border border-[var(--win-border,#e1e1e1)]">
         <div className="px-4 py-3 bg-[#0078D4] text-white flex items-center gap-2">
           <UserPlus size={18} />
           <span className="font-semibold">New Object — User</span>

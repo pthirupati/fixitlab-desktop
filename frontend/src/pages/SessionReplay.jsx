@@ -201,7 +201,7 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
               {/* Playback controls */}
               <div className="p-4 border-t border-white/[0.06] space-y-3">
                 {/* Seek bar */}
-                <input
+                <input aria-label="Replay position"
                   type="range"
                   min={0}
                   max={replay.total_duration || 1}

@@ -811,7 +811,7 @@ export default function CicdPipelineSim({
               </div>
             )}
 
-            <textarea
+            <textarea aria-label="Pipeline definition"
               className="cicd-editor"
               value={source}
               onChange={(e) => { setSource(e.target.value); resetRunState() }}
@@ -931,7 +931,7 @@ export default function CicdPipelineSim({
                     <tr key={v.name} className="cicd-row">
                       <td className="p-2.5 font-mono">{v.name}</td>
                       <td className="p-2.5">
-                        <input
+                        <input aria-label={`Value of ${v.name}`}
                           className="cicd-select w-full max-w-[220px]"
                           value={v.value}
                           onChange={(e) => setVariables((rows) => rows.map((r) => (
