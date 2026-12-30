@@ -50,7 +50,9 @@ def _changes(repo: GitRepo, tree: dict[str, str]) -> tuple[list[str], list[str],
 
 
 def _fmt_date(ts: float) -> str:
-    return time.strftime("%a %b %-d %H:%M:%S %Y +0000", time.gmtime(ts))
+    # The day has no leading zero, and Windows' strftime has no "%-d" for that.
+    when = time.gmtime(ts)
+    return f"{time.strftime('%a %b', when)} {when.tm_mday} {time.strftime('%H:%M:%S %Y', when)} +0000"
 
 
 def run_git(state, parts: list[str], line: str) -> str:

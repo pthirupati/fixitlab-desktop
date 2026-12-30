@@ -23,7 +23,7 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
     const cursor = input.selectionStart ?? value.length
     const ctrl = e.ctrlKey && !e.metaKey && !e.altKey
     const key = ctrl ? e.key.toLowerCase() : e.key
-    const use = () => { e.preventDefault(); return true }
+    const handled = () => { e.preventDefault(); return true }
     if (!(ctrl && key === 'r') && key !== 'Control') state.query = null
 
     if (!ctrl && (key === 'ArrowUp' || key === 'ArrowDown')) {
@@ -31,10 +31,10 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
       const at = state.index === null || state.index > history.length ? history.length : state.index
       if (at === history.length) state.draft = value
       const next = Math.max(0, Math.min(history.length, at + (key === 'ArrowUp' ? -1 : 1)))
-      if (next === at) return use()
+      if (next === at) return handled()
       state.index = next
       place(input, next === history.length ? state.draft : history[next])
-      return use()
+      return handled()
     }
     if (key === 'Enter') {
       state.index = null
@@ -45,7 +45,7 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
       const result = completeAt(value, cursor, complete)
       if (result.list) onList?.(result.list)
       else place(input, result.line, result.cursor)
-      return use()
+      return handled()
     }
     if (!ctrl) return false
     // utils/consoleKeys has already deleted the word where the browser would have closed the window on Ctrl+W.
@@ -55,24 +55,24 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
       state.index = null
       onCancel?.(value)
       setValue('')
-      return use()
+      return handled()
     }
-    if (key === 'l') { onClear?.(); return use() }
+    if (key === 'l') { onClear?.(); return handled() }
     if (key === 'd') {
       if (!value) onEOF?.()
       else place(input, value.slice(0, cursor) + value.slice(cursor + 1), cursor)
-      return use()
+      return handled()
     }
     if (key === 'r') {
       if (state.query === null) { state.query = value; state.index = history.length }
       const found = searchHistory(history, state.query, state.index)
       if (found >= 0) { state.index = found; place(input, history[found]) }
-      return use()
+      return handled()
     }
     const edit = controlEdit(key, value, cursor)
     if (!edit) return false
     place(input, edit.line, edit.cursor)
-    return use()
+    return handled()
   }
 
   // An <input> would glue pasted lines together: run them one after another instead.
