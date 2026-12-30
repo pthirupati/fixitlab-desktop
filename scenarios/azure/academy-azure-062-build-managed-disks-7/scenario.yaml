@@ -1,5 +1,5 @@
-title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and the analyst cannot
-  read blobs'
+title: 'Managed disks: the archive disk is not mounted, a deleted data disk must be restored and an application
+  secret is missing'
 slug: academy-azure-062-build-managed-disks-7
 technology: azure
 category: Build Lab
@@ -19,13 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-  subnet to pass the firewall at 10.50.0.4. The analyst gets 403 reading the reports account although they can see
-  it in the portal.
+  SYMPTOM: vm-archive was rebuilt and its archive disk was never attached again. The wiki data disk was deleted
+  by mistake; only its snapshot is left. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-  Grant the analyst Storage Blob Data Reader on stfixitreports only.
+  OBJECTIVE: Attach disk-archive to vm-archive. Create disk-wiki-restored from the snapshot snap-wiki-nightly. Create
+  the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,68 +34,64 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Grow disk-ledger-data to at least 256 GiB.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-- Grant the analyst Storage Blob Data Reader on stfixitreports only.
-initial_state: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-  subnet to pass the firewall at 10.50.0.4. The analyst gets 403 reading the reports account although they can see
-  it in the portal.
+- Attach disk-archive to vm-archive.
+- Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+- Create the secret smtp-password in kv-mailer.
+initial_state: vm-archive was rebuilt and its archive disk was never attached again. The wiki data disk was deleted
+  by mistake; only its snapshot is left. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Route tables > rt-workload, Routes.
-    (3) Storage account stfixitreports > Access control (IAM).
+  content: Where to look. (1) Disks > disk-archive, Managed by. (2) Snapshots > snap-wiki-nightly. (3) Key vaults
+    > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) rt-workload has no default route, so traffic
-    goes straight to the internet. (3) analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane
-    role.
+  content: What is wrong. (1) disk-archive is Unattached. (2) The wiki disk no longer exists; snap-wiki-nightly
+    holds its data. (3) kv-mailer has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Add a route with next hop
-    type VirtualAppliance. (3) Add a role assignment scoped to the storage account.
+  content: Which control changes it. (1) Attach the existing disk to the VM. (2) Create a disk from the snapshot
+    (az disk create --source). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) Address prefix 0.0.0.0/0, next hop
-    VirtualAppliance 10.50.0.4. (3) Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
+  content: Target state. (1) disk-archive is attached to vm-archive; do not create a new disk. (2) A disk named
+    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger.
+    1. the archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk.
 
-    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.
+    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
+    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-    3. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
-    Reader, scope the stfixitreports account (not the subscription).'
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'The ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address
-    prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. The analyst cannot read blobs: Add a role assignment
-    scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).'
+  summary: 'The archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk. A deleted data disk must be restored: Create a disk from the snapshot (az disk create
+    --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. An application
+    secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - resize_disk(disk_name='disk-ledger-data', size_gb=256)
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
-  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
+  - attach_disk(vm_name='vm-archive', disk_name='disk-archive')
+  - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
+  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. disk-ledger-data is only 64 GiB. Resize the disk (az disk update --size-gb). 256 GiB or
-  more, still attached to vm-ledger.
+solution_explanation: '1. disk-archive is Unattached. Attach the existing disk to the VM. disk-archive is attached
+  to vm-archive; do not create a new disk.
 
-  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
+  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-  3. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role. Add a role assignment
-  scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
 what_you_will_learn:
-- disk-ledger-data is only 64 GiB.
-- rt-workload has no default route, so traffic goes straight to the internet.
-- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
-summary: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; the analyst cannot
-  read blobs.'
+- disk-archive is Unattached.
+- The wiki disk no longer exists; snap-wiki-nightly holds its data.
+- kv-mailer has no secret smtp-password.
+summary: 'Fix 3 problems: the archive disk is not mounted; a deleted data disk must be restored; an application
+  secret is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -104,38 +99,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_grow
-    command: '# task:disk_grow'
+    task: disk_attach
+    command: '# task:disk_attach'
     next_on: task_check
-    title: Grow disk-ledger-data to at least 256 GiB.
-    instruction: Resize the disk (az disk update --size-gb). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grow disk-ledger-data to at least 256 GiB.
+    title: Attach disk-archive to vm-archive.
+    instruction: Attach the existing disk to the VM. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Attach disk-archive to vm-archive.
   - step: 2
-    task: route_nva
-    command: '# task:route_nva'
+    task: disk_restore
+    command: '# task:disk_restore'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    title: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+    instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
   - step: 3
-    task: role_blob
-    command: '# task:role_blob'
+    task: kv_secret
+    command: '# task:kv_secret'
     next_on: task_check
-    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
-    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    title: Create the secret smtp-password in kv-mailer.
+    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and the analyst cannot
-    read blobs'
-  description: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; the analyst
-    cannot read blobs.'
-  background: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-    subnet to pass the firewall at 10.50.0.4. The analyst gets 403 reading the reports account although they can
-    see it in the portal.
+  title: 'Managed disks: the archive disk is not mounted, a deleted data disk must be restored and an application
+    secret is missing'
+  description: 'Fix 3 problems: the archive disk is not mounted; a deleted data disk must be restored; an application
+    secret is missing.'
+  background: vm-archive was rebuilt and its archive disk was never attached again. The wiki data disk was deleted
+    by mistake; only its snapshot is left. The mailer logs SecretNotFound for smtp-password in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,5 @@
-title: 'Vnet: the portal refuses HTTPS, account keys are still accepted and the export container is missing'
+title: 'Vnet: egress bypasses the firewall appliance, the storage service endpoint is missing and the new project
+  has no resource group'
 slug: academy-azure-054-troubleshoot-vnet-6
 technology: azure
 category: Troubleshooting
@@ -18,12 +19,13 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Users get connection timeouts on the public portal. Security policy requires Microsoft Entra authentication
-  only on stfixitvault. The export job fails with ContainerNotFound.
+  SYMPTOM: Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet must
+  reach storage over the Azure backbone before the firewall can be locked down. The data platform team cannot deploy:
+  their resource group does not exist.
 
 
-  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Disable shared key access on stfixitvault. Create
-  the private container exports in stfixitjobs.
+  OBJECTIVE: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4. Enable the Microsoft.Storage service
+  endpoint on snet-main of vnet-etl. Create the resource group rg-dataplatform-dev in westeurope.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,62 +35,66 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow inbound TCP 443 from the internet on nsg-portal.
-- Disable shared key access on stfixitvault.
-- Create the private container exports in stfixitjobs.
-initial_state: Users get connection timeouts on the public portal. Security policy requires Microsoft Entra authentication
-  only on stfixitvault. The export job fails with ContainerNotFound.
+- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+- Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+- Create the resource group rg-dataplatform-dev in westeurope.
+initial_state: 'Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet
+  must reach storage over the Azure backbone before the firewall can be locked down. The data platform team cannot
+  deploy: their resource group does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Storage account stfixitvault
-    > Configuration. (3) Storage account stfixitjobs > Containers.
+  content: Where to look. (1) Route tables > rt-workload, Routes. (2) Virtual networks > vnet-etl > Subnets. (3)
+    Resource groups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) Allow storage account
-    key access is enabled. (3) The container exports does not exist.
+  content: What is wrong. (1) rt-workload has no default route, so traffic goes straight to the internet. (2) The
+    subnet has no service endpoints. (3) rg-dataplatform-dev is missing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Update the account.
-    (3) Create a container (az storage container create).
+  content: Which control changes it. (1) Add a route with next hop type VirtualAppliance. (2) Update the subnet's
+    service endpoints. (3) Create a resource group (az group create).
 - order: 4
   cost: 40
-  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
-    allow-shared-key-access false. (3) Container exports with public access None.
+  content: Target state. (1) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. (2) Service endpoints
+    include Microsoft.Storage. (3) Name rg-dataplatform-dev, location westeurope.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports.
+    1. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4.
 
-    2. account keys are still accepted: Update the account. allow-shared-key-access false.
+    2. the storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include
+    Microsoft.Storage.
 
-    3. the export container is missing: Create a container (az storage container create). Container exports with
-    public access None.'
+    3. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
+    location westeurope.'
 solution:
-  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports. Account keys are still accepted: Update the account. allow-shared-key-access
-    false. The export container is missing: Create a container (az storage container create). Container exports
-    with public access None.'
+  summary: 'Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix
+    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. The storage service endpoint is missing: Update the subnet''s
+    service endpoints. Service endpoints include Microsoft.Storage. The new project has no resource group: Create
+    a resource group (az group create). Name rg-dataplatform-dev, location westeurope.'
   files_changed: []
   commands_run:
-  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
-  - update_storage(account='stfixitvault', allow_shared_key_access=False)
-  - create_blob_container(account='stfixitjobs', name='exports')
+  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
+    next_hop_ip='10.50.0.4')
+  - update_subnet(vnet='vnet-etl', subnet='snet-main', service_endpoints=['Microsoft.Storage'])
+  - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
   reference_docs: azure-fundamentals
-solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
-  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
+solution_explanation: '1. rt-workload has no default route, so traffic goes straight to the internet. Add a route
+  with next hop type VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
 
-  2. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.
+  2. The subnet has no service endpoints. Update the subnet''s service endpoints. Service endpoints include Microsoft.Storage.
 
-  3. The container exports does not exist. Create a container (az storage container create). Container exports with
-  public access None.'
+  3. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
+  westeurope.'
 what_you_will_learn:
-- nsg-portal has no rule for 443, so DenyAllInBound drops it.
-- Allow storage account key access is enabled.
-- The container exports does not exist.
-summary: 'Fix 3 problems: the portal refuses HTTPS; account keys are still accepted; the export container is missing.'
+- rt-workload has no default route, so traffic goes straight to the internet.
+- The subnet has no service endpoints.
+- rg-dataplatform-dev is missing.
+summary: 'Fix 3 problems: egress bypasses the firewall appliance; the storage service endpoint is missing; the new
+  project has no resource group.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -96,35 +102,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_https
-    command: '# task:nsg_https'
+    task: route_nva
+    command: '# task:route_nva'
     next_on: task_check
-    title: Allow inbound TCP 443 from the internet on nsg-portal.
-    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
   - step: 2
-    task: sa_sharedkey
-    command: '# task:sa_sharedkey'
+    task: service_endpoint
+    command: '# task:service_endpoint'
     next_on: task_check
-    title: Disable shared key access on stfixitvault.
-    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
-    expected_output: Disable shared key access on stfixitvault.
+    title: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+    instruction: Update the subnet's service endpoints. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
   - step: 3
-    task: sa_container
-    command: '# task:sa_container'
+    task: rg_new
+    command: '# task:rg_new'
     next_on: task_check
-    title: Create the private container exports in stfixitjobs.
-    instruction: Create a container (az storage container create). Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Create the private container exports in stfixitjobs.
+    title: Create the resource group rg-dataplatform-dev in westeurope.
+    instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the resource group rg-dataplatform-dev in westeurope.
 tasks:
 - id: task_1
-  title: 'Vnet: the portal refuses HTTPS, account keys are still accepted and the export container is missing'
-  description: 'Fix 3 problems: the portal refuses HTTPS; account keys are still accepted; the export container
-    is missing.'
-  background: Users get connection timeouts on the public portal. Security policy requires Microsoft Entra authentication
-    only on stfixitvault. The export job fails with ContainerNotFound.
+  title: 'Vnet: egress bypasses the firewall appliance, the storage service endpoint is missing and the new project
+    has no resource group'
+  description: 'Fix 3 problems: egress bypasses the firewall appliance; the storage service endpoint is missing;
+    the new project has no resource group.'
+  background: 'Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet
+    must reach storage over the Azure backbone before the firewall can be locked down. The data platform team cannot
+    deploy: their resource group does not exist.'
   validation:
     type: custom_script
     script: check.sh

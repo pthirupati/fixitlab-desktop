@@ -1,4 +1,4 @@
-title: 'Nsg: an alert has no action group, the backup account accepts any network and the export container is missing'
+title: 'Nsg: the portal refuses HTTPS, the database subnet is unfiltered and the status page is stopped'
 slug: academy-azure-043-operate-nsg-5
 technology: azure
 category: Operations
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The queue worker alert fires silently: it is linked to no action group. The backup storage account is
-  reachable from every network. The export job fails with ContainerNotFound.
+  SYMPTOM: Users get connection timeouts on the public portal. Audit: the database subnet has no network security
+  group. status.fixitlab returns 403: the web app is stopped.
 
 
-  OBJECTIVE: Link the action group ag-worker to alert-worker-cpu. Set stfixitbackup to deny by default and allow
-  only the office range 198.51.100.0/24. Create the private container exports in stfixitjobs.
+  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Associate nsg-data with subnet snet-main of
+  vnet-data. Get app-status running again.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,65 +33,61 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Link the action group ag-worker to alert-worker-cpu.
-- Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
-- Create the private container exports in stfixitjobs.
-initial_state: 'The queue worker alert fires silently: it is linked to no action group. The backup storage account
-  is reachable from every network. The export job fails with ContainerNotFound.'
+- Allow inbound TCP 443 from the internet on nsg-portal.
+- Associate nsg-data with subnet snet-main of vnet-data.
+- Get app-status running again.
+initial_state: 'Users get connection timeouts on the public portal. Audit: the database subnet has no network security
+  group. status.fixitlab returns 403: the web app is stopped.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Monitor > Alerts > Alert rules > alert-worker-cpu. (2) Storage account stfixitbackup
-    > Networking. (3) Storage account stfixitjobs > Containers.
+  content: Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Virtual networks > vnet-data
+    > Subnets. (3) App Services > app-status, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) alert-worker-cpu has no action group. (2) The default network action of stfixitbackup
-    is Allow. (3) The container exports does not exist.
+  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) nsg-data exists but
+    is not associated with the database subnet. (3) app-status is in the Stopped state.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add the action group to the rule. (2) Change the firewall default action
-    and add an IP rule. (3) Create a container (az storage container create).
+  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Associate the NSG
+    with the subnet. (3) Start or restart the app (az webapp restart).
 - order: 4
   cost: 40
-  content: Target state. (1) alert-worker-cpu uses ag-worker. (2) Default action Deny with IP rule 198.51.100.0/24.
-    (3) Container exports with public access None.
+  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
+    snet-main of vnet-data uses nsg-data. (3) State Running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker.
+    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports.
 
-    2. the backup account accepts any network: Change the firewall default action and add an IP rule. Default action
-    Deny with IP rule 198.51.100.0/24.
+    2. the database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.
 
-    3. the export container is missing: Create a container (az storage container create). Container exports with
-    public access None.'
+    3. the status page is stopped: Start or restart the app (az webapp restart). State Running.'
 solution:
-  summary: 'An alert has no action group: Add the action group to the rule. alert-worker-cpu uses ag-worker. The
-    backup account accepts any network: Change the firewall default action and add an IP rule. Default action Deny
-    with IP rule 198.51.100.0/24. The export container is missing: Create a container (az storage container create).
-    Container exports with public access None.'
+  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
+    priority free below 4096; do not open other ports. The database subnet is unfiltered: Associate the NSG with
+    the subnet. snet-main of vnet-data uses nsg-data. The status page is stopped: Start or restart the app (az webapp
+    restart). State Running.'
   files_changed: []
   commands_run:
-  - update_alert_rule(name='alert-worker-cpu', add_action_groups=['ag-worker'])
-  - storage_network_rule(account='stfixitbackup', ip='198.51.100.0/24')
-  - update_storage(account='stfixitbackup', network_default_action='Deny')
-  - create_blob_container(account='stfixitjobs', name='exports')
+  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
+  - associate_nsg(nsg_name='nsg-data', vnet='vnet-data', subnet='snet-main')
+  - restart_app(name='app-status')
   reference_docs: azure-fundamentals
-solution_explanation: '1. alert-worker-cpu has no action group. Add the action group to the rule. alert-worker-cpu
-  uses ag-worker.
+solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
+  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
 
-  2. The default network action of stfixitbackup is Allow. Change the firewall default action and add an IP rule.
-  Default action Deny with IP rule 198.51.100.0/24.
+  2. nsg-data exists but is not associated with the database subnet. Associate the NSG with the subnet. snet-main
+  of vnet-data uses nsg-data.
 
-  3. The container exports does not exist. Create a container (az storage container create). Container exports with
-  public access None.'
+  3. app-status is in the Stopped state. Start or restart the app (az webapp restart). State Running.'
 what_you_will_learn:
-- alert-worker-cpu has no action group.
-- The default network action of stfixitbackup is Allow.
-- The container exports does not exist.
-summary: 'Fix 3 problems: an alert has no action group; the backup account accepts any network; the export container
-  is missing.'
+- nsg-portal has no rule for 443, so DenyAllInBound drops it.
+- nsg-data exists but is not associated with the database subnet.
+- app-status is in the Stopped state.
+summary: 'Fix 3 problems: the portal refuses HTTPS; the database subnet is unfiltered; the status page is stopped.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,37 +95,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: alert_action
-    command: '# task:alert_action'
+    task: nsg_https
+    command: '# task:nsg_https'
     next_on: task_check
-    title: Link the action group ag-worker to alert-worker-cpu.
-    instruction: Add the action group to the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Link the action group ag-worker to alert-worker-cpu.
-  - step: 2
-    task: sa_firewall
-    command: '# task:sa_firewall'
-    next_on: task_check
-    title: Set stfixitbackup to deny by default and allow only the office range 198.51.100…
-    instruction: Change the firewall default action and add an IP rule. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
-  - step: 3
-    task: sa_container
-    command: '# task:sa_container'
-    next_on: task_check
-    title: Create the private container exports in stfixitjobs.
-    instruction: Create a container (az storage container create). Press Check this task when you are done; the
+    title: Allow inbound TCP 443 from the internet on nsg-portal.
+    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Create the private container exports in stfixitjobs.
+    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+  - step: 2
+    task: nsg_assoc
+    command: '# task:nsg_assoc'
+    next_on: task_check
+    title: Associate nsg-data with subnet snet-main of vnet-data.
+    instruction: Associate the NSG with the subnet. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Associate nsg-data with subnet snet-main of vnet-data.
+  - step: 3
+    task: app_stopped
+    command: '# task:app_stopped'
+    next_on: task_check
+    title: Get app-status running again.
+    instruction: Start or restart the app (az webapp restart). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Get app-status running again.
 tasks:
 - id: task_1
-  title: 'Nsg: an alert has no action group, the backup account accepts any network and the export container is
-    missing'
-  description: 'Fix 3 problems: an alert has no action group; the backup account accepts any network; the export
-    container is missing.'
-  background: 'The queue worker alert fires silently: it is linked to no action group. The backup storage account
-    is reachable from every network. The export job fails with ContainerNotFound.'
+  title: 'Nsg: the portal refuses HTTPS, the database subnet is unfiltered and the status page is stopped'
+  description: 'Fix 3 problems: the portal refuses HTTPS; the database subnet is unfiltered; the status page is
+    stopped.'
+  background: 'Users get connection timeouts on the public portal. Audit: the database subnet has no network security
+    group. status.fixitlab returns 403: the web app is stopped.'
   validation:
     type: custom_script
     script: check.sh

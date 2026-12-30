@@ -1,5 +1,5 @@
-title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and an auditor holds
-  Owner'
+title: 'Managed disks: the archive disk is not mounted, a leftover disk is billed and the new project has no resource
+  group'
 slug: academy-azure-142-build-managed-disks-15
 technology: azure
 category: Build Lab
@@ -19,13 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-  subnet to pass the firewall at 10.50.0.4. Access review: the external auditor has Owner on the production resource
-  group.
+  SYMPTOM: vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished migration
+  is still billed every month. The data platform team cannot deploy: their resource group does not exist.
 
 
-  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-  Leave the auditor with Reader only on rg-fixitlab-prod.
+  OBJECTIVE: Attach disk-archive to vm-archive. Delete disk-migration-temp and keep disk-legal-hold. Create the
+  resource group rg-dataplatform-dev in westeurope.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,69 +34,65 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Grow disk-ledger-data to at least 256 GiB.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-- Leave the auditor with Reader only on rg-fixitlab-prod.
-initial_state: 'Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the
-  workload subnet to pass the firewall at 10.50.0.4. Access review: the external auditor has Owner on the production
-  resource group.'
+- Attach disk-archive to vm-archive.
+- Delete disk-migration-temp and keep disk-legal-hold.
+- Create the resource group rg-dataplatform-dev in westeurope.
+initial_state: 'vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished
+  migration is still billed every month. The data platform team cannot deploy: their resource group does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Route tables > rt-workload, Routes.
-    (3) Resource group > Access control (IAM).
+  content: Where to look. (1) Disks > disk-archive, Managed by. (2) Disks, filter Unattached; compare the tags.
+    (3) Resource groups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) rt-workload has no default route, so traffic
-    goes straight to the internet. (3) auditor@fixitlab.onmicrosoft.com has the Owner role.
+  content: What is wrong. (1) disk-archive is Unattached. (2) disk-migration-temp (tag purpose=migration) is unattached;
+    disk-legal-hold is unattached but must be retained. (3) rg-dataplatform-dev is missing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Add a route with next hop
-    type VirtualAppliance. (3) Remove the Owner assignment and add Reader.
+  content: Which control changes it. (1) Attach the existing disk to the VM. (2) Delete only the migration disk
+    (az disk delete). (3) Create a resource group (az group create).
 - order: 4
   cost: 40
-  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) Address prefix 0.0.0.0/0, next hop
-    VirtualAppliance 10.50.0.4. (3) auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner
-    or Contributor.
+  content: Target state. (1) disk-archive is attached to vm-archive; do not create a new disk. (2) disk-migration-temp
+    gone, disk-legal-hold present. (3) Name rg-dataplatform-dev, location westeurope.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger.
+    1. the archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk.
 
-    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.
+    2. a leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
+    present.
 
-    3. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
-    Reader on the resource group and no Owner or Contributor.'
+    3. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
+    location westeurope.'
 solution:
-  summary: 'The ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address
-    prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. An auditor holds Owner: Remove the Owner assignment and
-    add Reader. auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.'
+  summary: 'The archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk. A leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp
+    gone, disk-legal-hold present. The new project has no resource group: Create a resource group (az group create).
+    Name rg-dataplatform-dev, location westeurope.'
   files_changed: []
   commands_run:
-  - resize_disk(disk_name='disk-ledger-data', size_gb=256)
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
-  - remove_role_assignment(id='ra-auditor')
-  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
+  - attach_disk(vm_name='vm-archive', disk_name='disk-archive')
+  - delete_disk(disk_name='disk-migration-temp')
+  - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
   reference_docs: azure-fundamentals
-solution_explanation: '1. disk-ledger-data is only 64 GiB. Resize the disk (az disk update --size-gb). 256 GiB or
-  more, still attached to vm-ledger.
+solution_explanation: '1. disk-archive is Unattached. Attach the existing disk to the VM. disk-archive is attached
+  to vm-archive; do not create a new disk.
 
-  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  2. disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
+  Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold present.
 
-  3. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
-  has Reader on the resource group and no Owner or Contributor.'
+  3. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
+  westeurope.'
 what_you_will_learn:
-- disk-ledger-data is only 64 GiB.
-- rt-workload has no default route, so traffic goes straight to the internet.
-- auditor@fixitlab.onmicrosoft.com has the Owner role.
-summary: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; an auditor holds
-  Owner.'
+- disk-archive is Unattached.
+- disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
+- rg-dataplatform-dev is missing.
+summary: 'Fix 3 problems: the archive disk is not mounted; a leftover disk is billed; the new project has no resource
+  group.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -105,38 +100,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_grow
-    command: '# task:disk_grow'
+    task: disk_attach
+    command: '# task:disk_attach'
     next_on: task_check
-    title: Grow disk-ledger-data to at least 256 GiB.
-    instruction: Resize the disk (az disk update --size-gb). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grow disk-ledger-data to at least 256 GiB.
+    title: Attach disk-archive to vm-archive.
+    instruction: Attach the existing disk to the VM. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Attach disk-archive to vm-archive.
   - step: 2
-    task: route_nva
-    command: '# task:route_nva'
+    task: disk_orphan
+    command: '# task:disk_orphan'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+    title: Delete disk-migration-temp and keep disk-legal-hold.
+    instruction: Delete only the migration disk (az disk delete). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    expected_output: Delete disk-migration-temp and keep disk-legal-hold.
   - step: 3
-    task: role_excess
-    command: '# task:role_excess'
+    task: rg_new
+    command: '# task:rg_new'
     next_on: task_check
-    title: Leave the auditor with Reader only on rg-fixitlab-prod.
-    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
+    title: Create the resource group rg-dataplatform-dev in westeurope.
+    instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the resource group rg-dataplatform-dev in westeurope.
 tasks:
 - id: task_1
-  title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and an auditor holds
-    Owner'
-  description: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; an auditor
-    holds Owner.'
-  background: 'Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-    subnet to pass the firewall at 10.50.0.4. Access review: the external auditor has Owner on the production resource
-    group.'
+  title: 'Managed disks: the archive disk is not mounted, a leftover disk is billed and the new project has no resource
+    group'
+  description: 'Fix 3 problems: the archive disk is not mounted; a leftover disk is billed; the new project has
+    no resource group.'
+  background: 'vm-archive was rebuilt and its archive disk was never attached again. A 1 TiB disk from a finished
+    migration is still billed every month. The data platform team cannot deploy: their resource group does not exist.'
   validation:
     type: custom_script
     script: check.sh

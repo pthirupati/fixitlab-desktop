@@ -1,5 +1,5 @@
-title: 'Load balancer: hub and spoke cannot talk, the pipeline cannot read its secret and an application secret
-  is missing'
+title: 'Load balancer: the load balancer does not forward HTTPS, an application secret is missing and the catalogue
+  app uses the wrong API address'
 slug: academy-azure-128-observability-load-balancer-13
 technology: azure
 category: Observability
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. The release pipeline fails
-  with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  SYMPTOM: lb-shop answers on port 80 but HTTPS connections are refused. The mailer logs SecretNotFound for smtp-password
+  in kv-mailer. app-catalogue shows stale prices: it still calls the retired pricing host.
 
 
-  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Allow sp-release-pipeline to get and list secrets
-  in kv-release, nothing more. Create the secret smtp-password in kv-mailer.
+  OBJECTIVE: Add a load balancing rule on lb-shop from port 443 to backend port 8443. Create the secret smtp-password
+  in kv-mailer. Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +34,65 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Complete the peering between vnet-hub and vnet-spoke.
-- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
 - Create the secret smtp-password in kv-mailer.
-initial_state: Workloads in the spoke cannot reach the hub although a peering was started. The release pipeline
-  fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'lb-shop answers on port 80 but HTTPS connections are refused. The mailer logs SecretNotFound for
+  smtp-password in kv-mailer. app-catalogue shows stale prices: it still calls the retired pricing host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Key vaults > kv-release
-    > Access policies. (3) Key vaults > kv-mailer > Secrets.
+  content: Where to look. (1) Load balancers > lb-shop > Load balancing rules. (2) Key vaults > kv-mailer > Secrets.
+    (3) App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) kv-release uses
-    vault access policies and none exists for sp-release-pipeline. (3) kv-mailer has no secret smtp-password.
+  content: What is wrong. (1) lb-shop only has a rule for port 80. (2) kv-mailer has no secret smtp-password. (3)
+    PRICING_URL points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Set an access
-    policy (az keyvault set-policy). (3) Create the secret (az keyvault secret set).
+  content: Which control changes it. (1) Create a load balancing rule (az network lb rule create). (2) Create the
+    secret (az keyvault secret set). (3) Update the app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) Both peerings Connected. (2) Secret permissions get and list only. (3) An enabled secret
-    named smtp-password.
+  content: Target state. (1) Frontend port 443, backend port 8443, protocol Tcp. (2) An enabled secret named smtp-password.
+    (3) PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    1. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
+    port 443, backend port 8443, protocol Tcp.
 
-    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
-    and list only.
+    2. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.
 
-    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 solution:
-  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
-    The pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get and
-    list only. An application secret is missing: Create the secret (az keyvault secret set). An enabled secret named
-    smtp-password.'
+  summary: 'The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
+    Frontend port 443, backend port 8443, protocol Tcp. An application secret is missing: Create the secret (az
+    keyvault secret set). An enabled secret named smtp-password. The catalogue app uses the wrong API address: Update
+    the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL
+    unchanged.'
   files_changed: []
   commands_run:
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
   - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
-solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
-  vnet-spoke back to vnet-hub. Both peerings Connected.
+solution_explanation: '1. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule
+  create). Frontend port 443, backend port 8443, protocol Tcp.
 
-  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
-  set-policy). Secret permissions get and list only.
+  2. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.
 
-  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
-  smtp-password.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- kv-release uses vault access policies and none exists for sp-release-pipeline.
+- lb-shop only has a rule for port 80.
 - kv-mailer has no secret smtp-password.
-summary: 'Fix 3 problems: hub and spoke cannot talk; the pipeline cannot read its secret; an application secret
-  is missing.'
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: the load balancer does not forward HTTPS; an application secret is missing; the catalogue
+  app uses the wrong API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -98,22 +100,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: peering
-    command: '# task:peering'
+    task: lb_rule
+    command: '# task:lb_rule'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
   - step: 2
-    task: kv_policy
-    command: '# task:kv_policy'
-    next_on: task_check
-    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-  - step: 3
     task: kv_secret
     command: '# task:kv_secret'
     next_on: task_check
@@ -121,14 +115,22 @@ guided_mode:
     instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
       reads the live state.
     expected_output: Create the secret smtp-password in kv-mailer.
+  - step: 3
+    task: app_setting
+    command: '# task:app_setting'
+    next_on: task_check
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Load balancer: hub and spoke cannot talk, the pipeline cannot read its secret and an application secret
-    is missing'
-  description: 'Fix 3 problems: hub and spoke cannot talk; the pipeline cannot read its secret; an application secret
-    is missing.'
-  background: Workloads in the spoke cannot reach the hub although a peering was started. The release pipeline fails
-    with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  title: 'Load balancer: the load balancer does not forward HTTPS, an application secret is missing and the catalogue
+    app uses the wrong API address'
+  description: 'Fix 3 problems: the load balancer does not forward HTTPS; an application secret is missing; the
+    catalogue app uses the wrong API address.'
+  background: 'lb-shop answers on port 80 but HTTPS connections are refused. The mailer logs SecretNotFound for
+    smtp-password in kv-mailer. app-catalogue shows stale prices: it still calls the retired pricing host.'
   validation:
     type: custom_script
     script: check.sh

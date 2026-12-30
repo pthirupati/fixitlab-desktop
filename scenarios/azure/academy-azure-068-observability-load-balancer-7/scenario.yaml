@@ -1,5 +1,5 @@
-title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and the new project has no
-  resource group'
+title: 'Load balancer: the load balancer does not forward HTTPS, the new project has no resource group and a web
+  app serves plain HTTP'
 slug: academy-azure-068-observability-load-balancer-7
 technology: azure
 category: Observability
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
-  all internet access after a change. The data platform team cannot deploy: their resource group does not exist.
+  SYMPTOM: lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy: their
+  resource group does not exist. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
-  in rt-app. Create the resource group rg-dataplatform-dev in westeurope.
+  OBJECTIVE: Add a load balancing rule on lb-shop from port 443 to backend port 8443. Create the resource group
+  rg-dataplatform-dev in westeurope. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +34,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Complete the peering between vnet-hub and vnet-spoke.
-- Remove the route that drops internet traffic in rt-app.
+- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
 - Create the resource group rg-dataplatform-dev in westeurope.
-initial_state: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-  lost all internet access after a change. The data platform team cannot deploy: their resource group does not exist.'
+- Turn on HTTPS only for app-booking.
+initial_state: 'lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy:
+  their resource group does not exist. The booking app accepts unencrypted requests.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
-    Routes. (3) Resource groups.
+  content: Where to look. (1) Load balancers > lb-shop > Load balancing rules. (2) Resource groups. (3) App Services
+    > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
-    sends 0.0.0.0/0 to next hop None. (3) rg-dataplatform-dev is missing.
+  content: What is wrong. (1) lb-shop only has a rule for port 80. (2) rg-dataplatform-dev is missing. (3) HTTPS
+    Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
-    (3) Create a resource group (az group create).
+  content: Which control changes it. (1) Create a load balancing rule (az network lb rule create). (2) Create a
+    resource group (az group create). (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. (3) Name rg-dataplatform-dev, location westeurope.
+  content: Target state. (1) Frontend port 443, backend port 8443, protocol Tcp. (2) Name rg-dataplatform-dev, location
+    westeurope. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    1. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
+    port 443, backend port 8443, protocol Tcp.
 
-    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.
+    2. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
+    location westeurope.
 
-    3. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
-    location westeurope.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
-    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. The new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
-    location westeurope.'
+  summary: 'The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
+    Frontend port 443, backend port 8443, protocol Tcp. The new project has no resource group: Create a resource
+    group (az group create). Name rg-dataplatform-dev, location westeurope. A web app serves plain HTTP: Update
+    the web app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - delete_route(route_table='rt-app', name='drop-internet')
+  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
   - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
-  vnet-spoke back to vnet-hub. Both peerings Connected.
+solution_explanation: '1. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule
+  create). Frontend port 443, backend port 8443, protocol Tcp.
 
-  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.
+  2. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
+  westeurope.
 
-  3. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
-  westeurope.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
+- lb-shop only has a rule for port 80.
 - rg-dataplatform-dev is missing.
-summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; the new project has no
-  resource group.'
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: the load balancer does not forward HTTPS; the new project has no resource group; a web
+  app serves plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,21 +98,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: peering
-    command: '# task:peering'
+    task: lb_rule
+    command: '# task:lb_rule'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
   - step: 2
-    task: route_blackhole
-    command: '# task:route_blackhole'
-    next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
-  - step: 3
     task: rg_new
     command: '# task:rg_new'
     next_on: task_check
@@ -121,15 +113,22 @@ guided_mode:
     instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the resource group rg-dataplatform-dev in westeurope.
+  - step: 3
+    task: app_https
+    command: '# task:app_https'
+    next_on: task_check
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and the new project has
-    no resource group'
-  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; the new project
-    has no resource group.'
-  background: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-    lost all internet access after a change. The data platform team cannot deploy: their resource group does not
-    exist.'
+  title: 'Load balancer: the load balancer does not forward HTTPS, the new project has no resource group and a web
+    app serves plain HTTP'
+  description: 'Fix 3 problems: the load balancer does not forward HTTPS; the new project has no resource group;
+    a web app serves plain HTTP.'
+  background: 'lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy:
+    their resource group does not exist. The booking app accepts unencrypted requests.'
   validation:
     type: custom_script
     script: check.sh

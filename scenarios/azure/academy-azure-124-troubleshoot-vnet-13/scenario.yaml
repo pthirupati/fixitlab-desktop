@@ -1,5 +1,5 @@
-title: 'Vnet: a deny rule shadows the API allow rule, the database subnet is unfiltered and egress bypasses the
-  firewall appliance'
+title: 'Vnet: hub and spoke cannot talk, a route black-holes outbound traffic and the catalogue app uses the wrong
+  API address'
 slug: academy-azure-124-troubleshoot-vnet-13
 technology: azure
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The partner cannot call the API although an allow rule for it exists. Audit: the database subnet has
-  no network security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
+  all internet access after a change. app-catalogue shows stale prices: it still calls the retired pricing host.
 
 
-  OBJECTIVE: Make the partner allow rule on nsg-api take effect without deleting the deny rule. Associate nsg-data
-  with subnet snet-main of vnet-data. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
+  in rt-app. Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,65 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
-- Associate nsg-data with subnet snet-main of vnet-data.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-initial_state: 'The partner cannot call the API although an allow rule for it exists. Audit: the database subnet
-  has no network security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.'
+- Complete the peering between vnet-hub and vnet-spoke.
+- Remove the route that drops internet traffic in rt-app.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+  lost all internet access after a change. app-catalogue shows stale prices: it still calls the retired pricing
+  host.'
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) Network security groups > nsg-api: compare priorities. (2) Virtual networks > vnet-data
-    > Subnets. (3) Route tables > rt-workload, Routes.'
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
+    Routes. (3) App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) deny-all-web (priority 150) is evaluated before allow-partner (priority 300). (2)
-    nsg-data exists but is not associated with the database subnet. (3) rt-workload has no default route, so traffic
-    goes straight to the internet.
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
+    sends 0.0.0.0/0 to next hop None. (3) PRICING_URL points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the priority of allow-partner. (2) Associate the NSG with the subnet.
-    (3) Add a route with next hop type VirtualAppliance.
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
+    (3) Update the app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) allow-partner priority lower than 150 (for example 110); deny-all-web stays. (2) snet-main
-    of vnet-data uses nsg-data. (3) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. (3) PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
-    than 150 (for example 110); deny-all-web stays.
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. the database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.
+    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
+    on-premises route.
 
-    3. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 solution:
-  summary: 'A deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority
-    lower than 150 (for example 110); deny-all-web stays. The database subnet is unfiltered: Associate the NSG with
-    the subnet. snet-main of vnet-data uses nsg-data. Egress bypasses the firewall appliance: Add a route with next
-    hop type VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. The catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
   files_changed: []
   commands_run:
-  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
-  - associate_nsg(nsg_name='nsg-data', vnet='vnet-data', subnet='snet-main')
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
+  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
+  - delete_route(route_table='rt-app', name='drop-internet')
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
-solution_explanation: '1. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the
-  priority of allow-partner. allow-partner priority lower than 150 (for example 110); deny-all-web stays.
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  2. nsg-data exists but is not associated with the database subnet. Associate the NSG with the subnet. snet-main
-  of vnet-data uses nsg-data.
+  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
+  to None; keep the on-premises route.
 
-  3. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
-- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
-- nsg-data exists but is not associated with the database subnet.
-- rt-workload has no default route, so traffic goes straight to the internet.
-summary: 'Fix 3 problems: a deny rule shadows the API allow rule; the database subnet is unfiltered; egress bypasses
-  the firewall appliance.'
+- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
+- The route drop-internet sends 0.0.0.0/0 to next hop None.
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; the catalogue app uses
+  the wrong API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -101,37 +100,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_priority
-    command: '# task:nsg_priority'
+    task: peering
+    command: '# task:peering'
     next_on: task_check
-    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+    title: Complete the peering between vnet-hub and vnet-spoke.
+    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Complete the peering between vnet-hub and vnet-spoke.
   - step: 2
-    task: nsg_assoc
-    command: '# task:nsg_assoc'
+    task: route_blackhole
+    command: '# task:route_blackhole'
     next_on: task_check
-    title: Associate nsg-data with subnet snet-main of vnet-data.
-    instruction: Associate the NSG with the subnet. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Associate nsg-data with subnet snet-main of vnet-data.
+    title: Remove the route that drops internet traffic in rt-app.
+    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Remove the route that drops internet traffic in rt-app.
   - step: 3
-    task: route_nva
-    command: '# task:route_nva'
+    task: app_setting
+    command: '# task:app_setting'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Vnet: a deny rule shadows the API allow rule, the database subnet is unfiltered and egress bypasses the
-    firewall appliance'
-  description: 'Fix 3 problems: a deny rule shadows the API allow rule; the database subnet is unfiltered; egress
-    bypasses the firewall appliance.'
-  background: 'The partner cannot call the API although an allow rule for it exists. Audit: the database subnet
-    has no network security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.'
+  title: 'Vnet: hub and spoke cannot talk, a route black-holes outbound traffic and the catalogue app uses the wrong
+    API address'
+  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; the catalogue app
+    uses the wrong API address.'
+  background: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+    lost all internet access after a change. app-catalogue shows stale prices: it still calls the retired pricing
+    host.'
   validation:
     type: custom_script
     script: check.sh
