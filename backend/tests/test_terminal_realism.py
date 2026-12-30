@@ -130,6 +130,14 @@ class StreamBehaviourTests(SimpleTestCase):
         send2("\x1b[A")
         self.assertEqual(h2._editor.buffer, "")
 
+    def test_the_stream_says_when_input_is_a_password(self):
+        h, send = typed(engine())
+        self.assertFalse(h.hidden_input)
+        send("passwd\r")
+        self.assertTrue(h.hidden_input)
+        send("\x03")
+        self.assertFalse(h.hidden_input)
+
 
 def settle(holder, until, limit=8.0):
     """Collect output until `until(text)` or the time is up."""

@@ -381,6 +381,11 @@ class SimulationStreamHolder:
     def _hidden(self) -> bool:
         return self._ask is not None or bool(self._secret_line and self._secret_line())
 
+    @property
+    def hidden_input(self) -> bool:
+        """True while what is typed is a password: the consumer must not store or record it."""
+        return self._hidden()
+
     def _hidden_keys(self, chunk: str) -> None:
         keys = re.findall(r"\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-Za-z]|\r\n|.", chunk, re.S)
         for i, key in enumerate(keys):
