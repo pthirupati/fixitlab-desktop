@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from celery.schedules import maybe_schedule
 
-from desktop import housekeeping
+from desktop import housekeeping, version_report
 
 logger = logging.getLogger(__name__)
 
@@ -110,6 +110,7 @@ class DesktopScheduler:
         if not self._stop.wait(STARTUP_DELAY_SECONDS):
             try:
                 self.run_startup_tasks()
+                self._pool.submit(version_report.maybe_send)
             except Exception:
                 logger.exception("Startup tasks could not be queued")
         cleaned = time.monotonic()
@@ -119,6 +120,7 @@ class DesktopScheduler:
                 if time.monotonic() - cleaned >= HOUSEKEEPING_SECONDS:
                     cleaned = time.monotonic()
                     self._pool.submit(housekeeping.run)
+                    self._pool.submit(version_report.maybe_send)  # sends nothing unless opted in and due
             except Exception:
                 logger.exception("Scheduler tick failed")
 

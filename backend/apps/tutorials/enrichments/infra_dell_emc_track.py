@@ -36,7 +36,7 @@ The same actions exist in Unisphere, in the Solutions Enabler command line (`sym
 Illustrative output (not captured from a live system):
 
 ```bash
-$ symsg -sid 001 create SG_dev_data -srp SRP_1 -slo Gold
+$ symsg -sid 001 create SG_dev_data -srp SRP_1 -sl Gold
 $ symdev -sid 001 create -tdev -cap 100 -captype gb -sg SG_dev_data -N 1
 $ symsg -sid 001 show SG_dev_data
 Name: SG_dev_data
@@ -48,7 +48,7 @@ Before creating, check the pool's effective used capacity and subscription. At 4
 symcfg -sid 001 list -srp                     # pool capacity, used and subscribed
 symsg -sid 001 list                           # storage groups and whether they are masked
 symsg -sid 001 show SG_db_prod                # member devices of one group
-symsg -sid 001 set -sg SG_dev_data -slo Silver      # change the service level without moving data by hand
+symsg -sid 001 -sg SG_dev_data set -sl Silver       # change the service level without moving data by hand
 symaccess -sid 001 list view                  # which groups are presented to whom""",
         failures=(
             ("New volume appears on production hosts unexpectedly", "Whether the storage group is already part of a masking view", "Remove it from the group and add it to the correct unmasked group"),

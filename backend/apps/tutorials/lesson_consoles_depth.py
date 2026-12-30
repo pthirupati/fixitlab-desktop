@@ -9,6 +9,7 @@ from __future__ import annotations
 from importlib import import_module
 
 from .lesson_consoles import AnsibleConsole, AwsConsole, NetlabConsole, TerraformConsole, _shellish
+from .lesson_consoles_tracks import DockerHostConsole, KubeConsole
 
 WORLDS: dict = {}
 
@@ -98,7 +99,46 @@ class AwsWorld(_World, AwsConsole):
         return []
 
 
+class _HostWorld(_World):
+    """A Docker host or cluster built by the lesson, on the same "graded" runtime model the labs use."""
+
+    def open(self):
+        self.engine = import_module(f"apps.vmware_sim.{self.module}")
+        state = self.build()
+        state["graded"], state["lab_slug"] = True, self.slug
+        state["goal"] = {"title": self.slug, "objective": ""}
+        self.finish(state)
+        self.engine._save_session(self.sid, {"session_id": self.sid, "scenario_slug": self.slug, "state": state,  # noqa: SLF001
+                                             "created_at": self.engine._now_iso()})  # noqa: SLF001
+
+    def data(self) -> dict:
+        return self.engine._load_session(self.sid)["state"]  # noqa: SLF001
+
+    def tasks(self):
+        return [] if self.engine._load_session(self.sid) else None  # noqa: SLF001
+
+
+class DockerWorld(_HostWorld, DockerHostConsole):
+    def build(self) -> dict:
+        state = import_module("apps.vmware_sim.docker_labs").base_world(self.slug)
+        WORLDS[self.slug](state)
+        return state
+
+    def finish(self, state: dict) -> None:
+        """A Docker world calls finish_setup itself, before it plants faults that must survive it."""
+
+
+class KubeWorld(_HostWorld, KubeConsole):
+    def build(self) -> dict:
+        state = import_module("apps.vmware_sim.k8s_world").new_world(seed=self.slug)
+        WORLDS[self.slug](state)
+        return state
+
+    def finish(self, state: dict) -> None:
+        import_module("apps.vmware_sim.k8s_world").finish_setup(state)
+
+
 CONSOLES = {"netlab-world": NetlabWorld, "terraform-world": TerraformWorld, "control-node-world": AnsibleWorld,
-            "aws-world": AwsWorld}
+            "aws-world": AwsWorld, "dockerhost-world": DockerWorld, "kube-world": KubeWorld}
 
 __all__ = ["CONSOLES", "WORLDS", "world", "_shellish"]

@@ -1101,7 +1101,12 @@ class RHELShell:
         if "$((" not in line:
             return line
 
+        # nothing inside single quotes is expanded; a ' inside double quotes is an ordinary character
+        literal = [q.span() for q in re.finditer(r"""\\.|"(?:\\.|[^"\\])*"|('[^']*')""", line) if q.group(1)]
+
         def ev(m):
+            if any(start < m.start() < end for start, end in literal):
+                return m.group(0)
             expr = m.group(1)
             try:
                 return str(value_of(self.state.env, expr))
@@ -1243,6 +1248,11 @@ class RHELShell:
                     continue
                 if (nxt.isdigit() or nxt in "#@*") and nxt in env:  # set inside scripts and functions
                     out = bounded(out + env[nxt])
+                    i += 2
+                    continue
+                # in a script an argument that was not given is empty (and $# is 0), as in bash
+                if (nxt in "123456789#@*") and getattr(self, "_script_depth", 0):
+                    out = bounded(out + ("0" if nxt == "#" else ""))
                     i += 2
                     continue
                 m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", line[i + 1:])
@@ -2132,7 +2142,7 @@ class RHELShell:
             # rather than the hard "could not be found" error mutating verbs use.
             if action == "is-active":
                 self.state.last_exit_code = 3
-                return "inactive"
+                return "" if {"--quiet", "-q"} & set(opts) else "inactive"
             if action == "is-enabled":
                 self.state.last_exit_code = 1
                 return f"Failed to get unit file state for {unit}.service: No such file or directory"
@@ -2286,7 +2296,7 @@ class RHELShell:
             return f"Removed \"/etc/systemd/system/{unit}.service\"."
         if action == "is-active":
             self.state.last_exit_code = 0 if svc.active == "active" else 3
-            return svc.active
+            return "" if {"--quiet", "-q"} & set(opts) else svc.active
         if action == "is-enabled":
             self.state.last_exit_code = 0 if svc.enabled == "enabled" else 1
             return svc.enabled

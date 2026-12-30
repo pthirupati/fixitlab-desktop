@@ -10,9 +10,56 @@ PROD = "fixitlab-prod"
 OFFICE = "198.51.100.0/24"
 
 
+# Each fault's fix as typed in the lab's cloud shell (tests/test_openstack_walkthrough_commands.py runs them).
+CLI: dict[str, tuple] = {
+    "server_start": ("openstack server start billing-01",),
+    "server_resize": ("openstack server resize --flavor m1.large search-01",),
+    "host_enable": ("openstack compute service set --enable compute-02 nova-compute",),
+    "host_drain": ('openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute',
+                   "openstack server migrate --live-migration render-01"),
+    "server_stray": ("openstack server delete loadtest-old",),
+    "vol_attach": ("openstack server add volume mail-01 vol-mailspool",),
+    "vol_extend": ("openstack volume set --size 60 vol-restore-target",),
+    "vol_grow_used": ("openstack server remove volume ledger-01 vol-ledger", "openstack volume set --size 80 vol-ledger",
+                      "openstack server add volume ledger-01 vol-ledger"),
+    "vol_snapshot": ("openstack volume snapshot create --volume vol-crm snap-crm-preupgrade",),
+    "vol_restore": ("openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored",),
+    "vol_orphan": ("openstack volume delete vol-old-migration",),
+    "sg_open": ("openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg",),
+    "sg_ssh": ("openstack security group rule list jump-sg",
+               "openstack security group rule delete <ID of the 0.0.0.0/0 rule>",
+               f"openstack security group rule create --protocol tcp --dst-port 22 --remote-ip {OFFICE} jump-sg"),
+    "sg_attach": ("openstack server add security group metrics-01 metrics-sg",),
+    "sg_detach": ("openstack server remove security group db-01 debug-open-sg",),
+    "fip_attach": ("openstack server add floating ip shop-01 172.24.4.150",),
+    "fip_move": ("openstack server remove floating ip portal-old 172.24.4.160",
+                 "openstack server add floating ip portal-new 172.24.4.160"),
+    "fip_release": ("openstack floating ip delete 172.24.4.170",),
+    "router_iface": ("openstack router add subnet router1 reports-net-subnet",),
+    "router_gateway": ("openstack router set --external-gateway public edge-router",),
+    "router_up": ("openstack router set --enable partner-router",),
+    "subnet_dhcp": ("openstack subnet set --dhcp lab-net-subnet",),
+    "net_new": ("openstack network create batch-net",
+                "openstack subnet create --network batch-net --subnet-range 10.30.0.0/24 batch-subnet"),
+    "keypair_add": ("openstack keypair create deploy-key",),
+    "keypair_revoke": ("openstack keypair delete old-ci-key",),
+    "role_grant": (f"openstack role add --user alice --project {PROD} member",),
+    "role_revoke": ("openstack role remove --user platform-svc --project platform admin",),
+    "user_disable": ("openstack user set --disable bob",),
+    "project_new": ("openstack project create research", "openstack user create --project research rosa",
+                    "openstack role add --user rosa --project research member"),
+    "quota_raise": ("openstack quota set --instances 8 analytics",),
+    "image_private": ("openstack image set --private hardened-internal",),
+    "image_share": ("openstack image set --shared golden-etl", "openstack image add project golden-etl analytics",
+                    "openstack --os-project-name analytics image set --accept golden-etl"),
+    "stack_fix": ("openstack stack update --existing --parameter flavor=m1.small status-page",),
+    "stack_new": ("openstack stack create --parameter flavor=m1.tiny docs-site",),
+}
+
+
 def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None):
     def wrap(setup):
-        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix)))
+        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix), CLI[key]))
         return setup
     return wrap
 

@@ -17,6 +17,10 @@ from .lesson_consoles_depth import CONSOLES as DEPTH_CONSOLES
 from .lesson_consoles_more import CONSOLES as MORE_CONSOLES
 from .lesson_consoles_projects import CONSOLES as PROJECT_CONSOLES
 from .lesson_consoles_tracks import CONSOLES as TRACK_CONSOLES
+from .lesson_worlds_delivery import CONSOLES as DELIVERY_CONSOLES
+from .lesson_worlds_dev import CONSOLES as DEV_CONSOLES
+from .lesson_worlds_infra import CONSOLES as INFRA_CONSOLES
+from .lesson_worlds_storage import CONSOLES as STORAGE_CONSOLES
 from .lessons.base import RUN, TASK, Lesson, Step
 
 MAX_COMMAND_LEN = 1000
@@ -58,7 +62,8 @@ class LessonEnv:
         lw_boot.snapshot_persistent(self.state)
         linux_world.install(self.shell)
         for name, lab in lesson.consoles:
-            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES, **PROJECT_CONSOLES, **DEPTH_CONSOLES}[name](self, lab)
+            self.consoles[name] = {**CONSOLES, **MORE_CONSOLES, **TRACK_CONSOLES, **PROJECT_CONSOLES, **DEPTH_CONSOLES,
+                                   **DELIVERY_CONSOLES, **DEV_CONSOLES, **INFRA_CONSOLES, **STORAGE_CONSOLES}[name](self, lab)
         self.state.cwd = lesson.cwd
         self.state.last_exit_code = 0
 
