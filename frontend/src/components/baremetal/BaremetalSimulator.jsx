@@ -12,7 +12,7 @@ import { TRANSIENT_STATUSES } from './MaasStatusBadge'
 import MachinesTable from './MachinesTable'
 import MachineDetail from './MachineDetail'
 import MaasNavPages from './MaasNavPages'
-import './maas-vanilla.scss'
+import './maas-base.css'
 import './maas.css'
 
 const ACCENT = '#77216F'

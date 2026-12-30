@@ -2,7 +2,8 @@
 
 FixitLab itself is proprietary — see `LICENSE` at the repository root.
 This file attributes **direct** open-source dependencies declared in
-`frontend/package.json` and `backend/requirements.txt`. Transitive packages
+`frontend/package.json` and the `backend/requirements*.txt` files. Regenerate the
+tables with `tools/release/notices.py`. Transitive packages
 are not enumerated here; their licenses ship inside `node_modules/` and the
 Python environment and remain unchanged by this notice.
 
@@ -69,7 +70,7 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 | `vitest` | 3.2.7 | MIT |
 | `zustand` | 4.5.7 | MIT |
 
-## Backend (pip direct dependencies from `requirements.txt`)
+## Backend (pip direct dependencies)
 
 | Package | Version | License |
 |---|---|---|
@@ -120,6 +121,12 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 | `uvloop` | 0.22.1 | MIT License |
 | `websockets` | 16.0 | BSD-3-Clause |
 | `whitenoise` | 6.12.0 | MIT |
+
+## LGPL libraries in the engine
+
+`paramiko` (LGPL-2.1) and `psycopg2-binary` (LGPL-3.0 with exceptions) are bundled with the engine as separate,
+unmodified Python packages. You may replace them in the installed app with your own build of the same library. Their
+source is on PyPI at the versions listed above; the licence texts are in the installed app's `licenses` folder.
 
 ## Full license texts
 
