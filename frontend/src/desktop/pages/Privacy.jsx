@@ -14,8 +14,11 @@ export default function Privacy() {
       </Card>
       <Card title="When the app uses the network">
         <ul>
-          <li>Update checks: it downloads the update list from the FixItLab download site.</li>
-          <li>Connection status: it opens a connection to public DNS servers (1.1.1.1 or 8.8.8.8) without sending data.</li>
+          <li>Update checks: it downloads the update list from the FixItLab download site when it starts, every 30 minutes
+            while open, when the network comes back, and when you press Check for updates.</li>
+          <li>Connection status: it opens a connection to a public DNS server (1.1.1.1 or 8.8.8.8) without sending data,
+            and requests the first byte of the update list from the download site. This happens when it starts, about
+            every 10 minutes while its window is visible, and when the network comes back.</li>
           <li>Updates and content packs you choose to install are downloaded from GitHub.</li>
           <li>If you choose to download interview voices, they come from Hugging Face.</li>
           <li>If you set up local AI, Ollama and its model are downloaded. The model then runs on this computer.</li>
