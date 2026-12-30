@@ -1,0 +1,185 @@
+title: The clinic's inference server runs out of GPU memory at nine in the morning
+slug: fde-gpu-admission-clinic
+technology: fde
+category: Production readiness
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 3000
+max_score: 100
+is_free: false
+jira_priority: High
+description: 'CONTEXT: You are the forward deployed engineer on the Cascade Clinics engagement. Stage: Production
+  readiness. The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: Every Monday the on-premises model server crashes: it accepts every request and each
+  one reserves a key value cache. Add admission control from the capacity numbers.
+
+
+  OBJECTIVE: Admit requests by the memory they will need, queue the rest in order and release memory when they finish.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: Real servers allocate the cache in blocks and can preempt; this model reserves it up front.
+
+  '
+objectives:
+- Charge each request its worst case cache
+- Queue in arrival order without overtaking
+- Reject what can never fit and free memory on completion
+initial_state: 'Every Monday the on-premises model server crashes: it accepts every request and each one reserves
+  a key value cache. Add admission control from the capacity numbers.'
+hints:
+- order: 1
+  cost: 0
+  content: solution.py charges only the prompt and admits everything. Count max_new_tokens too.
+- order: 2
+  cost: 10
+  content: 'Reject when need > memory_bytes: waiting would never help.'
+- order: 3
+  cost: 25
+  content: Queue when used() + need > memory, and also whenever the queue is not empty.
+- order: 4
+  cost: 40
+  content: Keep the queue as a list of (rid, need) and start from the front only.
+- order: 5
+  cost: 60
+  content: 'finish(): del running[rid] (raises KeyError), then while queue and used()+queue[0][1] <= memory: pop
+    the head and start it.'
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Cascade Clinics: Production readiness.
+
+    Ticket: Every Monday the on-premises model server crashes: it accepts every request and each one reserves a
+    key value cache. Add admission control from the capacity numbers.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "class Admission:\n    \"\"\"kv_bytes_per_token bytes of cache per token; memory_bytes is what remains\
+      \ after the weights.\n\n    submit(rid, prompt_tokens, max_new_tokens) -> \"running\", \"queued\" or \"rejected\"\
+      \n        need = (prompt_tokens + max_new_tokens) * kv_bytes_per_token.\n        rejected: need can never\
+      \ fit. queued: it does not fit now, or somebody is already waiting.\n    finish(rid) -> list of ids that started\
+      \ because of it, in arrival order (KeyError if rid is not running).\n    used() -> bytes reserved now.\n \
+      \   \"\"\"\n\n    def __init__(self, memory_bytes, kv_bytes_per_token):\n        self.memory, self.per_token,\
+      \ self.running = memory_bytes, kv_bytes_per_token, {}\n\n    def submit(self, rid, prompt_tokens, max_new_tokens):\n\
+      \        self.running[rid] = prompt_tokens * self.per_token\n        return \"running\"\n\n    def finish(self,\
+      \ rid):\n        self.running.pop(rid, None)\n        return []\n\n    def used(self):\n        return sum(self.running.values())\n"
+    readonly: false
+  visible_tests:
+  - name: a request reserves prompt and answer
+    code: 'a = Admission(1000, 2)
+
+      assert a.submit("r1", 100, 50) == "running" and a.used() == 300, a.used()
+
+      '
+  hidden_tests:
+  - name: too large is rejected, a full server queues
+    code: 'a = Admission(1000, 2)
+
+      assert a.submit("big", 400, 101) == "rejected" and a.used() == 0
+
+      assert a.submit("r1", 300, 100) == "running"
+
+      assert a.submit("r2", 100, 50) == "queued" and a.used() == 800
+
+      '
+  - name: nobody overtakes the head of the queue
+    code: 'a = Admission(1000, 1)
+
+      a.submit("r1", 800, 0)
+
+      assert a.submit("r2", 500, 0) == "queued"
+
+      assert a.submit("small", 10, 0) == "queued"
+
+      assert a.finish("r1") == ["r2", "small"] and a.used() == 510
+
+      '
+  - name: release starts only what fits
+    code: 'a = Admission(100, 1)
+
+      a.submit("a", 60, 0); a.submit("b", 40, 0); a.submit("c", 50, 0); a.submit("d", 40, 0)
+
+      assert a.finish("b") == [] and a.used() == 60
+
+      assert a.finish("a") == ["c", "d"] and a.used() == 90
+
+      '
+  - name: finishing an unknown request is an error
+    code: "a = Admission(100, 1)\ntry:\n    a.finish(\"nope\")\nexcept KeyError:\n    pass\nelse:\n    raise AssertionError(\"\
+      finish() of an unknown id must raise KeyError\")\n"
+  timeout: 12
+summary: Admit requests by the memory they will need, queue the rest in order and release memory when they finish.
+estimated_minutes: 40
+xp_reward: 300
+prerequisites:
+- Basic Python
+tags:
+- fde
+- cascade
+- production-readiness
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- KV cache sizing
+- Admission control
+- Head of line fairness
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: The clinic's inference server runs out of GPU memory at nine in the morning
+  description: Admit requests by the memory they will need, queue the rest in order and release memory when they
+    finish.
+  background: 'Every Monday the on-premises model server crashes: it accepts every request and each one reserves
+    a key value cache. Add admission control from the capacity numbers.'
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Admission control turns a crash into a queue; charging the worst case is what makes the guarantee\
+  \ hold.\n\nOne correct solution.py (others pass too):\n\nclass Admission:\n    def __init__(self, memory_bytes,\
+  \ kv_bytes_per_token):\n        self.memory, self.per_token, self.running, self.queue = memory_bytes, kv_bytes_per_token,\
+  \ {}, []\n\n    def submit(self, rid, prompt_tokens, max_new_tokens):\n        need = (prompt_tokens + max_new_tokens)\
+  \ * self.per_token\n        if need > self.memory:\n            return \"rejected\"\n        if self.queue or\
+  \ self.used() + need > self.memory:\n            self.queue.append((rid, need))\n            return \"queued\"\
+  \n        self.running[rid] = need\n        return \"running\"\n\n    def finish(self, rid):\n        del self.running[rid]\n\
+  \        started = []\n        while self.queue and self.used() + self.queue[0][1] <= self.memory:\n         \
+  \   name, need = self.queue.pop(0)\n            self.running[name] = need\n            started.append(name)\n\
+  \        return started\n\n    def used(self):\n        return sum(self.running.values())\n"
+solution:
+  summary: Admission control turns a crash into a queue; charging the worst case is what makes the guarantee hold.
+    The change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''

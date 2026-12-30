@@ -1,0 +1,179 @@
+title: One department uses up everyone's model capacity
+slug: fde-token-budget-tidewater
+technology: fde
+category: Production readiness
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: python
+coding_mode: true
+time_limit: 2700
+max_score: 100
+is_free: false
+jira_priority: Medium
+description: 'CONTEXT: You are the forward deployed engineer on the Tidewater Utilities engagement. Stage: Production
+  readiness. The customer and its data are invented for training.
+
+
+  ENVIRONMENT: Python in the editor, standard library only; no network, account or API key is needed.
+
+
+  SYMPTOM / STARTING STATE: A batch job from billing starves the control room assistant. Limit each department by
+  tokens per minute, without letting an idle one save up an unlimited burst.
+
+
+  OBJECTIVE: Give each tenant a token bucket charged by model tokens, with a clear wait time when it is empty.
+
+
+  WORK TO DO: edit solution.py.
+
+
+  VERIFY: Check Solution runs behaviour checks, including hidden ones. Your code runs for real against visible and
+  hidden behaviour checks. Any correct solution passes.
+
+
+  LIMITATIONS: State is per process; several replicas would share it in a fast store.
+
+  '
+objectives:
+- Refill each tenant's bucket with time, up to its capacity
+- Charge only requests that are allowed
+- Say how long to wait
+initial_state: A batch job from billing starves the control room assistant. Limit each department by tokens per
+  minute, without letting an idle one save up an unlimited burst.
+hints:
+- order: 1
+  cost: 0
+  content: solution.py has one counter that never refills. Keep (level, last_seen) per tenant.
+- order: 2
+  cost: 10
+  content: The refill rate is capacity / 60 tokens per second.
+- order: 3
+  cost: 25
+  content: level = min(capacity, level + (now - last) * rate) before every decision.
+- order: 4
+  cost: 40
+  content: A refused request must not lower the level.
+- order: 5
+  cost: 60
+  content: When level < tokens return (False, (tokens - level) / rate); handle tokens > capacity first.
+coding_spec:
+  language: python
+  entrypoint: solution.py
+  kind: fix
+  instructions: 'Tidewater Utilities: Production readiness.
+
+    Ticket: A batch job from billing starves the control room assistant. Limit each department by tokens per minute,
+    without letting an idle one save up an unlimited burst.
+
+
+    Edit solution.py; every other file is read-only. Your code runs for real against visible and hidden behaviour
+    checks. Then press Check Solution.
+
+    '
+  files:
+  - path: solution.py
+    content: "class Limiter:\n    \"\"\"allow(tenant, tokens, now) -> (allowed: bool, retry_after_seconds: float).\n\
+      \n    Each tenant has its own bucket of `capacity` tokens, full at first use, refilled at capacity per 60\
+      \ seconds.\n    Allowed requests take their tokens and return (True, 0.0). Refused ones take nothing and return\
+      \ the seconds\n    until the bucket will hold enough; a request larger than capacity returns (False, -1.0).\n\
+      \    \"\"\"\n\n    def __init__(self, capacity):\n        self.capacity, self.used = capacity, 0\n\n    def\
+      \ allow(self, tenant, tokens, now):\n        self.used += tokens\n        return self.used <= self.capacity,\
+      \ 0.0\n"
+    readonly: false
+  visible_tests:
+  - name: a request within the budget passes
+    code: 'assert Limiter(600).allow("ops", 100, now=0.0) == (True, 0.0)
+
+      '
+  hidden_tests:
+  - name: tenants are independent
+    code: 'l = Limiter(600)
+
+      assert l.allow("billing", 600, 0.0)[0] and not l.allow("billing", 1, 0.0)[0]
+
+      assert l.allow("control-room", 600, 0.0) == (True, 0.0)
+
+      '
+  - name: tokens come back with time and the wait is exact
+    code: 'l = Limiter(600)
+
+      l.allow("a", 600, 0.0)
+
+      ok, wait = l.allow("a", 100, 4.0)
+
+      assert not ok and abs(wait - 6.0) < 1e-6, (ok, wait)
+
+      assert l.allow("a", 100, 10.0) == (True, 0.0)
+
+      '
+  - name: idle time does not build a bigger burst
+    code: 'l = Limiter(600)
+
+      l.allow("a", 600, 0.0)
+
+      assert l.allow("a", 600, 3600.0)[0]
+
+      assert not l.allow("a", 1, 3600.0)[0]
+
+      '
+  - name: too large never fits and costs nothing
+    code: 'l = Limiter(600)
+
+      assert l.allow("a", 601, 0.0) == (False, -1.0)
+
+      assert l.allow("a", 600, 0.0) == (True, 0.0)
+
+      '
+  timeout: 12
+summary: Give each tenant a token bucket charged by model tokens, with a clear wait time when it is empty.
+estimated_minutes: 35
+xp_reward: 240
+prerequisites:
+- Basic Python
+tags:
+- fde
+- tidewater
+- production-readiness
+- graded-by-execution
+linked_tutorial: ''
+what_you_will_learn:
+- Token buckets
+- Fair sharing
+- Retry-After
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab code editor
+    hostname: lab-primary
+    ip: 127.0.0.1
+    specs: local offline lab environment
+  pre_installed:
+  - python3
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: One department uses up everyone's model capacity
+  description: Give each tenant a token bucket charged by model tokens, with a clear wait time when it is empty.
+  background: A batch job from billing starves the control room assistant. Limit each department by tokens per minute,
+    without letting an idle one save up an unlimited burst.
+  validation:
+    type: custom_script
+    script: hidden_tests
+    error_message: 'Some checks still fail: compare the ticket''s rules with what your work does.'
+solution_explanation: "Per tenant buckets keep one workload from starving the rest and tell the caller when to come\
+  \ back.\n\nOne correct solution.py (others pass too):\n\nclass Limiter:\n    def __init__(self, capacity):\n \
+  \       self.capacity, self.buckets = capacity, {}\n\n    def allow(self, tenant, tokens, now):\n        if tokens\
+  \ > self.capacity:\n            return False, -1.0\n        rate = self.capacity / 60\n        level, last = self.buckets.get(tenant,\
+  \ (self.capacity, now))\n        level = min(self.capacity, level + (now - last) * rate)\n        if level < tokens:\n\
+  \            self.buckets[tenant] = (level, now)\n            return False, (tokens - level) / rate\n        self.buckets[tenant]\
+  \ = (level - tokens, now)\n        return True, 0.0\n"
+solution:
+  summary: Per tenant buckets keep one workload from starving the rest and tell the caller when to come back. The
+    change is in solution.py.
+  files_changed:
+  - solution.py
+  commands_run: []
+  reference_docs: ''
