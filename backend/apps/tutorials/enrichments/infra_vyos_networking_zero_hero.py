@@ -535,6 +535,7 @@ $ configure
 # set policy prefix-list CUST111 rule 10 action 'permit'
 # set policy prefix-list CUST111 rule 10 prefix '203.0.113.0/24'
 # set protocols rpki cache 10.0.0.33 port '3323'
+# set protocols rpki cache 10.0.0.33 preference '1'
 # set policy route-map CUST111-IN rule 5 action 'deny'
 # set policy route-map CUST111-IN rule 5 match rpki 'invalid'
 # set policy route-map CUST111-IN rule 10 action 'permit'

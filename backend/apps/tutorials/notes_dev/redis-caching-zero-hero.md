@@ -224,7 +224,7 @@ The output is trimmed to the status lines; all of them read `ok`, and the base p
 
 With `appendonly yes` set, Redis loads the AOF at startup and ignores the RDB file, and no AOF existed yet. Restore the RDB copy, start with AOF off, run `CONFIG SET appendonly yes` so the AOF is built from memory, then persist the setting.
 
-**2. `MISCONF Redis is configured to save RDB snapshots, but it's currently not able to persist to disk`.**
+**2. `MISCONF Redis is configured to save RDB snapshots, but it's currently unable to persist to disk`.**
 
 The last background save failed, so writes are refused to protect you. Read the Redis log for the cause, usually a full disk or wrong ownership of the data directory, fix it and run `BGSAVE` again.
 
