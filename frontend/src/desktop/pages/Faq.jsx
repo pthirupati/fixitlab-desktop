@@ -13,7 +13,7 @@ const QUESTIONS = [
   ['Where is my progress stored?',
     'In a data folder on this computer. Settings shows the exact location.'],
   ['How do I move my progress to another computer?',
-    'In Settings, use Export backup, then Restore from backup on the other computer. The backup covers solved labs and scores, lab history, tutorials, learning paths, interview transcripts and reports, certificates, achievements, bookmarks, notes and preferences. It does not include resumes or recorded video.'],
+    'In Settings, use Export backup, then Restore from backup on the other computer. The backup covers solved labs and scores, lab history, projects, tickets, workspace folders, tutorials, learning paths, your interview setup, transcripts and reports, certificates, achievements, bookmarks, notes and preferences. It does not include resume files or recorded video, and very large workspaces are only partly included.'],
   ['A lab will not load. What should I do?',
     'Use Try again or Reset saved state on the error screen, then restart the app. If it still fails, send us diagnostic info from the Support page.'],
   ['How do I update the app?',
