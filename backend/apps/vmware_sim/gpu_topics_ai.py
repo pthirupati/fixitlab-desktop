@@ -79,7 +79,7 @@ rocm("rocm-perf-level-low", "Performance level forced low", "Throughput is a thi
                      "low", "auto", ok="(?i)auto"), cards("perf", str.lower)), look="amd-smi metric --perf-level",
      verify="amd-smi metric --perf-level", verify_alt=("amd-smi metric -l", "rocm-smi --showperflevel"))
 rocm("rocm-power-cap", "MI300X power cap too low", "The cards are capped at 400 W; the board default is 750 W.",
-     on_node(setting("amd-smi set -o 750", r"set " + GPUS + r"(?:-o|--power-cap) (?P<v>\d+)", "rocm-smi --setpoweroverdrive 750", r"--setpoweroverdrive (?P<v>\d+)",
+     on_node(setting("amd-smi set -o 750", r"set " + GPUS + r"(?:-o|--power-cap) (?:ppt0 )?(?P<v>\d+)", "rocm-smi --setpoweroverdrive 750", r"--setpoweroverdrive (?P<v>\d+)",
                      "400", "750", path="/etc/default/rocm-tuning", key="POWER_CAP_W", sep="="), cards("power_cap", lambda v: int(v) if v.isdigit() else 0)),
      look="amd-smi static --limit", verify="amd-smi static --limit", verify_alt=("amd-smi static -l", "rocm-smi --showmaxpower"))
 rocm("rocm-visible-devices", "ROCm job sees one GPU", "Training uses a single MI300X: ROCR_VISIBLE_DEVICES is pinned in a profile script.",

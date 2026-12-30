@@ -71,7 +71,7 @@ def new_gpu(seed: str, idx: int, sku: str) -> dict:
     return {"idx": idx, "sku": sku, "uuid": uuid_for(seed, idx), "bus": BUS_IDS[idx], "pm": True, "ecc": True,
             "ecc_c": {"vol_sbe": 0, "vol_dbe": 0, "agg_sbe": 0, "agg_dbe": 0},
             "retired": {"sbe": 0, "dbe": 0, "pending": False}, "mig_mode": "Disabled", "mig_pending": None, "gis": [],
-            "pl": s["pl_def"], "k": 0.085, "pcie": {"gen_max": {"Volta": 3, "Ampere": 4, "Blackwell Ultra": 6}.get(s["arch"], 5), "w_max": 16, "w_cur": 16},
+            "pl": s["pl_def"], "k": 0.085, "pcie": {"gen_max": {"Volta": 3, "Ampere": 4, "Blackwell": 6, "Blackwell Ultra": 6}.get(s["arch"], 5), "w_max": 16, "w_cur": 16},
             "links_up": s["nvlinks"], "off_bus": False, "gtt": None, "locked_clocks": None, "cm": "Default"}
 
 

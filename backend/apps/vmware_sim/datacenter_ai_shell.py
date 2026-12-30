@@ -8,6 +8,7 @@ import re
 import shlex
 
 from apps.vmware_sim import datacenter_ai_hall as hw
+from apps.vmware_sim import datacenter_gpu_tools as gpu_tools
 from apps.vmware_sim import datacenter_host_os as host_os
 
 _NET = ("switch", "router")
@@ -257,12 +258,17 @@ def _redfish(hall: dict, args: list[str]) -> str:
     media = re.fullmatch(rf"/(?:Managers|Systems)/{re.escape(name)}/VirtualMedia(/CD(/Actions/VirtualMedia\.(InsertMedia|EjectMedia))?)?", path, re.I)
     if media:
         return _virtual_media(hw, dev, path, method, body, media)
+    firmware = re.fullmatch(rf"/Systems/{re.escape(name)}/(Bios|Bios/Settings|SecureBoot)", path)
+    if firmware:
+        return _firmware_settings(hw, dev, firmware.group(1), path, method, body)
     if path == f"/Systems/{name}" and method == "PATCH":
         return _patch_system(hw, dev, body)
     if path == f"/Systems/{name}":
         return json.dumps({"Id": name, "Model": dev["model"], "Manufacturer": dev["vendor"],
                            "SerialNumber": f"SYS-{dev['id'].replace('-', '').upper()}", "PowerState": dev["power"].title(),
                            "Status": {"Health": health}, "Boot": _boot_object(dev), "LocationIndicatorActive": dev["identify"],
+                           "Bios": {"@odata.id": f"/redfish/v1/Systems/{name}/Bios"},
+                           "SecureBoot": {"@odata.id": f"/redfish/v1/Systems/{name}/SecureBoot"},
                            "Actions": {"#ComputerSystem.Reset": {"ResetType@Redfish.AllowableValues": list(_RESET_TYPES)}},
                            "ProcessorSummary": {"Count": hw.good(dev, "cpu")},
                            "MemorySummary": {"TotalSystemMemoryGiB": 64 * hw.good(dev, "dimm")}}, indent=2)
@@ -335,6 +341,42 @@ def _patch_system(hw, dev: dict, body: str) -> str:
         hw.log(dev, "info", f"Boot override set through Redfish: {target} ({enabled})")
     if "LocationIndicatorActive" in data:
         dev["identify"] = bool(data["LocationIndicatorActive"])
+    return "HTTP/1.1 204 No Content"
+
+
+def _firmware_settings(hw, dev: dict, what: str, path: str, method: str, body: str) -> str:
+    """Redfish Bios, Bios/Settings and SecureBoot. A change is staged and takes effect at the next boot."""
+    if method == "GET":
+        if what == "Bios":
+            return json.dumps({"Id": "Bios", "Attributes": hw.bios_of(dev),
+                               "@Redfish.Settings": {"SettingsObject": {"@odata.id": f"/redfish/v1{path}/Settings"}}}, indent=2)
+        if what == "Bios/Settings":
+            return json.dumps({"Id": "Settings", "Attributes": dev.get("bios_pending", {})}, indent=2)
+        return json.dumps({"Id": "SecureBoot", "SecureBootEnable": dev.get("secure_boot_next", dev.get("secure_boot", True)),
+                           "SecureBootCurrentBoot": "Enabled" if hw.secure_boot_on(dev) else "Disabled",
+                           "SecureBootMode": "UserMode"}, indent=2)
+    if method != "PATCH" or what == "Bios":
+        return _redfish_error("Change BIOS settings with PATCH on Bios/Settings", "Base.1.12.ActionNotSupported")
+    try:
+        data = json.loads(body)
+        wanted = data.get("Attributes") if what == "Bios/Settings" else data.get("SecureBootEnable")
+    except (ValueError, AttributeError):
+        return _redfish_error("The request body is not valid JSON", "Base.1.12.MalformedJSON")
+    if what == "SecureBoot":
+        if not isinstance(wanted, bool):
+            return _redfish_error("SecureBootEnable must be true or false")
+        dev["secure_boot_next"] = wanted
+        staged = f"SecureBootEnable={str(wanted).lower()}"
+    else:
+        if not isinstance(wanted, dict) or not wanted:
+            return _redfish_error("Send {\"Attributes\": {name: value}}", "Base.1.12.PropertyMissing")
+        bad = next((k for k, v in wanted.items() if v not in hw.BIOS_ATTRIBUTES.get(k, ())), None)
+        if bad is not None:
+            allowed = hw.BIOS_ATTRIBUTES.get(bad)
+            return _redfish_error(f"{bad} must be one of {', '.join(allowed)}" if allowed else f"Unknown attribute {bad}")
+        dev["bios_pending"] = {**dev.get("bios_pending", {}), **wanted}
+        staged = ", ".join(f"{k}={v}" for k, v in wanted.items())
+    hw.log(dev, "info", f"Firmware setting staged through Redfish: {staged} (applies at the next boot)")
     return "HTTP/1.1 204 No Content"
 
 
@@ -581,125 +623,13 @@ def _software(dev: dict, cmd: str, args: list[str]) -> str | None:
     return None
 
 
-def _gpu_fields(hall: dict, dev: dict, index: int, part: dict) -> dict:
-    busy = not dev["drained"] and dev["services"].get("slurmd", True)
-    total = 81559 if dev["gpu_vendor"] == "nvidia" else 196592
-    return {
-        "index": str(index), "name": part["label"], "uuid": f"GPU-{part['serial']}", "serial": part["serial"],
-        "pci.bus_id": f"00000000:{_bus(index).upper()}", "temperature.gpu": str(hw.gpu_temp(hall, dev)),
-        "power.draw": f"{(0.86 if busy else 0.1) * dev['power_limit']:.0f} W", "power.limit": f"{dev['power_limit']}.00 W",
-        "memory.total": f"{total} MiB", "memory.used": f"{int(total * 0.82) if busy else 1} MiB",
-        "utilization.gpu": f"{97 if busy else 0} %", "persistence_mode": "Enabled" if dev["persistence"] else "Disabled",
-        "ecc.errors.uncorrected.volatile.total": "0", "driver_version": "550.90.07",
-    }
-
-
-def _smi(hall: dict, dev: dict, args: list[str]) -> str:
-    gpus = _gpus(dev)
-    bad = [f"Unable to determine the device handle for GPU0000:{_bus(i).upper()}: Unknown Error"
-           for i, p in gpus if p["health"] != "ok"]
-    fine = [(i, p) for i, p in gpus if p["health"] == "ok"]
-    if "-L" in args:
-        return "\n".join([f"GPU {n}: {p['label']} (UUID: GPU-{p['serial']})" for n, (_, p) in enumerate(fine)] + bad)
-    if "-pm" in args:
-        dev["persistence"] = args[-1] == "1"
-        return f"{'Enabled' if dev['persistence'] else 'Disabled'} persistence mode for all GPUs."
-    if "-pl" in args:
-        if not args[-1].isdecimal() or not 200 <= int(args[-1]) <= dev["gpu_watts"]:
-            return f"Provided power limit is not a valid power limit (200-{dev['gpu_watts']} W)."
-        dev["power_limit"] = int(args[-1])
-        return f"Power limit for all GPUs was set to {args[-1]}.00 W."
-    rows = [_gpu_fields(hall, dev, i, p) for i, p in fine]
-    query = next((a.split("=", 1)[1] for a in args if a.startswith("--query-gpu=")), None)
-    if query is not None:
-        fields = [f.strip() for f in query.split(",") if f.strip()]
-        unknown = next((f for f in fields if rows and f not in rows[0]), None)
-        if unknown or not fields:
-            return f'Field "{unknown or ""}" is not a valid field to query.'
-        fmt = next((a.split("=", 1)[1] for a in args if a.startswith("--format=")), "")
-        if "csv" not in fmt:
-            return '"--format=" switch is missing. Please see --help-query-gpu.'
-
-        def value(row, field):
-            return re.sub(r" (W|MiB|%)$", "", row[field]) if "nounits" in fmt else row[field]
-
-        head = [] if "noheader" in fmt else [", ".join(fields)]
-        return "\n".join(head + [", ".join(value(r, f) for f in fields) for r in rows] + bad)
-    if "-q" in args:
-        section = args[args.index("-d") + 1].upper() if "-d" in args and args.index("-d") + 1 < len(args) else ""
-        blocks = {
-            "TEMPERATURE": lambda r: (f"    Temperature\n        GPU Current Temp                  : {r['temperature.gpu']} C\n"
-                                      "        GPU Slowdown Temp                 : 85 C\n"
-                                      "        GPU Shutdown Temp                 : 90 C"),
-            "POWER": lambda r: (f"    GPU Power Readings\n        Power Draw                        : {r['power.draw']}\n"
-                                f"        Current Power Limit               : {r['power.limit']}\n"
-                                f"        Max Power Limit                   : {dev['gpu_watts']}.00 W"),
-            "ECC": lambda r: ("    ECC Errors\n        Volatile\n            SRAM Uncorrectable            : 0\n"
-                              "            DRAM Uncorrectable            : 0"),
-            "MEMORY": lambda r: (f"    FB Memory Usage\n        Total                             : {r['memory.total']}\n"
-                                 f"        Used                              : {r['memory.used']}"),
-        }
-        chosen = [blocks[section]] if section in blocks else list(blocks.values())
-        out = ["==============NVSMI LOG==============", f"Driver Version                            : 550.90.07",
-               f"Attached GPUs                             : {len(rows)}"]
-        for r in rows:
-            out += [f"GPU {r['pci.bus_id']}"] + [b(r) for b in chosen]
-        return "\n".join(out + bad)
-    if args[:2] == ["topo", "-m"]:
-        ids = [f"GPU{i}" for i, _ in fine]
-        grid = ["        " + "".join(f"{g:<6}" for g in ids) + "CPU Affinity  NUMA Affinity"]
-        for i, _ in fine:
-            side = 0 if i < 4 else 1
-            link = "PHB" if _fabric_down(dev) or not dev["services"].get("nvidia-fabricmanager", True) else "NV18"
-            grid.append(f"GPU{i:<5}" + "".join(f"{' X' if j == i else link:<6}" for j, _ in fine)
-                        + f"{'0-31' if not side else '32-63':<14}{side}")
-        return "\n".join(grid + bad)
-    if args[:2] == ["nvlink", "-s"]:
-        out = []
-        for i, p in fine:
-            out.append(f"GPU {i}: {p['label']}")
-            out += [f"\t Link {n}: 26.562 GB/s" for n in range(18)]
-        return "\n".join(out + bad)
-    temp = hw.gpu_temp(hall, dev)
-    rule = "+-----------------------------------------+------------------------+----------------------+"
-    out = [
-        "+-----------------------------------------------------------------------------------------+",
-        "| NVIDIA-SMI 550.90.07              Driver Version: 550.90.07      CUDA Version: 12.4     |",
-        "|-----------------------------------------+------------------------+----------------------|",
-        "| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |",
-        "| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |",
-        "|=========================================+========================+======================|",
-    ]
-    for r, (_, p) in zip(rows, fine):
-        mode = "On " if dev["persistence"] else "Off"
-        out.append(f"| {r['index']:>3}  {p['label'][:26]:<26}   {mode}    | {r['pci.bus_id']} Off | {0:>20} |")
-        out.append(f"| N/A  {temp:>3}C    P0          {r['power.draw'][:-2]:>4}W / {dev['power_limit']:>4}W |"
-                   f" {r['memory.used'][:-4]:>6}MiB / {r['memory.total'][:-4]:>6}MiB |"
-                   f" {r['utilization.gpu'][:-2]:>7}%      Default |")
-        out.append(rule)
-    note = ["WARNING: HW thermal slowdown active"] if temp >= 85 else []
-    return "\n".join([*out, *note, *bad])
-
-
-def _rocm(hall: dict, dev: dict, args: list[str]) -> str:
-    rows = [(i, _gpu_fields(hall, dev, i, p)) for i, p in _gpus(dev) if p["health"] == "ok"]
-    errors = [f"ERROR: GPU[{i}] : unable to query device" for i, p in _gpus(dev) if p["health"] != "ok"]
-    title = "========================= ROCm System Management Interface ========================="
-    end = "=============================== End of ROCm SMI Log ================================"
-    if "--showtemp" in args:
-        body = [f"GPU[{i}]\t\t: Temperature (Sensor edge) (C): {r['temperature.gpu']}.0" for i, r in rows]
-    elif "--showpower" in args:
-        body = [f"GPU[{i}]\t\t: Average Graphics Package Power (W): {r['power.draw'][:-2]}.0" for i, r in rows]
-    elif "--showid" in args or "--showserial" in args:
-        body = [f"GPU[{i}]\t\t: Serial Number: {r['serial']}" for i, r in rows]
-    elif "--showmemuse" in args:
-        body = [f"GPU[{i}]\t\t: GPU memory use (%): {82 if r['memory.used'] != '1 MiB' else 0}" for i, r in rows]
-    else:
-        body = ["GPU  Temp    AvgPwr  SCLK     MCLK     Fan  Perf  PwrCap  VRAM%  GPU%"]
-        body += [f"{i:<4} {r['temperature.gpu'] + '.0c':<7} {r['power.draw'][:-2] + 'W':<7} 2100Mhz  1300Mhz  0%   auto  "
-                 f"{str(dev['power_limit']) + '.0W':<7} {82 if r['memory.used'] != '1 MiB' else 0:>3}%   "
-                 f"{r['utilization.gpu'][:-2]:>3}%" for i, r in rows]
-    return "\n".join([title, *body, *errors, end])
+def _gpu_tool(hall: dict, dev: dict, cmd: str, args: list[str]) -> str:
+    cards = _gpus(dev)
+    common = {"cards": cards, "bus": [_bus(i) for i, _ in cards], "temp": hw.gpu_temp(hall, dev),
+              "busy": not dev["drained"] and dev["services"].get("slurmd", True)}
+    if dev["gpu_vendor"] == "amd":
+        return gpu_tools.amd(dev, cmd, args, **common)
+    return gpu_tools.nvidia(dev, cmd, args, fabric_down=_fabric_down(dev), clock=int(hw.now()), **common)
 
 
 def _ifaces(dev: dict) -> list[str]:
@@ -718,21 +648,24 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
             hw.log(dev, "info", "OS requested a reboot")
             dev["if_down"] = []
             dev["booted_at"] = hw.now()
+            hw.apply_pending_settings(dev)
         return f"Connection to {dev['os_ip']} closed by remote host.", "workstation"
     if cmd == "help":
         return ("hostname, hostnamectl set-hostname <name>, uptime, uname -a, lspci, lscpu, free -h, numactl -H,\n"
                 "lsblk, df -h, nvme list, smartctl -a /dev/nvme0n1, lsmod, cat /etc/os-release, cat /proc/meminfo,\n"
-                "dmidecode -t system|bios|baseboard|memory, dmesg, sensors, diagbundle (lab tooling),\n"
+                "dmidecode -t system|bios|baseboard|memory, mokutil --sb-state, dmesg, sensors, diagbundle (lab tooling),\n"
                 "ipmitool sensor|sdr type fan|sel list|sel elist|fru print|mc info|lan print 1|chassis identify,\n"
                 "nvidia-smi [-L|-q -d POWER|--query-gpu=index,temperature.gpu --format=csv|topo -m|nvlink -s],\n"
-                "rocm-smi [--showtemp|--showpower|--showid], dcgmi diag -r 1, ibstat, ibstatus,\n"
+                "rocm-smi [--showtemp|--showpower|--showid], dcgmi discovery -l, dcgmi diag -r 1|2, ibstat, ibstatus,\n"
                 "ip link, ip -s link, ip link set <if> up|down, ip addr, ip addr add <cidr> dev <if>, ip route,\n"
                 "ethtool <if>, ethtool -i <if>, ping,\n"
                 "apt list --installed, apt-get install|remove <pkg>, dpkg -l, modprobe [-r] <module>,\n"
-                "amd-smi list|static,\n"
+                "amd-smi list|static|metric -t|metric -p,\n"
                 "systemctl status|start|stop|restart <service>, reboot, poweroff, exit"), here
     if cmd == "hostname":
         return dev["hostname"], here
+    if cmd == "mokutil" and args == ["--sb-state"]:
+        return f"SecureBoot {'enabled' if hw.secure_boot_on(dev) else 'disabled'}", here
     soft = _software(dev, cmd, args)
     if soft is not None:
         return soft, here
@@ -755,12 +688,7 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
     if cmd == "amd-smi" and dev.get("gpu_vendor") == "amd":
         if not _driver_loaded(dev):
             return "amdsmi: amdgpu driver is not loaded", here
-        if args[:1] == ["list"]:
-            return "\n".join(f"GPU: {i}\n    BDF: 0000:{_bus(i)}\n    UUID: {p['serial']}" if p["health"] == "ok"
-                             else f"GPU: {i}\n    ERROR: not responding" for i, p in _gpus(dev)), here
-        if args[:1] == ["static"]:
-            return "\n".join(f"GPU: {i}\n    ASIC: AMD Instinct MI300X\n    VRAM: 196592 MB" for i, _ in _gpus(dev)), here
-        return "Usage: amd-smi list|static", here
+        return _gpu_tool(hall, dev, cmd, args), here
     if cmd in ("nvidia-smi", "rocm-smi"):
         if not is_gpu or (cmd == "nvidia-smi") != (dev["gpu_vendor"] == "nvidia"):
             return f"bash: {cmd}: command not found", here
@@ -768,20 +696,11 @@ def _server(hall: dict, dev: dict, argv: list[str]) -> tuple[str, str]:
             return ("NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver. Make sure that the "
                     "latest NVIDIA driver is installed and running." if cmd == "nvidia-smi"
                     else "ERROR: amdgpu driver is not loaded"), here
-        if cmd == "nvidia-smi":
-            return _smi(hall, dev, args), here
-        return _rocm(hall, dev, args), here
-    if cmd == "dcgmi" and is_gpu and args[:1] == ["diag"]:
+        return _gpu_tool(hall, dev, cmd, args), here
+    if cmd == "dcgmi" and is_gpu:
         if dev["gpu_vendor"] != "nvidia":
             return "bash: dcgmi: command not found", here
-        if not dev["services"]["dcgm"]:
-            return "Error: unable to connect to the DCGM host engine (is the dcgm service running?)", here
-        rows = [f"GPU {i}: {'PASS' if p['health'] == 'ok' else 'FAIL - device not responding'}" for i, p in _gpus(dev)]
-        rows += [f"GPU {i}: MISSING" for i in range(8) if i not in {n for n, _ in _gpus(dev)}]
-        down = _fabric_down(dev)
-        rows += [f"NVLink fabric: FAIL - {', '.join(down)} not responding" if down
-                 else "NVLink fabric: PASS" if dev["services"]["nvidia-fabricmanager"] else "NVLink fabric: FAIL - fabric manager stopped"]
-        return "\n".join(["Successfully ran diagnostic for group.", *sorted(rows)]), here
+        return _gpu_tool(hall, dev, cmd, args), here
     if cmd == "lspci":
         rows = []
         if is_gpu:

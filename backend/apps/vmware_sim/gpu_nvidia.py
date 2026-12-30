@@ -16,7 +16,7 @@ from . import gpu_model as M
 from . import gpu_net as net
 from . import gpu_ops as ops
 from . import gpu_shell as sh
-from . import gpu_smi  # noqa: F401
+from . import gpu_smi
 from .gpu_fleet import load_fleet
 
 PROF_FIELDS = {1001: ("GRACT", "graphics engine active"), 1002: ("SMACT", "SM active"), 1003: ("SMOCC", "SM occupancy"),
@@ -98,6 +98,10 @@ ops.MODPROBE_GUARDS.append(_purged_guard)
 
 
 def _boot(S: dict) -> None:
+    for g in S["gpus"]:
+        for kind in ("cc", "ppcie"):
+            if g.get(f"{kind}_pending"):
+                g[f"{kind}_mode"] = g.pop(f"{kind}_pending")
     if S["drv"].get("purged"):
         S["drv"]["modules"], S["drv"]["kmod"] = ["nouveau"], None
     if S.pop("pcie_retrain", None):
@@ -233,3 +237,75 @@ def c_bug_report(S, args, stdin, env):
 
 
 _ = net  # imported first so its dcgmi exists before it is wrapped
+
+
+# ── gpu-admin-tools: confidential computing and protected PCIe modes ─────────────────────────────────────────────────────
+ADMIN_TOOL = "nvidia_gpu_tools.py"
+ADMIN_USAGE = (f"usage: python3 {ADMIN_TOOL} (--devices gpus | --gpu=N | --gpu-bdf=BDF) "
+               "[--query-cc-mode | --set-cc-mode=on|off|devtools] [--query-ppcie-mode | --set-ppcie-mode=on|off] "
+               "[--reset-after-cc-mode-switch] [--reset-after-ppcie-mode-switch]")
+
+
+def _admin_tool(S: dict, args: list[str]) -> sh.R:
+    """NVIDIA's gpu-admin-tools (github.com/NVIDIA/gpu-admin-tools), the CC and PPCIe options only. The flags follow that
+    repository's README; the output lines are this lab's own. CC exists from Hopper on, PPCIe needs an NVSwitch system."""
+    opts = dict(a.partition("=")[::2] for a in args if a.startswith("--"))
+    if opts.get("--devices") == "gpus":
+        cards = list(S["gpus"])
+    elif "--gpu" in opts:
+        cards = [g for g in S["gpus"] if str(g["idx"]) == opts["--gpu"]]
+    else:
+        bdf = opts.get("--gpu-bdf", "").lower()
+        cards = [g for g in S["gpus"] if bdf and g["bus"].lower().endswith(bdf)]
+    actions = [f"--{verb}-{kind}-mode" for verb in ("query", "set") for kind in ("cc", "ppcie")]
+    known = {"--devices", "--gpu", "--gpu-bdf", "--reset-after-cc-mode-switch", "--reset-after-ppcie-mode-switch", *actions}
+    if not cards or not any(a in opts for a in actions) or set(opts) - known:
+        return sh.fail(ADMIN_USAGE, 2)
+    out = []
+    for kind, label, values in (("cc", "CC", ("on", "off", "devtools")), ("ppcie", "PPCIe", ("on", "off"))):
+        want = opts.get(f"--set-{kind}-mode")
+        if want is None and f"--query-{kind}-mode" not in opts:
+            continue
+        for g in cards:
+            s, name = M.sku_of(g), f"GPU {g['bus']}"
+            if g["off_bus"]:
+                return sh.fail(f"ERROR {name}: the device does not respond on PCIe", 1)
+            if s["arch"] not in ("Hopper", "Blackwell", "Blackwell Ultra"):
+                return sh.fail(f"ERROR {name} ({s['name']}): {label} mode is not supported on this GPU", 1)
+            if kind == "ppcie" and not S.get("nvswitch"):
+                return sh.fail(f"ERROR {name}: PPCIe mode applies to multi-GPU NVSwitch systems only", 1)
+            if want is None:
+                pending = g.get(f"{kind}_pending")
+                out.append(f"{name} {label} mode is {g.get(kind + '_mode', 'off')}" + (f" (pending: {pending}, reset needed)" if pending else ""))
+                continue
+            if want not in values:
+                return sh.fail(f"ERROR invalid {label} mode '{want}' (choose from {', '.join(values)})", 2)
+            other = "ppcie" if kind == "cc" else "cc"
+            if want != "off" and (g.get(f"{other}_pending") or g.get(f"{other}_mode", "off")) != "off":
+                return sh.fail(f"ERROR {name}: CC and PPCIe modes are exclusive; turn the other one off first", 1)
+            if gpu_smi.holders(S, g):
+                return sh.fail(f"ERROR {name}: a process is using the GPU; stop it before switching modes", 1)
+            if f"--reset-after-{kind}-mode-switch" in opts:
+                g[f"{kind}_mode"] = want
+                g.pop(f"{kind}_pending", None)
+                out.append(f"{name} {label} mode set to {want}; GPU reset done")
+            else:
+                g[f"{kind}_pending"] = want
+                out.append(f"{name} {label} mode {want} staged; it takes effect after a GPU reset or reboot")
+            M.note(S, f"gpu-admin-{kind}", want)
+    return sh.ok("\n".join(out + ["(SIMULATED: no GPU exists)"]))
+
+
+@sh.cmd(ADMIN_TOOL)
+def c_admin_tool(S, args, stdin, env):
+    return sh.fail(f"bash: {ADMIN_TOOL}: command not found", 127) if load_fleet(S) else _admin_tool(S, args)
+
+
+def _python(orig, S, args, stdin, env):
+    if args and args[0].rsplit("/", 1)[-1] == ADMIN_TOOL:
+        return _admin_tool(S, args[1:])
+    return orig(S, args, stdin, env)
+
+
+for _name in ("python3", "python", "__script__"):
+    _wrap(_name, _python)

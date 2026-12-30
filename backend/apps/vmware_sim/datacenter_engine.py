@@ -257,6 +257,13 @@ def _bmc(hostname: str, power_state: str, *, inlet_c: float = 22.1, exhaust_c: f
     return bmc
 
 
+_GPU_TRAY_LABS = (
+    {"slug": "ai-infra-dcops-h100-gpu4-thermal", "title": "Failed H100 GPU in gpu-node-01"},
+    {"slug": "ai-infra-fieldiag-psbcheck-bundle", "title": "fieldiag, PSB check and the diagnostics bundle"},
+    {"slug": "ai-infra-gpu-nvidia-gpu-tools-psb", "title": "PSB / PPCIe pre-publish gate"},
+)
+
+
 def _server(asset_id: str, rack: str, u_slot: int, hostname: str, **overrides) -> dict:
     from apps.vmware_sim.datacenter_digital_twin import det_int, enrich_server
     from apps.vmware_sim.datacenter_units import ensure_units
@@ -288,6 +295,8 @@ def _server(asset_id: str, rack: str, u_slot: int, hostname: str, **overrides) -
         "hardware": _hardware_inventory(hostname, vendor=vendor, role=role, model=model),
         "firmware_version": overrides.pop("firmware_version", "2.12.0"),
         **({"role": role} if role else {}),
+        # a GPU server's tray links to the AI infrastructure labs about it
+        **({"related_labs": [dict(lab) for lab in _GPU_TRAY_LABS]} if role == "gpu_node" else {}),
         **{k: v for k, v in overrides.items() if k != "power_state"},
     }
     ensure_units(server)

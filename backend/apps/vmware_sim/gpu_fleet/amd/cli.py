@@ -45,9 +45,9 @@ def _metric(node, g, p, what):
     load = 1 if any(g["idx"] in pr["gpu"] for pr in node.get("_procs", [])) else 0
     if what in ("-t", "--temperature"):
         hot = g.get("hot")
-        return ["TEMPERATURE:", f"    EDGE: {'N/A'}", f"    HOTSPOT: {104 if hot else 48 + 20 * load} C", f"    MEM: {88 if hot else 42 + 14 * load} C"]
+        return ["TEMPERATURE:", f"    EDGE: {'N/A'}", f"    HOTSPOT: {g.get('temp', 104 if hot else 48 + 20 * load)} C", f"    MEM: {88 if hot else 42 + 14 * load} C"]
     if what in ("-p", "--power"):
-        return ["POWER:", f"    SOCKET_POWER: {min(g['power_cap'], 140 + 500 * load)} W", f"    POWER_CAP: {g['power_cap']} W"]
+        return ["POWER:", f"    SOCKET_POWER: {g.get('draw', min(g['power_cap'], 140 + 500 * load))} W", f"    POWER_CAP: {g['power_cap']} W"]
     if what in ("-e", "--ecc"):
         return ["ECC:", f"    TOTAL_CORRECTABLE_COUNT: {g.get('ce', 0)}", f"    TOTAL_UNCORRECTABLE_COUNT: {g.get('ue', 0)}"]
     return ["THROTTLE:", f"    PROCHOT_RESIDENCY_ACC: {'increasing' if g.get('hot') else 0}", f"    PPT_RESIDENCY_ACC: {'increasing' if g['power_cap'] < N.sku(node)['tbp_w'] else 0}"]
@@ -102,6 +102,9 @@ def _change(S: dict, node: dict, sub: str, rest: list[str]) -> sh.R:
             M.note(S, "amd-reset", "power-cap")
             return sh.ok("Power cap reset to the default (simulated)")
         return _usage("amd-smi", [sub, *rest])
+    # ROCm 7.2 names the power cap type before the watts (`--power-cap ppt0 550`); older releases take the watts only.
+    if len(rest) == 3 and rest[0] in ("-o", "--power-cap") and rest[1].lower() == "ppt0":
+        rest = [rest[0], rest[2]]
     if len(rest) != 2:
         return _usage("amd-smi", [sub, *rest])
     flag, value = rest[0], rest[1].upper()
@@ -247,15 +250,45 @@ def c_rocm_smi(S, args, stdin, env):
     elif one == "--showdriverversion":
         text = f"Driver version: amdgpu from the ROCm {node['driver_release']} release"
     elif one in ("--showtemp", "-t"):
-        text = per_card(lambda g: f"Temperature (Sensor junction) (C): {104 if g.get('hot') else 48}")
+        text = per_card(lambda g: f"Temperature (Sensor junction) (C): {g.get('temp', 104 if g.get('hot') else 48)}")
     elif one in ("--showpower", "-P"):
-        text = per_card(lambda g: f"Current Socket Graphics Package Power (W): {min(g['power_cap'], 140)}")
+        text = per_card(lambda g: f"Current Socket Graphics Package Power (W): {g.get('draw', min(g['power_cap'], 140))}")
+    elif one in ("--showid", "--showserial"):
+        text = per_card(lambda g: f"Serial Number: {g.get('serial', 'N/A')}")
+    elif one == "--showmemuse":
+        busy = {i for pr in S.get("procs", []) for i in pr["gpu"]}
+        text = per_card(lambda g: f"GPU memory use (%): {82 if g['idx'] in busy else 0}")
     elif one == "--showtopo":
         text = "\n".join(f"GPU{g['idx']}: xGMI " + ("one link down" if g["xgmi_down"] else "up") for g in N.present(node))
     else:
         return _usage("rocm-smi", args)
     M.note(S, "rocm-smi", one or "summary")
     return sh.ok(text)
+
+
+@sh.cmd("TransferBench")
+def c_transferbench(S, args, stdin, env):
+    """AMD's copy benchmark (github.com/ROCm/TransferBench), `p2p` and `a2a` presets only. Figures are modelled."""
+    node = load_fleet(S)
+    if not node or not node["rocm_in_path"]:
+        return _missing("TransferBench")
+    if not node["driver_loaded"] or not node["kfd_groups"]:
+        return sh.fail("TransferBench: no ROCm device is visible (check the amdgpu driver and the render and video groups)", 1)
+    if args not in (["p2p"], ["a2a"]):
+        return sh.fail("TransferBench: this lab supports 'TransferBench p2p' and 'TransferBench a2a'", 1)
+    cards = N.present(node)
+    share = 1.0 if args == ["p2p"] else 0.9
+
+    def cell(a, b):
+        if a is b:
+            return "N/A" if args == ["a2a"] else "1500.0"
+        # a card whose xGMI link is down reaches its peers over PCIe through the host
+        return f"{(22.0 if a['xgmi_down'] or b['xgmi_down'] else 47.0) * share:.1f}"
+
+    head = ["TransferBench " + args[0] + " (SIMULATED OUTPUT: no GPU exists; GB/s is computed from the configuration, not measured)",
+            "SRC\\DST  " + "".join(f"{'GPU ' + format(g['idx'], '02'):>8}" for g in cards)]
+    M.note(S, "transferbench", args[0])
+    return sh.ok("\n".join(head + [f"GPU {a['idx']:02}  " + "".join(f"{cell(a, b):>8}" for b in cards) for a in cards]))
 
 
 @sh.cmd("rocminfo")
