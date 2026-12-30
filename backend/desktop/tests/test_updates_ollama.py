@@ -480,7 +480,7 @@ class ApiHardeningTests(Base):
 
     def test_all_new_endpoints_are_loopback_only(self):
         c = APIClient(REMOTE_ADDR="198.51.100.7")
-        for method, url in [("get", "/api/desktop/ollama/status/"), ("post", "/api/desktop/ollama/install/"),
+        for method, url in [("get", "/api/desktop/ollama/status/"), ("post", "/api/desktop/ollama/setup/"),
                             ("post", "/api/desktop/ollama/start/"), ("post", "/api/desktop/ollama/pull/"),
                             ("get", "/api/desktop/jobs/abc/"), ("get", "/api/desktop/updates/"),
                             ("post", "/api/desktop/updates/"), ("post", "/api/desktop/updates/install-pack/"),

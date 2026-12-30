@@ -43,6 +43,8 @@ _DISK_MARGIN = 1_000_000_000  # left free for the learner and the database
 # Waits between automatic attempts while setup cannot finish (no network, disk full).
 _RETRY_SECONDS = (30, 120, 600, 1800)
 _retry_wake = threading.Event()
+# The system checks every file of a program the first time it runs, which can take a while.
+FIRST_START_SECONDS = 180.0
 _setup_lock = threading.Lock()
 _setup_thread: threading.Thread | None = None
 
@@ -216,6 +218,19 @@ def _server_env(binary: str) -> dict:
     return env
 
 
+def server_log() -> Path:
+    return Path(settings.DATA_DIR) / "logs" / "ai-server.log"
+
+
+def _log_file():
+    """Where the server says why it did not start; the latest run only."""
+    try:
+        server_log().parent.mkdir(parents=True, exist_ok=True)
+        return open(server_log(), "wb")
+    except OSError:
+        return None
+
+
 def _start_server(wait: float) -> bool:
     global _started_proc
     if running():
@@ -223,16 +238,21 @@ def _start_server(wait: float) -> bool:
     binary = find_binary()
     if not binary:
         return False
-    kwargs: dict = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL}
+    kwargs: dict = {"stdin": subprocess.DEVNULL}
     if sys.platform == "win32":
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
+    log = _log_file()
     try:
-        _started_proc = subprocess.Popen([binary, "serve"], env=_server_env(binary), **kwargs)  # noqa: S603
+        _started_proc = subprocess.Popen([binary, "serve"], env=_server_env(binary),  # noqa: S603
+                                         stdout=log or subprocess.DEVNULL, stderr=log or subprocess.DEVNULL, **kwargs)
     except OSError as exc:
         logger.warning("Could not start ollama: %s", exc)
         return False
+    finally:
+        if log:
+            log.close()  # the server has its own handle
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         if running():
@@ -477,7 +497,7 @@ def _setup(job: Job) -> None:
         job.update(0, "Downloading the AI server…")
         ollama_server.install(job, progress)
         stop_server_we_started()  # an older server of ours, if it was running
-    if not running() and not start_server():
+    if not running() and not start_server(FIRST_START_SECONDS):
         raise RuntimeError("The AI server did not start. Restart FixItLab to try again.")
     job.checkpoint()
     name = resolve_model(model, installed_models())

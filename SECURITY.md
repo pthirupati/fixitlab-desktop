@@ -88,6 +88,16 @@ and Windows ask for confirmation on first launch.
   of the old program is kept. A copy of the database made before the update stays in the
   data folder. A copy not set up by our installer opens the installer for you to run.
 
+## Local AI
+
+Local AI needs no account or key. If there is no Ollama on the computer, the app downloads the server build that
+Ollama publishes on GitHub, checks it against a SHA-256 pinned in the app, and on macOS and Windows also requires
+Ollama's own code signature. Linux builds are not signed, so there the pinned checksum is the check. The server is
+unpacked into the app's data folder, run only as `ollama serve` on `127.0.0.1`, with Ollama's cloud features turned
+off (`OLLAMA_NO_CLOUD=1`). Model files come from Ollama's registry, which checks each one by its digest. An Ollama
+you installed yourself is used with your own settings. Ollama's server has no authentication: any program running
+under your account can use it while it runs, and learner code in the sandbox is refused its port.
+
 ## Out of scope
 
 - Attacks that need control of your computer or your user account

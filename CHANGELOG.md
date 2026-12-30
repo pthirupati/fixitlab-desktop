@@ -5,6 +5,14 @@ installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/r
 
 ## [Unreleased]
 
+### Local AI without an account
+- Setup installs Ollama's standalone server instead of the Ollama application, which asks people to sign in. No
+  account, key or extra window. It is offered by default with its download size, can be skipped, downloads in the
+  background and carries on after a restart. A smaller model is used when the disk is short.
+- An Ollama you installed yourself is used as before. If an earlier version of FixItLab installed the Ollama
+  application, Settings offers to replace it; it is not removed without you.
+- On macOS, local AI needs macOS 14 or newer.
+
 ## [1.0.0]
 
 A desktop app in which the engine, content and interface run on your own computer, for macOS

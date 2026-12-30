@@ -89,6 +89,8 @@ def finish() -> None:
         assert unpacked <= ollama_server.disk_needed()
     finally:
         ollama.stop_server_we_started()
+        if ollama.server_log().is_file():
+            print("--- server log ---", ollama.server_log().read_text(errors="replace")[-8000:], sep="\n", flush=True)
     time.sleep(2)
     assert not ollama.running(), "the server outlived the app"
     print("OK", flush=True)

@@ -19,7 +19,7 @@ Engines, console routes, data models, API roots and lab counts are listed in [en
 
 ## Integrations
 - **Docker** (optional): container labs, when the learner chooses that runtime. Everything else is simulated.
-- **Ollama** (optional): a local model for interviews and hints; rules are used without it.
+- **Ollama** (optional): a local model for interviews and hints; rules are used without it. No account or key. First-run setup offers it by default with the download size, downloads in the background and resumes after a restart. An Ollama already installed or running is used as it is; otherwise the pinned standalone server from Ollama's GitHub release goes into the data folder (`backend/desktop/ollama_server.py`; update its version and checksums together) and runs as `ollama serve` with cloud features off. Ollama needs macOS 14 or newer. AMD ROCm libraries are a separate Ollama download that the app does not fetch. Proven on each system by the Local AI workflow (`tools/local_ai_smoke.py`).
 - **Update service**: the signed manifest and GitHub Releases (see Updates).
 - **Simulated, no outside service**: Jira, ITSM, the cloud providers, vCenter, Kubernetes and the other consoles.
 
@@ -44,7 +44,7 @@ The top bar badge is green (Online), red (Offline) or grey (Checking). It checks
 - **Scenario packs**: Settings & Updates → Check for updates → Install. Pack SHA-256 and size are verified; the update list is signed and download URLs must be on this project's GitHub Releases.
 - **App updates**: the app downloads the new installer and checks its SHA-256 against the signed update list. macOS (`.app`) and Linux (AppImage) are then swapped by a small helper that restarts the app and rolls back (program and database) if the new version does not start; the log is `logs/update.log` in the data folder. On Windows a copy set up by our installer runs the new one silently, with no roll back (not proven on a real machine). Any copy that cannot replace itself gets the installer opened instead. See `backend/desktop/self_update.py`.
 - **Interrupted downloads** (app installer, content packs, voices) keep the partial file and continue with an HTTP range request; the checksum of the whole file is still checked. Cancel deletes the partial file.
-- **Disk space** (Settings) lists only what the app downloaded or installed: models it pulled, voices, content packs, installers, unfinished downloads and Ollama when the app installed it. Each removal asks first.
+- **Disk space** (Settings) lists only what the app downloaded or installed: models it pulled, voices, content packs, installers, unfinished downloads, the local AI server the app installed and the Ollama application an earlier version installed. Each removal asks first.
 - Manifest: `https://fixitlab-desktop.vercel.app/manifest.json`.
 
 ## Install

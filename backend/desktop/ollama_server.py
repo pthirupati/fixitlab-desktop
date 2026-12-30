@@ -299,6 +299,8 @@ def verify_signature(folder: Path) -> None:
             if check.returncode != 0:
                 raise RuntimeError("Ollama's signature check failed; not installing")
     elif sys.platform == "win32":
+        # Started from PowerShell 7, this variable makes Windows PowerShell load the wrong modules and fail.
+        env = {k: v for k, v in _clean_env().items() if k.upper() != "PSMODULEPATH"}
         for program in (folder / "ollama.exe", folder / "lib" / "ollama" / "llama-server.exe"):
             if not program.is_file():
                 continue
@@ -306,8 +308,9 @@ def verify_signature(folder: Path) -> None:
                 ["powershell", "-NoProfile", "-Command",
                  f"$s = Get-AuthenticodeSignature -LiteralPath '{_ps_quote(program)}'; "
                  "$s.Status; $s.SignerCertificate.Subject"],
-                capture_output=True, text=True, timeout=300, env=_clean_env())  # noqa: S603,S607
+                capture_output=True, text=True, timeout=300, env=env)  # noqa: S603,S607
             if not _signed_by_ollama(sig.stdout):
+                logger.warning("Signature of %s: %s %s", program.name, sig.stdout[:500], sig.stderr[:500])
                 raise RuntimeError("The download is not signed by Ollama; not installing")
 
 
