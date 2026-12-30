@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 
-from apps.labs.provisioner.simulation import company_env, datacenter_bridge
+from apps.labs.provisioner.simulation import company_env, datacenter_bridge, hw_faults
 from apps.labs.provisioner.simulation.sim_graph import short_name
 
 # Shown for a node that has not rebooted in this environment.
@@ -59,7 +59,7 @@ def follow(session_id: str, state: dict) -> bool:
 def follow_floor_gpus(session_id: str, state: dict) -> bool:
     """The floor tracks one GPU fault per server: while it is failed, the node on that server has one GPU fewer and the
     pods holding that card fail. Replacing the part brings the card back. True when the cluster changed."""
-    if not state.get("graded"):
+    if not state.get("graded") or hw_faults.load(session_id) is not None:  # hw_follow applies recorded faults per GPU
         return False
     from . import k8s_api, k8s_ctl, k8s_world
     from . import k8s_model as M

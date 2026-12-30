@@ -14,6 +14,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import ServiceImpactPanel, { ServiceImpactChip } from './ServiceImpactPanel'
 import SupportDeskPanel from './SupportDeskPanel'
 import GpuHallPanel from './GpuHallPanel'
+import HardwareHealthPanel from './HardwareHealthPanel'
 import GpuSitePanel from './GpuSitePanel'
 import DcAssetPanel from './DcAssetPanel'
 import EstateBrowser from '../company/EstateBrowser'
@@ -315,6 +316,7 @@ export default function DatacenterSimulator({
   const drawerDialog = useDialogProps('Server details', () => setSelectedServerId(null), !!selectedServerId)
   const [chassisOpen, setChassisOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
+  const [hardwareOpen, setHardwareOpen] = useState(false)
   const [flashId, setFlashId] = useState(null)
   const [drawerTab, setDrawerTab] = useState('overview')
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -756,6 +758,16 @@ export default function DatacenterSimulator({
         // In 3D the bottom edge holds the HUD, field kit and controls legend, so sit under the lab tasks chip.
         className={`fixed right-3 ${immersed3d ? 'top-[9.25rem]' : 'bottom-3'} z-30 rounded-full bg-stone-800 text-white text-xs px-3 py-1 shadow-lg`}
         onClick={() => setAssetsOpen((v) => !v)}>CMDB · cables · hardware</button>
+      <button type="button" data-testid="dc-open-hardware"
+        className={`fixed left-3 bottom-3 z-30 rounded-full text-white text-xs px-3 py-1 shadow-lg ${st.hardware_faults?.length ? 'bg-red-700' : 'bg-stone-800'}`}
+        onClick={() => setHardwareOpen((v) => !v)}>
+        Hardware health{st.hardware_faults?.length ? ` (${st.hardware_faults.length})` : ''}
+      </button>
+      {hardwareOpen && (
+        <HardwareHealthPanel faults={st.hardware_faults || []} servers={servers} changes={st.change_calendar?.changes || []}
+          graded={Boolean(st.lab)} busy={busy} initialHost={selectedServer?.hostname || ''} onClose={() => setHardwareOpen(false)}
+          onAction={(action, payload) => panelCall(() => datacenterApi.action(sessionId, action, payload))} />
+      )}
       {assetsOpen && (
         <DcAssetPanel cmdb={st.cmdb} busy={busy} initialAssetId={selectedServerId || ''}
           onAction={(action, payload) => panelCall(() => datacenterApi.action(sessionId, action, payload))}

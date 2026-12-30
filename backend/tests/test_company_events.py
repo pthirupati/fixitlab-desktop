@@ -4,7 +4,7 @@ from django.test import override_settings
 
 from apps.itsm import assets, company, operations, service_mgmt
 from apps.itsm.models import ItsmTicket
-from apps.labs.provisioner.simulation import company_env, event_bus, sim_store
+from apps.labs.provisioner.simulation import company_env, event_bus, hw_faults, sim_store
 from apps.labs.provisioner.simulation.rhel_os import RHELOSState
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
 from apps.vmware_sim import engine as vmw
@@ -189,3 +189,18 @@ class ServiceManagementTests(_Case):
         self.assertEqual(page["incidents"][0]["ci"], "esxi-02")
         refused = client.post("/api/itsm/company/drills/", {"ci": "nothing", "status": "down"}, format="json")
         self.assertEqual((refused.status_code, refused.json()["error"]), (400, "No such configuration item."))
+
+
+class HardwareFaultBusTests(_Case):
+    def test_a_hardware_fault_opens_one_incident_and_the_repair_closes_it(self):
+        sid = str(self._session().id)
+        ok, message, _fault = hw_faults.raise_fault(sid, "esxi-01", "psu")
+        self.assertTrue(ok, message)
+        self.assertEqual(self.items()["esxi-01"]["status"], "degraded")
+        [ticket] = self.incidents()
+        self.assertEqual(ticket.action_params["ci"], "esxi-01")
+        self.assertEqual(self.items()["svc-web"]["status"], "degraded")
+        hw_faults.part_replaced(sid, "esxi-01", "power")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.state, "resolved")
+        self.assertEqual(event_bus.faults(sid), [])

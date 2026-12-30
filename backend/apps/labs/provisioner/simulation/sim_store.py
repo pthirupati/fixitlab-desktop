@@ -67,6 +67,7 @@ ENGINE_MODULES = (
     "apps.labs.provisioner.simulation.company_env",
     "apps.labs.provisioner.simulation.event_bus",
     "apps.itsm.assets",
+    "apps.labs.provisioner.simulation.hw_faults",
     "apps.labs.provisioner.simulation.aws_bridge",
     "apps.labs.provisioner.simulation.azure_bridge",
     "apps.labs.provisioner.simulation.commvault_bridge",

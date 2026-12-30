@@ -1383,6 +1383,8 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     except Exception:
         pass
     company_net.merge_probes(state, str(session_id))  # after the sync: a probe is not a machine
+    from . import hw_follow
+    state["prometheus"].setdefault("alerting_rules", []).extend(hw_follow.alert_rules(str(session_id)))
     graf = state["grafana"]
     prom = state["prometheus"]
     broken = state["broken"]

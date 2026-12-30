@@ -23,7 +23,8 @@ FAULTS = "bus_faults"
 # Resource kinds that can stand for a company configuration item.
 KINDS = ("server", "vm", "hypervisor", "k8s_node", "gpu_server", "datastore", "storage", "cluster", "database",
          "switch", "router", "firewall", "load_balancer", "service")
-_VIEWS = ("monitoring", "soc")  # they show other consoles' machines
+# Not recorded from their rows: views of other consoles' machines, and the hardware ledger, which reports itself.
+_VIEWS = ("monitoring", "soc", "hwfault")
 _BAD = ("down", "degraded")
 # Sources whose "down" machine no platform engine records, so ``company_env.outages`` takes it from here.
 _OWN_SOURCES = ("terminal", "injected")

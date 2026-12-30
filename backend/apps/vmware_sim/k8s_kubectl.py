@@ -1920,8 +1920,8 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
     if host.get("hung") or host.get("powered_off"):  # nothing answers: only the hypervisor can bring the machine back
         ctx.out.fail(f"ssh: connect to host {target} port 22: Connection timed out", 255)
         return
-    from . import k8s_gpu
-    on_gpu = k8s_gpu.host_command(ctx.state, node, cmd)
+    from . import hw_follow, k8s_gpu
+    on_gpu = hw_follow.node_command(ctx.state, target, cmd) or k8s_gpu.host_command(ctx.state, node, cmd)
     if on_gpu is not None:
         text, rc = on_gpu
         ctx.out.say(text)

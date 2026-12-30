@@ -77,11 +77,11 @@ SPECS = {
         "difficulty": "medium", "minutes": 20, "xp": 160, "priority": "High",
         "environment": NET_ENV,
         "summary": "Find two mis-assigned access ports on two different switches, correct their VLANs from the CLI and prove both servers answer.",
-        "symptom": "After a change window web-prod-01 (10.10.1.12) and db-prod-01 (10.20.2.10) are both unreachable from the NOC, although "
+        "symptom": "After a change window esxi-01 (10.10.1.12) and db-prod-01 (10.20.2.10) are both unreachable from the NOC, although "
                    "every link light is on and both servers are powered. The web subnet is VLAN 10 and the database subnet is VLAN 20.",
         "objectives": [
             "Compare each server port's VLAN with its subnet on core-sw-01 and tor-sw-01",
-            "Correct web-prod-01's access port",
+            "Correct esxi-01's access port",
             "Correct db-prod-01's access port on the other switch",
             "Prove both servers answer without touching any other port",
         ],
@@ -174,9 +174,9 @@ SPECS = {
             (10, "Storage-01 hangs off one numbered port of core-sw-01. show interfaces lists every port with its status."),
             (25, "Re-enable the port with interface EthernetN and no shutdown, then check that the traceroute now reaches the server."),
             (40, "Reachability does not restore the data path: open storage-01's storage tab and look at the SAN LUN list for one that is not mapped."),
-            (60, "Map only LUN20. Then run iperf from web-prod-01 to storage-01 in the traffic tools; changing the NAS exports or the storage mode is not part of the fix."),
+            (60, "Map only LUN20. Then run iperf from esxi-01 to storage-01 in the traffic tools; changing the NAS exports or the storage mode is not part of the fix."),
         ],
-        "solution": "traceroute 10.20.4.6 stops at core-sw-01; show interfaces shows port 5 down; interface Ethernet5, no shutdown; Map LUN20 on storage-01; iperf web-prod-01 to storage-01 reads a good throughput.",
+        "solution": "traceroute 10.20.4.6 stops at core-sw-01; show interfaces shows port 5 down; interface Ethernet5, no shutdown; Map LUN20 on storage-01; iperf esxi-01 to storage-01 reads a good throughput.",
         "fail": "storage-01 is still unreachable, LUN20 is unmapped, the diagnosis was not recorded, or other storage configuration was changed.",
         "tags": ["fix", "hands-on", "datacenter", "network", "storage", "physical"],
         "learn": ["Separating the network path from the storage presentation layer", "Reading a switch interface table to find a downed storage port",

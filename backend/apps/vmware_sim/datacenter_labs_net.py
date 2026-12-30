@@ -587,14 +587,14 @@ dl.register(
 
 def _vlan_setup(state: dict) -> None:
     _common(state)
-    _set_port(state, CORE, 1, vlan=99)   # web-prod-01 on a VLAN that does not exist
+    _set_port(state, CORE, 1, vlan=99)   # esxi-01 on a VLAN that does not exist
     _set_port(state, TOR, 2, vlan=10)    # db-prod-01 on the web VLAN
     _finish(state)
 
 
 def _vlan_diag(state: dict) -> tuple[bool, str]:
     if not saw_cli(state, CORE, r"^1\s+up\s+\S+\s+99\b"):
-        return False, "read the interface table on core-sw-01 (show interfaces): web-prod-01's port carries the wrong VLAN"
+        return False, "read the interface table on core-sw-01 (show interfaces): esxi-01's port carries the wrong VLAN"
     if not saw_cli(state, TOR, r"^2\s+up\s+\S+\s+10\b"):
         return False, "read the interface table on tor-sw-01 (show interfaces): db-prod-01's port carries the wrong VLAN"
     return True, ""
@@ -602,7 +602,7 @@ def _vlan_diag(state: dict) -> tuple[bool, str]:
 
 def _vlan_web(state: dict) -> tuple[bool, str]:
     v = _port(state, CORE, 1).get("vlan")
-    return (True, "") if v == 10 else (False, f"core-sw-01 port 1 (web-prod-01) is in VLAN {v}; the web subnet is VLAN 10")
+    return (True, "") if v == 10 else (False, f"core-sw-01 port 1 (esxi-01) is in VLAN {v}; the web subnet is VLAN 10")
 
 
 def _vlan_db(state: dict) -> tuple[bool, str]:
@@ -614,7 +614,7 @@ def _vlan_proof(state: dict) -> tuple[bool, str]:
     ok, why = _all(_vlan_web, _vlan_db)(state)
     if not ok:
         return False, why
-    for sid, label in ((WEB1, "web-prod-01"), (DB1, "db-prod-01")):
+    for sid, label in ((WEB1, "esxi-01"), (DB1, "db-prod-01")):
         ok, why = _reach_pred(sid, label)(state)
         if not ok:
             return False, why
@@ -628,19 +628,19 @@ def _vlan_others(state: dict) -> tuple[bool, str]:
 dl.register(
     "dc-net-vlan-isolation",
     title="Two Servers Isolated by Wrong Access VLANs",
-    ticket="After a change window web-prod-01 and db-prod-01 both fell off the network although their links are up. "
+    ticket="After a change window esxi-01 and db-prod-01 both fell off the network although their links are up. "
            "Find the mis-assigned access ports, correct them on the right switches, and prove both answer.",
     setup=_vlan_setup,
     tasks=[
         ("diagnose", "Read the access-port VLANs on core-sw-01 and tor-sw-01",
          "In the Switch CLI run show interfaces on core-sw-01 and again on tor-sw-01 and compare each server port's VLAN "
          "with its subnet (web = 10, database = 20).", _vlan_diag),
-        ("web", "Put web-prod-01's port back in VLAN 10",
+        ("web", "Put esxi-01's port back in VLAN 10",
          "On core-sw-01 run interface Ethernet1 then switchport access vlan 10.", _vlan_web),
         ("db", "Put db-prod-01's port back in VLAN 20",
          "On tor-sw-01 run interface Ethernet2 then switchport access vlan 20.", _vlan_db),
         ("proof", "Prove both servers answer from the NOC",
-         "Ping web-prod-01 (10.10.1.12) and db-prod-01 (10.20.2.10) from the traffic tools.", _vlan_proof),
+         "Ping esxi-01 (10.10.1.12) and db-prod-01 (10.20.2.10) from the traffic tools.", _vlan_proof),
     ],
     constraints=[_vlan_others],
     limitations=[LIM_COMMON, "A port's VLAN must equal the server subnet's VLAN; trunking, native VLANs and spanning tree are not modelled."],
@@ -854,7 +854,7 @@ def _stor_proof(state: dict) -> tuple[bool, str]:
     if not ok:
         return False, f"storage-01 is unreachable: {why}"
     if not any(e.get("ok") and e.get("src") == WEB1 for e in _evidence(state, "iperf", STOR1)):
-        return False, "prove the storage path carries traffic: run iperf from web-prod-01 to storage-01 in the traffic tools"
+        return False, "prove the storage path carries traffic: run iperf from esxi-01 to storage-01 in the traffic tools"
     return True, ""
 
 
@@ -889,7 +889,7 @@ dl.register(
         ("lun", "Present LUN20 to storage-01 again",
          "Select storage-01, open its storage tab and press Map next to LUN20.", _stor_mapped),
         ("proof", "Prove the storage path carries traffic",
-         "Run iperf from web-prod-01 to storage-01 in the traffic tools: the result comes from the live fabric.", _stor_proof),
+         "Run iperf from esxi-01 to storage-01 in the traffic tools: the result comes from the live fabric.", _stor_proof),
     ],
     constraints=[_stor_others, _stor_stack_intact],
     limitations=[LIM_COMMON, "The SAN is a LUN-mapping flag and the NAS an export list; FC zoning, multipath and "

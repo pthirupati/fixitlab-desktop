@@ -23,7 +23,8 @@ import time
 from collections import defaultdict
 
 from apps.itsm.gate import gated
-from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from apps.labs.provisioner.simulation import hw_faults, hw_shell, sim_adapters, sim_store
+from apps.vmware_sim import hw_follow
 
 SESSION_TTL = 7200
 
@@ -714,8 +715,8 @@ def _network() -> dict:
 def _base_state() -> dict:
     servers = [
         # R01 stays Dell so power-failure / broken-asset scenarios stay stable
-        _server("srv-r01-u12", "R01", 12, "web-prod-01", role="esxi_host", vendor="Dell"),
-        _server("srv-r01-u14", "R01", 14, "web-prod-02", role="esxi_host", vendor="Dell", power_state="off",
+        _server("srv-r01-u12", "R01", 12, "esxi-01", role="esxi_host", vendor="Dell"),
+        _server("srv-r01-u14", "R01", 14, "esxi-02", role="esxi_host", vendor="Dell", power_state="off",
                 components={"power": "failed", "nic": "healthy", "disk": "healthy",
                             "motherboard": "healthy", "cpu": "healthy", "gpu": "healthy"}),
         _server("srv-r02-u10", "R02", 10, "db-prod-01", role="db", vendor="HPE"),
@@ -756,7 +757,7 @@ def _base_state() -> dict:
         "network": network,
         "facility": facility,
         "selected_asset": None,
-        "goal": {"title": "Datacenter break/fix", "objective": "Replace the failed power supply in web-prod-02 (R01-U14)."},
+        "goal": {"title": "Datacenter break/fix", "objective": "Replace the failed power supply in esxi-02 (R01-U14)."},
         "broken": {"server": "srv-r01-u14", "component": "power"},
         "events": [],
         "tickets": [],
@@ -792,15 +793,15 @@ def _apply_preset(state: dict, slug: str) -> None:
         state["broken"] = {"server": "srv-r02-u10", "component": "disk"}
     elif "motherboard" in slug:
         _set_component("srv-r01-u12", "motherboard", off=True)
-        state["goal"] = {"title": "Replace motherboard", "objective": "Replace the failed motherboard in web-prod-01 (R01-U12)."}
+        state["goal"] = {"title": "Replace motherboard", "objective": "Replace the failed motherboard in esxi-01 (R01-U12)."}
         state["broken"] = {"server": "srv-r01-u12", "component": "motherboard"}
     elif "cpu" in slug:
         _set_component("srv-r01-u12", "cpu", off=True)
-        state["goal"] = {"title": "Replace CPU", "objective": "Replace the failed CPU in web-prod-01 (R01-U12)."}
+        state["goal"] = {"title": "Replace CPU", "objective": "Replace the failed CPU in esxi-01 (R01-U12)."}
         state["broken"] = {"server": "srv-r01-u12", "component": "cpu"}
     elif "power" in slug or "psu" in slug:
         _set_component("srv-r01-u14", "power", off=True)
-        state["goal"] = {"title": "Replace power supply", "objective": "Replace the failed power supply in web-prod-02 (R01-U14). Open a Dell/HPE FRU ticket if you need parts authorized."}
+        state["goal"] = {"title": "Replace power supply", "objective": "Replace the failed power supply in esxi-02 (R01-U14). Open a Dell/HPE FRU ticket if you need parts authorized."}
         state["broken"] = {"server": "srv-r01-u14", "component": "power"}
     elif "gpu" in slug:
         _set_component("srv-r03-u08", "gpu")
@@ -852,6 +853,7 @@ def _apply_preset(state: dict, slug: str) -> None:
 
 @sim_store.locked
 def _ensure(session_id: str, slug: str = "") -> dict:
+    hw_faults.ensure_seed(session_id, slug)
     entry = _load(session_id)
     if entry is None:
         state = _base_state()
@@ -861,6 +863,9 @@ def _ensure(session_id: str, slug: str = "") -> dict:
         else:
             _apply_preset(state, slug)
         entry = {"session_id": str(session_id), "scenario_slug": slug, "state": state}
+        hw_follow.floor(session_id, state)
+        _save(session_id, entry)
+    elif hw_follow.floor(session_id, entry["state"]):  # repaired or raised from another console
         _save(session_id, entry)
     return entry
 
@@ -918,6 +923,9 @@ def _is_lab_server(session_id: str, server_id: str) -> bool:
 
 
 def _sync_power(session_id: str, server_id: str, power_state: str) -> None:
+    server = _find_server((_load(str(session_id)) or {}).get("state") or {}, server_id)
+    if server and not (_load(str(session_id)) or {}).get("state", {}).get("graded"):
+        hw_faults.set_power(session_id, server.get("hostname"), power_state == "on")
     try:
         from apps.labs.provisioner.simulation.server_identity import set_power, get_primary
     except Exception:  # pragma: no cover
@@ -1191,6 +1199,42 @@ _REPLACE_ACTIONS = {
 }
 
 
+def _hardware_action(session_id: str, entry: dict, action: str, payload: dict) -> dict:
+    """The server console of a floor machine, and (outside graded labs) raising a hardware fault on it."""
+    state = entry["state"]
+    srv = _find_server(state, payload.get("asset_id") or state.get("selected_asset") or "")
+    if not srv:
+        return {"ok": False, "error": "Choose a server first"}
+    host = srv.get("hostname") or ""
+    if action == "raise_hw_fault":
+        if state.get("graded"):
+            return {"ok": False, "error": "This lab is graded on its own fault: nothing else can be broken in it."}
+        kind = str(payload.get("kind") or "")
+        if hw_faults.KINDS.get(kind, {}).get("gpu") and not hw_shell.is_gpu_host(host):
+            return {"ok": False, "error": f"{host} has no GPUs"}
+        ok, message, fault = hw_faults.raise_fault(session_id, host, kind, gpu=payload.get("gpu"),
+                                                   vendor=str(payload.get("vendor") or ""), source="datacenter")
+        if not ok:
+            return {"ok": False, "error": message}
+        hw_follow.floor(session_id, state)
+        _event(state, message, "danger")
+        _save(session_id, entry)
+        from apps.itsm.hardware_incidents import open_for
+        number = open_for(session_id, host, fault)
+        return {"ok": True, "message": message + (f". Incident {number} opened." if number else ""), "fault": fault}
+    words = str(payload.get("command") or "").strip()[:200].split()
+    if not words:
+        return {"ok": False, "error": "Type a command"}
+    if srv.get("power_state") != "on" and words[0] != "ipmitool":
+        return {"ok": False, "error": f"{host} is powered off: only its BMC (ipmitool) answers"}
+    answer = hw_shell.run(session_id, host, words, floor_slug=entry.get("scenario_slug") or "")
+    if answer is None:
+        answer = (f"bash: {words[0]}: command not found (this console runs: {', '.join(hw_shell.COMMANDS)})", 127)
+    hw_follow.floor(session_id, state)
+    _save(session_id, entry)
+    return {"ok": True, "message": words[0], "output": answer[0], "exit_code": answer[1]}
+
+
 @sim_store.locked
 @_one_at_a_time
 @gated("datacenter")
@@ -1201,6 +1245,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return {"ok": False, "error": "Datacenter session not found"}
     state = entry["state"]
     broken = state.get("broken") or {}
+    hw_follow.floor(session_id, state)
+
+    if action in ("raise_hw_fault", "hw_shell"):
+        return _hardware_action(session_id, entry, action, payload)
 
     # The AI GPU hall is a self-contained area: it shares the session but none of the graded floor state.
     if action.startswith("aihall_"):
@@ -1332,6 +1380,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         # Rack draw is derived from powered-on servers, so power ops move kW.
         _recompute_facility(state)
         _event(state, f"BMC {mode} issued for {srv['id']}", "info")
+        hw_follow.after_power(session_id, srv, mode in ("reset", "cycle"))
+        hw_follow.floor(session_id, state)
         _save(session_id, entry)
         _sync_identity(session_id, state)
         _sync_power(session_id, srv["id"], srv["power_state"])
@@ -1345,6 +1395,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv["boots"] = srv.get("boots", 0) + 1
         srv["power_state"] = "on" if all(v == "healthy" for v in srv["components"].values()) else "off"
         srv["bmc"]["power"] = "on" if srv["power_state"] == "on" else "off"
+        hw_follow.after_power(session_id, srv, True)
+        hw_follow.floor(session_id, state)
         _recompute_facility(state)
         _event(state, f"Power cycled {srv['id']}", "info")
         _save(session_id, entry)
@@ -1358,6 +1410,9 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         srv = _find_server(state, asset_id)
         if not srv:
             return {"ok": False, "error": f"Asset {asset_id} not found"}
+        refusal = hw_faults.repair_refusal(session_id, srv.get("hostname"), component, state)
+        if refusal:
+            return {"ok": False, "error": refusal}
         from apps.vmware_sim import datacenter_units as units
         unit_id = payload.get("unit_id") or payload.get("unit")
         if unit_id in (None, "") and component == "disk" and payload.get("bay") not in (None, ""):
@@ -1410,6 +1465,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
             from apps.vmware_sim.datacenter_facility_ops import apply_fan_thermal
             apply_fan_thermal(srv)
         _event(state, f"Replaced {unit_msg.split(' replaced')[0] if unit_msg else component} in {srv['id']}", "success")
+        hw_faults.part_replaced(session_id, srv.get("hostname"), component)
+        hw_follow.floor(session_id, state)
         _save(session_id, entry)
         _sync_identity(session_id, state)
         try:
@@ -1462,6 +1519,10 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
                 if all(c.get("status") == "seated" for c in cables):
                     broken.clear()
         label = target["id"] if target else "cable"
+        if all(c.get("status") == "seated" for c in cables):
+            if not hw_faults.repair_refusal(session_id, srv.get("hostname"), "nic", state):
+                hw_faults.part_replaced(session_id, srv.get("hostname"), "nic")
+                hw_follow.floor(session_id, state)
         _event(state, f"Cable {label} reseated on {srv['id']}", "success")
         _save(session_id, entry)
         _sync_identity(session_id, state)
