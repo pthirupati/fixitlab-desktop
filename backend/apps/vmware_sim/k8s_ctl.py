@@ -59,7 +59,8 @@ def pod_requests(pod: dict) -> tuple[int, int]:
         req = (c.get("resources") or {}).get("requests") or {}
         cpu += M.parse_cpu(req.get("cpu"))
         mem += M.parse_mem(req.get("memory"))
-    return cpu, mem
+    overhead = pod["spec"].get("overhead") or {}  # set by the RuntimeClass admission plugin
+    return cpu + M.parse_cpu(overhead.get("cpu")), mem + M.parse_mem(overhead.get("memory"))
 
 
 def pod_limits(pod: dict) -> tuple[int, int]:
@@ -145,7 +146,9 @@ def _nodes(state: dict) -> None:
         taints = [t for t in (node["spec"].get("taints") or [])
                   if not str(t.get("key", "")).startswith("node.kubernetes.io/")]
         host = node.get("_host") or {}
-        if not kubelet.get("active", True) or host.get("hung") or host.get("powered_off"):  # the machine itself is silent
+        if host.get("kwok"):
+            ready = ("True", "KubeletReady", "kubelet is posting ready status")
+        elif not kubelet.get("active", True) or host.get("hung") or host.get("powered_off"):  # the machine itself is silent
             ready = ("Unknown", "NodeStatusUnknown", "Kubelet stopped posting node status.")
             taints += [{"key": "node.kubernetes.io/unreachable", "effect": "NoSchedule"},
                        {"key": "node.kubernetes.io/unreachable", "effect": "NoExecute"}]
@@ -557,6 +560,47 @@ def _shortages(state: dict, pod: dict, node: dict) -> list[str]:
     return short
 
 
+def filter_node(state: dict, pod: dict, node: dict) -> tuple[str, list[str], bool]:
+    """The scheduler's filters for one node: (plugin that refused, its reasons, is it a resource shortage).
+    ("", [], False) means the node is feasible. The first plugin to refuse ends the run, as in the scheduler."""
+    tol = pod["spec"].get("tolerations") or []
+    taints = node["spec"].get("taints") or []
+    unsched = next((t for t in taints if t["key"] == "node.kubernetes.io/unschedulable"), None)
+    if unsched and not tolerates(tol, unsched):
+        return "NodeUnschedulable", ["node(s) were unschedulable"], False
+    bad = next((t for t in taints if t["effect"] in ("NoSchedule", "NoExecute") and t["key"] != "node.kubernetes.io/unschedulable"
+                and not tolerates(tol, t)), None)
+    if bad:
+        tname = "{" + f'{bad["key"]}: {bad.get("value", "")}' + "}"
+        return "TaintToleration", [f"node(s) had untolerated taint {tname}"], False
+    if not _affinity_ok(pod, node):
+        return "NodeAffinity", ["node(s) didn't match Pod's node affinity/selector"], False
+    from . import k8s_ctl_ext as X
+    why = X.placement_reason(state, pod, node)
+    if why:
+        plugin = "NodePorts" if "free ports" in why else "PodTopologySpread" if "topology spread" in why else "InterPodAffinity"
+        return plugin, [why], False
+    short = _shortages(state, pod, node)
+    if short:
+        return "NodeResourcesFit", short, True
+    return "", [], False
+
+
+def usage_fraction(state: dict, pod: dict, node: dict) -> float:
+    """Requested cpu fraction plus requested memory fraction once `pod` is on `node`."""
+    req_cpu, req_mem = pod_requests(pod)
+    acpu, amem, _ = _node_alloc(node)
+    ucpu, umem, _ = node_usage(state, M.name_of(node), skip=pod)
+    return (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem)
+
+
+def rank(state: dict, pod: dict, node: dict) -> float:
+    """What feasible nodes are ordered by; lower wins."""
+    from . import k8s_ctl_ext as X
+    from . import k8s_hami
+    return usage_fraction(state, pod, node) + X.placement_score(state, pod, node) + k8s_hami.score(state, pod, node)
+
+
 def _schedule(state: dict) -> None:
     pods = [p for p in M.objs(state, "Pod").values() if not p["spec"].get("nodeName") and not is_terminating(p)]
     from . import k8s_sched as S
@@ -578,41 +622,18 @@ def _schedule(state: dict) -> None:
             msg = f"0/{total} nodes are available: {blocked}. preemption: 0/{total} nodes are available: {total} Preemption is not helpful for scheduling."
             _unschedulable(state, pod, msg)
             continue
-        req_cpu, req_mem = pod_requests(pod)
         from . import k8s_gpu, k8s_hami
         for node in nodes:
             nname = M.name_of(node)
-            taints = node["spec"].get("taints") or []
-            unsched = next((t for t in taints if t["key"] == "node.kubernetes.io/unschedulable"), None)
-            if unsched and not tolerates(tol, unsched):
-                reasons["node(s) were unschedulable"] = reasons.get("node(s) were unschedulable", 0) + 1
+            _, found, resources = filter_node(state, pod, node)
+            if found:
+                for reason in found:
+                    reasons[reason] = reasons.get(reason, 0) + 1
+                if resources:  # only a resource shortage is something preemption can solve
+                    victims_possible += 1
+                    short_nodes.append(node)
                 continue
-            bad = next((t for t in taints if t["effect"] in ("NoSchedule", "NoExecute") and t["key"] != "node.kubernetes.io/unschedulable"
-                        and not tolerates(tol, t)), None)
-            if bad:
-                tname = "{" + f'{bad["key"]}: {bad.get("value", "")}' + "}"
-                label = f"node(s) had untolerated taint {tname}"
-                reasons[label] = reasons.get(label, 0) + 1
-                continue
-            if not _affinity_ok(pod, node):
-                reasons["node(s) didn't match Pod's node affinity/selector"] = reasons.get("node(s) didn't match Pod's node affinity/selector", 0) + 1
-                continue
-            from . import k8s_ctl_ext as X
-            why = X.placement_reason(state, pod, node)
-            if why:
-                reasons[why] = reasons.get(why, 0) + 1
-                continue
-            acpu, amem, _ = _node_alloc(node)
-            ucpu, umem, _ = node_usage(state, nname)
-            short = _shortages(state, pod, node)
-            if short:
-                for s in short:
-                    reasons[s] = reasons.get(s, 0) + 1
-                victims_possible += 1
-                short_nodes.append(node)
-                continue
-            frac = (ucpu + req_cpu) / max(1, acpu) + (umem + req_mem) / max(1, amem) + X.placement_score(state, pod, node) + k8s_hami.score(state, pod, node)
-            feasible.append((frac, nname, node))
+            feasible.append((rank(state, pod, node), nname, node))
         if not feasible:
             freed = S.preempt(state, pod, short_nodes, lambda n: _shortages(state, pod, n))
             if freed is not None:
@@ -1107,6 +1128,17 @@ def _eval_pod(state: dict, pod: dict) -> None:
     st["podIP"] = ip
     st["podIPs"] = [{"ip": ip}]
     st["startTime"] = md.get("creationTimestamp")
+    from . import k8s_kwok
+    if k8s_kwok.is_fake(node):  # KWOK reports the pod running (a Job's pod succeeded) without running anything
+        job = (owner_ref(pod) or {}).get("kind") == "Job"
+        st["phase"] = "Succeeded" if job else "Running"
+        st["conditions"] = base + [{"type": "ContainersReady", "status": str(not job)}, {"type": "Ready", "status": str(not job)}]
+        state_now = ({"terminated": {"reason": "Completed", "exitCode": 0}} if job
+                     else {"running": {"startedAt": md.get("creationTimestamp")}})
+        st["containerStatuses"] = [{"name": c["name"], "image": c["image"], "ready": not job, "restartCount": 0, "started": not job,
+                                    "state": dict(state_now), "lastState": {}} for c in spec.get("containers") or []]
+        pod["status"] = st
+        return
     from . import k8s_gpu
     step = k8s_gpu.waiting_for_driver(state, pod, node)
     if step:  # the Operator's validator loops in an init container until the driver (or toolkit) is there
@@ -1118,6 +1150,17 @@ def _eval_pod(state: dict, pod: dict) -> None:
         st["containerStatuses"] = [{"name": c["name"], "image": c["image"], "ready": False, "restartCount": 0, "started": False,
                                     "state": {"waiting": {"reason": "PodInitializing"}}, "lastState": {}} for c in spec.get("containers") or []]
         pod["status"] = st
+        return
+    from . import k8s_sched
+    broken = k8s_sched.sandbox_error(state, pod, node)
+    if broken:
+        st["phase"] = "Pending"
+        st["conditions"] = [{"type": "PodScheduled", "status": "True"}, {"type": "Initialized", "status": "True"},
+                            {"type": "ContainersReady", "status": "False"}, {"type": "Ready", "status": "False"}]
+        st["containerStatuses"] = [{"name": c["name"], "image": c["image"], "ready": False, "restartCount": 0, "started": False,
+                                    "state": {"waiting": {"reason": "ContainerCreating"}}, "lastState": {}} for c in spec.get("containers") or []]
+        pod["status"] = st
+        _event_once(state, pod, "Warning", "FailedCreatePodSandBox", broken, bump=False)
         return
     restarts_default = 7 if pod.get("_aged") else 2
     ts_now = A.iso(int(state.get("clock", 0)) - 30)
@@ -1612,6 +1655,7 @@ def _service_accounts(state: dict) -> None:
     k8s_world._namespace_defaults(state)
 
 
+@M.scoped
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
     from . import k8s_gpu, k8s_hami, k8s_kubeadm

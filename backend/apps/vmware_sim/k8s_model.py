@@ -13,11 +13,14 @@ in `state["registry"]`. Each lab states what it simplifies.
 
 from __future__ import annotations
 
+import contextvars
 import copy
+import functools
 import hashlib
 import json
 import math
 import re
+from collections.abc import Mapping
 from typing import Any, Iterable
 
 import yaml
@@ -63,12 +66,82 @@ KINDS: dict[str, tuple[str, str, bool, tuple[str, ...]]] = {
     "VerticalPodAutoscaler": ("verticalpodautoscalers", "autoscaling.k8s.io/v1", True, ("vpa",)),
     "DeviceConfig": ("deviceconfigs", "amd.com/v1alpha1", True, ()),
     "PriorityClass": ("priorityclasses", "scheduling.k8s.io/v1", False, ("pc",)),
+    "RuntimeClass": ("runtimeclasses", "node.k8s.io/v1", False, ()),
+    "CustomResourceDefinition": ("customresourcedefinitions", "apiextensions.k8s.io/v1", False, ("crd", "crds")),
 }
-KIND_ORDER = list(KINDS)
-PLURAL = {v[0]: k for k, v in KINDS.items()}
-SHORT = {s: k for k, v in KINDS.items() for s in v[3]}
-SINGULAR = {k.lower(): k for k in KINDS}
-GROUP = {k: (v[1].split("/")[0] if "/" in v[1] else "") for k, v in KINDS.items()}
+
+# --------------------------------------------------------------------------- kinds added by CustomResourceDefinitions
+# The tables below are the built-in kinds plus whatever CRDs the cluster being worked on holds. Which cluster that is
+# comes from `scoped`, which wraps every entry point that takes a state.
+
+_ACTIVE: contextvars.ContextVar = contextvars.ContextVar("k8s_active_state", default=None)
+
+
+def scoped(fn):
+    """Make the custom resource kinds of `fn`'s first argument (a cluster state) known while it runs."""
+    @functools.wraps(fn)
+    def wrapper(state, *args, **kwargs):
+        token = _ACTIVE.set(state)
+        try:
+            return fn(state, *args, **kwargs)
+        finally:
+            _ACTIVE.reset(token)
+    return wrapper
+
+
+def custom_definitions() -> dict[str, dict]:
+    """{kind: CustomResourceDefinition} for the active cluster."""
+    state = _ACTIVE.get()
+    crds = ((state or {}).get("objs") or {}).get("CustomResourceDefinition") or {}
+    return {d["spec"]["names"]["kind"]: d for d in crds.values()}
+
+
+def crd_version(crd: dict) -> str:
+    """The preferred served version: what `kubectl get` shows."""
+    served = [v for v in crd["spec"]["versions"] if v.get("served")] or crd["spec"]["versions"]
+    return next((v["name"] for v in served if v.get("storage")), served[0]["name"])
+
+
+def _custom_kinds() -> dict[str, tuple]:
+    return {kind: (d["spec"]["names"]["plural"], f'{d["spec"]["group"]}/{crd_version(d)}', d["spec"]["scope"] == "Namespaced",
+                   tuple(d["spec"]["names"].get("shortNames") or ()))
+            for kind, d in custom_definitions().items()}
+
+
+class _Table(Mapping):
+    def __init__(self, base: dict, extra):
+        self.base, self.extra = base, extra
+
+    def __getitem__(self, k):
+        if k in self.base:
+            return self.base[k]
+        return self.extra()[k]
+
+    def __iter__(self):
+        yield from self.base
+        yield from (k for k in self.extra() if k not in self.base)
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+
+BUILTIN_KINDS = KINDS
+KINDS = _Table(BUILTIN_KINDS, _custom_kinds)
+
+
+class _Order:
+    def __iter__(self):
+        return iter(KINDS)
+
+
+KIND_ORDER = _Order()
+PLURAL = _Table({v[0]: k for k, v in BUILTIN_KINDS.items()}, lambda: {v[0]: k for k, v in _custom_kinds().items()})
+SHORT = _Table({s: k for k, v in BUILTIN_KINDS.items() for s in v[3]},
+               lambda: {s: k for k, v in _custom_kinds().items() for s in v[3]})
+SINGULAR = _Table({k.lower(): k for k in BUILTIN_KINDS},
+                  lambda: {(d["spec"]["names"].get("singular") or k.lower()): k for k, d in custom_definitions().items()})
+GROUP = _Table({k: (v[1].split("/")[0] if "/" in v[1] else "") for k, v in BUILTIN_KINDS.items()},
+               lambda: {k: v[1].split("/")[0] for k, v in _custom_kinds().items()})
 
 
 class K8sError(Exception):

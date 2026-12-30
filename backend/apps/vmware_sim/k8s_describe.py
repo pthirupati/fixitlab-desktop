@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from . import k8s_api as A
+from . import k8s_crd
 from . import k8s_ctl as C
 from . import k8s_model as M
 from . import k8s_net as N
@@ -131,7 +132,18 @@ def _cnames(tpl_spec: dict) -> str:
     return ",".join(c["name"] for c in tpl_spec.get("containers") or [])
 
 
+@M.scoped
 def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: bool) -> tuple[list[str], list[list[str]]]:
+    if kind in M.custom_definitions() or kind in ("CustomResourceDefinition", "RuntimeClass"):
+        if kind == "CustomResourceDefinition":
+            H, R = ["NAME", "CREATED AT"], [[M.name_of(o), o["metadata"].get("creationTimestamp", "")] for o in items]
+        elif kind == "RuntimeClass":
+            H, R = ["NAME", "HANDLER", "AGE"], [[M.name_of(o), o.get("handler", ""), M.age(state, o)] for o in items]
+        else:
+            H, R = k8s_crd.columns(state, kind, items, wide)
+        if all_ns and M.namespaced(kind):
+            H, R = ["NAMESPACE"] + H, [[M.ns_of(o)] + r for r, o in zip(R, items)]
+        return H, R
     ag = lambda o: M.age(state, o)  # noqa: E731
     H: list[str]
     R: list[list[str]] = []
@@ -540,6 +552,7 @@ def describe_pod(state: dict, p: dict) -> str:
     spec, st = p["spec"], p.get("status") or {}
     L = [_kv("Name", M.name_of(p)), _kv("Namespace", M.ns_of(p)), _kv("Priority", spec.get("priority", 0)),
          *([_kv("Priority Class Name", spec["priorityClassName"])] if spec.get("priorityClassName") else []),
+         *([_kv("Runtime Class Name", spec["runtimeClassName"])] if spec.get("runtimeClassName") else []),
          _kv("Service Account", spec.get("serviceAccountName", "default")),
          _kv("Node", f'{spec["nodeName"]}/{(st.get("hostIP") or "")}' if spec.get("nodeName") else "<none>"),
          _kv("Start Time", p["metadata"].get("creationTimestamp", "")) if spec.get("nodeName") else _kv("Start Time", "<unset>"),
@@ -570,6 +583,8 @@ def describe_pod(state: dict, p: dict) -> str:
     L += _volumes_block(spec)
     L.append(_kv("QoS Class", "Burstable" if any((c.get("resources") or {}).get("requests") for c in spec.get("containers") or []) else "BestEffort"))
     ns_sel = spec.get("nodeSelector") or {}
+    if spec.get("overhead"):
+        L.append(_kv("Overhead", ", ".join(f"{k}={v}" for k, v in spec["overhead"].items())))
     L.append(_kv("Node-Selectors", ",".join(f"{k}={v}" for k, v in ns_sel.items()) or "<none>"))
     L.append("Tolerations:                " + _tolerations(spec)[0] if _tolerations(spec) else "Tolerations:")
     L += ["                            " + t for t in _tolerations(spec)[1:]]
@@ -1024,6 +1039,20 @@ def describe_generic(state: dict, o: dict) -> str:
         L.append(_kv("GlobalDefault", str(bool(o.get("globalDefault"))).lower()))
         L.append(_kv("PreemptionPolicy", o.get("preemptionPolicy", "PreemptLowerPriority")))
         L.append(_kv("Description", o.get("description", "")))
+    elif kind == "CustomResourceDefinition":
+        names = o["spec"]["names"]
+        L += [_kv("API Version", o["apiVersion"]), _kv("Kind", kind), "Spec:", f"  Group:  {o['spec']['group']}",
+              "  Names:", f"    Kind:      {names['kind']}", f"    Plural:    {names['plural']}", f"    Singular:  {names.get('singular', '')}",
+              f"  Scope:  {o['spec']['scope']}", "  Versions:"]
+        for v in o["spec"]["versions"]:
+            L += [f"    Name:     {v['name']}", f"    Served:   {str(bool(v.get('served'))).lower()}",
+                  f"    Storage:  {str(bool(v.get('storage'))).lower()}"]
+        L.append("Conditions:")
+        L += [f"  {c['type'].ljust(20)}{c['status']}  {c['reason']}" for c in (o.get("status") or {}).get("conditions") or []]
+    elif kind == "RuntimeClass":
+        L.append(_kv("Handler", o.get("handler", "")))
+        for key, value in (((o.get("overhead") or {}).get("podFixed")) or {}).items():
+            L.append(_kv(f"Overhead {key}", value))
     elif kind == "PersistentVolume":
         L.append(_kv("Status", (o.get("status") or {}).get("phase", "Available")))
         L.append(_kv("Capacity", (o["spec"].get("capacity") or {}).get("storage", "")))
@@ -1059,5 +1088,9 @@ DESCRIBERS = {"VerticalPodAutoscaler": describe_vpa, "DaemonSet": describe_daemo
               "PodDisruptionBudget": describe_pdb}
 
 
+@M.scoped
 def describe(state: dict, o: dict) -> str:
+    if o["kind"] in M.custom_definitions():
+        L = [_kv("Name", M.name_of(o)), _kv("Namespace", M.ns_of(o)), _kv("Labels", _labels(o)), _kv("Annotations", _annotations(o))]
+        return "\n".join(L + k8s_crd.describe_lines(o) + [_events_block(state, o)])
     return DESCRIBERS.get(o["kind"], describe_gateway_api if o["kind"] in ("GatewayClass", "Gateway", "HTTPRoute") else describe_generic)(state, o)

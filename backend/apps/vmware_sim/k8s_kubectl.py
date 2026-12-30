@@ -526,6 +526,9 @@ def cmd_logs(ctx: Ctx, a: Args) -> None:
     since = a.get("--since")
     if since and not re.fullmatch(r"\d+[smh]", since):
         raise K8sError(f'error: invalid argument "{since}" for "--since" flag: time: invalid duration "{since}"')
+    from . import k8s_kwok
+    if any(k8s_kwok.on_fake_node(ctx.state, p) for p in pods):
+        raise K8sError(k8s_kwok.NO_CONTAINER)
     for pod in pods:
         cname = a.get("-c", "--container")
         ctrs = pod["spec"].get("containers") or []
@@ -942,6 +945,9 @@ def cmd_patch(ctx: Ctx, a: Args) -> None:
     for kind, name in _parse_targets(ctx, a, a.pos):
         if name is None:
             raise K8sError("error: resource name may not be empty")
+        if kind in M.custom_definitions() and ptype == "strategic":
+            raise K8sError("Error from server (UnsupportedMediaType): the body of the request was in an unknown format - accepted "
+                           "media types include: application/json-patch+json, application/merge-patch+json, application/apply-patch+yaml")
         _forbid(ctx, a, "patch", M.KINDS[kind][0], ns)
         verb, obj = A.patch(ctx.state, kind, ns, name, body, ptype)
         ctx.note("patch", kind, ns, name)
@@ -1553,6 +1559,9 @@ def cmd_wait(ctx: Ctx, a: Args) -> None:
 
 
 def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, int]:
+    from . import k8s_kwok
+    if k8s_kwok.on_fake_node(ctx.state, pod):
+        return k8s_kwok.NO_CONTAINER, 1
     st = ctx.state
     debug = KD.ephemeral(pod, cname)
     if debug is not None and not C.is_terminating(pod):  # ephemeral containers have no entry in containerStatuses
@@ -1914,6 +1923,9 @@ def run_ssh(ctx: Ctx, tokens: list[str]) -> None:
         ctx.out.fail("ssh: interactive login is not available in this lab terminal; pass a command, e.g. ssh " + target + " systemctl status kubelet", 1)
         return
     host = node.setdefault("_host", {"units": {"kubelet": {"active": True}, "containerd": {"active": True}}})
+    if host.get("kwok"):
+        ctx.out.fail(f"ssh: Could not resolve hostname {target}: Name or service not known (a KWOK fake node has no machine)", 255)
+        return
     units = host.setdefault("units", {})
     prog = cmd[0]
     ctx.note("ssh", "Node", "", target)
@@ -2207,6 +2219,7 @@ def _apply_filter(seg: str, text: str) -> tuple[str, int, str]:
     return "", 127, f"bash: {prog}: not available in this lab terminal (grep, head, tail, wc, sort, uniq, base64, awk, cut and tr can follow a pipe)"
 
 
+@M.scoped
 def run_line(state: dict, line: str, switch=None) -> tuple[str, int]:
     """Execute what the learner typed against the model. Mutations reconcile the controllers before returning.
     `switch(state)` returns the cluster the rest of the line runs against (after `kubectl config use-context`)."""
@@ -2277,6 +2290,7 @@ def _substitute(state: dict, line: str) -> str:
     return line
 
 
+@M.scoped
 def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     parts = [p for p, _ in split_top(seg, ("|",))]
     if not parts:
@@ -2300,7 +2314,7 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     # Provider changes (an add-on, a node pool) move the cluster too, so they count as much as object changes.
     before_sig = json.dumps([state.get("objs", {}), state.get("cloud")], sort_keys=True, default=str)
     from . import k8s_kubeadm
-    down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm") else ""
+    down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm", "kwokctl", "scheduler-explain") else ""
     if down and tokens[1:2] not in (["config"], ["version"]):
         return down, 1
     if state.get("cloud"):
@@ -2316,6 +2330,14 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
         elif prog in ("aws", "az", "gcloud"):
             from . import k8s_managed
             k8s_managed.run(ctx, tokens)
+        elif prog == "kwokctl":
+            from . import k8s_kwok
+            text_, out.rc = k8s_kwok.command(state, tokens[1:])
+            out.say(text_)
+        elif prog == "scheduler-explain":
+            from . import k8s_sched_view
+            text_, out.rc = k8s_sched_view.command(state, tokens[1:])
+            out.say(text_)
         elif prog == "helm":
             from . import k8s_helm
             k8s_helm.run_helm(ctx, tokens)
@@ -2387,6 +2409,7 @@ def _shell_builtin(ctx: Ctx, prog: str, args: list[str], stdin: str) -> None:
         ctx.out.say("This lab terminal runs: kubectl (get, describe, logs, exec, apply, create, delete, patch, scale, set, rollout, label, annotate,\n"
                     "taint, cordon, uncordon, drain, expose, autoscale, run, wait, top, diff, explain, auth can-i, config, events), helm (repo, install, upgrade,\n"
                     "rollback, list, history, status, get, template, uninstall), ssh <node> <command> (systemctl, journalctl, df, du, crictl),\n"
+                    "scheduler-explain <pod> (per-node filters and scores), kwokctl scale node --replicas N (fake nodes),\n"
                     "and ls / cat for the manifest files in /home/lab. Pipe output through grep, head, tail, wc, sort or uniq.\n"
                     "Edit a manifest in the Manifest editor panel, save it, then `kubectl apply -f <file>`.")
         if "_docker" in ctx.state:

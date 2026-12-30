@@ -1873,6 +1873,11 @@ def _graded_action(session_id: str, entry: dict, action: str, payload: dict) -> 
 
 
 def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
+    from . import k8s_model as M
+    return M.scoped(_object_action)(state, action, payload, run=run, save=save)
+
+
+def _object_action(state: dict, action: str, payload: dict, *, run, save) -> dict:
     """A console or editor action on an object-model cluster. `run(line)` executes a command line against it and
     `save()` stores the result; a graded lab and the learner's own cluster differ only in those two."""
     from . import k8s_model as M
@@ -1889,6 +1894,12 @@ def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict
         return {"ok": True, "message": "", "page": page}
     if action in ("kubernetes_http", "k8s_http", "http_api"):
         return {"ok": False, "error": "The apiserver HTTP surface is not part of this graded lab; use kubectl."}
+    if action == "scheduling_view":
+        from . import k8s_sched_view
+        pod = M.get(state, "Pod", payload.get("namespace") or "default", str(payload.get("name") or ""))
+        if pod is None:
+            return {"ok": False, "error": f"pod/{payload.get('name')} not found"}
+        return {"ok": True, "message": "", "view": k8s_sched_view.explain(state, pod)}
     if action == "kubectl":
         line = str(payload.get("line") or "")
         opened = k8s_files.editor_request(state.get("files") or {}, line, run)
