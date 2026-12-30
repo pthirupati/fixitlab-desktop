@@ -1,5 +1,4 @@
-title: 'Route53: the bastion is stopped, an idle Elastic IP is being billed and a leftover test volume is being
-  billed'
+title: 'Route53: a service has no DNS record, an alias name targets a deleted load balancer and the bastion is stopped'
 slug: academy-aws-020-integration-route53-2
 technology: aws
 category: Project
@@ -19,12 +18,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly charge
-  for a public address nothing uses. A 500 GiB volume tagged as a finished load test still appears on the bill.
+  SYMPTOM: Callers of orders-api.fixitlab.internal get NXDOMAIN. shop.fixitlab.internal fails: its CNAME names a
+  load balancer that no longer exists. Nobody can reach the private hosts because the bastion does not answer.
 
 
-  OBJECTIVE: Start the existing bastion-01 instance (do not launch a new one). Release the unassociated Elastic
-  IP 3.91.200.14. Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+  OBJECTIVE: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25. Point the CNAME shop
+  at shop-alb-v2.us-east-1.elb.amazonaws.com. Start the existing bastion-01 instance (do not launch a new one).
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,44 +33,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+- Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
 - Start the existing bastion-01 instance (do not launch a new one).
-- Release the unassociated Elastic IP 3.91.200.14.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
-initial_state: Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly
-  charge for a public address nothing uses. A 500 GiB volume tagged as a finished load test still appears on the
-  bill.
+initial_state: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. shop.fixitlab.internal fails: its CNAME names
+  a load balancer that no longer exists. Nobody can reach the private hosts because the bastion does not answer.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Instances, state column. (2) EC2 > Elastic IPs, Association column. (3) EC2
-    > Volumes, filter by state available; compare the tags.
+  content: Where to look. (1) Route 53 > Hosted zones > fixitlab.internal, Records. (2) Route 53 > fixitlab.internal
+    > shop. (3) EC2 > Instances, state column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) bastion-01 is in the stopped state. (2) 3.91.200.14 is allocated and associated with
-    nothing. (3) vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too
-    but holds the archive.
+  content: What is wrong. (1) There is no record named orders-api. (2) shop is a CNAME to shop-alb-v1, which was
+    deleted. (3) bastion-01 is in the stopped state.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Instance state > Start instance on bastion-01. (2) Actions > Release Elastic
-    IP address. (3) Delete volume on the load-test volume only.
+  content: 'Which control changes it. (1) Create record: name orders-api, type A. (2) Edit the record value. (3)
+    Instance state > Start instance on bastion-01.'
 - order: 4
   cost: 40
-  content: Target state. (1) bastion-01 reaches the running state. (2) The allocation for 3.91.200.14 no longer
-    exists. (3) vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays.
+  content: Target state. (1) orders-api A 10.0.4.25. (2) shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com. (3)
+    bastion-01 reaches the running state.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.
+    1. a service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25.
 
-    2. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists.
+    2. an alias name targets a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-    3. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.'
+    3. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.'
 cross_technology: true
-summary: 'Fix 3 problems: the bastion is stopped; an idle Elastic IP is being billed; a leftover test volume is
-  being billed.'
+summary: 'Fix 3 problems: a service has no DNS record; an alias name targets a deleted load balancer; the bastion
+  is stopped.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,10 +78,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- There is no record named orders-api.
+- shop is a CNAME to shop-alb-v1, which was deleted.
 - bastion-01 is in the stopped state.
-- 3.91.200.14 is allocated and associated with nothing.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
 environment:
   nodes:
   - role: primary
@@ -104,32 +98,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running
-    state. An idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists. A leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.'
+  summary: 'A service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25. An alias
+    name targets a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
+    The bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='orders-api', type='A',
+    value='10.0.4.25', ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='shop', type='CNAME', value='shop-alb-v2.us-east-1.elb.amazonaws.com',
+    ttl=300)
   - instance_action(op='start', instance_ids=['i-0a11bastion0000010'])
-  - release_eip(allocation_id='eipalloc-0a11idle000013')
-  - delete_volume(volume_id='vol-0a11orphan000018')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01
-  reaches the running state.
+solution_explanation: '1. There is no record named orders-api. Create record: name orders-api, type A. orders-api
+  A 10.0.4.25.
 
-  2. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
-  for 3.91.200.14 no longer exists.
+  2. shop is a CNAME to shop-alb-v1, which was deleted. Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-  3. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.'
+  3. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01 reaches the running
+  state.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_missing
+    command: '# task:r53_missing'
+    next_on: task_check
+    title: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+    instruction: 'Create record: name orders-api, type A. Press Check this task when you are done; the check reads
+      the live state.'
+    expected_output: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+  - step: 2
+    task: r53_cname
+    command: '# task:r53_cname'
+    next_on: task_check
+    title: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+  - step: 3
     task: bastion_stopped
     command: '# task:bastion_stopped'
     next_on: task_check
@@ -137,30 +145,14 @@ guided_mode:
     instruction: Instance state > Start instance on bastion-01. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Start the existing bastion-01 instance (do not launch a new one).
-  - step: 2
-    task: eip_release
-    command: '# task:eip_release'
-    next_on: task_check
-    title: Release the unassociated Elastic IP 3.91.200.14.
-    instruction: Actions > Release Elastic IP address. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Release the unassociated Elastic IP 3.91.200.14.
-  - step: 3
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
-    next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
 tasks:
 - id: task_1
-  title: 'Route53: the bastion is stopped, an idle Elastic IP is being billed and a leftover test volume is being
-    billed'
-  description: 'Fix 3 problems: the bastion is stopped; an idle Elastic IP is being billed; a leftover test volume
-    is being billed.'
-  background: Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly charge
-    for a public address nothing uses. A 500 GiB volume tagged as a finished load test still appears on the bill.
+  title: 'Route53: a service has no DNS record, an alias name targets a deleted load balancer and the bastion is
+    stopped'
+  description: 'Fix 3 problems: a service has no DNS record; an alias name targets a deleted load balancer; the
+    bastion is stopped.'
+  background: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. shop.fixitlab.internal fails: its CNAME names
+    a load balancer that no longer exists. Nobody can reach the private hosts because the bastion does not answer.'
   validation:
     type: custom_script
     script: check.sh

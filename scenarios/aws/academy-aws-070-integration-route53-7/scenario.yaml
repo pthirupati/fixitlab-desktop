@@ -1,4 +1,5 @@
-title: 'Route53: a KMS key is disabled, a compliance rule is not evaluating and the session table is missing'
+title: 'Route53: an alias name targets a deleted load balancer, a day-long TTL would stall the cutover and a KMS
+  key is disabled'
 slug: academy-aws-070-integration-route53-7
 technology: aws
 category: Project
@@ -18,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Services fail to decrypt payment data with KMS DisabledException. Unencrypted volumes are no longer reported.
-  The web tier errors with ResourceNotFoundException for session-store.
+  SYMPTOM: shop.fixitlab.internal fails: its CNAME names a load balancer that no longer exists. payments moves tonight,
+  but clients would cache its record for 24 hours. Services fail to decrypt payment data with KMS DisabledException.
 
 
-  OBJECTIVE: Enable the KMS key payments-data-key. Enable the AWS Config rule encrypted-volumes. Create the DynamoDB
-  table session-store with partition key session_id and on-demand capacity.
+  OBJECTIVE: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com. Lower the TTL of the A record payments
+  to 60 seconds, keeping its address. Enable the KMS key payments-data-key.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,40 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+- Lower the TTL of the A record payments to 60 seconds, keeping its address.
 - Enable the KMS key payments-data-key.
-- Enable the AWS Config rule encrypted-volumes.
-- Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
-initial_state: Services fail to decrypt payment data with KMS DisabledException. Unencrypted volumes are no longer
-  reported. The web tier errors with ResourceNotFoundException for session-store.
+initial_state: 'shop.fixitlab.internal fails: its CNAME names a load balancer that no longer exists. payments moves
+  tonight, but clients would cache its record for 24 hours. Services fail to decrypt payment data with KMS DisabledException.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) KMS > Customer managed keys, Status column. (2) AWS Config > Rules, Status column.
-    (3) DynamoDB > Tables.
+  content: Where to look. (1) Route 53 > fixitlab.internal > shop. (2) Route 53 > fixitlab.internal > payments.
+    (3) KMS > Customer managed keys, Status column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The key payments-data-key is Disabled. (2) The rule encrypted-volumes is Disabled.
-    (3) The table session-store does not exist.
+  content: What is wrong. (1) shop is a CNAME to shop-alb-v1, which was deleted. (2) TTL is 86400. (3) The key payments-data-key
+    is Disabled.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Open payments-data-key and use Enable. (2) Open encrypted-volumes and use
-    Enable. (3) Create it from DynamoDB > Tables.
+  content: Which control changes it. (1) Edit the record value. (2) Edit the record TTL. (3) Open payments-data-key
+    and use Enable.
 - order: 4
   cost: 40
-  content: Target state. (1) payments-data-key shows the status Active. (2) encrypted-volumes shows the status Active.
-    (3) Partition key session_id, billing mode On-demand.
+  content: Target state. (1) shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com. (2) payments A 10.0.9.12 with TTL
+    60. (3) payments-data-key shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.
+    1. an alias name targets a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-    2. a compliance rule is not evaluating: Open encrypted-volumes and use Enable. encrypted-volumes shows the status
-    Active.
+    2. a day-long TTL would stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60.
 
-    3. the session table is missing: Create it from DynamoDB > Tables. Partition key session_id, billing mode On-demand.'
+    3. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
 cross_technology: true
-summary: 'Fix 3 problems: a KMS key is disabled; a compliance rule is not evaluating; the session table is missing.'
+summary: 'Fix 3 problems: an alias name targets a deleted load balancer; a day-long TTL would stall the cutover;
+  a KMS key is disabled.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +79,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- shop is a CNAME to shop-alb-v1, which was deleted.
+- TTL is 86400.
 - The key payments-data-key is Disabled.
-- The rule encrypted-volumes is Disabled.
-- The table session-store does not exist.
 environment:
   nodes:
   - role: primary
@@ -98,34 +99,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.
-    A compliance rule is not evaluating: Open encrypted-volumes and use Enable. encrypted-volumes shows the status
-    Active. The session table is missing: Create it from DynamoDB > Tables. Partition key session_id, billing mode
-    On-demand.'
+  summary: 'An alias name targets a deleted load balancer: Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
+    A day-long TTL would stall the cutover: Edit the record TTL. payments A 10.0.9.12 with TTL 60. A KMS key is
+    disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='shop', type='CNAME', value='shop-alb-v2.us-east-1.elb.amazonaws.com',
+    ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='payments', type='A', value='10.0.9.12',
+    ttl=60)
   - 'update_generic_resource(service=''kms'', resource=''keys'', id=''kms-payments-data-key'', patch={''status'':
     ''Active''})'
-  - 'update_generic_resource(service=''config'', resource=''rules'', id=''config-encrypted-volumes'', patch={''status'':
-    ''Active''})'
-  - create_dynamodb_table(service='dynamodb', resource='tables', name='session-store', partitionKey='session_id',
-    billingMode='On-demand')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key
-  shows the status Active.
+solution_explanation: '1. shop is a CNAME to shop-alb-v1, which was deleted. Edit the record value. shop CNAME shop-alb-v2.us-east-1.elb.amazonaws.com.
 
-  2. The rule encrypted-volumes is Disabled. Open encrypted-volumes and use Enable. encrypted-volumes shows the
-  status Active.
+  2. TTL is 86400. Edit the record TTL. payments A 10.0.9.12 with TTL 60.
 
-  3. The table session-store does not exist. Create it from DynamoDB > Tables. Partition key session_id, billing
-  mode On-demand.'
+  3. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key shows the status
+  Active.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_cname
+    command: '# task:r53_cname'
+    next_on: task_check
+    title: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the CNAME shop at shop-alb-v2.us-east-1.elb.amazonaws.com.
+  - step: 2
+    task: r53_ttl
+    command: '# task:r53_ttl'
+    next_on: task_check
+    title: Lower the TTL of the A record payments to 60 seconds, keeping its address.
+    instruction: Edit the record TTL. Press Check this task when you are done; the check reads the live state.
+    expected_output: Lower the TTL of the A record payments to 60 seconds, keeping its address.
+  - step: 3
     task: kms_off
     command: '# task:kms_off'
     next_on: task_check
@@ -133,29 +145,14 @@ guided_mode:
     instruction: Open payments-data-key and use Enable. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Enable the KMS key payments-data-key.
-  - step: 2
-    task: config_off
-    command: '# task:config_off'
-    next_on: task_check
-    title: Enable the AWS Config rule encrypted-volumes.
-    instruction: Open encrypted-volumes and use Enable. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the AWS Config rule encrypted-volumes.
-  - step: 3
-    task: ddb_table
-    command: '# task:ddb_table'
-    next_on: task_check
-    title: Create the DynamoDB table session-store with partition key session_id and on-de…
-    instruction: Create it from DynamoDB > Tables. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
 tasks:
 - id: task_1
-  title: 'Route53: a KMS key is disabled, a compliance rule is not evaluating and the session table is missing'
-  description: 'Fix 3 problems: a KMS key is disabled; a compliance rule is not evaluating; the session table is
-    missing.'
-  background: Services fail to decrypt payment data with KMS DisabledException. Unencrypted volumes are no longer
-    reported. The web tier errors with ResourceNotFoundException for session-store.
+  title: 'Route53: an alias name targets a deleted load balancer, a day-long TTL would stall the cutover and a KMS
+    key is disabled'
+  description: 'Fix 3 problems: an alias name targets a deleted load balancer; a day-long TTL would stall the cutover;
+    a KMS key is disabled.'
+  background: 'shop.fixitlab.internal fails: its CNAME names a load balancer that no longer exists. payments moves
+    tonight, but clients would cache its record for 24 hours. Services fail to decrypt payment data with KMS DisabledException.'
   validation:
     type: custom_script
     script: check.sh

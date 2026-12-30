@@ -1,4 +1,5 @@
-title: 'Vpc: storefront refuses HTTPS, a queue is blocked by poison messages and jump host SSH is open to the world'
+title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and a queue is blocked by poison
+  messages'
 slug: academy-aws-053-operate-vpc-2
 technology: aws
 category: Build
@@ -18,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Customers cannot open the storefront: connections to port 443 time out. The invoice mailer loops on thousands
-  of malformed messages from a bad release. A scanner reports SSH on the jump host reachable from any address.
+  SYMPTOM: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a fixed
+  address, and the VPN node no longer answers on it. The invoice mailer loops on thousands of malformed messages
+  from a bad release.
 
 
-  OBJECTIVE: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else. Purge the queue
-  invoice-mail without deleting it. Restrict SSH on jumphost-sg to the office range only.
+  OBJECTIVE: Give batch-private-rtb a default route through the existing NAT gateway. Associate the reserved Elastic
+  IP 52.44.19.80 with vpn-01. Purge the queue invoice-mail without deleting it.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,43 +35,43 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+- Give batch-private-rtb a default route through the existing NAT gateway.
+- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 - Purge the queue invoice-mail without deleting it.
-- Restrict SSH on jumphost-sg to the office range only.
-initial_state: 'Customers cannot open the storefront: connections to port 443 time out. The invoice mailer loops
-  on thousands of malformed messages from a bad release. A scanner reports SSH on the jump host reachable from any
-  address.'
+initial_state: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. The invoice mailer loops on thousands of malformed
+  messages from a bad release.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > storefront-sg, Inbound rules. (2) SQS > Queues > invoice-mail.
-    (3) EC2 > Security Groups > jumphost-sg, Inbound rules.
+  content: Where to look. (1) VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways. (2) EC2 > Elastic
+    IPs. (3) SQS > Queues > invoice-mail.
 - order: 2
   cost: 10
-  content: What is wrong. (1) storefront-sg only has a port 80 rule, so port 443 is dropped. (2) invoice-mail holds
-    4182 messages that can never be processed. (3) jumphost-sg allows TCP 22 from 0.0.0.0/0.
+  content: What is wrong. (1) batch-private-rtb has only the local route. (2) The Elastic IP 52.44.19.80 is allocated
+    but not associated with any instance. (3) invoice-mail holds 4182 messages that can never be processed.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit inbound rules on storefront-sg. (2) Purge the queue. (3) Delete the
-    world rule on jumphost-sg and add a scoped one.
+  content: Which control changes it. (1) Add a route to batch-private-rtb. (2) Associate Elastic IP address. (3)
+    Purge the queue.
 - order: 4
   cost: 40
-  content: Target state. (1) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
-    (2) 0 available messages; the queue still exists. (3) SSH (22) is allowed from 198.51.100.0/24 and from nowhere
-    wider.
+  content: Target state. (1) Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet
+    gateway). (2) 52.44.19.80 is associated with vpn-01; no new address is allocated. (3) 0 available messages;
+    the queue still exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
-    and leave SSH closed to the internet.
+    1. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
+    gateway nat-0a11egress0000007 (not the internet gateway).
 
-    2. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.
+    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
+    no new address is allocated.
 
-    3. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.'
-summary: 'Fix 3 problems: storefront refuses HTTPS; a queue is blocked by poison messages; jump host SSH is open
-  to the world.'
+    3. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.'
+summary: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; a queue is blocked
+  by poison messages.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +82,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- storefront-sg only has a port 80 rule, so port 443 is dropped.
+- batch-private-rtb has only the local route.
+- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 - invoice-mail holds 4182 messages that can never be processed.
-- jumphost-sg allows TCP 22 from 0.0.0.0/0.
 environment:
   nodes:
   - role: primary
@@ -100,64 +102,61 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
-    0.0.0.0/0 and leave SSH closed to the internet. A queue is blocked by poison messages: Purge the queue. 0 available
-    messages; the queue still exists. Jump host SSH is open to the world: Delete the world rule on jumphost-sg and
-    add a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.'
+  summary: 'The batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the
+    NAT gateway nat-0a11egress0000007 (not the internet gateway). The VPN node lost its fixed address: Associate
+    Elastic IP address. 52.44.19.80 is associated with vpn-01; no new address is allocated. A queue is blocked by
+    poison messages: Purge the queue. 0 available messages; the queue still exists.'
   files_changed: []
   commands_run:
-  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
-    to_port=443, source='0.0.0.0/0')
+  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
+  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
-  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
-  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
-    to_port=22, source='198.51.100.0/24')
   reference_docs: aws-fundamentals
-solution_explanation: '1. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg.
-  Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
+solution_explanation: '1. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination
+  0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway).
 
-  2. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
-  still exists.
+  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
+  52.44.19.80 is associated with vpn-01; no new address is allocated.
 
-  3. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-  is allowed from 198.51.100.0/24 and from nowhere wider.'
+  3. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
+  still exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: web_https
-    command: '# task:web_https'
+    task: nat_route
+    command: '# task:nat_route'
     next_on: task_check
-    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
-    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
+    title: Give batch-private-rtb a default route through the existing NAT gateway.
+    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
   - step: 2
+    task: eip_attach
+    command: '# task:eip_attach'
+    next_on: task_check
+    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  - step: 3
     task: poison_queue
     command: '# task:poison_queue'
     next_on: task_check
     title: Purge the queue invoice-mail without deleting it.
     instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
     expected_output: Purge the queue invoice-mail without deleting it.
-  - step: 3
-    task: ssh_open
-    command: '# task:ssh_open'
-    next_on: task_check
-    title: Restrict SSH on jumphost-sg to the office range only.
-    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Restrict SSH on jumphost-sg to the office range only.
 tasks:
 - id: task_1
-  title: 'Vpc: storefront refuses HTTPS, a queue is blocked by poison messages and jump host SSH is open to the
-    world'
-  description: 'Fix 3 problems: storefront refuses HTTPS; a queue is blocked by poison messages; jump host SSH is
-    open to the world.'
-  background: 'Customers cannot open the storefront: connections to port 443 time out. The invoice mailer loops
-    on thousands of malformed messages from a bad release. A scanner reports SSH on the jump host reachable from
-    any address.'
+  title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and a queue is blocked by poison
+    messages'
+  description: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; a queue is
+    blocked by poison messages.'
+  background: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a
+    fixed address, and the VPN node no longer answers on it. The invoice mailer loops on thousands of malformed
+    messages from a bad release.
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,4 @@
-title: 'Ebs: the search index volume is full, click events have no stream and the finance warehouse is missing'
+title: 'Ebs: the search index volume is full, the mail store has never been backed up and click events have no stream'
 slug: academy-aws-158-observability-ebs-4
 technology: aws
 category: Optimize
@@ -18,13 +18,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Indexing fails with ''No space left on device'' on /data of indexer-01. The collector drops events because
-  the stream it writes to does not exist. Month-end queries have no warehouse to run on.
+  SYMPTOM: Indexing fails with ''No space left on device'' on /data of indexer-01. The restore drill failed: there
+  is no snapshot of the mail store volume. The collector drops events because the stream it writes to does not exist.
 
 
   OBJECTIVE: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem. Create
-  the Kinesis stream clickstream in provisioned mode with 4 shards. Create the Redshift cluster finance-dw with
-  2 ra3.xlplus nodes.
+  a snapshot of the mail store volume vol-0a11mailstore0017. Create the Kinesis stream clickstream in provisioned
+  mode with 4 shards.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,27 +35,29 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
 - Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
+- Create a snapshot of the mail store volume vol-0a11mailstore0017.
 - Create the Kinesis stream clickstream in provisioned mode with 4 shards.
-- Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-initial_state: Indexing fails with 'No space left on device' on /data of indexer-01. The collector drops events
-  because the stream it writes to does not exist. Month-end queries have no warehouse to run on.
+initial_state: 'Indexing fails with ''No space left on device'' on /data of indexer-01. The restore drill failed:
+  there is no snapshot of the mail store volume. The collector drops events because the stream it writes to does
+  not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes, then Run Command on indexer-01 (lsblk, df -h). (2) Kinesis > Data streams.
-    (3) Redshift > Clusters.
+  content: Where to look. (1) EC2 > Volumes, then Run Command on indexer-01 (lsblk, df -h). (2) EC2 > Volumes and
+    EC2 > Snapshots. (3) Kinesis > Data streams.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The 30 GiB data volume of indexer-01 is almost full. (2) There is no stream named
-    clickstream. (3) No cluster called finance-dw exists.
+  content: What is wrong. (1) The 30 GiB data volume of indexer-01 is almost full. (2) No snapshot exists for vol-0a11mailstore0017.
+    (3) There is no stream named clickstream.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Modify volume, then run growpart and xfs_growfs with Run Command. (2) Create
-    it from Kinesis > Data streams. (3) Create it from Redshift > Clusters.
+  content: Which control changes it. (1) Modify volume, then run growpart and xfs_growfs with Run Command. (2) Actions
+    > Create snapshot on the volume. (3) Create it from Kinesis > Data streams.
 - order: 4
   cost: 40
   content: Target state. (1) Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.
-    (2) Capacity mode Provisioned, 4 shards. (3) Node type ra3.xlplus, 2 nodes.
+    (2) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (3) Capacity mode Provisioned,
+    4 shards.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -63,11 +65,12 @@ hints:
     1. the search index volume is full: Modify volume, then run growpart and xfs_growfs with Run Command. Volume
     at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.
 
-    2. click events have no stream: Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.
+    2. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
+    vol-0a11mailstore0017 exists and the volume is kept.
 
-    3. the finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
-summary: 'Fix 3 problems: the search index volume is full; click events have no stream; the finance warehouse is
-  missing.'
+    3. click events have no stream: Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
+summary: 'Fix 3 problems: the search index volume is full; the mail store has never been backed up; click events
+  have no stream.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,8 +82,8 @@ tags:
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
 - The 30 GiB data volume of indexer-01 is almost full.
+- No snapshot exists for vol-0a11mailstore0017.
 - There is no stream named clickstream.
-- No cluster called finance-dw exists.
 environment:
   nodes:
   - role: primary
@@ -99,24 +102,26 @@ environment:
     password: lab123
 solution:
   summary: 'The search index volume is full: Modify volume, then run growpart and xfs_growfs with Run Command. Volume
-    at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data. Click events have no stream:
-    Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards. The finance warehouse is missing:
-    Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
+    at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data. The mail store has never been
+    backed up: Actions > Create snapshot on the volume. A completed snapshot of vol-0a11mailstore0017 exists and
+    the volume is kept. Click events have no stream: Create it from Kinesis > Data streams. Capacity mode Provisioned,
+    4 shards.'
   files_changed: []
   commands_run:
   - modify_volume(volume_id='vol-0a11idxdata00016', size=60)
   - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo growpart /dev/nvme1n1 1')
   - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo xfs_growfs -d /data')
+  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
   - create_kinesis_stream(service='kinesis', resource='streams', name='clickstream', mode='Provisioned', shards=4)
-  - create_redshift_cluster(service='redshift', resource='clusters', name='finance-dw', nodeType='ra3.xlplus', nodes=2)
   reference_docs: aws-fundamentals
 solution_explanation: '1. The 30 GiB data volume of indexer-01 is almost full. Modify volume, then run growpart
   and xfs_growfs with Run Command. Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs
   -d /data.
 
-  2. There is no stream named clickstream. Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.
+  2. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume. A completed snapshot
+  of vol-0a11mailstore0017 exists and the volume is kept.
 
-  3. No cluster called finance-dw exists. Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
+  3. There is no stream named clickstream. Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
 graded_family: aws_practice
 guided_mode:
   authored: true
@@ -131,6 +136,14 @@ guided_mode:
       are done; the check reads the live state.
     expected_output: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
   - step: 2
+    task: ebs_snapshot
+    command: '# task:ebs_snapshot'
+    next_on: task_check
+    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+  - step: 3
     task: stream_shards
     command: '# task:stream_shards'
     next_on: task_check
@@ -138,21 +151,15 @@ guided_mode:
     instruction: Create it from Kinesis > Data streams. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the Kinesis stream clickstream in provisioned mode with 4 shards.
-  - step: 3
-    task: warehouse
-    command: '# task:warehouse'
-    next_on: task_check
-    title: Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-    instruction: Create it from Redshift > Clusters. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
 tasks:
 - id: task_1
-  title: 'Ebs: the search index volume is full, click events have no stream and the finance warehouse is missing'
-  description: 'Fix 3 problems: the search index volume is full; click events have no stream; the finance warehouse
-    is missing.'
-  background: Indexing fails with 'No space left on device' on /data of indexer-01. The collector drops events because
-    the stream it writes to does not exist. Month-end queries have no warehouse to run on.
+  title: 'Ebs: the search index volume is full, the mail store has never been backed up and click events have no
+    stream'
+  description: 'Fix 3 problems: the search index volume is full; the mail store has never been backed up; click
+    events have no stream.'
+  background: 'Indexing fails with ''No space left on device'' on /data of indexer-01. The restore drill failed:
+    there is no snapshot of the mail store volume. The collector drops events because the stream it writes to does
+    not exist.'
   validation:
     type: custom_script
     script: check.sh

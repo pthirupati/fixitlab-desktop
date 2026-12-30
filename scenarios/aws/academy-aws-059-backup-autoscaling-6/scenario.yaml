@@ -1,5 +1,5 @@
-title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and a new checkout
-  server takes no traffic'
+title: 'Autoscaling: the web group can shrink to one instance, a finished blue group still runs servers and a new
+  checkout server takes no traffic'
 slug: academy-aws-059-backup-autoscaling-6
 technology: aws
 category: Fix
@@ -19,13 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged as a
-  finished load test still appears on the bill. checkout-02 was built for the sale but the load balancer never sends
-  it requests.
+  SYMPTOM: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week but
+  blue-asg still keeps 3 instances. checkout-02 was built for the sale but the load balancer never sends it requests.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Delete the leftover load-test volume
-  vol-0a11orphan000018 and keep the archive volume. Register checkout-02 in checkout-tg on port 8080.
+  OBJECTIVE: Keep at least 2 instances in web-frontend-asg. Delete blue-asg and keep green-asg. Register checkout-02
+  in checkout-tg on port 8080.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,44 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
-- Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+- Keep at least 2 instances in web-frontend-asg.
+- Delete blue-asg and keep green-asg.
 - Register checkout-02 in checkout-tg on port 8080.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-  as a finished load test still appears on the bill. checkout-02 was built for the sale but the load balancer never
-  sends it requests.'
+initial_state: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week
+  but blue-asg still keeps 3 instances. checkout-02 was built for the sale but the load balancer never sends it
+  requests.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) EC2 > Volumes, filter by state available; compare
-    the tags. (3) EC2 > Target Groups > checkout-tg, Targets.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > web-frontend-asg. (2) EC2 > Auto Scaling Groups. (3) EC2
+    > Target Groups > checkout-tg, Targets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) vol-0a11orphan000018 (tag Purpose=loadtest)
-    is unattached; vol-0a11archive00019 is unattached too but holds the archive. (3) checkout-02 (i-0a11checkout00022)
+  content: What is wrong. (1) Its minimum capacity is 1. (2) blue-asg serves no traffic. (3) checkout-02 (i-0a11checkout00022)
     is not registered in checkout-tg.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Delete volume on the load-test
-    volume only. (3) Register targets on checkout-tg.
+  content: Which control changes it. (1) Edit the group size. (2) Delete the group. (3) Register targets on checkout-tg.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays. (3) checkout-02 registered on port 8080 next to checkout-01.
+  content: Target state. (1) Minimum 2 or more, desired at least the minimum. (2) blue-asg gone; green-asg unchanged.
+    (3) checkout-02 registered on port 8080 next to checkout-01.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the minimum.
 
-    2. a leftover test volume is being billed: Delete volume on the load-test volume only. vol-0a11orphan000018
-    is deleted; vol-0a11archive00019 stays.
+    2. a finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged.
 
     3. a new checkout server takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080
     next to checkout-01.'
-summary: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed; a new
-  checkout server takes no traffic.'
+summary: 'Fix 3 problems: the web group can shrink to one instance; a finished blue group still runs servers; a
+  new checkout server takes no traffic.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -84,9 +79,8 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
-- vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds the
-  archive.
+- Its minimum capacity is 1.
+- blue-asg serves no traffic.
 - checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.
 environment:
   nodes:
@@ -105,23 +99,21 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. A leftover test volume is being billed: Delete volume
-    on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019 stays. A new checkout server
-    takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080 next to checkout-01.'
+  summary: 'The web group can shrink to one instance: Edit the group size. Minimum 2 or more, desired at least the
+    minimum. A finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged. A new
+    checkout server takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080 next
+    to checkout-01.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
-  - delete_volume(volume_id='vol-0a11orphan000018')
+  - scale_asg(name='web-frontend-asg', id='asg-web-frontend-asg', min=2, desired=2, max=4)
+  - delete_asg(name='blue-asg', id='asg-blue-asg')
   - register_target(target_group_id='tg-0a11checkout', instance_id='i-0a11checkout00022', port=8080)
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. Its minimum capacity is 1. Edit the group size. Minimum 2 or more, desired at least the
+  minimum.
 
-  2. vol-0a11orphan000018 (tag Purpose=loadtest) is unattached; vol-0a11archive00019 is unattached too but holds
-  the archive. Delete volume on the load-test volume only. vol-0a11orphan000018 is deleted; vol-0a11archive00019
-  stays.
+  2. blue-asg serves no traffic. Delete the group. blue-asg gone; green-asg unchanged.
 
   3. checkout-02 (i-0a11checkout00022) is not registered in checkout-tg. Register targets on checkout-tg. checkout-02
   registered on port 8080 next to checkout-01.'
@@ -131,21 +123,19 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_ha
+    command: '# task:asg_ha'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Keep at least 2 instances in web-frontend-asg.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Keep at least 2 instances in web-frontend-asg.
   - step: 2
-    task: ebs_orphan
-    command: '# task:ebs_orphan'
+    task: asg_stale
+    command: '# task:asg_stale'
     next_on: task_check
-    title: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive …
-    instruction: Delete volume on the load-test volume only. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete the leftover load-test volume vol-0a11orphan000018 and keep the archive volume.
+    title: Delete blue-asg and keep green-asg.
+    instruction: Delete the group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete blue-asg and keep green-asg.
   - step: 3
     task: tg_register
     command: '# task:tg_register'
@@ -156,13 +146,13 @@ guided_mode:
     expected_output: Register checkout-02 in checkout-tg on port 8080.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, a leftover test volume is being billed and a new
-    checkout server takes no traffic'
-  description: 'Fix 3 problems: the mail store has never been backed up; a leftover test volume is being billed;
+  title: 'Autoscaling: the web group can shrink to one instance, a finished blue group still runs servers and a
+    new checkout server takes no traffic'
+  description: 'Fix 3 problems: the web group can shrink to one instance; a finished blue group still runs servers;
     a new checkout server takes no traffic.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. A 500 GiB volume tagged
-    as a finished load test still appears on the bill. checkout-02 was built for the sale but the load balancer
-    never sends it requests.'
+  background: A single instance failure takes web-frontend-asg offline. The blue/green release finished last week
+    but blue-asg still keeps 3 instances. checkout-02 was built for the sale but the load balancer never sends it
+    requests.
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Vpc: storefront refuses HTTPS, the network baseline stack is missing and static assets are served without
-  a CDN'
+title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and the network baseline stack
+  is missing'
 slug: academy-aws-024-troubleshoot-vpc-3
 technology: aws
 category: Fix
@@ -19,13 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Customers cannot open the storefront: connections to port 443 time out. The account was opened without
-  the standard network baseline stack. Images are slow for European users and no distribution exists.
+  SYMPTOM: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a fixed
+  address, and the VPN node no longer answers on it. The account was opened without the standard network baseline
+  stack.
 
 
-  OBJECTIVE: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else. Create the
-  CloudFormation stack network-baseline. Create the CloudFront distribution static-assets limited to North America
-  and Europe.
+  OBJECTIVE: Give batch-private-rtb a default route through the existing NAT gateway. Associate the reserved Elastic
+  IP 52.44.19.80 with vpn-01. Create the CloudFormation stack network-baseline.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,41 +35,42 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+- Give batch-private-rtb a default route through the existing NAT gateway.
+- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 - Create the CloudFormation stack network-baseline.
-- Create the CloudFront distribution static-assets limited to North America and Europe.
-initial_state: 'Customers cannot open the storefront: connections to port 443 time out. The account was opened without
-  the standard network baseline stack. Images are slow for European users and no distribution exists.'
+initial_state: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. The account was opened without the standard network
+  baseline stack.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > storefront-sg, Inbound rules. (2) CloudFormation > Stacks.
-    (3) CloudFront > Distributions.
+  content: Where to look. (1) VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways. (2) EC2 > Elastic
+    IPs. (3) CloudFormation > Stacks.
 - order: 2
   cost: 10
-  content: What is wrong. (1) storefront-sg only has a port 80 rule, so port 443 is dropped. (2) No stack named
-    network-baseline exists. (3) There is no distribution for static assets.
+  content: What is wrong. (1) batch-private-rtb has only the local route. (2) The Elastic IP 52.44.19.80 is allocated
+    but not associated with any instance. (3) No stack named network-baseline exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit inbound rules on storefront-sg. (2) Create it from CloudFormation
-    > Stacks. (3) Create it from CloudFront > Distributions.
+  content: Which control changes it. (1) Add a route to batch-private-rtb. (2) Associate Elastic IP address. (3)
+    Create it from CloudFormation > Stacks.
 - order: 4
   cost: 40
-  content: 'Target state. (1) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
-    (2) Stack name network-baseline. (3) Price class: Use only North America and Europe.'
+  content: Target state. (1) Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet
+    gateway). (2) 52.44.19.80 is associated with vpn-01; no new address is allocated. (3) Stack name network-baseline.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
-    and leave SSH closed to the internet.
+    1. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
+    gateway nat-0a11egress0000007 (not the internet gateway).
 
-    2. the network baseline stack is missing: Create it from CloudFormation > Stacks. Stack name network-baseline.
+    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
+    no new address is allocated.
 
-    3. static assets are served without a CDN: Create it from CloudFront > Distributions. Price class: Use only
-    North America and Europe.'
-summary: 'Fix 3 problems: storefront refuses HTTPS; the network baseline stack is missing; static assets are served
-  without a CDN.'
+    3. the network baseline stack is missing: Create it from CloudFormation > Stacks. Stack name network-baseline.'
+summary: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; the network baseline
+  stack is missing.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -82,9 +83,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- storefront-sg only has a port 80 rule, so port 443 is dropped.
+- batch-private-rtb has only the local route.
+- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 - No stack named network-baseline exists.
-- There is no distribution for static assets.
 environment:
   nodes:
   - role: primary
@@ -102,40 +103,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
-    0.0.0.0/0 and leave SSH closed to the internet. The network baseline stack is missing: Create it from CloudFormation
-    > Stacks. Stack name network-baseline. Static assets are served without a CDN: Create it from CloudFront > Distributions.
-    Price class: Use only North America and Europe.'
+  summary: 'The batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the
+    NAT gateway nat-0a11egress0000007 (not the internet gateway). The VPN node lost its fixed address: Associate
+    Elastic IP address. 52.44.19.80 is associated with vpn-01; no new address is allocated. The network baseline
+    stack is missing: Create it from CloudFormation > Stacks. Stack name network-baseline.'
   files_changed: []
   commands_run:
-  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
-    to_port=443, source='0.0.0.0/0')
+  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
+  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   - create_cfn_stack(service='cloudformation', resource='stacks', name='network-baseline')
-  - create_cloudfront_distribution(service='cloudfront', resource='distributions', name='static-assets', priceClass='Use
-    only North America and Europe')
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg.
-  Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
+solution_explanation: '1. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination
+  0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway).
 
-  2. No stack named network-baseline exists. Create it from CloudFormation > Stacks. Stack name network-baseline.
+  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
+  52.44.19.80 is associated with vpn-01; no new address is allocated.
 
-  3. There is no distribution for static assets. Create it from CloudFront > Distributions. Price class: Use only
-  North America and Europe.'
+  3. No stack named network-baseline exists. Create it from CloudFormation > Stacks. Stack name network-baseline.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: web_https
-    command: '# task:web_https'
+    task: nat_route
+    command: '# task:nat_route'
     next_on: task_check
-    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
-    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
+    title: Give batch-private-rtb a default route through the existing NAT gateway.
+    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
   - step: 2
+    task: eip_attach
+    command: '# task:eip_attach'
+    next_on: task_check
+    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  - step: 3
     task: stack
     command: '# task:stack'
     next_on: task_check
@@ -143,22 +150,15 @@ guided_mode:
     instruction: Create it from CloudFormation > Stacks. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the CloudFormation stack network-baseline.
-  - step: 3
-    task: cdn
-    command: '# task:cdn'
-    next_on: task_check
-    title: Create the CloudFront distribution static-assets limited to North America and E…
-    instruction: Create it from CloudFront > Distributions. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the CloudFront distribution static-assets limited to North America and Europe.
 tasks:
 - id: task_1
-  title: 'Vpc: storefront refuses HTTPS, the network baseline stack is missing and static assets are served without
-    a CDN'
-  description: 'Fix 3 problems: storefront refuses HTTPS; the network baseline stack is missing; static assets are
-    served without a CDN.'
-  background: 'Customers cannot open the storefront: connections to port 443 time out. The account was opened without
-    the standard network baseline stack. Images are slow for European users and no distribution exists.'
+  title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and the network baseline stack
+    is missing'
+  description: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; the network
+    baseline stack is missing.'
+  background: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a
+    fixed address, and the VPN node no longer answers on it. The account was opened without the standard network
+    baseline stack.
   validation:
     type: custom_script
     script: check.sh

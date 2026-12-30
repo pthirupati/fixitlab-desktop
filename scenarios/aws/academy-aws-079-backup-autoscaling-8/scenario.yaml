@@ -1,5 +1,5 @@
-title: 'Autoscaling: the mail store has never been backed up, the billing image has no hardened repository and the
-  partner API was never published'
+title: 'Autoscaling: the worker group is capped too low, a finished blue group still runs servers and the billing
+  image has no hardened repository'
 slug: academy-aws-079-backup-autoscaling-8
 technology: aws
 category: Fix
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. The release policy needs a private,
-  immutable, scanned repository for billing-api. Partners get 404 because the REST API has not been created.
+  SYMPTOM: The queue backs up every evening: worker-asg cannot grow past 2. The blue/green release finished last
+  week but blue-asg still keeps 3 instances. The release policy needs a private, immutable, scanned repository for
+  billing-api.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Create the ECR repository billing-api:
-  private, immutable tags, scan on push. Create the REST API partner-api with stage v1.
+  OBJECTIVE: Raise the maximum of worker-asg to 8, keeping desired at 2. Delete blue-asg and keep green-asg. Create
+  the ECR repository billing-api: private, immutable tags, scan on push.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +35,39 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
+- Raise the maximum of worker-asg to 8, keeping desired at 2.
+- Delete blue-asg and keep green-asg.
 - 'Create the ECR repository billing-api: private, immutable tags, scan on push.'
-- Create the REST API partner-api with stage v1.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. The release policy needs
-  a private, immutable, scanned repository for billing-api. Partners get 404 because the REST API has not been created.'
+initial_state: 'The queue backs up every evening: worker-asg cannot grow past 2. The blue/green release finished
+  last week but blue-asg still keeps 3 instances. The release policy needs a private, immutable, scanned repository
+  for billing-api.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) ECR > Repositories. (3) API Gateway > APIs.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > worker-asg. (2) EC2 > Auto Scaling Groups. (3) ECR > Repositories.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) No repository named billing-api
-    exists. (3) There is no API called partner-api.
+  content: What is wrong. (1) Maximum capacity is 2. (2) blue-asg serves no traffic. (3) No repository named billing-api
+    exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Create it from ECR > Repositories.
-    (3) Create it from API Gateway > APIs.
+  content: Which control changes it. (1) Edit the group size. (2) Delete the group. (3) Create it from ECR > Repositories.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) Visibility
-    Private, tag immutability Immutable, scan on push Enabled. (3) Type REST, stage v1.
+  content: Target state. (1) Maximum 8, desired 2. (2) blue-asg gone; green-asg unchanged. (3) Visibility Private,
+    tag immutability Immutable, scan on push Enabled.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the worker group is capped too low: Edit the group size. Maximum 8, desired 2.
 
-    2. the billing image has no hardened repository: Create it from ECR > Repositories. Visibility Private, tag
-    immutability Immutable, scan on push Enabled.
+    2. a finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged.
 
-    3. the partner API was never published: Create it from API Gateway > APIs. Type REST, stage v1.'
-summary: 'Fix 3 problems: the mail store has never been backed up; the billing image has no hardened repository;
-  the partner API was never published.'
+    3. the billing image has no hardened repository: Create it from ECR > Repositories. Visibility Private, tag
+    immutability Immutable, scan on push Enabled.'
+summary: 'Fix 3 problems: the worker group is capped too low; a finished blue group still runs servers; the billing
+  image has no hardened repository.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +79,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
+- Maximum capacity is 2.
+- blue-asg serves no traffic.
 - No repository named billing-api exists.
-- There is no API called partner-api.
 environment:
   nodes:
   - role: primary
@@ -99,39 +99,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. The billing image has no hardened repository: Create
-    it from ECR > Repositories. Visibility Private, tag immutability Immutable, scan on push Enabled. The partner
-    API was never published: Create it from API Gateway > APIs. Type REST, stage v1.'
+  summary: 'The worker group is capped too low: Edit the group size. Maximum 8, desired 2. A finished blue group
+    still runs servers: Delete the group. blue-asg gone; green-asg unchanged. The billing image has no hardened
+    repository: Create it from ECR > Repositories. Visibility Private, tag immutability Immutable, scan on push
+    Enabled.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
+  - scale_asg(name='worker-asg', id='asg-worker-asg', min=1, desired=2, max=8)
+  - delete_asg(name='blue-asg', id='asg-blue-asg')
   - create_ecr_repository(service='ecr', resource='repositories', name='billing-api', tagMutability='Immutable',
     scanOnPush='Enabled', visibility='Private')
-  - create_api(service='apigateway', resource='apis', name='partner-api', type='REST', stage='v1')
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. Maximum capacity is 2. Edit the group size. Maximum 8, desired 2.
 
-  2. No repository named billing-api exists. Create it from ECR > Repositories. Visibility Private, tag immutability
-  Immutable, scan on push Enabled.
+  2. blue-asg serves no traffic. Delete the group. blue-asg gone; green-asg unchanged.
 
-  3. There is no API called partner-api. Create it from API Gateway > APIs. Type REST, stage v1.'
+  3. No repository named billing-api exists. Create it from ECR > Repositories. Visibility Private, tag immutability
+  Immutable, scan on push Enabled.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_ceiling
+    command: '# task:asg_ceiling'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Raise the maximum of worker-asg to 8, keeping desired at 2.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Raise the maximum of worker-asg to 8, keeping desired at 2.
   - step: 2
+    task: asg_stale
+    command: '# task:asg_stale'
+    next_on: task_check
+    title: Delete blue-asg and keep green-asg.
+    instruction: Delete the group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete blue-asg and keep green-asg.
+  - step: 3
     task: ecr_repo
     command: '# task:ecr_repo'
     next_on: task_check
@@ -139,23 +144,15 @@ guided_mode:
     instruction: Create it from ECR > Repositories. Press Check this task when you are done; the check reads the
       live state.
     expected_output: 'Create the ECR repository billing-api: private, immutable tags, scan on push.'
-  - step: 3
-    task: apigw_stage
-    command: '# task:apigw_stage'
-    next_on: task_check
-    title: Create the REST API partner-api with stage v1.
-    instruction: Create it from API Gateway > APIs. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Create the REST API partner-api with stage v1.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, the billing image has no hardened repository and
-    the partner API was never published'
-  description: 'Fix 3 problems: the mail store has never been backed up; the billing image has no hardened repository;
-    the partner API was never published.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. The release policy needs
-    a private, immutable, scanned repository for billing-api. Partners get 404 because the REST API has not been
-    created.'
+  title: 'Autoscaling: the worker group is capped too low, a finished blue group still runs servers and the billing
+    image has no hardened repository'
+  description: 'Fix 3 problems: the worker group is capped too low; a finished blue group still runs servers; the
+    billing image has no hardened repository.'
+  background: 'The queue backs up every evening: worker-asg cannot grow past 2. The blue/green release finished
+    last week but blue-asg still keeps 3 instances. The release policy needs a private, immutable, scanned repository
+    for billing-api.'
   validation:
     type: custom_script
     script: check.sh

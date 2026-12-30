@@ -1,5 +1,5 @@
-title: 'Route53: pods stay pending for lack of nodes, a database password has not rotated and a queue is blocked
-  by poison messages'
+title: 'Route53: a service has no DNS record, a record still points at the old database and pods stay pending for
+  lack of nodes'
 slug: academy-aws-100-integration-route53-10
 technology: aws
 category: Project
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The cluster''s node group has a single node and pods cannot be scheduled. The audit found the billing
-  database secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+  SYMPTOM: Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+  still resolves to the retired server. The cluster''s node group has a single node and pods cannot be scheduled.
 
 
-  OBJECTIVE: Scale the node group general-ng to 4 nodes. Rotate the secret billing/db-password. Purge the queue
-  invoice-mail without deleting it.
+  OBJECTIVE: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25. Point the A record
+  db at the new server 10.0.7.40. Scale the node group general-ng to 4 nodes.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +34,39 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+- Point the A record db at the new server 10.0.7.40.
 - Scale the node group general-ng to 4 nodes.
-- Rotate the secret billing/db-password.
-- Purge the queue invoice-mail without deleting it.
-initial_state: The cluster's node group has a single node and pods cannot be scheduled. The audit found the billing
-  database secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+initial_state: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+  still resolves to the retired server. The cluster''s node group has a single node and pods cannot be scheduled.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EKS > Node groups > general-ng. (2) Secrets Manager > Secrets > billing/db-password.
-    (3) SQS > Queues > invoice-mail.
+  content: Where to look. (1) Route 53 > Hosted zones > fixitlab.internal, Records. (2) Route 53 > fixitlab.internal
+    > db. (3) EKS > Node groups > general-ng.
 - order: 2
   cost: 10
-  content: What is wrong. (1) general-ng has a desired size of 1. (2) Rotation is disabled and the secret is still
-    version 1. (3) invoice-mail holds 4182 messages that can never be processed.
+  content: What is wrong. (1) There is no record named orders-api. (2) db resolves to 10.0.7.9, the retired host.
+    (3) general-ng has a desired size of 1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the desired size of the node group. (2) Use Rotate secret. (3) Purge
-    the queue.
+  content: 'Which control changes it. (1) Create record: name orders-api, type A. (2) Edit the record value. (3)
+    Change the desired size of the node group.'
 - order: 4
   cost: 40
-  content: Target state. (1) Desired size 4. (2) Rotation enabled and a new secret version. (3) 0 available messages;
-    the queue still exists.
+  content: Target state. (1) orders-api A 10.0.4.25. (2) db A 10.0.7.40. (3) Desired size 4.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. pods stay pending for lack of nodes: Change the desired size of the node group. Desired size 4.
+    1. a service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25.
 
-    2. a database password has not rotated: Use Rotate secret. Rotation enabled and a new secret version.
+    2. a record still points at the old database: Edit the record value. db A 10.0.7.40.
 
-    3. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.'
+    3. pods stay pending for lack of nodes: Change the desired size of the node group. Desired size 4.'
 cross_technology: true
-summary: 'Fix 3 problems: pods stay pending for lack of nodes; a database password has not rotated; a queue is blocked
-  by poison messages.'
+summary: 'Fix 3 problems: a service has no DNS record; a record still points at the old database; pods stay pending
+  for lack of nodes.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +78,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- There is no record named orders-api.
+- db resolves to 10.0.7.9, the retired host.
 - general-ng has a desired size of 1.
-- Rotation is disabled and the secret is still version 1.
-- invoice-mail holds 4182 messages that can never be processed.
 environment:
   nodes:
   - role: primary
@@ -99,30 +98,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Pods stay pending for lack of nodes: Change the desired size of the node group. Desired size 4. A database
-    password has not rotated: Use Rotate secret. Rotation enabled and a new secret version. A queue is blocked by
-    poison messages: Purge the queue. 0 available messages; the queue still exists.'
+  summary: 'A service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25. A record
+    still points at the old database: Edit the record value. db A 10.0.7.40. Pods stay pending for lack of nodes:
+    Change the desired size of the node group. Desired size 4.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='orders-api', type='A',
+    value='10.0.4.25', ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='db', type='A', value='10.0.7.40',
+    ttl=300)
   - scale_eks(name='general-ng', id='eks-general-ng', desired=4)
-  - rotate_secret(id='secretsmanager-billing/db-password', name='billing/db-password')
-  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. general-ng has a desired size of 1. Change the desired size of the node group. Desired
-  size 4.
+solution_explanation: '1. There is no record named orders-api. Create record: name orders-api, type A. orders-api
+  A 10.0.4.25.
 
-  2. Rotation is disabled and the secret is still version 1. Use Rotate secret. Rotation enabled and a new secret
-  version.
+  2. db resolves to 10.0.7.9, the retired host. Edit the record value. db A 10.0.7.40.
 
-  3. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
-  still exists.'
+  3. general-ng has a desired size of 1. Change the desired size of the node group. Desired size 4.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_missing
+    command: '# task:r53_missing'
+    next_on: task_check
+    title: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+    instruction: 'Create record: name orders-api, type A. Press Check this task when you are done; the check reads
+      the live state.'
+    expected_output: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+  - step: 2
+    task: r53_stale
+    command: '# task:r53_stale'
+    next_on: task_check
+    title: Point the A record db at the new server 10.0.7.40.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the A record db at the new server 10.0.7.40.
+  - step: 3
     task: eks_nodes
     command: '# task:eks_nodes'
     next_on: task_check
@@ -130,28 +144,14 @@ guided_mode:
     instruction: Change the desired size of the node group. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Scale the node group general-ng to 4 nodes.
-  - step: 2
-    task: secret_rotate
-    command: '# task:secret_rotate'
-    next_on: task_check
-    title: Rotate the secret billing/db-password.
-    instruction: Use Rotate secret. Press Check this task when you are done; the check reads the live state.
-    expected_output: Rotate the secret billing/db-password.
-  - step: 3
-    task: poison_queue
-    command: '# task:poison_queue'
-    next_on: task_check
-    title: Purge the queue invoice-mail without deleting it.
-    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
-    expected_output: Purge the queue invoice-mail without deleting it.
 tasks:
 - id: task_1
-  title: 'Route53: pods stay pending for lack of nodes, a database password has not rotated and a queue is blocked
-    by poison messages'
-  description: 'Fix 3 problems: pods stay pending for lack of nodes; a database password has not rotated; a queue
-    is blocked by poison messages.'
-  background: The cluster's node group has a single node and pods cannot be scheduled. The audit found the billing
-    database secret was never rotated. The invoice mailer loops on thousands of malformed messages from a bad release.
+  title: 'Route53: a service has no DNS record, a record still points at the old database and pods stay pending
+    for lack of nodes'
+  description: 'Fix 3 problems: a service has no DNS record; a record still points at the old database; pods stay
+    pending for lack of nodes.'
+  background: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+    still resolves to the retired server. The cluster''s node group has a single node and pods cannot be scheduled.'
   validation:
     type: custom_script
     script: check.sh
