@@ -55,7 +55,7 @@ RULES = [
     _r("CR-035", "high", "T1071.004", "DNS tunnelling: many names under one domain", 'event=dns', ("host",), 20, 10, "domain"),
     _r("CR-036", "high", "T1071.004", "Very long DNS name", 'event=dns domain="????????????????????????????????*"'),
     _r("CR-037", "medium", "T1071.001", "Beaconing: repeated requests to one destination", 'event=web domain=*', ("host", "domain"), 8, 60),
-    _r("CR-038", "high", "T1105", "Executable downloaded through the proxy", 'event=web ("*.exe" OR "*.ps1" OR "*.scr" OR "*.hta")'),
+    _r("CR-038", "high", "T1105", "Executable downloaded through the proxy", 'event=web (".exe" OR ".ps1" OR ".scr" OR ".hta")'),
     _r("CR-039", "high", "T1190", "SQL injection in a web request", '"union select" OR "or 1=1" OR "%27+or+" OR "information_schema"'),
     _r("CR-040", "high", "T1190", "Path traversal in a web request", '"../../" OR "..%2f..%2f" OR "/etc/passwd"'),
     _r("CR-041", "medium", "T1190", "Web application firewall block", 'event=waf'),

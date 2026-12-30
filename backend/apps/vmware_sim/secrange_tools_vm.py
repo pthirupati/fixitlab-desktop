@@ -48,7 +48,9 @@ def _scan_host(world: dict, host: str) -> None:
         key = f"{adv['id']}:{host}"
         if vulnerable(package["running"], adv["fixed"]):
             previous = found.get(key, {})
-            found[key] = {"id": adv["id"], "host": host, "status": "excepted" if previous.get("status") == "excepted" else "open",
+            # a rescan keeps an exception, with its end date and reason
+            found[key] = {**previous, "id": adv["id"], "host": host,
+                          "status": "excepted" if previous.get("status") == "excepted" else "open",
                           "installed": package["installed"], "running": package["running"]}
         elif key in found:
             found[key].update(status="fixed", installed=package["installed"], running=package["running"])
