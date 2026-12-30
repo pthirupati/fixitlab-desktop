@@ -222,10 +222,10 @@ class LoopBreakers(SimpleTestCase):
     def test_skipping_at_the_greeting_moves_on_to_the_next_opening_question(self):
         for kind in BLUEPRINTS:
             s = V2Session.new(kind, PROFILE, default_persona(kind), seed=0)
-            s.start()
-            for _ in range(MAX_THREAD_TURNS + 3):
-                s.step("skip", {})
+            greeting = s.start().move.question.id
+            r = s.step("skip", {})
             self.assertFalse(s.done, kind)
+            self.assertNotEqual(r.move.question.id, greeting, kind)
 
     def test_every_session_terminates_whatever_the_candidate_says(self):
         import random

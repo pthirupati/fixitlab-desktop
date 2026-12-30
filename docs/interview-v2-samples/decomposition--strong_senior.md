@@ -2,7 +2,7 @@
 
 *A strong senior engineer answering every question well.*
 
-Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interviewer turns, finished at 17% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
+Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 19 interviewer turns, finished at 18% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
 
 ### Stage: opening
 
@@ -34,105 +34,101 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (strong): I would split the wait into the stages of arrival, decision to admit, finding a bed and discharge, then measure how long each takes. I would start with the largest delay, which I expect to be discharge.
 
-**Interviewer:** Mm-hm, okay. What are the separate steps a patient goes through?
+<sub>*heard: Would split the wait into the stages of arrival, decision to admit, finding a bed and discharge*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Mm-hm, okay. Which part would you attack first, and what tells you that?
 
-**Candidate** (strong): I would start with the simplest option and measure.
-
-<sub>*heard: Would start with the simplest option and measure*</sub>
-
-**Interviewer:** Okay, fine. What made that work, or not work?
-
-<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
 **Candidate** (ok): I think that covers the main points on that one.
 
 <sub>*heard: Think that covers the main points on that one*</sub>
 
-**Interviewer:** Good to know. A city wants road damage fixed faster. What are the parts, and in what order would you work on them?
+**Interviewer:** Alright, got it. A city wants road damage fixed faster. What are the parts, and in what order would you work on them?
 
-<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (strong): The parts are report, deduplicate by location, inspect, prioritise by safety and impact, and repair. I would first find where reports wait longest and only then decide what to build.
 
-<sub>*heard: Would think it through step by step, consider the trade-offs*</sub>
+<sub>*heard: Would first find where reports wait longest and only then decide what to build*</sub>
 
-**Interviewer:** Appreciate the honesty. What happens between a report and a repair?
+**Interviewer:** Right, thanks. Crews are the real limit. How does your breakdown change?
 
-<sub>*move `rephrase`, tone `encouraging` - weak answer: easier rephrase*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (ok): I think that covers the main points on that one.
 
-**Interviewer:** No worries, that's a tricky one. Move a company off a twenty-year-old order system without stopping sales. How do you break that down?
+<sub>*heard: Think that covers the main points on that one*</sub>
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+**Interviewer:** Thanks, that's really useful context. Move a company off a twenty-year-old order system without stopping sales. How do you break that down?
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-**Interviewer:** Right, thanks. What would the first slice be?
+**Candidate** (strong): I would slice the system by capability and move one at a time behind a routing layer, running old and new in parallel and comparing results. Every step keeps a rollback to the old path.
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+<sub>*heard: Would slice the system by capability and move one at a time behind a routing layer*</sub>
 
-**Candidate** (strong): I would start with the simplest option and measure.
+**Interviewer:** Thanks for that. The two systems disagree about a number. Which wins, and how do you find out?
 
-<sub>*heard: Would start with the simplest option and measure*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
-**Interviewer:** That's all right, thanks anyway. A bank's fraud reviewers cannot keep up with their alerts. Break the problem into parts.
+**Candidate** (ok): I think that covers the main points on that one.
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*heard: Think that covers the main points on that one*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Interviewer:** I see. A bank's fraud reviewers cannot keep up with their alerts. Break the problem into parts.
 
-**Interviewer:** Okay, makes sense. Where could the time be going?
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Candidate** (strong): I would separate detection from review, then look at which alerts are real and how long each review takes. I would prioritise by risk score and keep sampling the low scores so we see what is missed.
 
-**Candidate** (strong): I would start with the simplest option and measure.
+<sub>*heard: Would separate detection from review*</sub>
 
-<sub>*heard: Would start with the simplest option and measure*</sub>
+**Interviewer:** Good to know. How would you check that fewer alerts did not mean more fraud?
 
-**Interviewer:** That's alright, we have plenty of ground to cover. You have to route thousands of support messages a day to the right team. Break it into pieces.
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+**Candidate** (ok): I think that covers the main points on that one.
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+<sub>*heard: Think that covers the main points on that one*</sub>
 
-**Interviewer:** That's clear. What goes in and what comes out of each piece?
+**Interviewer:** Okay, fine. Switching topics for a moment. You have to route thousands of support messages a day to the right team. Break it into pieces.
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-**Candidate** (strong): I would start with the simplest option and measure.
+**Candidate** (strong): I would define the categories and owning teams first, then a classifier, a human fallback for unsure messages and a routing step. I would measure accuracy on a labelled sample every week.
 
-<sub>*heard: Would start with the simplest option and measure*</sub>
+<sub>*heard: Would define the categories and owning teams first; Would measure accuracy on a labelled sample every week*</sub>
 
-**Interviewer:** That's fine, thanks for trying. A delivery company says parcels arrive late and nobody knows why. How do you take that apart?
+**Interviewer:** Okay, makes sense. Two teams claim the same message. How does your design cope?
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (ok): I think that covers the main points on that one.
 
-**Interviewer:** Alright. Which stages would you list?
+<sub>*heard: Think that covers the main points on that one*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Yes, I see what you mean. A delivery company says parcels arrive late and nobody knows why. How do you take that apart?
 
-**Candidate** (strong): I would start with the simplest option and measure.
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-<sub>*heard: Would start with the simplest option and measure*</sub>
+**Candidate** (strong): I would split the journey into warehouse, sorting, route planning and the driver, then use scan timestamps to see where time goes. Then I would test one cause on a sample of late parcels before changing anything.
 
-**Interviewer:** Thanks for walking me through that. What was the impact of that?
+<sub>*heard: Would split the journey into warehouse, sorting, route planning and the driver*</sub>
 
-<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+**Interviewer:** Alright. Half the timestamps are missing. What do you do?
+
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
 **Candidate** (ok): I think that covers the main points on that one.
 
 ### Stage: candidate questions
 
-**Interviewer:** Thanks, that's really useful context. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
+**Interviewer:** Right, right. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
 
-<sub>*move `ask`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+<sub>*move `ask`, tone `neutral` - strong answer: advance*</sub>
 
 **Candidate** (cq): How is the team structured and who would I be working with day to day?
 
@@ -150,6 +146,6 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 ### Stage: done
 
-**Interviewer:** It was great speaking with you. The team will share next steps shortly.
+**Interviewer:** Thanks so much for your time today. You'll hear about next steps from the recruiting team.
 
 <sub>*move `close`, tone `neutral` - no (more) candidate questions: close*</sub>

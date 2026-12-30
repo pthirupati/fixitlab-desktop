@@ -25,7 +25,7 @@ taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and ev
 
 | metric | v2 (technical deep dive) | v2 (every round kind) |
 |---|---:|---:|
-| interviewer turns | 325 | 2233 |
+| interviewer turns | 325 | 2212 |
 | replies with more than one question | 0 | 0 |
 | praise right after a weak/wrong/evasive/off-topic answer | 0 | 0 |
 | strong answers that got praise (share) | 4% | 2% |
@@ -34,7 +34,7 @@ taken from `end_round`).  v2 = all twelve personas, `technical_deep_dive` and ev
 | verbatim repeated reply sentences (6+ words) | 0 | 1 |
 | stock short phrases repeated in a session | 1 | 1 |
 | identical question sentence repeated in a session | 4 | 28 |
-| reply words, mean | 19.2 | 20.0 |
+| reply words, mean | 19.2 | 20.1 |
 | reply words, 95th percentile | 34 | 34 |
 | reply words, max | 43 | 43 |
 | replies of 45 words or fewer | 100.0% | 100.0% |

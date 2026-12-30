@@ -2,7 +2,7 @@
 
 *A junior engineer: hedged, partial answers.*
 
-Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 20 interviewer turns, finished at 16% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
+Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 25 interviewer turns, finished at 18% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
 
 ### Stage: opening
 
@@ -42,7 +42,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 20 interview
 
 <sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (weak): I think i would split the wait into the stages of arrival. I haven't done that in much depth yet.
 
 **Interviewer:** Okay, fine. What are the separate steps a patient goes through?
 
@@ -52,13 +52,37 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 20 interview
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** That's fine, it happens. You have to route thousands of support messages a day to the right team. Break it into pieces.
+**Interviewer:** That's clear. What did that look like in a real situation?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
+
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
+
+**Interviewer:** Noted. You have to route thousands of support messages a day to the right team. Break it into pieces.
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think i would define the categories. I haven't done that in much depth yet.
+
+<sub>*heard: Think they would define the categories; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** Take a breath, we're in no hurry. What goes in and what comes out of each piece?
+
+<sub>*move `rephrase`, tone `encouraging` - weak answer: easier rephrase*</sub>
+
+**Candidate** (weak): Maybe i would define the categories, I think.
+
+<sub>*heard: Maybe they would define the categories, they think*</sub>
+
+**Interviewer:** Okay, that's honest, thank you. A delivery company says parcels arrive late and nobody knows why. How do you take that apart?
 
 <sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (weak): I think i would split the journey into warehouse. I haven't done that in much depth yet.
 
-**Interviewer:** Alright, got it. What goes in and what comes out of each piece?
+**Interviewer:** Understood. Which stages would you list?
 
 <sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
 
@@ -66,65 +90,89 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 20 interview
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** That's okay, nobody knows everything. A delivery company says parcels arrive late and nobody knows why. How do you take that apart?
+**Interviewer:** Okay, that helps. Can you make that more concrete, maybe with numbers or names?
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
 
-**Interviewer:** I see. Which stages would you list?
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Okay, thanks. Let's change track. A bank's fraud reviewers cannot keep up with their alerts. Break the problem into parts.
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think i would separate detection from review. I haven't done that in much depth yet.
+
+<sub>*heard: Think they would separate detection from review; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** Fair enough. Where could the time be going?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
 **Candidate** (weak): I'm not really sure, I think it depends on the situation.
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** That's alright, we have plenty of ground to cover. A bank's fraud reviewers cannot keep up with their alerts. Break the problem into parts.
+**Interviewer:** Yes, I see what you mean. Can you share a real example, even a small one?
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
 
-**Interviewer:** Okay, thanks. Where could the time be going?
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Right, right. A city wants road damage fixed faster. What are the parts, and in what order would you work on them?
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think the parts are report. I haven't done that in much depth yet.
+
+<sub>*heard: Think the parts are report; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** Thanks for that. What happens between a report and a repair?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
 **Candidate** (weak): I'm not really sure, I think it depends on the situation.
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** That's all right, thanks anyway. A city wants road damage fixed faster. What are the parts, and in what order would you work on them?
+**Interviewer:** Makes sense. Take me through a specific time you did that.
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
 
-**Interviewer:** Right, right. What happens between a report and a repair?
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Okay, makes sense. Let's move on. Move a company off a twenty-year-old order system without stopping sales. How do you break that down?
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think i would slice the system by capability. I haven't done that in much depth yet.
+
+<sub>*heard: Think they would slice the system by capability; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** Okay. What would the first slice be?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
 **Candidate** (weak): I'm not really sure, I think it depends on the situation.
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** Appreciate the honesty. Move a company off a twenty-year-old order system without stopping sales. How do you break that down?
+**Interviewer:** I appreciate you sharing that. Which exact steps did you take?
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
-
-**Interviewer:** Right, thanks. What would the first slice be?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (weak): I'm not really sure, I think it depends on the situation.
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
 
 ### Stage: candidate questions
 
-**Interviewer:** That's fine, thanks for trying. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
+**Interviewer:** Thanks, that's really useful context. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
 
-<sub>*move `ask`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `ask`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
 
 **Candidate** (cq): How is the team structured and who would I be working with day to day?
 
@@ -142,6 +190,6 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 20 interview
 
 ### Stage: done
 
-**Interviewer:** I appreciate the time you gave today. Expect a note from the recruiting team about next steps.
+**Interviewer:** That's all from me. Thanks again, and best of luck while you wait to hear back.
 
 <sub>*move `close`, tone `neutral` - no (more) candidate questions: close*</sub>

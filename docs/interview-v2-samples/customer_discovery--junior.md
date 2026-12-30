@@ -2,7 +2,7 @@
 
 *A junior engineer: hedged, partial answers.*
 
-Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interviewer turns, finished at 17% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
+Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interviewer turns, finished at 18% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
 
 ### Stage: opening
 
@@ -42,7 +42,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 <sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (weak): I think before suggesting anything I would ask how many tickets arrive. I haven't done that in much depth yet.
 
 **Interviewer:** That's clear. What else would you ask me before suggesting anything?
 
@@ -52,63 +52,7 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** Fair enough, let's leave that there. I run the team that has to use this, and nobody asked us. We don't want it. Over to you.
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
-
-**Interviewer:** Good to know. What would you ask me about how we work today?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (weak): I'm not really sure, I think it depends on the situation.
-
-<sub>*heard: Not really sure, they think it depends on the situation*</sub>
-
-**Interviewer:** Thanks, that's useful to know. I want a dashboard with every number we have. That is the whole request. What do you say to me?
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
-
-**Interviewer:** Alright, thanks. Which question would tell you what the dashboard is for?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (weak): I'm not really sure, I think it depends on the situation.
-
-<sub>*heard: Not really sure, they think it depends on the situation*</sub>
-
-**Interviewer:** Thanks for being straightforward. I have budget for one of my three problems. Help me choose.
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
-
-**Interviewer:** Right. What would you need to compare them fairly?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (weak): I'm not really sure, I think it depends on the situation.
-
-<sub>*heard: Not really sure, they think it depends on the situation*</sub>
-
-**Interviewer:** That's alright, we have plenty of ground to cover. We are out of time. Tell me what you heard and what happens next.
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
-
-**Interviewer:** Okay. What is the one thing you still do not know?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (weak): I'm not really sure, I think it depends on the situation.
-
-<sub>*heard: Not really sure, they think it depends on the situation*</sub>
-
-**Interviewer:** That's helpful, thank you. Which exact steps did you take?
+**Interviewer:** Right. What would I have seen if I watched you do it?
 
 <sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
 
@@ -116,23 +60,99 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 <sub>*heard: Not really sure, they think it depends on the situation*</sub>
 
-**Interviewer:** Okay, that helps. Our data cannot leave our network and our security review takes a quarter. Can you still help us?
+**Interviewer:** Thanks for walking me through that. I run the team that has to use this, and nobody asked us. We don't want it. Over to you.
 
 <sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
 
-**Candidate** (weak): I think i would think it through step by step. I haven't done that in much depth yet.
+**Candidate** (weak): I think first I would listen. I haven't done that in much depth yet.
 
-<sub>*heard: Think they would think it through step by step; Haven't done that in much depth yet*</sub>
+<sub>*heard: Think first they would listen; Haven't done that in much depth yet*</sub>
 
-**Interviewer:** That's okay, let's work through it together. What would you need to know about that rule?
+**Interviewer:** We can come at it differently. What would you ask me about how we work today?
 
 <sub>*move `rephrase`, tone `encouraging` - weak answer: easier rephrase*</sub>
 
-**Candidate** (weak): Maybe i would think it through step by step, I think.
+**Candidate** (weak): Maybe first I would listen, I think.
+
+<sub>*heard: Maybe first they would listen, they think*</sub>
+
+**Interviewer:** No pressure, we'll move on. I want a dashboard with every number we have. That is the whole request. What do you say to me?
+
+<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think i would ask. I haven't done that in much depth yet.
+
+**Interviewer:** No worries, take your time. Which question would tell you what the dashboard is for?
+
+<sub>*move `rephrase`, tone `encouraging` - partial_answer: supportive easier probe once*</sub>
+
+**Candidate** (weak): Maybe i would ask, I think.
+
+<sub>*heard: Maybe they would ask, they think*</sub>
+
+**Interviewer:** Thanks for being straightforward. I have budget for one of my three problems. Help me choose.
+
+<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think i would put the three problems side by side on value. I haven't done that in much depth yet.
+
+**Interviewer:** Understood. What would you need to compare them fairly?
+
+<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+
+**Candidate** (weak): I'm not really sure, I think it depends on the situation.
+
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
+
+**Interviewer:** Okay. How did that play out in practice?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
+
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
+
+**Interviewer:** Mm-hm, okay. Next, a slightly different angle. We are out of time. Tell me what you heard and what happens next.
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think what I heard is that you need the support queue under control. I haven't done that in much depth yet.
+
+<sub>*heard: Think what they heard is that you need the support queue under control; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** That's helpful, thank you. What is the one thing you still do not know?
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+
+**Candidate** (weak): I'm not really sure, I think it depends on the situation.
+
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
+
+**Interviewer:** Noted. Give me one real example, if you can.
+
+<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+
+**Candidate** (ok): I'm not really sure, I think it depends on the situation.
+
+<sub>*heard: Not really sure, they think it depends on the situation*</sub>
+
+**Interviewer:** Sure, I follow. Let's gently shift to something else. Our data cannot leave our network and our security review takes a quarter. Can you still help us?
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+
+**Candidate** (weak): I think yes. I haven't done that in much depth yet.
+
+<sub>*heard: Think yes; Haven't done that in much depth yet*</sub>
+
+**Interviewer:** Nothing wrong with saying so. What would you need to know about that rule?
+
+<sub>*move `rephrase`, tone `encouraging` - partial_answer: supportive easier probe once*</sub>
+
+**Candidate** (weak): Maybe yes, I think.
 
 ### Stage: candidate questions
 
-**Interviewer:** Understood, let's not dwell on it. That covers my side. What would you like to ask me about the role, the team or how this works?
+**Interviewer:** No problem, let's leave that one. That covers my side. What would you like to ask me about the role, the team or how this works?
 
 <sub>*move `ask`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
 
@@ -152,6 +172,6 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interview
 
 ### Stage: done
 
-**Interviewer:** Wonderful, thanks for joining. You'll get an update from us soon.
+**Interviewer:** That's a wrap. Thank you, and we'll let you know about next steps.
 
 <sub>*move `close`, tone `neutral` - no (more) candidate questions: close*</sub>

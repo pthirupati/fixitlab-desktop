@@ -2,7 +2,7 @@
 
 *Asks the interviewer to repeat questions and asks process questions.*
 
-Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interviewer turns, finished at 18% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
+Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 21 interviewer turns, finished at 20% of the scheduled time. Notes in small italics are for reviewers (what the engine decided, and what it understood); the candidate never sees them.
 
 ### Stage: opening
 
@@ -40,113 +40,107 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 <sub>*move `repeat` - repeat_request #1: shorter rephrase*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (strong): Before suggesting anything I would ask how many tickets arrive, what kind they are and how long they take, and sit with the agents for a shift. Then I would agree a success metric and a baseline, so we know whether anything improves.
 
-**Interviewer:** Good to know. What else would you ask me before suggesting anything?
+<sub>*heard: Know whether anything improves*</sub>
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+**Interviewer:** Good to know. I say I need it live in two weeks. How do you answer me?
 
-**Candidate** (strong): I would start with the simplest option and measure.
-
-<sub>*heard: Would start with the simplest option and measure*</sub>
-
-**Interviewer:** Thanks, that's useful to know. Our data cannot leave our network and our security review takes a quarter. Can you still help us?
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
-
-**Interviewer:** Makes sense. What would you need to know about that rule?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (strong): I would start with the simplest option and measure.
-
-<sub>*heard: Would start with the simplest option and measure*</sub>
-
-**Interviewer:** That's fine, thanks for trying. I have budget for one of my three problems. Help me choose.
-
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
-
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
-
-**Interviewer:** Okay, that helps. What would you need to compare them fairly?
-
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
-
-**Candidate** (strong): I would start with the simplest option and measure.
-
-<sub>*heard: Would start with the simplest option and measure*</sub>
-
-**Interviewer:** Right, right. Where did that lead?
-
-<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
 **Candidate** (ok): I think that covers the main points on that one.
 
 <sub>*heard: Think that covers the main points on that one*</sub>
 
-**Interviewer:** Okay, fine. We are out of time. Tell me what you heard and what happens next.
+**Interviewer:** Understood. Our data cannot leave our network and our security review takes a quarter. Can you still help us?
 
-<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (strong): Yes, I think so, but first I need to know which data the rule covers and what the policy requires. I would design something that runs on your network and start the security review early, in parallel with a prototype on fake data.
 
-<sub>*heard: Would think it through step by step, consider the trade-offs*</sub>
+<sub>*heard: Would design something that runs on your network and start the security review early*</sub>
 
-**Interviewer:** Yes, I see what you mean. What is the one thing you still do not know?
+**Interviewer:** Okay, that helps. What would you need to know about that rule?
 
-<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+<sub>*move `probe`, tone `neutral` - adequate but vague on specifics: probe*</sub>
 
-**Candidate** (strong): I would start with the simplest option and measure.
+**Candidate** (strong): I would ask who owns the rule and whether anonymised data is treated differently.
 
-<sub>*heard: Would start with the simplest option and measure*</sub>
+<sub>*heard: Would ask who owns the rule and whether anonymised data is treated differently*</sub>
 
-**Interviewer:** Thanks, that's really useful context. What surprised you about it?
+**Interviewer:** Got it. I have budget for one of my three problems. Help me choose.
 
-<sub>*move `probe`, tone `neutral` - vague answer: probe*</sub>
+<sub>*move `acknowledge_and_advance`, tone `neutral` - adequate: never re-ask, advance*</sub>
+
+**Candidate** (strong): I would put the three problems side by side on value, cost and effort, then check whether the data exists for each. After that you decide, and I would say plainly what you give up with each option.
+
+<sub>*heard: Would put the 3 problems side by side on value, cost and effort*</sub>
+
+**Interviewer:** Thanks, that's really useful context. My favourite is the least feasible. How do you tell me?
+
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
 **Candidate** (ok): I think that covers the main points on that one.
 
 <sub>*heard: Think that covers the main points on that one*</sub>
 
-**Interviewer:** Noted. On to the next theme. I run the team that has to use this, and nobody asked us. We don't want it. Over to you.
+**Interviewer:** Mm-hm, okay. We are out of time. Tell me what you heard and what happens next.
 
-<sub>*move `acknowledge_and_advance`, tone `neutral` - vague after probes: gap recorded, advancing*</sub>
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
+
+**Candidate** (strong): What I heard is that you need the support queue under control, and these are the open questions I still have to confirm. Next, I will send a short summary by Friday and you will name an owner for the data.
+
+<sub>*heard: What they heard is that you need the support queue under control*</sub>
+
+**Interviewer:** I see. I disagree with your summary. What do you do?
+
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
+
+**Candidate** (ok): I think that covers the main points on that one.
+
+<sub>*heard: Think that covers the main points on that one*</sub>
+
+**Interviewer:** Fair enough. Thanks, now let me ask about something different. I run the team that has to use this, and nobody asked us. We don't want it. Over to you.
+
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
 **Candidate** (meta): How long is this interview going to take?
 
-**Interviewer:** Of course. We have about 30 minutes in total, and I'll keep an eye on the clock. Back to it then. Over to you?
+**Interviewer:** Happy to share what I can. We have about 30 minutes in total, and I'll keep an eye on the clock. Back to it then. Over to you?
 
 <sub>*move `answer_candidate_question`, tone `neutral` - meta question answered generically*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (strong): First I would listen and ask your team to tell me their concerns, because they know the work. Then I would involve them in the design and agree a small trial they can opt out of.
 
-<sub>*heard: Would think it through step by step, consider the trade-offs*</sub>
+<sub>*heard: First they would listen and ask your team to tell them their concerns*</sub>
 
-**Interviewer:** Take whatever time you need. What would you ask me about how we work today?
+**Interviewer:** Right, thanks. I say the last tool made our days worse. What now?
 
-<sub>*move `rephrase`, tone `encouraging` - weak answer: easier rephrase*</sub>
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+**Candidate** (ok): I think that covers the main points on that one.
 
-**Interviewer:** Fair enough, thanks for saying so. I want a dashboard with every number we have. That is the whole request. What do you say to me?
+<sub>*heard: Think that covers the main points on that one*</sub>
 
-<sub>*move `acknowledge_and_advance`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+**Interviewer:** Okay, thanks. I want a dashboard with every number we have. That is the whole request. What do you say to me?
 
-**Candidate** (strong): I would think it through step by step, consider the trade-offs, and choose the simplest option that meets the need.
+<sub>*move `acknowledge_and_advance`, tone `neutral` - strong answer: advance*</sub>
 
-**Interviewer:** That's clear. Which question would tell you what the dashboard is for?
+**Candidate** (strong): I would ask which decision the dashboard should help with and who will use it each week. Then I would build a small first version with a few numbers and see whether it changes what people do.
 
-<sub>*move `probe`, tone `neutral` - flagged answer (stuffing/echo/copy): ask for a concrete example*</sub>
+<sub>*heard: Would ask which decision the dashboard should help with and who will use it each week*</sub>
 
-**Candidate** (strong): I would start with the simplest option and measure.
+**Interviewer:** Alright, got it. I insist I want all of it. How do you respond?
+
+<sub>*move `probe`, tone `neutral` - strong answer: escalate*</sub>
+
+**Candidate** (ok): I think that covers the main points on that one.
 
 ### Stage: candidate questions
 
-**Interviewer:** That's okay, nobody knows everything. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
+**Interviewer:** Right. That's most of what I wanted to ask. What questions do you have for me about the role, the team or the process?
 
-<sub>*move `ask`, tone `encouraging` - weak after support: gap recorded, advancing*</sub>
+<sub>*move `ask`, tone `neutral` - strong answer: advance*</sub>
 
 **Candidate** (cq): How is the team structured and who would I be working with day to day?
 
@@ -164,6 +158,6 @@ Interviewer engine v2, simulated candidate, 30 minute plan, seed 1. 23 interview
 
 ### Stage: done
 
-**Interviewer:** Thanks for being so open today. We'll follow up with next steps soon.
+**Interviewer:** I'll wrap up here. Thank you for your time, and take care.
 
 <sub>*move `close`, tone `neutral` - no (more) candidate questions: close*</sub>
