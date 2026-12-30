@@ -1,4 +1,4 @@
-title: Disks that need consolidation, HA host monitoring switched off and a critical VM excluded from HA restarts
+title: Disks that need consolidation, old snapshots that were never removed and a stopped NTP daemon
 slug: academy-vmware-052-build-datastore-6
 technology: vmware
 category: Fix
@@ -11,21 +11,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Low
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) vCenter warns that the disks
-  of erp-batch-01 need consolidation. (2) A review shows the cluster would not restart anything if a host failed
-  now. (3) queue-broker-01 did not come back after the last host test: HA skips it. Fix all of them without breaking
-  or loosening anything that works today.
+  of erp-batch-01 need consolidation. (2) crm-db-02 carries snapshots from changes finished months ago. (3) esxi-02
+  shows a growing clock offset although its NTP server is correct. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: vCenter warns that the disks of erp-batch-01 need consolidation. A review shows the cluster would not
-  restart anything if a host failed now. queue-broker-01 did not come back after the last host test: HA skips it.
+  SYMPTOM: vCenter warns that the disks of erp-batch-01 need consolidation. crm-db-02 carries snapshots from changes
+  finished months ago. esxi-02 shows a growing clock offset although its NTP server is correct.
 
 
-  OBJECTIVE: erp-batch-01 no longer needs disk consolidation. vSphere HA is enabled with host monitoring on. queue-broker-01
-  has HA restart priority high.
+  OBJECTIVE: erp-batch-01 no longer needs disk consolidation. crm-db-02 has no snapshots and keeps its current data.
+  The NTP daemon on esxi-02 runs and starts with the host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,75 +37,75 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
 - erp-batch-01 no longer needs disk consolidation.
-- vSphere HA is enabled with host monitoring on.
-- queue-broker-01 has HA restart priority high.
+- crm-db-02 has no snapshots and keeps its current data.
+- The NTP daemon on esxi-02 runs and starts with the host.
 - Leave everything that already works exactly as it was.
-initial_state: 'vCenter warns that the disks of erp-batch-01 need consolidation. A review shows the cluster would
-  not restart anything if a host failed now. queue-broker-01 did not come back after the last host test: HA skips
-  it.'
+initial_state: vCenter warns that the disks of erp-batch-01 need consolidation. crm-db-02 carries snapshots from
+  changes finished months ago. esxi-02 shows a growing clock offset although its NTP server is correct.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Read the warning on the VM and the Snapshots menu.
-    (2) Open the cluster''s vSphere HA settings. (3) Check the VM override in the cluster''s HA settings.'
+    (2) Open the snapshot manager of crm-db-02. (3) Check the NTP service of esxi-02.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) disks that need consolidation: `the alarms of erp-batch-01`. (2) HA host monitoring
-    switched off: `Cluster > Configure > vSphere Availability`. (3) a critical VM excluded from HA restarts: `the
-    cluster''s VM overrides`.'
+  content: 'What shows each one: (1) disks that need consolidation: `the alarms of erp-batch-01`. (2) old snapshots
+    that were never removed: `the Snapshots tab of crm-db-02`. (3) a stopped NTP daemon: `Host > Configure > Services
+    on esxi-02`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A failed snapshot removal left delta disks behind. Still to find after that: HA host
-    monitoring switched off, a critical VM excluded from HA restarts.'
+  content: 'Cause of fault 1: A failed snapshot removal left delta disks behind. Still to find after that: old snapshots
+    that were never removed, a stopped NTP daemon.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A failed snapshot removal left delta disks behind. (2) Host monitoring is disabled.
-    (3) Its restart priority is Disabled.'
+  content: 'All the causes: (1) A failed snapshot removal left delta disks behind. (2) Two old snapshots are still
+    chained to the disk. (3) ntpd is stopped and its start policy is off.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Run Snapshots > Consolidate on erp-batch-01. (2) Enable host monitoring in the vSphere
-    HA settings. (3) Set the HA restart priority of queue-broker-01 to High.'
+  content: 'Full fix: (1) Run Snapshots > Consolidate on erp-batch-01. (2) Delete both snapshots of crm-db-02 (delete,
+    do not revert). (3) Start the NTP daemon on esxi-02 and set it to start with the host.'
 vmware_link: true
-summary: erp-batch-01 no longer needs disk consolidation. vSphere HA is enabled with host monitoring on. queue-broker-01
-  has HA restart priority high.
+summary: erp-batch-01 no longer needs disk consolidation. crm-db-02 has no snapshots and keeps its current data.
+  The NTP daemon on esxi-02 runs and starts with the host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic vmware literacy
 tags:
+- backup
 - datastore
-- drs
-- ha
+- esxi
+- observability
 - operate
-- production
 - snapshots
 - troubleshoot
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
 - Leftover delta disks keep consuming space although no snapshot is listed.
-- With host monitoring off, HA is on in name only.
-- An override can silently remove one VM from cluster protection.
+- 'Snapshots are not backups: they grow and slow the disk; deleting merges the data, reverting throws it away.'
+- A correct server list does nothing while the daemon is stopped.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Run Snapshots > Consolidate on erp-batch-01. Enable host monitoring in the vSphere HA settings. Set the
-    HA restart priority of queue-broker-01 to High.
+  summary: Run Snapshots > Consolidate on erp-batch-01. Delete both snapshots of crm-db-02 (delete, do not revert).
+    Start the NTP daemon on esxi-02 and set it to start with the host.
   files_changed: []
   commands_run:
   - consolidate_snapshots vm_name=erp-batch-01
-  - set_ha_config enabled=True, host_monitoring=True
-  - set_vm_ha_override vm_name=queue-broker-01, restart_priority=high
+  - delete_snapshot vm_name=crm-db-02, snapshot_id=snap-crm-1
+  - delete_snapshot vm_name=crm-db-02, snapshot_id=snap-crm-2
+  - host_service host_name=esxi-02.fixitlab.local, service=ntpd, service_action=start, service_policy=on
   reference_docs: vmware-fundamentals
 hosted_as: vmware
 solution_explanation: '1. Disks that need consolidation: Leftover delta disks keep consuming space although no snapshot
   is listed. Run Snapshots > Consolidate on erp-batch-01.
 
-  2. HA host monitoring switched off: With host monitoring off, HA is on in name only. Enable host monitoring in
-  the vSphere HA settings.
+  2. Old snapshots that were never removed: Snapshots are not backups: they grow and slow the disk; deleting merges
+  the data, reverting throws it away. Delete both snapshots of crm-db-02 (delete, do not revert).
 
-  3. A critical VM excluded from HA restarts: An override can silently remove one VM from cluster protection. Set
-  the HA restart priority of queue-broker-01 to High.'
+  3. A stopped NTP daemon: A correct server list does nothing while the daemon is stopped. Start the NTP daemon
+  on esxi-02 and set it to start with the host.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
@@ -120,35 +120,34 @@ guided_mode:
       check reads the live state.
     expected_output: erp-batch-01 no longer needs disk consolidation
   - step: 2
-    task: ha-monitoring
-    command: '# task:ha-monitoring'
+    task: snapshots
+    command: '# task:snapshots'
     next_on: task_check
-    title: vSphere HA is enabled with host monitoring on
-    instruction: Open the cluster's vSphere HA settings. Press Check this task when you are done; the check reads
+    title: crm-db-02 has no snapshots and keeps its current data
+    instruction: Open the snapshot manager of crm-db-02. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: vSphere HA is enabled with host monitoring on
+    expected_output: crm-db-02 has no snapshots and keeps its current data
   - step: 3
-    task: ha-priority
-    command: '# task:ha-priority'
+    task: ntpd-stopped
+    command: '# task:ntpd-stopped'
     next_on: task_check
-    title: queue-broker-01 has HA restart priority high
-    instruction: Check the VM override in the cluster's HA settings. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: queue-broker-01 has HA restart priority high
+    title: The NTP daemon on esxi-02 runs and starts with the host
+    instruction: Check the NTP service of esxi-02. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: The NTP daemon on esxi-02 runs and starts with the host
 tasks:
 - id: task_1
-  title: Disks that need consolidation, HA host monitoring switched off and a critical VM excluded from HA restarts
-  description: erp-batch-01 no longer needs disk consolidation. vSphere HA is enabled with host monitoring on. queue-broker-01
-    has HA restart priority high.
-  background: '3 problems have been reported. (1) vCenter warns that the disks of erp-batch-01 need consolidation.
-    (2) A review shows the cluster would not restart anything if a host failed now. (3) queue-broker-01 did not
-    come back after the last host test: HA skips it. Fix all of them without breaking or loosening anything that
-    works today.'
+  title: Disks that need consolidation, old snapshots that were never removed and a stopped NTP daemon
+  description: erp-batch-01 no longer needs disk consolidation. crm-db-02 has no snapshots and keeps its current
+    data. The NTP daemon on esxi-02 runs and starts with the host.
+  background: 3 problems have been reported. (1) vCenter warns that the disks of erp-batch-01 need consolidation.
+    (2) crm-db-02 carries snapshots from changes finished months ago. (3) esxi-02 shows a growing clock offset although
+    its NTP server is correct. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: disks that need consolidation; HA host monitoring switched off; a critical VM
-      excluded from HA restarts.'
+    error_message: 'Not fixed yet: disks that need consolidation; old snapshots that were never removed; a stopped
+      NTP daemon.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

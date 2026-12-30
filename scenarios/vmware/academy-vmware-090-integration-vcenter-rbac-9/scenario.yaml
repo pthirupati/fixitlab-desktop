@@ -1,5 +1,5 @@
-title: A monitoring account with administrator rights, a host with a dead time source and a missing resource pool
-  for test workloads
+title: A monitoring account with administrator rights, an outside group with rights on the whole vCenter and a host
+  with a dead time source
 slug: academy-vmware-090-integration-vcenter-rbac-9
 technology: vmware
 category: Fix
@@ -12,22 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) monitoring@vsphere.local only
-  reads metrics but holds the Administrator role. (2) esxi-01''s clock drifts: its configured NTP server never answers.
-  (3) Test VMs compete equally with production; policy wants a resource pool named Test-Pool with low CPU shares.
-  Fix all of them without breaking or loosening anything that works today.
+  reads metrics but holds the Administrator role. (2) An audit finds CORP\Vendors holding Administrator on vCenter.
+  (3) esxi-01''s clock drifts: its configured NTP server never answers. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: monitoring@vsphere.local only reads metrics but holds the Administrator role. esxi-01''s clock drifts:
-  its configured NTP server never answers. Test VMs compete equally with production; policy wants a resource pool
-  named Test-Pool with low CPU shares.
+  SYMPTOM: monitoring@vsphere.local only reads metrics but holds the Administrator role. An audit finds CORP\Vendors
+  holding Administrator on vCenter. esxi-01''s clock drifts: its configured NTP server never answers.
 
 
-  OBJECTIVE: monitoring@vsphere.local has the Read Only role. esxi-01 synchronises its time from a reachable NTP
-  server. A resource pool Test-Pool with low CPU shares exists.
+  OBJECTIVE: monitoring@vsphere.local has the Read Only role. CORP\Vendors has no permission on vCenter. esxi-01
+  synchronises its time from a reachable NTP server.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,79 +38,75 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
 - monitoring@vsphere.local has the Read Only role.
+- CORP\Vendors has no permission on vCenter.
 - esxi-01 synchronises its time from a reachable NTP server.
-- A resource pool Test-Pool with low CPU shares exists.
 - Leave everything that already works exactly as it was.
-initial_state: 'monitoring@vsphere.local only reads metrics but holds the Administrator role. esxi-01''s clock drifts:
-  its configured NTP server never answers. Test VMs compete equally with production; policy wants a resource pool
-  named Test-Pool with low CPU shares.'
+initial_state: 'monitoring@vsphere.local only reads metrics but holds the Administrator role. An audit finds CORP\Vendors
+  holding Administrator on vCenter. esxi-01''s clock drifts: its configured NTP server never answers.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Compare each account''s role with its job. (2)
-    Read the time configuration of esxi-01. (3) Look at the resource pools of the cluster.'
+    Review the permissions on the vCenter object. (3) Read the time configuration of esxi-01.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a monitoring account with administrator rights: `Administration > Users`. (2)
-    a host with a dead time source: `Host > Configure > Time Configuration on esxi-01`. (3) a missing resource pool
-    for test workloads: `the cluster''s resource pools`.'
+    an outside group with rights on the whole vCenter: `vCenter > Permissions`. (3) a host with a dead time source:
+    `Host > Configure > Time Configuration on esxi-01`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: It was given Administrator. Still to find after that: a host with a dead time source,
-    a missing resource pool for test workloads.'
+  content: 'Cause of fault 1: It was given Administrator. Still to find after that: an outside group with rights
+    on the whole vCenter, a host with a dead time source.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) It was given Administrator. (2) Its only NTP server is 10.99.99.1, which does not
-    exist. (3) There is no pool for test VMs.'
+  content: 'All the causes: (1) It was given Administrator. (2) A propagating Administrator permission was left
+    for the vendor group. (3) Its only NTP server is 10.99.99.1, which does not exist.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Assign the Read Only role to monitoring@vsphere.local. (2) Set the NTP server of esxi-01
-    to ntp.fixitlab.local. (3) Create the resource pool Test-Pool with CPU shares Low.'
+  content: 'Full fix: (1) Assign the Read Only role to monitoring@vsphere.local. (2) Remove the permission of CORP\Vendors.
+    (3) Set the NTP server of esxi-01 to ntp.fixitlab.local.'
 cross_technology: true
 vmware_link: true
-summary: monitoring@vsphere.local has the Read Only role. esxi-01 synchronises its time from a reachable NTP server.
-  A resource pool Test-Pool with low CPU shares exists.
+summary: monitoring@vsphere.local has the Read Only role. CORP\Vendors has no permission on vCenter. esxi-01 synchronises
+  its time from a reachable NTP server.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic vmware literacy
 tags:
-- build
 - esxi
 - integration
 - ntp
 - observability
-- pools
 - rbac
-- resource
 - security
 - vcenter
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
 - A service account should hold only what its job needs.
+- A propagating permission at the root applies to every object below it.
 - Kerberos, logs and certificates all depend on correct time.
-- Shares decide who yields when the cluster is contended.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Assign the Read Only role to monitoring@vsphere.local. Set the NTP server of esxi-01 to ntp.fixitlab.local.
-    Create the resource pool Test-Pool with CPU shares Low.
+  summary: Assign the Read Only role to monitoring@vsphere.local. Remove the permission of CORP\Vendors. Set the
+    NTP server of esxi-01 to ntp.fixitlab.local.
   files_changed: []
   commands_run:
   - assign_user_role username=monitoring@vsphere.local, role=Read Only
+  - revoke_permission permission_id=perm-vendors
   - host_ntp_configure host_name=esxi-01.fixitlab.local, servers=['ntp.fixitlab.local']
-  - new_resource_pool name=Test-Pool, cpu_shares=low
   reference_docs: vmware-fundamentals
 hosted_as: vmware
 solution_explanation: '1. A monitoring account with administrator rights: A service account should hold only what
   its job needs. Assign the Read Only role to monitoring@vsphere.local.
 
-  2. A host with a dead time source: Kerberos, logs and certificates all depend on correct time. Set the NTP server
-  of esxi-01 to ntp.fixitlab.local.
+  2. An outside group with rights on the whole vCenter: A propagating permission at the root applies to every object
+  below it. Remove the permission of CORP\Vendors.
 
-  3. A missing resource pool for test workloads: Shares decide who yields when the cluster is contended. Create
-  the resource pool Test-Pool with CPU shares Low.'
+  3. A host with a dead time source: Kerberos, logs and certificates all depend on correct time. Set the NTP server
+  of esxi-01 to ntp.fixitlab.local.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
@@ -126,6 +121,14 @@ guided_mode:
       the live state.
     expected_output: monitoring@vsphere.local has the Read Only role
   - step: 2
+    task: permission
+    command: '# task:permission'
+    next_on: task_check
+    title: CORP\Vendors has no permission on vCenter
+    instruction: Review the permissions on the vCenter object. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: CORP\Vendors has no permission on vCenter
+  - step: 3
     task: ntp-server
     command: '# task:ntp-server'
     next_on: task_check
@@ -133,29 +136,20 @@ guided_mode:
     instruction: Read the time configuration of esxi-01. Press Check this task when you are done; the check reads
       the live state.
     expected_output: esxi-01 synchronises its time from a reachable NTP server
-  - step: 3
-    task: resource-pool
-    command: '# task:resource-pool'
-    next_on: task_check
-    title: A resource pool Test-Pool with low CPU shares exists
-    instruction: Look at the resource pools of the cluster. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: A resource pool Test-Pool with low CPU shares exists
 tasks:
 - id: task_1
-  title: A monitoring account with administrator rights, a host with a dead time source and a missing resource pool
-    for test workloads
-  description: monitoring@vsphere.local has the Read Only role. esxi-01 synchronises its time from a reachable NTP
-    server. A resource pool Test-Pool with low CPU shares exists.
+  title: A monitoring account with administrator rights, an outside group with rights on the whole vCenter and a
+    host with a dead time source
+  description: monitoring@vsphere.local has the Read Only role. CORP\Vendors has no permission on vCenter. esxi-01
+    synchronises its time from a reachable NTP server.
   background: '3 problems have been reported. (1) monitoring@vsphere.local only reads metrics but holds the Administrator
-    role. (2) esxi-01''s clock drifts: its configured NTP server never answers. (3) Test VMs compete equally with
-    production; policy wants a resource pool named Test-Pool with low CPU shares. Fix all of them without breaking
-    or loosening anything that works today.'
+    role. (2) An audit finds CORP\Vendors holding Administrator on vCenter. (3) esxi-01''s clock drifts: its configured
+    NTP server never answers. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a monitoring account with administrator rights; a host with a dead time source;
-      a missing resource pool for test workloads.'
+    error_message: 'Not fixed yet: a monitoring account with administrator rights; an outside group with rights
+      on the whole vCenter; a host with a dead time source.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'
