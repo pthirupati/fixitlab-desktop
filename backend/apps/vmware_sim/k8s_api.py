@@ -669,9 +669,12 @@ def _finish_delete(state: dict, kind: str, ns: str, name: str) -> None:
 
 def _finish_namespace(state: dict, name: str) -> None:
     space = M.get(state, "Namespace", "", name)
-    left = any(M.ns_of(o) == name for k in M.KIND_ORDER if M.namespaced(k) for o in M.objs(state, k).values())
-    if space is not None and not left and not held(space):
-        del M.objs(state, "Namespace")[M.key("Namespace", "", name)]
+    inside = [(k, key, o) for k in M.KIND_ORDER if M.namespaced(k) for key, o in M.objs(state, k).items() if M.ns_of(o) == name]
+    if space is None or held(space) or any(held(o) for _, _, o in inside):
+        return
+    for kind, key, _ in inside:  # what controllers put back while the namespace was closing
+        del M.objs(state, kind)[key]
+    del M.objs(state, "Namespace")[M.key("Namespace", "", name)]
 
 
 def _strip_volatile(o: dict) -> dict:

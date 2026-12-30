@@ -2483,6 +2483,10 @@ def cmd_top(state: dict, args: list[str]) -> Out:
     return o
 
 
+# Directories every Linux image has, though the modelled filesystem only lists files.
+_BASE_DIRS = ("/", "/etc", "/home", "/opt", "/root", "/srv", "/tmp", "/usr", "/var")
+
+
 def _cp_tree(state: dict, c: dict, path: str) -> dict:
     """{relative path: node} of everything below `path` in the container: image, writable layer and mounts."""
     base = rtm._norm(path, c["cfg"].get("workdir") or "/").rstrip("/")
@@ -2520,12 +2524,12 @@ def _cp_dir_in(state: dict, c: dict, cname: str, src: str, cpath: str, archive: 
     source = docker_shell.abspath(state, src)
     dest = rtm._norm(cpath, workdir)
     dest_node, _, _, mnt = rtm.fs_get(state, c, dest, "/")
-    exists = dest == "/" or dest_node is not None or bool(_cp_tree(state, c, dest))
+    exists = dest in _BASE_DIRS or dest_node is not None or bool(_cp_tree(state, c, dest))
     if dest_node is not None and not dest_node.get("dir"):
         return o.err("Error response from daemon: cannot copy a directory to a file", 1)
     if not exists:
         parent = posixpath.dirname(dest)
-        if parent != "/" and rtm.fs_get(state, c, parent, "/")[0] is None and not _cp_tree(state, c, parent):
+        if parent not in _BASE_DIRS and rtm.fs_get(state, c, parent, "/")[0] is None and not _cp_tree(state, c, parent):
             return o.err(f"Error response from daemon: Could not find the file {parent} in container {cname}", 1)
     elif not src.endswith("/."):
         dest = posixpath.join(dest, posixpath.basename(source))
