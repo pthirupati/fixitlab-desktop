@@ -32,6 +32,8 @@ const navItems = [
   { path: '/interviews', icon: Mic2, label: 'Interviews' },
   { path: '/achievements', icon: Trophy, label: 'Achievements' },
   { path: '/bookmarks', icon: Bookmark, label: 'Bookmarks' },
+  { path: '/notes', icon: FileText, label: 'Notes' },
+  { path: '/notifications', icon: History, label: 'Notifications' },
   { path: '/jira', icon: Ticket, label: 'Ticket Board' },
   { path: '/cmdb', icon: Boxes, label: 'Company CMDB' },
   { path: '/lab-history', icon: History, label: 'History' },

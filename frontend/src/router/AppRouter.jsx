@@ -21,6 +21,8 @@ const JiraBoard = lazyWithRetry(() => import('../pages/JiraBoard'))
 const CompanyCmdb = lazyWithRetry(() => import('../pages/CompanyCmdb'))
 const Profile = lazyWithRetry(() => import('../pages/Profile'))
 const Bookmarks = lazyWithRetry(() => import('../pages/Bookmarks'))
+const Notes = lazyWithRetry(() => import('../pages/notes/Notes'))
+const Notifications = lazyWithRetry(() => import('../pages/notes/Notifications'))
 const LabHistory = lazyWithRetry(() => import('../pages/LabHistory'))
 const Achievements = lazyWithRetry(() => import('../pages/Achievements'))
 const SessionReplay = lazyWithRetry(() => import('../pages/SessionReplay'))
@@ -128,6 +130,8 @@ export default function AppRouter() {
           <Route path="/projects" element={<Projects />} />
           <Route path="/projects/:slug" element={<ProjectDetail />} />
           <Route path="/bookmarks" element={<Bookmarks />} />
+          <Route path="/notes" element={<Notes />} />
+          <Route path="/notifications" element={<Notifications />} />
           <Route path="/lab-history" element={<LabHistory />} />
           <Route path="/achievements" element={<Achievements />} />
           <Route path="/certificate/:kind/:id" element={<CertificateView />} />

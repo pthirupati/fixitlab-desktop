@@ -13,7 +13,7 @@ const PAGES = [
   ['Workspaces', '/workspaces', 'files folder'], ['Playgrounds', '/playgrounds'], ['Kubernetes', '/kubernetes'],
   ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'],
-  ['Company CMDB', '/cmdb'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
+  ['Company CMDB', '/cmdb'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
   ['Settings and updates', '/desktop', 'backup restore docker ai model ollama storage downloads diagnostics'],
   ['Support', '/support', 'help problem'], ['FAQ', '/faq', 'help questions'], ['About', '/about', 'version'],
   ['Terms', '/terms'], ['Privacy', '/privacy'],
