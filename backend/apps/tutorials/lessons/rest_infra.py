@@ -350,8 +350,273 @@ _WINDOWS = (WIN_BEG_SERVICES, WIN_BEG_STARTER, WIN_INT_SHARE, WIN_INT_DNS, WIN_A
             WIN_PROD_PASSWORDS)
 
 
+# =========================================================================== VMware
+_VC = (("infra-vsphere", "healthy"),)
+_VC_NOTE = " `vc` is this lesson's stand-in for the vSphere Client buttons, not a VMware command line."
+
+
+def _v(test, why: str):
+    """`test(vCenter inventory)` is true."""
+    return where("infra-vsphere", test, why)
+
+
+def _vm(state, name: str) -> dict:
+    return named(state["vms"], name)
+
+
+VMW_BEG_CREATE = lesson(
+    "vmware-create-first-vm", "VMware", "beginner", "Look around vCenter and create a virtual machine",
+    "Read the hosts, machines and datastores, create a small VM and power it on.",
+    "A virtual machine is a computer made of software. vCenter decides which physical host runs it and where its disk lives.",
+    "Renting a room in a building: you choose the size, the building manager chooses the floor.",
+    "Creating machines of the right size is the most common request in a virtual estate.",
+    ["host | a physical server running ESXi", "datastore | the storage holding VM disks", "vCPU | a virtual processor", "power state | on, off or suspended"],
+    "flowchart TB\n  vc[\"vCenter\"] --> h1[\"esxi-01\"]\n  vc --> h2[\"esxi-02\"]\n  h1 --> vm[\"report-01\"]\n  vm --> ds[\"datastore\"]",
+    ["host | provides CPU and memory | nowhere to run", "datastore | holds the disk | creation fails when full",
+     "vCenter | one view of everything | each host managed alone"],
+    ["No space | datastore list | choose another datastore", "Will not power on | host state | connect or leave maintenance",
+     "Slow guest | size too small or host busy | check both before adding vCPUs"],
+    "Size from what the application needs; unused vCPUs make scheduling worse." + _VC_NOTE,
+    (see("look", "Read the inventory", "List the hosts, machines and datastores.", ["vc host list", "vc vm list", "vc datastore list"]),
+     task("create", "Create the VM", "Create report-01 with 2 vCPUs, 4096 MB and a 40 GB disk.",
+          _v(lambda s: _vm(s, "report-01").get("cpu") == 2 and _vm(s, "report-01").get("memory_mb") == 4096,
+             "report-01 does not exist with 2 vCPUs and 4096 MB."),
+          ["vc vm create report-01 cpu=2 memory_mb=4096 disk_gb=40"], ["vc vm create NAME cpu= memory_mb= disk_gb="]),
+     task("on", "Power it on", "Start report-01.", _v(lambda s: _vm(s, "report-01").get("power") == "poweredOn", "report-01 is still off."),
+          ["vc vm poweron report-01"], ["vc vm poweron NAME"]),
+     see("verify", "Verify", "Read its configuration.", ["vc vm info report-01"], how="Powered on with the size you chose.")),
+    ("Where does a VM's disk live?",
+     ["In the host's memory", "On a datastore", "Inside vCenter", "On the network switch"], 1, "The host runs it; the datastore stores it."),
+    consoles=_VC, minutes=15)
+
+
+VMW_BEG_TEMPLATE = lesson(
+    "vmware-deploy-from-template", "VMware", "beginner", "Deploy a machine from a template",
+    "Pick a prepared template, deploy from it, label the owner and start the machine.",
+    "A template is a ready-made machine you stamp copies from, so every new server starts the same.",
+    "A cookie cutter: shape it once, then every biscuit matches.",
+    "Hand-building each server produces differences nobody remembers.",
+    ["template | a VM image that cannot be powered on", "deploy | create a new VM from it", "annotation | the note on a VM", "standard build | the agreed starting point"],
+    "flowchart LR\n  tpl[\"ubuntu-2204-template\"] --> vm[\"app-03\"] --> note[\"owner note\"] --> on[\"powered on\"]",
+    ["template | the standard | every server differs", "annotation | who owns it | orphan machines", "naming | finding it later | test-new-final-2"],
+    ["Template missing | template list | check the name", "Name taken | vm list | choose another",
+     "Wrong size | template defaults | edit while powered off"],
+    "An owner and purpose on every VM saves an investigation later." + _VC_NOTE,
+    (see("templates", "Choose the template", "List the templates.", ["vc template list"]),
+     task("deploy", "Deploy", "Deploy app-03 from ubuntu-2204-template.",
+          _v(lambda s: _vm(s, "app-03").get("from_template") == "ubuntu-2204-template", "app-03 was not deployed from the Ubuntu template."),
+          ["vc vm deploy ubuntu-2204-template app-03"], ["vc vm deploy TEMPLATE NAME"]),
+     task("owner", "Record the owner", "Set the annotation to say the web team owns it.",
+          _v(lambda s: "web team" in str(_vm(s, "app-03").get("annotation", "")).lower(), "The note does not name the web team."),
+          ["vc vm set app-03 annotation='Owner: web team'"], ["vc vm set NAME annotation='...'"]),
+     task("on", "Start it", "Power app-03 on.", _v(lambda s: _vm(s, "app-03").get("power") == "poweredOn", "app-03 is still off."),
+          ["vc vm poweron app-03"], ["vc vm poweron NAME"]),
+     see("verify", "Verify", "Read the new machine.", ["vc vm info app-03"])),
+    ("Why deploy from a template?",
+     ["It uses no storage", "Every machine starts from the same tested build", "It skips vCenter", "It needs no name"], 1, "Consistency."),
+    consoles=_VC, minutes=15)
+
+
+def _api_sized(state):
+    vm = _vm(state, "api-prod-01")
+    return vm.get("cpu") == 4 and vm.get("memory_mb") == 8192
+
+
+VMW_INT_RESIZE = lesson(
+    "vmware-resize-a-vm", "VMware", "intermediate", "Give a VM more CPU and memory",
+    "Shut the guest down cleanly, change its size and bring it back.",
+    "Unless hot add was enabled beforehand, CPU and memory change only while the VM is off.",
+    "Fitting a bigger engine: switch off first, then start and check.",
+    "Resizing is routine, and doing it with a hard power off risks the data inside.",
+    ["shut down guest | asks the operating system to stop", "power off | cuts the power", "hot add | grow while running, if enabled", "VMware Tools | lets vCenter ask the guest"],
+    "flowchart LR\n  down[\"shut down guest\"] --> edit[\"4 vCPU, 8 GB\"] --> up[\"power on\"] --> check[\"verify\"]",
+    ["VMware Tools | clean shutdown | only a hard power off", "hot add setting | change while running | an outage is needed",
+     "host capacity | room for the bigger VM | contention"],
+    ["Edit refused | VM powered on | shut down first", "Guest shutdown refused | Tools not running | use the console inside the guest",
+     "No faster after growing | the bottleneck is elsewhere | measure before adding more"],
+    "Agree the window with the service owner; this takes the API down for a few minutes." + _VC_NOTE,
+    (see("before", "Record the current size", "Read the VM.", ["vc vm info api-prod-01"], how="2 vCPUs and 4096 MB."),
+     task("down", "Shut down cleanly", "Shut down the guest of api-prod-01.",
+          _v(lambda s: _vm(s, "api-prod-01").get("power") == "poweredOff" and _vm(s, "api-prod-01").get("last_power_off") == "guest",
+             "api-prod-01 has not been shut down through the guest."),
+          ["vc vm poweroff api-prod-01"], ["vc vm poweroff NAME asks the guest to shut down."]),
+     task("size", "Resize", "Set 4 vCPUs and 8192 MB.", _v(_api_sized, "api-prod-01 is not 4 vCPUs and 8192 MB."),
+          ["vc vm set api-prod-01 cpu=4 memory_mb=8192"], ["vc vm set NAME cpu= memory_mb="]),
+     task("up", "Bring it back", "Power api-prod-01 on.",
+          _v(lambda s: _api_sized(s) and _vm(s, "api-prod-01").get("power") == "poweredOn", "The resized VM is not running."),
+          ["vc vm poweron api-prod-01"], ["vc vm poweron NAME"]),
+     see("after", "Verify", "Read it again.", ["vc vm info api-prod-01"])),
+    ("The VM is running and hot add is off. You need more memory. What now?",
+     ["Edit it anyway", "Plan a shutdown, resize, power on", "Delete and recreate", "Migrate it"], 1, "The change needs the VM off."),
+    consoles=_VC)
+
+
+def _data_disk(state):
+    return any(d.get("capacity_gb") == 200 for d in _vm(state, "db-prod-01").get("disks") or [])
+
+
+VMW_INT_STORAGE = lesson(
+    "vmware-grow-storage", "VMware", "intermediate", "Add a data disk and keep datastore headroom",
+    "Check free space, give the database VM a new disk and extend a datastore that is running low.",
+    "Every VM disk comes out of a datastore. Thin disks take space only as data is written, so free space needs watching.",
+    "A warehouse renting shelves: more shelves promised than filled is fine until everyone fills them.",
+    "A full datastore stops every VM on it at once.",
+    ["thin disk | grows as data is written", "thick disk | reserves space at once", "datastore free space | room left", "extend | add capacity to a datastore"],
+    "flowchart LR\n  vm[\"db-prod-01\"] --> d1[\"system disk\"]\n  vm --> d2[\"new data disk\"]\n  d2 --> ds[\"datastore-nfs-01\"]",
+    ["datastore | capacity | VMs pause on a full store", "separate data disk | grow and back up independently | data fills the system disk",
+     "headroom | room for snapshots | a snapshot fills the store"],
+    ["Disk not visible in the guest | rescan inside the guest | then partition and mount", "Datastore near full | snapshots and old disks | clean up or extend",
+     "Thin disks overcommitted | provisioned versus free | plan capacity early"],
+    "The guest still has to partition and format the new disk; vCenter only provides it." + _VC_NOTE,
+    (see("space", "Check the space", "List the datastores.", ["vc datastore list", "vc vm info db-prod-01"]),
+     task("disk", "Add the data disk", "Add a 200 GB disk to db-prod-01.", _v(_data_disk, "db-prod-01 has no 200 GB disk."),
+          ["vc vm disk-add db-prod-01 size_gb=200"], ["vc vm disk-add NAME size_gb="]),
+     task("expand", "Extend the busy datastore", "Add 500 GB to datastore-ssd-01.",
+          _v(lambda s: named(s["datastores"], "datastore-ssd-01").get("capacity_gb") == 2548, "datastore-ssd-01 has not grown by 500 GB."),
+          ["vc datastore expand datastore-ssd-01 gb=500"], ["vc datastore expand NAME gb="]),
+     see("verify", "Verify", "Read both again.", ["vc datastore list", "vc vm info db-prod-01"])),
+    ("Why can a thin-provisioned datastore fill up unexpectedly?",
+     ["Thin disks are slower", "The disks together can grow beyond the capacity", "vCenter deletes files", "Snapshots are free"], 1,
+     "Provisioned space can exceed real space."),
+    consoles=_VC)
+
+
+def _login(state, name: str) -> dict:
+    return next((u for u in state["vcenter_users"] if u["username"] == name), {})
+
+
+VMW_ADV_ACCESS = lesson(
+    "vmware-least-privilege-access", "VMware", "advanced", "Give a monitoring service only the access it needs",
+    "Read the roles, create a read-only service login and a named role for operators.",
+    "A role is a list of things one may do. A user gets a role, so what a login can break is decided up front.",
+    "A visitor pass that opens the lobby but not the server room.",
+    "A monitoring tool logged in as Administrator turns its leaked password into control of every VM.",
+    ["role | a set of privileges", "service account | a login used by software", "Read Only | can look, cannot change", "least privilege | the minimum that works"],
+    "flowchart LR\n  mon[\"monitoring tool\"] --> u[\"svc-monitor\"] --> ro[\"Read Only\"] --> vc[\"vCenter\"]",
+    ["role | what is allowed | everyone is an administrator", "separate login | one job each | no way to tell who acted",
+     "review | removes old access | accounts linger"],
+    ["Tool cannot read | role too narrow | grant the missing privilege only", "Unexplained change | shared login | give each system its own",
+     "Unknown account | user list | find the owner, then disable"],
+    "Prefer directory groups for people; local logins are for services that need them." + _VC_NOTE,
+    (see("read", "Read roles and users", "Look at what exists.", ["vc role list", "vc user list"]),
+     task("monitor", "Create the service login", "Create svc-monitor with the Read Only role.",
+          _v(lambda s: _login(s, "svc-monitor").get("role") == "Read Only", "svc-monitor does not exist with Read Only."),
+          ["vc user create svc-monitor password='M0nitor-Only-26' role='Read Only'"], ["vc user create NAME password= role="]),
+     task("role", "Create an operator role", "Create a role called Night Operator.",
+          _v(lambda s: "Night Operator" in s["roles_catalog"], "There is no Night Operator role."),
+          ["vc role create 'Night Operator'"], ["vc role create NAME, quoted if it has spaces."]),
+     task("assign", "Create and assign the operator", "Create ops-night as Read Only, then give it Night Operator.",
+          _v(lambda s: _login(s, "ops-night").get("role") == "Night Operator", "ops-night does not have the Night Operator role."),
+          ["vc user create ops-night password='N1ght-Shift-26' role='Read Only'", "vc user set-role ops-night 'Night Operator'"],
+          ["vc user set-role NAME ROLE"]),
+     see("verify", "Verify", "List the users.", ["vc user list"])),
+    ("What role should a monitoring system normally have?",
+     ["Administrator", "Read-only, plus only what it truly needs", "The owner's own login", "No Access"], 1, "It only has to look."),
+    consoles=_VC)
+
+
+def _alarm(state, name: str) -> dict:
+    return named(state["alarm_definitions"], name)
+
+
+VMW_ADV_ALARMS = lesson(
+    "vmware-early-warning-alarms", "VMware", "advanced", "Raise an alarm before capacity runs out",
+    "Read the existing alarms and add earlier warnings for datastore space and host memory.",
+    "An alarm watches one measure and speaks when it crosses a line. Set the line early enough to act.",
+    "A fuel light that comes on with a quarter tank, not with an empty one.",
+    "A critical alert at the moment of failure leaves no time to order storage or move machines.",
+    ["alarm definition | what to watch and when to fire", "threshold | the line", "warning | time to plan", "critical | time to act now"],
+    "flowchart LR\n  m[\"datastore used %\"] --> w[\"warning 75\"] --> c[\"critical 85\"] --> full[\"full\"]",
+    ["threshold | decides the notice you get | too late or too noisy", "severity | who is woken | everything looks urgent", "owner | someone acts | alarms ignored"],
+    ["Too many alarms | thresholds too low | tune from history", "Missed outage | no alarm on that measure | add one",
+     "Alarm with no action | no runbook | write what to do"],
+    "Every alarm should name an action; remove the ones nobody acts on." + _VC_NOTE,
+    (see("read", "Read the alarms", "See what is watched now.", ["vc alarm list", "vc datastore list"]),
+     task("ds", "Warn about datastore space", "Create Datastore filling up: Datastore disk.used above 75, severity warning.",
+          _v(lambda s: _alarm(s, "Datastore filling up").get("threshold") == 75 and _alarm(s, "Datastore filling up").get("entity_type") == "Datastore"
+             and _alarm(s, "Datastore filling up").get("metric") == "disk.used", "The datastore warning is missing or wrong."),
+          ["vc alarm create 'Datastore filling up' entity_type=Datastore metric=disk.used threshold=75 severity=warning"],
+          ["vc alarm create NAME entity_type= metric= threshold= severity="]),
+     task("host", "Warn about host memory", "Create Host memory high: HostSystem mem.usage above 80.",
+          _v(lambda s: _alarm(s, "Host memory high").get("threshold") == 80 and _alarm(s, "Host memory high").get("entity_type") == "HostSystem"
+             and _alarm(s, "Host memory high").get("metric") == "mem.usage", "The host memory warning is missing or wrong."),
+          ["vc alarm create 'Host memory high' entity_type=HostSystem metric=mem.usage threshold=80 severity=warning"],
+          ["The same verb with entity_type=HostSystem."]),
+     see("verify", "Verify", "List the alarms.", ["vc alarm list"])),
+    ("Why warn at 75 percent when critical is at 85?",
+     ["To fill the log", "To leave time to plan before it is urgent", "Datastores stop at 75", "No reason"], 1, "Notice is the point."),
+    consoles=_VC)
+
+
+def _db_snapshots(state) -> list:
+    return [s["name"] for s in _vm(state, "db-prod-01").get("snapshots") or []]
+
+
+VMW_PROD_ROLLBACK = lesson(
+    "vmware-change-with-rollback", "VMware", "production", "Make a change you can undo",
+    "Snapshot a database VM before a change, roll back when the change goes wrong, then remove the snapshot.",
+    "A snapshot keeps the VM as it was. Reverting throws away everything since; deleting it keeps the present.",
+    "A save point in a game: go back to it, or discard it once you are past the hard part.",
+    "A change without a tested way back becomes an outage that lasts as long as the repair.",
+    ["revert | return to the snapshot, losing later writes", "delete snapshot | merge and keep the present", "change window | agreed time", "rollback criteria | when to give up"],
+    "flowchart LR\n  snap[\"pre-patch\"] --> change --> ok{\"healthy?\"}\n  ok -- no --> revert\n  ok -- yes --> delete[\"delete snapshot\"]\n  revert --> delete",
+    ["snapshot | the way back | repair by hand under pressure", "rollback criteria | a clear decision | hoping it recovers", "clean-up | no growing delta | datastore fills"],
+    ["Revert lost data | writes since the snapshot are gone | quiesce or stop the app first", "Snapshot grows | left for days | delete after the change",
+     "Database inconsistent | crash-consistent only | use the database's own backup as well"],
+    "A snapshot is not a backup, and on a database take a real backup too. Delete the change snapshot the same day." + _VC_NOTE,
+    (see("before", "Read the starting state", "Check the VM and its snapshots.", ["vc vm info db-prod-01"], how="There is one old snapshot: leave it."),
+     task("snap", "Take the change snapshot", "Snapshot db-prod-01 as pre-patch.", _v(lambda s: "pre-patch" in _db_snapshots(s), "No pre-patch snapshot."),
+          ["vc vm snapshot db-prod-01 pre-patch"], ["vc vm snapshot NAME SNAPSHOT"]),
+     task("revert", "Roll back", "The change failed its health check: revert to pre-patch.",
+          _v(lambda s: _vm(s, "db-prod-01").get("reverted_to") == "pre-patch", "db-prod-01 has not been reverted to pre-patch."),
+          ["vc vm revert db-prod-01 pre-patch"], ["vc vm revert NAME SNAPSHOT"]),
+     task("clean", "Remove only your snapshot", "Delete pre-patch and keep the older one.",
+          _v(lambda s: _vm(s, "db-prod-01").get("reverted_to") == "pre-patch" and _db_snapshots(s) == ["pre-upgrade-2024-01"],
+             "Delete pre-patch only."),
+          ["vc vm snapshot-remove db-prod-01 pre-patch"], ["vc vm snapshot-remove NAME SNAPSHOT"]),
+     see("verify", "Verify", "Read the VM again.", ["vc vm info db-prod-01"])),
+    ("What happens to data written after the snapshot when you revert?",
+     ["It is kept", "It is discarded", "It moves to another VM", "vCenter emails it"], 1, "Reverting returns to that moment."),
+    consoles=_VC, minutes=25)
+
+
+VMW_PROD_IMAGE = lesson(
+    "vmware-publish-standard-image", "VMware", "production", "Publish a new standard image",
+    "Clone a running server's build, seal it as a template and prove a machine can be deployed from it.",
+    "Never convert the live server itself: clone it, turn the clone into a template, then test a deployment.",
+    "Photocopy the master document before making it the form everyone fills in.",
+    "A template nobody test-deployed fails on the day it is needed.",
+    ["clone | a full copy of a VM", "template | a sealed image to deploy from", "golden image | the approved standard", "test deployment | proof it works"],
+    "flowchart LR\n  src[\"monitor-prod-01\"] --> clone[\"image-build\"] --> tpl[\"ops-base-v2\"] --> test[\"ops-test-01\"]",
+    ["clone | protects the source | the live server disappears", "version in the name | know what you deploy | old and new confused", "test | catches a broken image | found in production"],
+    ["Convert refused | VM powered on | power the clone off", "Deployed VMs clash | unique identity not reset | generalise the guest first",
+     "Old image still used | unversioned names | version and retire"],
+    "Generalise the guest (hostname, keys, machine id) before sealing a real image; that happens inside the guest." + _VC_NOTE,
+    (see("before", "What exists", "List templates and machines.", ["vc template list", "vc vm list"]),
+     task("clone", "Clone the source", "Clone monitor-prod-01 as image-build.",
+          _v(lambda s: bool(_vm(s, "image-build")) or any(t["name"] == "ops-base-v2" for t in s["templates"]), "There is no clone yet."),
+          ["vc vm clone monitor-prod-01 image-build"], ["vc vm clone SOURCE NAME"]),
+     task("seal", "Seal it", "Convert image-build to the template ops-base-v2, leaving monitor-prod-01 alone.",
+          _v(lambda s: any(t["name"] == "ops-base-v2" for t in s["templates"]) and bool(_vm(s, "monitor-prod-01")),
+             "The template ops-base-v2 is missing, or the live server was used up."),
+          ["vc vm convert-template image-build ops-base-v2"], ["vc vm convert-template NAME TEMPLATE"]),
+     task("test", "Prove it deploys", "Deploy ops-test-01 from it and power it on.",
+          _v(lambda s: _vm(s, "ops-test-01").get("from_template") == "ops-base-v2" and _vm(s, "ops-test-01").get("power") == "poweredOn",
+             "ops-test-01 from the new template is not running."),
+          ["vc vm deploy ops-base-v2 ops-test-01", "vc vm poweron ops-test-01"], ["vc vm deploy, then vc vm poweron."]),
+     see("verify", "Verify", "List templates and machines.", ["vc template list", "vc vm list"])),
+    ("Why clone before converting to a template?",
+     ["Templates need two copies", "Converting removes the VM from service", "Cloning is required by HA", "To save space"], 1,
+     "A converted machine can no longer run."),
+    consoles=_VC, minutes=25)
+
+
+_VMWARE = (VMW_BEG_CREATE, VMW_BEG_TEMPLATE, VMW_INT_RESIZE, VMW_INT_STORAGE, VMW_ADV_ACCESS, VMW_ADV_ALARMS, VMW_PROD_ROLLBACK,
+           VMW_PROD_IMAGE)
+
+
 # tracks this module completes: the depth test asks for three lessons at every level of each
-DEEPENED: tuple = ("Windows",)
+DEEPENED: tuple = ("Windows", "VMware")
 # (lesson, task, commands that write the expected answer without looking at anything)
 ANSWER_ONLY: tuple = ()
-LESSONS: tuple = _WINDOWS
+LESSONS: tuple = (*_WINDOWS, *_VMWARE)

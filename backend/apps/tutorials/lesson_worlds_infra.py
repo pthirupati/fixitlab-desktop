@@ -5,7 +5,8 @@ lesson never repeats a graded lab's fault.  A lesson names its world as `console
 """
 from __future__ import annotations
 
-from .lesson_consoles_more import WindowsConsole
+from .lesson_consoles_more import WindowsConsole, _answer, _pairs, _rows, _value, _words
+from .lesson_consoles_tracks import VsphereConsole
 
 # ═══════════════════════════════════════════════════════════════════ Windows
 WINDOWS_WORLDS: dict = {}
@@ -124,4 +125,63 @@ def _win_password_policy(world):
     add_user(world, "svc-report", "Report Service", password_never_expires=True)
 
 
-CONSOLES: dict = {"infra-windows": InfraWindowsConsole}
+# ═══════════════════════════════════════════════════════════════════ VMware
+class InfraVsphereConsole(VsphereConsole):
+    """`vc` on the healthy default inventory, with the vSphere Client actions the deeper lessons use."""
+
+    def tasks(self):
+        return [] if self.engine._load_session(self.sid) else None  # noqa: SLF001
+
+    def _named(self, name: str) -> dict:
+        return next((v for v in self.data()["vms"] if v["name"] == name), {})
+
+    def _snapshot_id(self, vm: str, name: str) -> str:
+        return next((s["id"] for s in self._named(vm).get("snapshots") or [] if s["name"] == name), "")
+
+    def run(self, command):
+        w = _words(command)[1:]
+        extra = {key: _value(value) for key, value in _pairs(w).items()}
+        plain = [word for word in w if "=" not in word]
+        if plain[:2] == ["vm", "clone"] and len(plain) == 4:
+            return _answer(self.act("clone_vm", vm_name=plain[2], clone_name=plain[3]))
+        if plain[:2] == ["vm", "deploy"] and len(plain) == 4:
+            return _answer(self.act("deploy_from_template", template_name=plain[2], vm_name=plain[3]))
+        if plain[:2] == ["vm", "convert-template"] and len(plain) == 4:
+            return _answer(self.act("convert_to_template", vm_name=plain[2], template_name=plain[3]))
+        if plain[:2] == ["vm", "set"] and len(plain) == 3 and extra:
+            return _answer(self.act("edit_vm", vm_name=plain[2], **extra))
+        if plain[:2] == ["vm", "disk-add"] and len(plain) == 3 and extra:
+            return _answer(self.act("add_disk", vm_name=plain[2], **extra))
+        if plain[:2] in (["vm", "revert"], ["vm", "snapshot-remove"]) and len(plain) == 4:
+            action = "revert_snapshot" if plain[1] == "revert" else "delete_snapshot"
+            return _answer(self.act(action, vm_name=plain[2], snapshot_id=self._snapshot_id(plain[2], plain[3])))
+        if plain[:2] == ["vm", "info"] and len(plain) == 3:
+            vm = self._named(plain[2])
+            if not vm:
+                return f"vc: no VM named {plain[2]}", 1
+            disks = ", ".join(f"{d.get('capacity_gb')} GB" for d in vm.get("disks") or [])
+            snapshots = ", ".join(s["name"] for s in vm.get("snapshots") or []) or "none"
+            return (f"name: {vm['name']}\npower: {vm['power']}\ncpu: {vm['cpu']}\nmemory_mb: {vm['memory_mb']}\n"
+                    f"disks: {disks}\nsnapshots: {snapshots}\nannotation: {vm.get('annotation', '')}"), 0
+        if plain == ["template", "list"]:
+            return _rows(self.data()["templates"], ("name", "cpu", "memory_mb", "disk_gb")), 0
+        if plain[:2] == ["datastore", "expand"] and len(plain) == 3 and extra:
+            return _answer(self.act("expand_datastore", datastore=plain[2], **extra))
+        if plain == ["role", "list"]:
+            return "\n".join(self.data()["roles_catalog"]), 0
+        if plain[:2] == ["role", "create"] and len(plain) == 3:
+            return _answer(self.act("create_role", name=plain[2]))
+        if plain == ["user", "list"]:
+            return _rows(self.data()["vcenter_users"], ("username", "role", "enabled")), 0
+        if plain[:2] == ["user", "create"] and len(plain) == 3:
+            return _answer(self.act("create_vcenter_user", username=plain[2], **{k: str(v) for k, v in extra.items()}))
+        if plain[:2] == ["user", "set-role"] and len(plain) == 4:
+            return _answer(self.act("assign_user_role", username=plain[2], role=plain[3]))
+        if plain == ["alarm", "list"]:
+            return _rows(self.data()["alarm_definitions"], ("name", "entity_type", "metric", "threshold", "severity")), 0
+        if plain[:2] == ["alarm", "create"] and len(plain) == 3:
+            return _answer(self.act("create_alarm_definition", name=plain[2], **extra))
+        return super().run(command)
+
+
+CONSOLES: dict = {"infra-windows": InfraWindowsConsole, "infra-vsphere": InfraVsphereConsole}
