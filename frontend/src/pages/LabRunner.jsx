@@ -3956,8 +3956,11 @@ export default function LabRunner() {
             }}
             className="px-3 py-1.5 bg-accent-cyan text-surface-950 rounded text-sm font-medium"
           >Run</button>
-          <button onClick={() => navigator.clipboard.readText().then(t => setMobileInput(prev => prev + t)).catch(() => {})}
-            className="px-2 py-1.5 bg-surface-700 rounded text-surface-300 text-sm">Paste</button>
+          {/* The desktop shell does not let pages read the clipboard; paste into the field with the keyboard. */}
+          {!IS_DESKTOP && (
+            <button onClick={() => navigator.clipboard.readText().then(t => setMobileInput(prev => prev + t)).catch(() => {})}
+              className="px-2 py-1.5 bg-surface-700 rounded text-surface-300 text-sm">Paste</button>
+          )}
           <button onClick={() => setShowMobileInput(false)} className="p-1.5 text-surface-400">✕</button>
         </div>
       )}

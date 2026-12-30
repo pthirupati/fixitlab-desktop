@@ -4,6 +4,7 @@ const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed, withLaunchToken } = require('./security')
 const { menuTemplate, navigateScript } = require('./menu')
+const { openExternal } = require('./external')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
 const { followRoute } = require('./throttle')
@@ -56,6 +57,9 @@ function buildMenu() {
 // The engine only answers requests carrying this; no other program or web page knows it.
 const launchToken = require('node:crypto').randomBytes(32).toString('hex')
 
+const leaveApp = (url, contents) => openExternal(url, { shell, dialog, win: BrowserWindow.fromWebContents(contents) || win })
+  .catch((e) => log('ERROR', `could not open a link: ${e.message}`))
+
 // Every window, including ones the app opens itself, gets the same rules.
 function guardContents(contents, port) {
   followRoute(contents)
@@ -68,7 +72,7 @@ function guardContents(contents, port) {
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
       } }
     }
-    if (target === 'external') shell.openExternal(url)
+    if (target === 'external') leaveApp(url, contents)
     if (target === 'navigate') {
       const { pathname, search, hash } = new URL(url)
       contents.executeJavaScript(navigateScript(pathname + search + hash)).catch(() => {})
@@ -79,7 +83,7 @@ function guardContents(contents, port) {
   const keepInApp = (e, url) => {
     if (!isAppOrigin(url, port)) {
       e.preventDefault()
-      if (isSafeExternalUrl(url) || isSupportMailto(url)) shell.openExternal(url)
+      if (isSafeExternalUrl(url) || isSupportMailto(url)) leaveApp(url, contents)
     }
   }
   contents.on('will-navigate', keepInApp)
@@ -102,12 +106,12 @@ function lockDownWindow(w, port) {
 
   guardContents(w.webContents, port)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {
-    if (!isPermissionAllowed(permission, details.requestingUrl || wc.getURL(), port)) return cb(false)
+    if (!isPermissionAllowed(permission, details.requestingUrl || wc.getURL(), port, wc.getURL())) return cb(false)
     if (permission !== 'media') return cb(true)
     ensureMediaAccess(details.mediaTypes, { platform: process.platform, systemPreferences, dialog, shell, win: BrowserWindow.fromWebContents(wc) || win })
       .then(cb, () => cb(false))
   })
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => isPermissionAllowed(permission, origin, port))
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => isPermissionAllowed(permission, origin, port, wc?.getURL()))
 }
 
 async function createWindow() {

@@ -47,11 +47,17 @@ function windowOpenTarget(url, port, openerUrl = '') {
   return 'deny'
 }
 
-/** Permissions the page may request: microphone/camera for interviews, clipboard,
- *  fullscreen, and mouse capture for the 3D datacenter. Nothing else. */
-const ALLOWED_PERMISSIONS = new Set(['media', 'fullscreen', 'pointerLock', 'clipboard-sanitized-write', 'clipboard-read'])
-function isPermissionAllowed(permission, requestingUrl, port) {
-  return ALLOWED_PERMISSIONS.has(permission) && isAppOrigin(requestingUrl, port)
+/** Permissions the page may request: microphone/camera (interview pages only),
+ *  copying, fullscreen, and mouse capture for the 3D datacenter. Nothing else. */
+const ALLOWED_PERMISSIONS = new Set(['media', 'fullscreen', 'pointerLock', 'clipboard-sanitized-write'])
+
+/** `pageUrl` is what the window shows, where it is known: a frame cannot borrow an interview page's address. */
+function isPermissionAllowed(permission, requestingUrl, port, pageUrl = '') {
+  if (!ALLOWED_PERMISSIONS.has(permission) || !isAppOrigin(requestingUrl, port)) return false
+  if (permission !== 'media') return true
+  // The permission check is given only an origin; the page the window shows then says where it is.
+  const where = pageUrl || requestingUrl
+  return isAppOrigin(where, port) && new URL(where).pathname.split('/')[1] === 'interviews'
 }
 
 /**
