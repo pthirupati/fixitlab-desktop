@@ -22,6 +22,7 @@
  */
 
 import { createGitSim } from './gitSim'
+import { divertStreams, globRegExp, parseRedirects, shellWords, splitList, splitPipes, stripComment } from './shellSyntax'
 
 const HUMAN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
@@ -1674,7 +1675,7 @@ export function createLinuxShell(vm, opts = {}) {
   }
 
   const applyPipeStage = (stage, inputLines) => {
-    const stageParts = stage.trim().split(/\s+/).filter(Boolean)
+    const stageParts = shellWords(stage, { env, expand: !/^\s*g?awk\b|^\s*sed\b/.test(stage) })
     const pcmd = (stageParts[0] || '').toLowerCase()
     const pargs = stageParts.slice(1)
     const ppos = pargs.filter(a => !a.startsWith('-'))
@@ -1796,77 +1797,86 @@ export function createLinuxShell(vm, opts = {}) {
     }
   }
 
+  const globPaths = (pattern) => {
+    const slash = pattern.lastIndexOf('/')
+    const dir = pattern.slice(0, slash + 1)
+    const node = vfs.resolveNode(abs(dir || '.'))
+    if (node?.type !== 'dir') return []
+    const match = globRegExp(pattern.slice(slash + 1))
+    const hidden = pattern.slice(slash + 1).startsWith('.')
+    return Object.keys(node.children).filter((n) => match.test(n) && (hidden || !n.startsWith('.'))).sort().map((n) => dir + n)
+  }
+
+  const redirectOutput = (lines, redirects) => {
+    if (!redirects.stdout && !redirects.stderr) return lines
+    const { toTerminal, toFile } = divertStreams(lines.filter((l, i) => l !== '' || i < lines.length - 1), redirects)
+    for (const [target, content] of toFile) {
+      if (target.path === '/dev/null') continue
+      const path = abs(target.path)
+      const node = vfs.resolveNode(path)
+      const existing = target.append && node && node.type === 'file' ? node.content : ''
+      vfs.writeFile(path, existing + content.join('\n') + (content.length ? '\n' : ''))
+    }
+    return toTerminal.length ? toTerminal : ['']
+  }
+
   const run = (raw, opts = {}) => {
     getOrCreateGuestShared(vmRef.current)
-    const line = raw.trim()
+    const typed = raw.trim()
+    if (typed && !opts.noHistory) history.push(typed)
+    const line = stripComment(typed)
     if (!line) return { lines: [''], prompt: prompt() }
-    if (!opts.noHistory) history.push(line)
 
-    // Handle redirection: cmd > file  /  cmd >> file
-    let redirect = null
-    let work = line
-    const redirMatch = line.match(/\s(>>?)\s*(\S+)\s*$/)
-    if (redirMatch) {
-      redirect = { append: redirMatch[1] === '>>', path: redirMatch[2] }
-      work = line.slice(0, redirMatch.index).trim()
-    }
-
-    const hasPipeline = /(^|[^|])\|([^|]|$)/.test(work)
-    if ((/(^|\s)(&&|\|\|)(\s|$)/.test(work) || work.includes(';')) && !hasPipeline) {
-      const tokens = work.split(/(\s+&&\s+|\s+\|\|\s+|\s*;\s*)/).filter(Boolean)
-      let op = ';'
+    const list = splitList(line)
+    if (list.length > 1) {
       let collected = []
-      let lastHadError = false
-      for (const token of tokens) {
-        const trimmed = token.trim()
-        if (trimmed === '&&' || trimmed === '||' || trimmed === ';') { op = trimmed; continue }
-        const shouldRun = op === ';' || (op === '&&' && !lastHadError) || (op === '||' && lastHadError)
-        if (!shouldRun) continue
-        const res = run(trimmed, { noHistory: true })
+      let failed = false
+      for (const { op, text } of list) {
+        if ((op === '&&' && failed) || (op === '||' && !failed)) continue
+        const res = run(text, { noHistory: true })
         if (res.editor || res.confirm || res.stream || res.reboot || res.poweroff || res.exit || res.clear) return res
-        collected = collected.concat(res.lines || [])
+        collected = collected.concat((res.lines || []).filter((l, i, all) => l !== '' || all.length > 1))
         // Prefer real exitCode when present; fall back to text heuristics for
         // older call paths that omit it.
-        lastHadError = typeof res.exitCode === 'number'
+        failed = typeof res.exitCode === 'number'
           ? res.exitCode !== 0
           : (res.lines || []).some(l => /No such file|not found|failed|error/i.test(l))
         if (typeof res.exitCode === 'number') lastExitCode = res.exitCode
       }
-      if (redirect) {
-        const target = abs(redirect.path)
-        const node = vfs.resolveNode(target)
-        const existing = node && node.type === 'file' ? node.content : ''
-        const payload = collected.join('\n')
-        vfs.writeFile(target, redirect.append ? existing + payload + '\n' : payload + (payload ? '\n' : ''))
-        collected = ['']
-      }
       return { lines: collected.length ? collected : [''], prompt: prompt(), exitCode: lastExitCode }
     }
 
-    if (hasPipeline) {
-      const stages = work.split('|').map(s => s.trim()).filter(Boolean)
-      const first = run(stages[0], { noHistory: true })
+    const pipeline = splitPipes(line)
+    if (pipeline.length > 1) {
+      const first = run(pipeline[0], { noHistory: true })
       if (first.editor || first.confirm || first.stream || first.reboot || first.poweroff || first.exit || first.clear) return first
       let pipeOut = first.lines || ['']
-      stages.slice(1).forEach(stage => { pipeOut = applyPipeStage(stage, pipeOut) })
-      if (redirect) {
-        const target = abs(redirect.path)
-        const node = vfs.resolveNode(target)
-        const existing = node && node.type === 'file' ? node.content : ''
-        const payload = pipeOut.join('\n')
-        vfs.writeFile(target, redirect.append ? existing + payload + '\n' : payload + (payload ? '\n' : ''))
-        pipeOut = ['']
-      }
+      let last = {}
+      pipeline.slice(1).forEach(stage => {
+        last = parseRedirects(stage)
+        pipeOut = applyPipeStage(last.command, pipeOut)
+      })
+      pipeOut = redirectOutput(pipeOut, last)
       return { lines: pipeOut.length ? pipeOut : [''], prompt: prompt(), sideEffect: first.sideEffect, exitCode: typeof first.exitCode === 'number' ? first.exitCode : lastExitCode }
     }
 
-    const parts = work.split(/\s+/)
-    const cmd = parts[0]
-    const lc = cmd.toLowerCase()
-    let args = parts.slice(1)
-    if (!['awk', 'gawk', 'sed'].includes(lc)) {
-      args = args.map(a => a.replace(/\$\{?(\w+)\}?/g, (m, k) => (env[k] !== undefined ? env[k] : m)))
+    const redirects = parseRedirects(line)
+    if (redirects.stdin !== null) {
+      const source = vfs.resolveNode(abs(redirects.stdin))
+      if (!source || source.type !== 'file') return { lines: [`bash: ${redirects.stdin}: No such file or directory`], prompt: prompt(), exitCode: 1 }
+      const fed = applyPipeStage(redirects.command, source.content.replace(/\n$/, '').split('\n'))
+      return { lines: redirectOutput(fed, redirects), prompt: prompt(), exitCode: 0 }
     }
+    const redirect = redirects.stdout?.path ? redirects.stdout : null
+    const work = redirects.command
+
+    const name = shellWords(work, { env })[0] || ''
+    const lc = name.toLowerCase()
+    const [cmd = '', ...args] = shellWords(work, {
+      env: { ...env, '?': lastExitCode },
+      expand: !['awk', 'gawk', 'sed'].includes(lc),
+      glob: globPaths,
+    })
     const { positional, has } = parseArgs(args)
     const out = []
     let sideEffect = null
@@ -1978,19 +1988,10 @@ export function createLinuxShell(vm, opts = {}) {
         out.push('')
       } else {
         const interpret = has('-e')
-        const noNl = has('-n')
-        let text = args.filter(a => a !== '-e' && a !== '-n').join(' ').replace(/^["']|["']$/g, '')
-        // `echo $?` — report the previous command's exit status (§F4).
-        if (text === '$?' || text === '${?}') {
-          emit(String(lastExitCode))
-        } else {
-          if (interpret) text = text.replace(/\\n/g, '\n').replace(/\\t/g, '\t')
-          // simple $VAR / ${VAR} expansion (including $? inside longer strings)
-          text = text
-            .replace(/\$\?/g, String(lastExitCode))
-            .replace(/\$\{?(\w+)\}?/g, (m, k) => (env[k] !== undefined ? env[k] : m))
-          emit(noNl && !text.includes('\n') ? text : text)
-        }
+        // Quotes are gone and variables (and $?) were expanded where the quoting allows it.
+        let text = args.filter(a => a !== '-e' && a !== '-n').join(' ')
+        if (interpret) text = text.replace(/\\n/g, '\n').replace(/\\t/g, '\t')
+        emit(text)
       }
     }
     else if (lc === 'touch') {
@@ -3585,14 +3586,9 @@ export function createLinuxShell(vm, opts = {}) {
     else notFound()
 
     /* ---- apply output redirection back into the VFS ---- */
-    if (redirect && !editor) {
-      const target = abs(redirect.path)
-      const node = vfs.resolveNode(target)
-      const existing = node && node.type === 'file' ? node.content : ''
-      const payload = out.join('\n')
-      vfs.writeFile(target, redirect.append ? existing + payload + '\n' : payload + (payload ? '\n' : ''))
-      out.length = 0
-      out.push('')
+    if (!editor) {
+      const shown = redirectOutput(out, redirects)
+      if (shown !== out) out.splice(0, out.length, ...shown)
     }
 
     if (editor) return { lines: [], prompt: prompt(), editor, exitCode: 0 }
