@@ -123,7 +123,7 @@ missing from the list. To withdraw a release, remove it from the list and from t
 
 User data lives in `~/Library/Application Support/FixItLab` (macOS) or `%APPDATA%\FixItLab` (Windows); deleting
 it resets the app. The network traffic is the connection and update checks, downloads you ask for (app and content
-updates, voices, the local AI server and model offered at first setup, Docker images) and, only if you say yes, a version report.
+updates, voices, the local AI server and model offered at first setup) and, only if you say yes, a version report.
 
 **Version report (off unless you say yes).** The app sends `{"version": "1.5.0", "os": "macos"}`, once per version per
 calendar month (UTC), trying at most once a day. The first report after an update also carries `"from": "1.4.0"`, the
@@ -138,5 +138,5 @@ upgrades. The download figures beside them are GitHub's request counts, not peop
 ## Known limits
 
 - Windows and macOS x64 builds are produced by CI only; validate each release on real machines.
-- Docker-backed labs need Docker Desktop; without it everything runs in the built-in simulator.
+- Labs run in the built-in simulator; Docker is not used.
 - The Team and Admin areas of the server product are hidden in the desktop build.
