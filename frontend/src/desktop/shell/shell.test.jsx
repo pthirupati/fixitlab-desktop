@@ -15,6 +15,7 @@ import AppActions from './AppActions'
 import { actionForKey } from './keys'
 import { findRanges } from './find'
 import { filterItems, loadPaletteItems } from './paletteItems'
+import { leaveThen, setLeaveGuard } from './leaveGuard'
 
 const press = (key, extra = {}, target = document.body) => actionForKey({ key, target, ...extra })
 
@@ -66,5 +67,20 @@ describe('palette', () => {
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(screen.getByTestId('where').textContent).toBe('/technologies/kafka')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('leave guard', () => {
+  it('holds back the move until the screen allows it', () => {
+    let allow
+    const unset = setLeaveGuard((go) => { allow = go })
+    const go = vi.fn()
+    leaveThen(go)
+    expect(go).not.toHaveBeenCalled()
+    allow()
+    expect(go).toHaveBeenCalledTimes(1)
+    unset()
+    leaveThen(go)
+    expect(go).toHaveBeenCalledTimes(2)
   })
 })

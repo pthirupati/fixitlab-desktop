@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { actionForKey } from './keys'
 import CommandPalette from './CommandPalette'
 import FindBar from './FindBar'
+import { leaveThen } from './leaveGuard'
 
 /** Back, forward, find on page and the command palette: from keys, the Go menu and mouse buttons. */
 export default function AppActions() {
@@ -13,8 +14,8 @@ export default function AppActions() {
 
   useEffect(() => {
     const run = (name) => {
-      if (name === 'back') navigate(-1)
-      if (name === 'forward') navigate(1)
+      if (name === 'back') leaveThen(() => navigate(-1))
+      if (name === 'forward') leaveThen(() => navigate(1))
       if (name === 'find') setFinding(true)
       if (name === 'palette') setPalette((open) => !open)
     }

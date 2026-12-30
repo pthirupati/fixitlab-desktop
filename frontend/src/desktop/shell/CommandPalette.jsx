@@ -4,6 +4,7 @@ import { Search } from 'lucide-react'
 import api from '../../api/client'
 import { useModalA11y } from '../../components/ConfirmModal'
 import { filterItems, loadPaletteItems } from './paletteItems'
+import { leaveThen } from './leaveGuard'
 
 export default function CommandPalette({ onClose }) {
   const navigate = useNavigate()
@@ -42,7 +43,7 @@ export default function CommandPalette({ onClose }) {
   const open = (item) => {
     if (!item) return
     onClose()
-    navigate(item.to)
+    leaveThen(() => navigate(item.to))
   }
 
   const onKeyDown = (e) => {
