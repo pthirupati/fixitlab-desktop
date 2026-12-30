@@ -399,9 +399,9 @@ flowchart LR
 == example
 A dynamic post page is added and the production build is inspected.
 
-```javascript
+```tsx
 // app/blog/[slug]/page.tsx
-export default async function Page({ params }) {
+export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const res = await fetch(`https://example.com/api/posts/${slug}`, { cache: 'no-store' });
   const post = await res.json();
