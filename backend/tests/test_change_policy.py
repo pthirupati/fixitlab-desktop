@@ -120,7 +120,7 @@ class GateFlowTests(TestCase):
 
     def test_practice_labs_are_sandboxes(self):
         practice = Scenario.objects.create(title="Play", slug="chg-play", technology=self.scenario.technology,
-                                           description="x", is_active=True, is_practice=True)
+                                           description="x", is_active=False, is_practice=True)
         session = LabSession.objects.create(user=self.user, scenario=practice, status="RUNNING")
         self.assertIsNone(chg.terminal_door(session, "reboot"))
 
