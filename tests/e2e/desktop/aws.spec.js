@@ -17,6 +17,7 @@ test('AWS lab: the console opens, and so do EC2 and S3', async ({ page }) => {
   if (await skip.isVisible()) await skip.click()
   await start.click()
   await expect(page).toHaveURL(/\/lab\//)
+  await page.getByRole('button', { name: 'Open AWS' }).click()
   const search = page.getByRole('textbox', { name: /Search for services/ })
   await expect(search).toBeVisible()
   const broken = page.getByText(/Lab environment error|Something went wrong/)

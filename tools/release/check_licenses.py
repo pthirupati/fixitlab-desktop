@@ -22,7 +22,10 @@ from notices import KNOWN, ROOT, python_license  # noqa: E402
 PERMISSIVE = re.compile(r"\b(MIT|BSD|Apache|ISC|MPL|Zlib|PSF|Unlicense|0BSD|CC0|Python)", re.I)
 STRONG = re.compile(r"(?<![L])\bA?GPL|GNU (Affero )?General Public", re.I)
 # Checked by hand, where the package's own metadata says too little: name -> licence.
-CHECKED: dict[str, str] = {}
+CHECKED = {
+    "khroma": "MIT",  # its `license` file; package.json names none
+    "webgl-constants": "MIT",  # its LICENSE and README; package.json names none
+}
 
 
 def problem(license_text: str) -> str:
