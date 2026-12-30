@@ -1,5 +1,4 @@
-title: VLAN that was never created on a distribution switch, duplex mismatch on an uplink and link bundle that never
-  forms
+title: Switch port in the wrong VLAN, VLAN missing from a trunk's allowed list and PC with the wrong subnet mask
 slug: academy-networking-004-troubleshoot-vlan
 technology: networking
 category: Fix
@@ -11,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-MV behind ACC-M is isolated:
-  its VLAN 80 stops at switch DIST-M. (2) Transfers over the R1 to ACC-D uplink crawl and the interface counts errors.
-  (3) The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Fix all of them
-  without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-VL on switch ACC-A lost the
+  network after it was patched into port Gi0/2. (2) PC-TR behind switch ACC-T cannot reach its gateway although
+  management on the same uplink works. (3) PC-MASK (address 10.2.0.60) cannot reach anything off its own segment.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. Transfers over the R1 to ACC-D uplink
-  crawl and the interface counts errors. The two uplinks between AGG1 and AGG2 should be one LACP bundle but act
-  as separate links.
+  SYMPTOM: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-TR behind switch ACC-T
+  cannot reach its gateway although management on the same uplink works. PC-MASK (address 10.2.0.60) cannot reach
+  anything off its own segment.
 
 
-  OBJECTIVE: VLAN 80 exists along the whole path and PC-MV reaches SRV1. The R1 to ACC-D uplink negotiates gigabit
-  with matching duplex. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  OBJECTIVE: PC-VL reaches SRV1 with its port in VLAN 30. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN
+  10, and PC-TR reaches SRV1. PC-MASK reaches SRV1 with the /24 mask of its LAN.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,57 +38,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- VLAN 80 exists along the whole path and PC-MV reaches SRV1.
-- The R1 to ACC-D uplink negotiates gigabit with matching duplex.
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+- PC-VL reaches SRV1 with its port in VLAN 30.
+- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- PC-MASK reaches SRV1 with the /24 mask of its LAN.
 - Leave everything that already works exactly as it was.
-initial_state: 'PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. Transfers over the R1 to ACC-D
-  uplink crawl and the interface counts errors. The two uplinks between AGG1 and AGG2 should be one LACP bundle
-  but act as separate links.'
+initial_state: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-TR behind switch
+  ACC-T cannot reach its gateway although management on the same uplink works. PC-MASK (address 10.2.0.60) cannot
+  reach anything off its own segment.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Compare `show vlan brief` on DIST-M with ACC-M.
-    (2) `show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex and error counters.
-    (3) `show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol.'
+  content: 'Several separate faults are present. Start here: (1) On ACC-A compare `show vlan brief` for the uplink
+    port Gi0/1 and the PC port Gi0/2. (2) Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed
+    lists. (3) On PC-MASK read `ip addr` and work out which addresses that prefix length puts on-link.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) VLAN that was never created on a distribution switch: `show vlan brief`. (2)
-    duplex mismatch on an uplink: `show interfaces gi0/1`. (3) link bundle that never forms: `show etherchannel
-    summary`.'
+  content: 'What shows each one: (1) switch port in the wrong VLAN: `show vlan brief`. (2) VLAN missing from a trunk''s
+    allowed list: `show interfaces trunk`. (3) PC with the wrong subnet mask: `ip addr`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. Still to find
-    after that: duplex mismatch on an uplink, link bundle that never forms.'
+  content: 'Cause of fault 1: Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN
+    30. Still to find after that: VLAN missing from a trunk''s allowed list, PC with the wrong subnet mask.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. (2) ACC-D Gi0/1
-    is hard-set to 100 Mb/s full duplex while the router autonegotiates and falls back to half. (3) Both sides use
-    LACP `passive`, so neither one starts negotiating; one side must be `active`.'
+  content: 'All the causes: (1) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in
+    VLAN 30. (2) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN 10. (3) PC-MASK
+    is /28, so its gateway 10.2.0.1 is outside its subnet; the LAN is a /24.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On DIST-M: configure terminal; vlan 80; name LAN8; end. (2) On ACC-D: configure terminal;
-    interface gi0/1; no speed; no duplex; end. (3) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group
-    1 mode active; end.'
-summary: VLAN 80 exists along the whole path and PC-MV reaches SRV1. The R1 to ACC-D uplink negotiates gigabit with
-  matching duplex. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  content: 'Full fix: (1) On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. (2) On
+    DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. (3) On PC-MASK: ip addr
+    del 10.2.0.60/28 dev eth0; ip addr add 10.2.0.60/24 dev eth0; ip route add default via 10.2.0.1.'
+summary: PC-VL reaches SRV1 with its port in VLAN 30. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN
+  10, and PC-TR reaches SRV1. PC-MASK reaches SRV1 with the /24 mask of its LAN.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bandwidth
-- bonding
-- interface
+- arp
 - networking
-- optimize
+- routing
 - switching
+- troubleshoot
+- trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- A switch forwards a VLAN only if the VLAN exists in its own database.
-- A forced side does not take part in autonegotiation, so the other side guesses half duplex.
-- LACP needs at least one active end; passive against passive never bundles.
+- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- The mask decides what a host treats as local; a mask that is too long puts the gateway out of reach.
 environment:
   nodes:
   - role: primary
@@ -104,51 +102,49 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On DIST-M: configure terminal; vlan 80; name LAN8; end. On ACC-D: configure terminal; interface gi0/1;
-    no speed; no duplex; end. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active;
-    end.'
+  summary: 'On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On DIST-T: configure
+    terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. On PC-MASK: ip addr del 10.2.0.60/28 dev
+    eth0; ip addr add 10.2.0.60/24 dev eth0; ip route add default via 10.2.0.1.'
   files_changed: []
   commands_run:
-  - DIST-M | configure terminal
-  - DIST-M | vlan 80
-  - DIST-M | name LAN8
-  - DIST-M | end
-  - ACC-D | configure terminal
-  - ACC-D | interface gi0/1
-  - ACC-D | no speed
-  - ACC-D | no duplex
-  - ACC-D | end
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
+  - ACC-A | configure terminal
+  - ACC-A | interface gi0/2
+  - ACC-A | switchport access vlan 30
+  - ACC-A | end
+  - DIST-T | configure terminal
+  - DIST-T | interface gi0/2
+  - DIST-T | switchport trunk allowed vlan add 60
+  - DIST-T | end
+  - PC-MASK | ip addr del 10.2.0.60/28 dev eth0
+  - PC-MASK | ip addr add 10.2.0.60/24 dev eth0
+  - PC-MASK | ip route add default via 10.2.0.1
   reference_docs: networking-fundamentals
-solution_explanation: '1. VLAN that was never created on a distribution switch: A switch forwards a VLAN only if
-  the VLAN exists in its own database. On DIST-M: configure terminal; vlan 80; name LAN8; end.
+solution_explanation: '1. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the
+  gateway has to be in the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
 
-  2. Duplex mismatch on an uplink: A forced side does not take part in autonegotiation, so the other side guesses
-  half duplex. On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end.
+  2. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
+  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.
 
-  3. Link bundle that never forms: LACP needs at least one active end; passive against passive never bundles. On
-  AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
+  3. PC with the wrong subnet mask: The mask decides what a host treats as local; a mask that is too long puts the
+  gateway out of reach. On PC-MASK: ip addr del 10.2.0.60/28 dev eth0; ip addr add 10.2.0.60/24 dev eth0; ip route
+  add default via 10.2.0.1.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: VLAN that was never created on a distribution switch, duplex mismatch on an uplink and link bundle that
-    never forms
-  description: VLAN 80 exists along the whole path and PC-MV reaches SRV1. The R1 to ACC-D uplink negotiates gigabit
-    with matching duplex. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
-  background: '3 problems have been reported. (1) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M.
-    (2) Transfers over the R1 to ACC-D uplink crawl and the interface counts errors. (3) The two uplinks between
-    AGG1 and AGG2 should be one LACP bundle but act as separate links. Fix all of them without breaking or loosening
-    anything that works today.'
+  title: Switch port in the wrong VLAN, VLAN missing from a trunk's allowed list and PC with the wrong subnet mask
+  description: PC-VL reaches SRV1 with its port in VLAN 30. The DIST-T to ACC-T trunk carries VLAN 60 as well as
+    VLAN 10, and PC-TR reaches SRV1. PC-MASK reaches SRV1 with the /24 mask of its LAN.
+  background: 3 problems have been reported. (1) PC-VL on switch ACC-A lost the network after it was patched into
+    port Gi0/2. (2) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works.
+    (3) PC-MASK (address 10.2.0.60) cannot reach anything off its own segment. Fix all of them without breaking
+    or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: VLAN that was never created on a distribution switch; duplex mismatch on an uplink;
-      link bundle that never forms.'
+    error_message: 'Not fixed yet: switch port in the wrong VLAN; VLAN missing from a trunk''s allowed list; PC
+      with the wrong subnet mask.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -158,26 +154,26 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vlan-missing
-    command: '# task:vlan-missing'
+    task: access-vlan
+    command: '# task:access-vlan'
     next_on: task_check
-    title: VLAN 80 exists along the whole path and PC-MV reaches SRV1
-    instruction: Compare `show vlan brief` on DIST-M with ACC-M. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: VLAN 80 exists along the whole path and PC-MV reaches SRV1
+    title: PC-VL reaches SRV1 with its port in VLAN 30
+    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-VL reaches SRV1 with its port in VLAN 30
   - step: 2
-    task: duplex
-    command: '# task:duplex'
+    task: trunk-allowed
+    command: '# task:trunk-allowed'
     next_on: task_check
-    title: The R1 to ACC-D uplink negotiates gigabit with matching duplex
-    instruction: '`show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex and error
-      counters. Press Check this task when you are done; the check reads the live state.'
-    expected_output: The R1 to ACC-D uplink negotiates gigabit with matching duplex
+    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
+    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
   - step: 3
-    task: etherchannel
-    command: '# task:etherchannel'
+    task: netmask
+    command: '# task:netmask'
     next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    title: PC-MASK reaches SRV1 with the /24 mask of its LAN
+    instruction: On PC-MASK read `ip addr` and work out which addresses that prefix length puts on-link. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-MASK reaches SRV1 with the /24 mask of its LAN

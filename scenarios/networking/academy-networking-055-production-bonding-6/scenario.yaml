@@ -1,4 +1,5 @@
-title: Link bundle that never forms, switch port in the wrong VLAN and router interface with the wrong gateway address
+title: Duplex mismatch on an uplink, native VLAN mismatch on a trunk and router interface with the wrong gateway
+  address
 slug: academy-networking-055-production-bonding-6
 technology: networking
 category: Fix
@@ -10,9 +11,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The two uplinks between AGG1
-  and AGG2 should be one LACP bundle but act as separate links. (2) PC-VL on switch ACC-A lost the network after
-  it was patched into port Gi0/2. (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Transfers over the R1 to ACC-D
+  uplink crawl and the interface counts errors. (2) PC-NV behind ACC-N cannot reach the server and the switches
+  report a native VLAN mismatch. (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer
   from it. Fix all of them without breaking or loosening anything that works today.
 
 
@@ -21,13 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. PC-VL on switch
-  ACC-A lost the network after it was patched into port Gi0/2. PC-IP is configured with the documented gateway 10.14.0.1
-  but gets no answer from it.
+  SYMPTOM: Transfers over the R1 to ACC-D uplink crawl and the interface counts errors. PC-NV behind ACC-N cannot
+  reach the server and the switches report a native VLAN mismatch. PC-IP is configured with the documented gateway
+  10.14.0.1 but gets no answer from it.
 
 
-  OBJECTIVE: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. PC-VL reaches SRV1 with its
-  port in VLAN 30. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
+  OBJECTIVE: The R1 to ACC-D uplink negotiates gigabit with matching duplex. Both ends of the DIST-N to ACC-N trunk
+  use native VLAN 99 and PC-NV reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
+  without changes on the PC.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,40 +40,42 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
-- PC-VL reaches SRV1 with its port in VLAN 30.
+- The R1 to ACC-D uplink negotiates gigabit with matching duplex.
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
 - R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 - Leave everything that already works exactly as it was.
-initial_state: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. PC-VL
-  on switch ACC-A lost the network after it was patched into port Gi0/2. PC-IP is configured with the documented
-  gateway 10.14.0.1 but gets no answer from it.
+initial_state: Transfers over the R1 to ACC-D uplink crawl and the interface counts errors. PC-NV behind ACC-N cannot
+  reach the server and the switches report a native VLAN mismatch. PC-IP is configured with the documented gateway
+  10.14.0.1 but gets no answer from it.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show etherchannel summary` on AGG1 and AGG2 shows
-    the port flags and protocol. (2) On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port
-    Gi0/2. (3) On R1 compare `show ip interface brief` with the gateway in the ticket.'
+  content: 'Several separate faults are present. Start here: (1) `show interfaces gi0/1` on ACC-D and `show interfaces
+    gi0/12` on R1 show speed, duplex and error counters. (2) `show interfaces trunk` on both switches prints the
+    native VLAN of each end. (3) On R1 compare `show ip interface brief` with the gateway in the ticket.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) link bundle that never forms: `show etherchannel summary`. (2) switch port
-    in the wrong VLAN: `show vlan brief`. (3) router interface with the wrong gateway address: `show ip interface
+  content: 'What shows each one: (1) duplex mismatch on an uplink: `show interfaces gi0/1`. (2) native VLAN mismatch
+    on a trunk: `show interfaces trunk`. (3) router interface with the wrong gateway address: `show ip interface
     brief`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: Both sides use LACP `passive`, so neither one starts negotiating; one side must be
-    `active`. Still to find after that: switch port in the wrong VLAN, router interface with the wrong gateway address.'
+  content: 'Cause of fault 1: ACC-D Gi0/1 is hard-set to 100 Mb/s full duplex while the router autonegotiates and
+    falls back to half. Still to find after that: native VLAN mismatch on a trunk, router interface with the wrong
+    gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Both sides use LACP `passive`, so neither one starts negotiating; one side must
-    be `active`. (2) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN 30. (3)
-    R1 Gi0/14 was addressed 10.14.0.2 instead of 10.14.0.1.'
+  content: 'All the causes: (1) ACC-D Gi0/1 is hard-set to 100 Mb/s full duplex while the router autonegotiates
+    and falls back to half. (2) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as
+    VLAN 99. (3) R1 Gi0/14 was addressed 10.14.0.2 instead of 10.14.0.1.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
-    (2) On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. (3) On R1: configure terminal;
-    interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
-summary: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. PC-VL reaches SRV1 with its port
-  in VLAN 30. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
+  content: 'Full fix: (1) On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end. (2) On DIST-N:
+    configure terminal; interface gi0/2; switchport trunk native vlan 99; end. (3) On R1: configure terminal; interface
+    gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
+summary: The R1 to ACC-D uplink negotiates gigabit with matching duplex. Both ends of the DIST-N to ACC-N trunk
+  use native VLAN 99 and PC-NV reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
+  without changes on the PC.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -82,14 +86,15 @@ tags:
 - bonding
 - interface
 - networking
+- optimize
 - routing
 - switching
-- troubleshoot
+- trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- LACP needs at least one active end; passive against passive never bundles.
-- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- A forced side does not take part in autonegotiation, so the other side guesses half duplex.
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
 - Hosts ARP for their configured gateway; the router has to own exactly that address.
 environment:
   nodes:
@@ -105,29 +110,30 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On ACC-A:
-    configure terminal; interface gi0/2; switchport access vlan 30; end. On R1: configure terminal; interface gi0/14;
-    ip address 10.14.0.1 255.255.255.0; end.'
+  summary: 'On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end. On DIST-N: configure terminal;
+    interface gi0/2; switchport trunk native vlan 99; end. On R1: configure terminal; interface gi0/14; ip address
+    10.14.0.1 255.255.255.0; end.'
   files_changed: []
   commands_run:
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
-  - ACC-A | configure terminal
-  - ACC-A | interface gi0/2
-  - ACC-A | switchport access vlan 30
-  - ACC-A | end
+  - ACC-D | configure terminal
+  - ACC-D | interface gi0/1
+  - ACC-D | no speed
+  - ACC-D | no duplex
+  - ACC-D | end
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
   - R1 | configure terminal
   - R1 | interface gi0/14
   - R1 | ip address 10.14.0.1 255.255.255.0
   - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Link bundle that never forms: LACP needs at least one active end; passive against passive
-  never bundles. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
+solution_explanation: '1. Duplex mismatch on an uplink: A forced side does not take part in autonegotiation, so
+  the other side guesses half duplex. On ACC-D: configure terminal; interface gi0/1; no speed; no duplex; end.
 
-  2. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the gateway has to be in
-  the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
+  2. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls native, so the two ends
+  must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
 
   3. Router interface with the wrong gateway address: Hosts ARP for their configured gateway; the router has to
   own exactly that address. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
@@ -136,19 +142,19 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Link bundle that never forms, switch port in the wrong VLAN and router interface with the wrong gateway
+  title: Duplex mismatch on an uplink, native VLAN mismatch on a trunk and router interface with the wrong gateway
     address
-  description: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. PC-VL reaches SRV1 with its
-    port in VLAN 30. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the
-    PC.
-  background: 3 problems have been reported. (1) The two uplinks between AGG1 and AGG2 should be one LACP bundle
-    but act as separate links. (2) PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2.
-    (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without
-    breaking or loosening anything that works today.
+  description: The R1 to ACC-D uplink negotiates gigabit with matching duplex. Both ends of the DIST-N to ACC-N
+    trunk use native VLAN 99 and PC-NV reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches
+    SRV1 without changes on the PC.
+  background: 3 problems have been reported. (1) Transfers over the R1 to ACC-D uplink crawl and the interface counts
+    errors. (2) PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. (3) PC-IP
+    is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without breaking
+    or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: link bundle that never forms; switch port in the wrong VLAN; router interface
+    error_message: 'Not fixed yet: duplex mismatch on an uplink; native VLAN mismatch on a trunk; router interface
       with the wrong gateway address.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
@@ -159,21 +165,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: etherchannel
-    command: '# task:etherchannel'
+    task: duplex
+    command: '# task:duplex'
     next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    title: The R1 to ACC-D uplink negotiates gigabit with matching duplex
+    instruction: '`show interfaces gi0/1` on ACC-D and `show interfaces gi0/12` on R1 show speed, duplex and error
+      counters. Press Check this task when you are done; the check reads the live state.'
+    expected_output: The R1 to ACC-D uplink negotiates gigabit with matching duplex
   - step: 2
-    task: access-vlan
-    command: '# task:access-vlan'
+    task: trunk-native
+    command: '# task:trunk-native'
     next_on: task_check
-    title: PC-VL reaches SRV1 with its port in VLAN 30
-    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-VL reaches SRV1 with its port in VLAN 30
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
   - step: 3
     task: router-if-ip
     command: '# task:router-if-ip'

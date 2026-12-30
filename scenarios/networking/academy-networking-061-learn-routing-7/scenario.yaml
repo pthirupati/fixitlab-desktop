@@ -1,5 +1,5 @@
-title: Branch router with no route back, router subinterface tagging the wrong VLAN and access switch acting as
-  spanning-tree root
+title: Static route with the wrong next hop, OSPF area mismatch with a branch and access switch acting as spanning-tree
+  root
 slug: academy-networking-061-learn-routing-7
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-RT behind branch router BR-RT
-  reaches its own router but nothing beyond it. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
-  (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without
-  breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The branch LAN 10.15.0.0/24
+  behind BR-ST is unreachable from head office. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing
+  from R1. (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them
+  without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-RT behind branch router BR-RT reaches its own router but nothing beyond it. PC-SUB in VLAN 90 cannot
-  reach its gateway on R1 (router-on-a-stick). Monitoring shows the access switch EDGE-S is the spanning-tree root
-  for VLAN 100.
+  SYMPTOM: The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office. BR-AR never becomes an OSPF
+  neighbour of R1 and its LAN is missing from R1. Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
 
 
-  OBJECTIVE: PC-RT reaches SRV1 and the replies find their way back. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB
-  reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  OBJECTIVE: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1. R1 and BR-AR are FULL OSPF neighbours and PC-AR
+  reaches SRV1 over learned routes. CORE-S is the spanning-tree root bridge for VLAN 100.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,57 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- PC-RT reaches SRV1 and the replies find their way back.
-- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+- R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1.
+- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
 - CORE-S is the spanning-tree root bridge for VLAN 100.
 - Leave everything that already works exactly as it was.
-initial_state: PC-RT behind branch router BR-RT reaches its own router but nothing beyond it. PC-SUB in VLAN 90
-  cannot reach its gateway on R1 (router-on-a-stick). Monitoring shows the access switch EDGE-S is the spanning-tree
+initial_state: The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head office. BR-AR never becomes an
+  OSPF neighbour of R1 and its LAN is missing from R1. Monitoring shows the access switch EDGE-S is the spanning-tree
   root for VLAN 100.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Trace from PC-RT, then read `show ip route` on
-    BR-RT: what does it know beyond its two connected subnets? (2) On R1 read `show running-config` for interface
-    Gi0/9.90. (3) `show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.'
+  content: 'Several separate faults are present. Start here: (1) Check `show ip route` on R1 and `show ip route
+    static` against the addresses on the link to BR-ST. (2) `show ip ospf neighbor` and `show ip ospf interface`
+    on R1 and BR-AR show the area of each side. (3) `show spanning-tree vlan 100` on both switches shows who the
+    root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) branch router with no route back: `show ip route`. (2) router subinterface
-    tagging the wrong VLAN: `show running-config`. (3) access switch acting as spanning-tree root: `show spanning-tree
+  content: 'What shows each one: (1) static route with the wrong next hop: `show ip route`. (2) OSPF area mismatch
+    with a branch: `show ip ospf interface`. (3) access switch acting as spanning-tree root: `show spanning-tree
     vlan 100`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: BR-RT has no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1). Still
-    to find after that: router subinterface tagging the wrong VLAN, access switch acting as spanning-tree root.'
+  content: 'Cause of fault 1: R1''s static route names next hop 10.255.15.9, which is not BR-ST (10.255.15.2). Still
+    to find after that: OSPF area mismatch with a branch, access switch acting as spanning-tree root.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) BR-RT has no default route or route to 10.0.0.0/24 towards R1 (10.255.16.1). (2)
-    The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames are never accepted. (3) EDGE-S
-    was given priority 4096; CORE-S needs a better (lower) priority for VLAN 100.'
+  content: 'All the causes: (1) R1''s static route names next hop 10.255.15.9, which is not BR-ST (10.255.15.2).
+    (2) BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. (3) EDGE-S was given priority 4096;
+    CORE-S needs a better (lower) priority for VLAN 100.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end. (2) On R1: configure
-    terminal; interface gi0/9.90; encapsulation dot1q 90; end. (3) On CORE-S: configure terminal; spanning-tree
-    vlan 100 priority 0; end.'
-summary: PC-RT reaches SRV1 and the replies find their way back. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB
-  reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  content: 'Full fix: (1) On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0
+    255.255.255.0 10.255.15.2; end. (2) On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3
+    area 5; network 10.255.17.0 0.0.0.3 area 0; end. (3) On CORE-S: configure terminal; spanning-tree vlan 100 priority
+    0; end.'
+summary: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1. R1 and BR-AR are FULL OSPF neighbours and PC-AR
+  reaches SRV1 over learned routes. CORE-S is the spanning-tree root bridge for VLAN 100.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - harden
-- integration
 - networking
+- ospf
 - routing
 - static
 - switching
-- trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- Routing has to work in both directions; every router on the path needs a route for the destination.
-- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
+- A static route is only usable if its next hop is a neighbour that actually forwards the traffic.
+- Two routers form an adjacency only if the shared link is in the same area on both.
 - The lowest bridge ID wins the election, so the core should be configured to win on purpose.
 environment:
   nodes:
@@ -105,28 +106,31 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1; end. On R1: configure terminal;
-    interface gi0/9.90; encapsulation dot1q 90; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority
-    0; end.'
+  summary: 'On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0 10.255.15.9; ip route 10.15.0.0 255.255.255.0
+    10.255.15.2; end. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network
+    10.255.17.0 0.0.0.3 area 0; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
-  - BR-RT | configure terminal
-  - BR-RT | ip route 0.0.0.0 0.0.0.0 10.255.16.1
-  - BR-RT | end
   - R1 | configure terminal
-  - R1 | interface gi0/9.90
-  - R1 | encapsulation dot1q 90
+  - R1 | no ip route 10.15.0.0 255.255.255.0 10.255.15.9
+  - R1 | ip route 10.15.0.0 255.255.255.0 10.255.15.2
   - R1 | end
+  - BR-AR | configure terminal
+  - BR-AR | router ospf 1
+  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
+  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
+  - BR-AR | end
   - CORE-S | configure terminal
   - CORE-S | spanning-tree vlan 100 priority 0
   - CORE-S | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Branch router with no route back: Routing has to work in both directions; every router
-  on the path needs a route for the destination. On BR-RT: configure terminal; ip route 0.0.0.0 0.0.0.0 10.255.16.1;
-  end.
+solution_explanation: '1. Static route with the wrong next hop: A static route is only usable if its next hop is
+  a neighbour that actually forwards the traffic. On R1: configure terminal; no ip route 10.15.0.0 255.255.255.0
+  10.255.15.9; ip route 10.15.0.0 255.255.255.0 10.255.15.2; end.
 
-  2. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
-  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.
+  2. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link is in the same area
+  on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+  0.0.0.3 area 0; end.
 
   3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
   to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
@@ -135,19 +139,19 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Branch router with no route back, router subinterface tagging the wrong VLAN and access switch acting as
-    spanning-tree root
-  description: PC-RT reaches SRV1 and the replies find their way back. R1 subinterface Gi0/9.90 tags VLAN 90 and
-    PC-SUB reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
-  background: 3 problems have been reported. (1) PC-RT behind branch router BR-RT reaches its own router but nothing
-    beyond it. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). (3) Monitoring shows the
-    access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening anything
-    that works today.
+  title: Static route with the wrong next hop, OSPF area mismatch with a branch and access switch acting as spanning-tree
+    root
+  description: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1. R1 and BR-AR are FULL OSPF neighbours and
+    PC-AR reaches SRV1 over learned routes. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) The branch LAN 10.15.0.0/24 behind BR-ST is unreachable from head
+    office. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. (3) Monitoring shows
+    the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: branch router with no route back; router subinterface tagging the wrong VLAN;
-      access switch acting as spanning-tree root.'
+    error_message: 'Not fixed yet: static route with the wrong next hop; OSPF area mismatch with a branch; access
+      switch acting as spanning-tree root.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -157,21 +161,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: return-route
-    command: '# task:return-route'
+    task: static-nexthop
+    command: '# task:static-nexthop'
     next_on: task_check
-    title: PC-RT reaches SRV1 and the replies find their way back
-    instruction: 'Trace from PC-RT, then read `show ip route` on BR-RT: what does it know beyond its two connected
-      subnets? Press Check this task when you are done; the check reads the live state.'
-    expected_output: PC-RT reaches SRV1 and the replies find their way back
+    title: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
+    instruction: Check `show ip route` on R1 and `show ip route static` against the addresses on the link to BR-ST.
+      Press Check this task when you are done; the check reads the live state.
+    expected_output: R1 routes 10.15.0.0/24 to BR-ST and PC-ST reaches SRV1
   - step: 2
-    task: subif-tag
-    command: '# task:subif-tag'
+    task: ospf-area
+    command: '# task:ospf-area'
     next_on: task_check
-    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
-    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
   - step: 3
     task: stp-root
     command: '# task:stp-root'

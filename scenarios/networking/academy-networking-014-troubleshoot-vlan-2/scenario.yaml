@@ -1,4 +1,4 @@
-title: Switch port in the wrong VLAN, branch LAN missing from OSPF and link bundle that never forms
+title: Switch port in the wrong VLAN, native VLAN mismatch on a trunk and branch LAN missing from OSPF
 slug: academy-networking-014-troubleshoot-vlan-2
 technology: networking
 category: Fix
@@ -11,9 +11,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-VL on switch ACC-A lost the
-  network after it was patched into port Gi0/2. (2) BR-NW is an OSPF neighbour, yet head office has no route to
-  its LAN 10.20.0.0/24. (3) The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate
-  links. Fix all of them without breaking or loosening anything that works today.
+  network after it was patched into port Gi0/2. (2) PC-NV behind ACC-N cannot reach the server and the switches
+  report a native VLAN mismatch. (3) BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. BR-NW is an OSPF neighbour,
-  yet head office has no route to its LAN 10.20.0.0/24. The two uplinks between AGG1 and AGG2 should be one LACP
-  bundle but act as separate links.
+  SYMPTOM: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-NV behind ACC-N cannot
+  reach the server and the switches report a native VLAN mismatch. BR-NW is an OSPF neighbour, yet head office has
+  no route to its LAN 10.20.0.0/24.
 
 
-  OBJECTIVE: PC-VL reaches SRV1 with its port in VLAN 30. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches
-  SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  OBJECTIVE: PC-VL reaches SRV1 with its port in VLAN 30. Both ends of the DIST-N to ACC-N trunk use native VLAN
+  99 and PC-NV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,56 +39,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - PC-VL reaches SRV1 with its port in VLAN 30.
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
 - BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. BR-NW is an OSPF neighbour,
-  yet head office has no route to its LAN 10.20.0.0/24. The two uplinks between AGG1 and AGG2 should be one LACP
-  bundle but act as separate links.
+initial_state: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-NV behind ACC-N cannot
+  reach the server and the switches report a native VLAN mismatch. BR-NW is an OSPF neighbour, yet head office has
+  no route to its LAN 10.20.0.0/24.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) On ACC-A compare `show vlan brief` for the uplink
-    port Gi0/1 and the PC port Gi0/2. (2) `show ip route` on R1 lacks 10.20.0.0/24; read the `network` statements
-    on BR-NW. (3) `show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol.'
+    port Gi0/1 and the PC port Gi0/2. (2) `show interfaces trunk` on both switches prints the native VLAN of each
+    end. (3) `show ip route` on R1 lacks 10.20.0.0/24; read the `network` statements on BR-NW.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) switch port in the wrong VLAN: `show vlan brief`. (2) branch LAN missing from
-    OSPF: `show ip route`. (3) link bundle that never forms: `show etherchannel summary`.'
+  content: 'What shows each one: (1) switch port in the wrong VLAN: `show vlan brief`. (2) native VLAN mismatch
+    on a trunk: `show interfaces trunk`. (3) branch LAN missing from OSPF: `show ip route`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN
-    30. Still to find after that: branch LAN missing from OSPF, link bundle that never forms.'
+    30. Still to find after that: native VLAN mismatch on a trunk, branch LAN missing from OSPF.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in
-    VLAN 30. (2) BR-NW has a network statement for the uplink only. (3) Both sides use LACP `passive`, so neither
-    one starts negotiating; one side must be `active`.'
+    VLAN 30. (2) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN 99. (3) BR-NW
+    has a network statement for the uplink only.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. (2) On
-    BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end. (3) On AGG1: configure terminal;
-    interface range gi0/1 - 2; channel-group 1 mode active; end.'
-summary: PC-VL reaches SRV1 with its port in VLAN 30. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches
-  SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+    DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. (3) On BR-NW: configure terminal;
+    router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
+summary: PC-VL reaches SRV1 with its port in VLAN 30. Both ends of the DIST-N to ACC-N trunk use native VLAN 99
+  and PC-NV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- bandwidth
 - bonding
 - networking
 - ospf
 - routing
 - switching
 - troubleshoot
+- trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
 - OSPF advertises a subnet only if an interface in it is enabled by a network statement.
-- LACP needs at least one active end; passive against passive never bundles.
 environment:
   nodes:
   - role: primary
@@ -103,49 +103,49 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On BR-NW: configure terminal;
-    router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end. On AGG1: configure terminal; interface range gi0/1 -
-    2; channel-group 1 mode active; end.'
+  summary: 'On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On DIST-N: configure
+    terminal; interface gi0/2; switchport trunk native vlan 99; end. On BR-NW: configure terminal; router ospf 1;
+    network 10.20.0.0 0.0.0.255 area 0; end.'
   files_changed: []
   commands_run:
   - ACC-A | configure terminal
   - ACC-A | interface gi0/2
   - ACC-A | switchport access vlan 30
   - ACC-A | end
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
   - BR-NW | configure terminal
   - BR-NW | router ospf 1
   - BR-NW | network 10.20.0.0 0.0.0.255 area 0
   - BR-NW | end
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the
   gateway has to be in the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
 
-  2. Branch LAN missing from OSPF: OSPF advertises a subnet only if an interface in it is enabled by a network statement.
-  On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.
+  2. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls native, so the two ends
+  must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
 
-  3. Link bundle that never forms: LACP needs at least one active end; passive against passive never bundles. On
-  AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.'
+  3. Branch LAN missing from OSPF: OSPF advertises a subnet only if an interface in it is enabled by a network statement.
+  On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Switch port in the wrong VLAN, branch LAN missing from OSPF and link bundle that never forms
-  description: PC-VL reaches SRV1 with its port in VLAN 30. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches
-    SRV1. Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+  title: Switch port in the wrong VLAN, native VLAN mismatch on a trunk and branch LAN missing from OSPF
+  description: PC-VL reaches SRV1 with its port in VLAN 30. Both ends of the DIST-N to ACC-N trunk use native VLAN
+    99 and PC-NV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
   background: 3 problems have been reported. (1) PC-VL on switch ACC-A lost the network after it was patched into
-    port Gi0/2. (2) BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. (3) The two
-    uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Fix all of them without breaking
+    port Gi0/2. (2) PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. (3)
+    BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking
     or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: switch port in the wrong VLAN; branch LAN missing from OSPF; link bundle that
-      never forms.'
+    error_message: 'Not fixed yet: switch port in the wrong VLAN; native VLAN mismatch on a trunk; branch LAN missing
+      from OSPF.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -163,6 +163,14 @@ guided_mode:
       this task when you are done; the check reads the live state.
     expected_output: PC-VL reaches SRV1 with its port in VLAN 30
   - step: 2
+    task: trunk-native
+    command: '# task:trunk-native'
+    next_on: task_check
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+  - step: 3
     task: ospf-network
     command: '# task:ospf-network'
     next_on: task_check
@@ -170,11 +178,3 @@ guided_mode:
     instruction: '`show ip route` on R1 lacks 10.20.0.0/24; read the `network` statements on BR-NW. Press Check
       this task when you are done; the check reads the live state.'
     expected_output: BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1
-  - step: 3
-    task: etherchannel
-    command: '# task:etherchannel'
-    next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1

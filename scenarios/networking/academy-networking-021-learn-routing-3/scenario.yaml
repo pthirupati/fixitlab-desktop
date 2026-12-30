@@ -1,5 +1,4 @@
-title: PC with the wrong default gateway, new LAN not advertised to the provider and VLAN missing from a trunk's
-  allowed list
+title: PC with the wrong default gateway, OSPF area mismatch with a branch and new LAN not advertised to the provider
 slug: academy-networking-021-learn-routing-3
 technology: networking
 category: Fix
@@ -12,9 +11,9 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Low
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-GW (LAN 10.1.0.0/24) cannot
-  reach the core server 10.0.0.10. (2) The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the session
-  is up. (3) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works. Fix
-  all of them without breaking or loosening anything that works today.
+  reach the core server 10.0.0.10. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1.
+  (3) The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the session is up. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. The new LAN 10.34.0.0/24 (PC-AD) cannot
-  use provider ISP-D although the session is up. PC-TR behind switch ACC-T cannot reach its gateway although management
-  on the same uplink works.
+  SYMPTOM: PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. BR-AR never becomes an OSPF neighbour
+  of R1 and its LAN is missing from R1. The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the
+  session is up.
 
 
-  OBJECTIVE: PC-GW reaches SRV1 through the real router of its LAN. ISP-D learns 10.34.0.0/24 from R1 and PC-AD
-  reaches 203.0.26.1. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  OBJECTIVE: PC-GW reaches SRV1 through the real router of its LAN. R1 and BR-AR are FULL OSPF neighbours and PC-AR
+  reaches SRV1 over learned routes. ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,38 +39,38 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are not modelled; nothing was compared with real gear.'
 objectives:
 - PC-GW reaches SRV1 through the real router of its LAN.
+- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
 - ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1.
-- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. The new LAN 10.34.0.0/24 (PC-AD)
-  cannot use provider ISP-D although the session is up. PC-TR behind switch ACC-T cannot reach its gateway although
-  management on the same uplink works.
+initial_state: PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10. BR-AR never becomes an OSPF neighbour
+  of R1 and its LAN is missing from R1. The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the
+  session is up.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) On PC-GW compare `ip route` with the address the
-    router holds on that LAN. (2) `show ip bgp` on R1 lists what is originated. (3) Run `show interfaces trunk`
-    on both DIST-T and ACC-T and compare the allowed lists.'
+    router holds on that LAN. (2) `show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the
+    area of each side. (3) `show ip bgp` on R1 lists what is originated.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) PC with the wrong default gateway: `ip route`. (2) new LAN not advertised to
-    the provider: `show ip bgp`. (3) VLAN missing from a trunk''s allowed list: `show interfaces trunk`.'
+  content: 'What shows each one: (1) PC with the wrong default gateway: `ip route`. (2) OSPF area mismatch with
+    a branch: `show ip ospf interface`. (3) new LAN not advertised to the provider: `show ip bgp`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: PC-GW''s default route points at an address nobody answers for; the router is 10.1.0.1.
-    Still to find after that: new LAN not advertised to the provider, VLAN missing from a trunk''s allowed list.'
+    Still to find after that: OSPF area mismatch with a branch, new LAN not advertised to the provider.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) PC-GW''s default route points at an address nobody answers for; the router is 10.1.0.1.
-    (2) R1''s BGP process has no `network` statement for 10.34.0.0/24. (3) DIST-T allows only VLAN 10 on Gi0/2;
-    VLAN 60 has to be added without removing VLAN 10.'
+    (2) BR-AR puts the link 10.255.17.0/30 into area 5 while R1 uses area 0. (3) R1''s BGP process has no `network`
+    statement for 10.34.0.0/24.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On PC-GW: ip route del default; ip route add default via 10.1.0.1. (2) On R1: configure
-    terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0; end. (3) On DIST-T: configure terminal; interface
-    gi0/2; switchport trunk allowed vlan add 60; end.'
-summary: PC-GW reaches SRV1 through the real router of its LAN. ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches
-  203.0.26.1. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  content: 'Full fix: (1) On PC-GW: ip route del default; ip route add default via 10.1.0.1. (2) On BR-AR: configure
+    terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0 0.0.0.3 area 0; end. (3)
+    On R1: configure terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0; end.'
+summary: PC-GW reaches SRV1 through the real router of its LAN. R1 and BR-AR are FULL OSPF neighbours and PC-AR
+  reaches SRV1 over learned routes. ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -80,18 +79,16 @@ tags:
 - bgp
 - build
 - networking
+- ospf
 - routing
 - static
-- switching
 - troubleshoot
-- trunk
-- vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
 - A host sends everything outside its own subnet to the default gateway; a gateway that does not answer ARP blackholes
   it.
+- Two routers form an adjacency only if the shared link is in the same area on both.
 - BGP originates only the prefixes named by a network statement that exactly match the routing table.
-- A trunk silently drops any VLAN that is not on its allowed list at either end.
 environment:
   nodes:
   - role: primary
@@ -106,50 +103,51 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On PC-GW: ip route del default; ip route add default via 10.1.0.1. On R1: configure terminal; router
-    bgp 65001; network 10.34.0.0 mask 255.255.255.0; end. On DIST-T: configure terminal; interface gi0/2; switchport
-    trunk allowed vlan add 60; end.'
+  summary: 'On PC-GW: ip route del default; ip route add default via 10.1.0.1. On BR-AR: configure terminal; router
+    ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0 0.0.0.3 area 0; end. On R1: configure terminal;
+    router bgp 65001; network 10.34.0.0 mask 255.255.255.0; end.'
   files_changed: []
   commands_run:
   - PC-GW | ip route del default
   - PC-GW | ip route add default via 10.1.0.1
+  - BR-AR | configure terminal
+  - BR-AR | router ospf 1
+  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
+  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
+  - BR-AR | end
   - R1 | configure terminal
   - R1 | router bgp 65001
   - R1 | network 10.34.0.0 mask 255.255.255.0
   - R1 | end
-  - DIST-T | configure terminal
-  - DIST-T | interface gi0/2
-  - DIST-T | switchport trunk allowed vlan add 60
-  - DIST-T | end
   reference_docs: networking-fundamentals
 solution_explanation: '1. PC with the wrong default gateway: A host sends everything outside its own subnet to the
   default gateway; a gateway that does not answer ARP blackholes it. On PC-GW: ip route del default; ip route add
   default via 10.1.0.1.
 
-  2. New LAN not advertised to the provider: BGP originates only the prefixes named by a network statement that
-  exactly match the routing table. On R1: configure terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0;
-  end.
+  2. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link is in the same area
+  on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
+  0.0.0.3 area 0; end.
 
-  3. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
-  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
+  3. New LAN not advertised to the provider: BGP originates only the prefixes named by a network statement that
+  exactly match the routing table. On R1: configure terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0;
+  end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: PC with the wrong default gateway, new LAN not advertised to the provider and VLAN missing from a trunk's
-    allowed list
-  description: PC-GW reaches SRV1 through the real router of its LAN. ISP-D learns 10.34.0.0/24 from R1 and PC-AD
-    reaches 203.0.26.1. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  title: PC with the wrong default gateway, OSPF area mismatch with a branch and new LAN not advertised to the provider
+  description: PC-GW reaches SRV1 through the real router of its LAN. R1 and BR-AR are FULL OSPF neighbours and
+    PC-AR reaches SRV1 over learned routes. ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1.
   background: 3 problems have been reported. (1) PC-GW (LAN 10.1.0.0/24) cannot reach the core server 10.0.0.10.
-    (2) The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the session is up. (3) PC-TR behind
-    switch ACC-T cannot reach its gateway although management on the same uplink works. Fix all of them without
-    breaking or loosening anything that works today.
+    (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. (3) The new LAN 10.34.0.0/24
+    (PC-AD) cannot use provider ISP-D although the session is up. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: PC with the wrong default gateway; new LAN not advertised to the provider; VLAN
-      missing from a trunk''s allowed list.'
+    error_message: 'Not fixed yet: PC with the wrong default gateway; OSPF area mismatch with a branch; new LAN
+      not advertised to the provider.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -167,6 +165,14 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: PC-GW reaches SRV1 through the real router of its LAN
   - step: 2
+    task: ospf-area
+    command: '# task:ospf-area'
+    next_on: task_check
+    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
+      Press Check this task when you are done; the check reads the live state.'
+    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
+  - step: 3
     task: bgp-advertise
     command: '# task:bgp-advertise'
     next_on: task_check
@@ -174,11 +180,3 @@ guided_mode:
     instruction: '`show ip bgp` on R1 lists what is originated. Press Check this task when you are done; the check
       reads the live state.'
     expected_output: ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1
-  - step: 3
-    task: trunk-allowed
-    command: '# task:trunk-allowed'
-    next_on: task_check
-    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
-    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1

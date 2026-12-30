@@ -1,5 +1,5 @@
-title: VLAN missing from a trunk's allowed list, OSPF passive interface on the uplink and OSPF authentication key
-  mismatch
+title: VLAN that was never created on a distribution switch, router subinterface tagging the wrong VLAN and OSPF
+  authentication key mismatch
 slug: academy-networking-094-troubleshoot-vlan-10
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot
-  reach its gateway although management on the same uplink works. (2) BR-PA sends no OSPF hellos to R1, so its LAN
-  is unknown at head office. (3) R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is R1''s).
-  Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-MV behind ACC-M is isolated:
+  its VLAN 80 stops at switch DIST-M. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
+  (3) R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is R1''s). Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,14 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works. BR-PA
-  sends no OSPF hellos to R1, so its LAN is unknown at head office. R1 rejects the OSPF packets of BR-AU since the
-  key rotation (the new key is R1''s).
+  SYMPTOM: PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. PC-SUB in VLAN 90 cannot reach its
+  gateway on R1 (router-on-a-stick). R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is
+  R1''s).
 
 
-  OBJECTIVE: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA
-  are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes. R1 and BR-AU are FULL with MD5 authentication
-  still enabled, and PC-AU reaches SRV1.
+  OBJECTIVE: VLAN 80 exists along the whole path and PC-MV reaches SRV1. R1 subinterface Gi0/9.90 tags VLAN 90 and
+  PC-SUB reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,40 +39,40 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
-- R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes.
+- VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
 - R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works.
-  BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office. R1 rejects the OSPF packets of BR-AU since
-  the key rotation (the new key is R1's).
+initial_state: 'PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. PC-SUB in VLAN 90 cannot reach
+  its gateway on R1 (router-on-a-stick). R1 rejects the OSPF packets of BR-AU since the key rotation (the new key
+  is R1''s).'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Run `show interfaces trunk` on both DIST-T and
-    ACC-T and compare the allowed lists. (2) `show ip ospf neighbor` is empty for BR-PA; read `show ip protocols`
-    there. (3) Compare `show running-config` for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0.'
+  content: 'Several separate faults are present. Start here: (1) Compare `show vlan brief` on DIST-M with ACC-M.
+    (2) On R1 read `show running-config` for interface Gi0/9.90. (3) Compare `show running-config` for the OSPF
+    lines on R1 Gi0/21 and BR-AU Gi0/0.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) VLAN missing from a trunk''s allowed list: `show interfaces trunk`. (2) OSPF
-    passive interface on the uplink: `show ip protocols`. (3) OSPF authentication key mismatch: `show running-config`.'
+  content: 'What shows each one: (1) VLAN that was never created on a distribution switch: `show vlan brief`. (2)
+    router subinterface tagging the wrong VLAN: `show running-config`. (3) OSPF authentication key mismatch: `show
+    running-config`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
-    10. Still to find after that: OSPF passive interface on the uplink, OSPF authentication key mismatch.'
+  content: 'Cause of fault 1: DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. Still to find
+    after that: router subinterface tagging the wrong VLAN, OSPF authentication key mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
-    10. (2) The uplink Gi0/0 of BR-PA is listed as a passive interface; only the LAN port should be. (3) BR-AU uses
-    key `Br4nchKey`; R1 expects `Br4nchK3y`.'
+  content: 'All the causes: (1) DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. (2) The subinterface
+    is configured with `encapsulation dot1q 19`, so VLAN 90 frames are never accepted. (3) BR-AU uses key `Br4nchKey`;
+    R1 expects `Br4nchK3y`.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60;
-    end. (2) On BR-PA: configure terminal; router ospf 1; no passive-interface gi0/0; end. (3) On BR-AU: configure
-    terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end.'
-summary: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA are
-  FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes. R1 and BR-AU are FULL with MD5 authentication
-  still enabled, and PC-AU reaches SRV1.
+  content: 'Full fix: (1) On DIST-M: configure terminal; vlan 80; name LAN8; end. (2) On R1: configure terminal;
+    interface gi0/9.90; encapsulation dot1q 90; end. (3) On BR-AU: configure terminal; interface gi0/0; ip ospf
+    message-digest-key 1 md5 Br4nchK3y; end.'
+summary: VLAN 80 exists along the whole path and PC-MV reaches SRV1. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB
+  reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -89,8 +88,8 @@ tags:
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- A trunk silently drops any VLAN that is not on its allowed list at either end.
-- A passive interface is advertised but never forms neighbours.
+- A switch forwards a VLAN only if the VLAN exists in its own database.
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
 - With MD5 authentication every packet is signed; a different key makes the neighbour invisible.
 environment:
   nodes:
@@ -106,30 +105,29 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. On BR-PA:
-    configure terminal; router ospf 1; no passive-interface gi0/0; end. On BR-AU: configure terminal; interface
-    gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end.'
+  summary: 'On DIST-M: configure terminal; vlan 80; name LAN8; end. On R1: configure terminal; interface gi0/9.90;
+    encapsulation dot1q 90; end. On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key 1 md5
+    Br4nchK3y; end.'
   files_changed: []
   commands_run:
-  - DIST-T | configure terminal
-  - DIST-T | interface gi0/2
-  - DIST-T | switchport trunk allowed vlan add 60
-  - DIST-T | end
-  - BR-PA | configure terminal
-  - BR-PA | router ospf 1
-  - BR-PA | no passive-interface gi0/0
-  - BR-PA | end
+  - DIST-M | configure terminal
+  - DIST-M | vlan 80
+  - DIST-M | name LAN8
+  - DIST-M | end
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
   - BR-AU | configure terminal
   - BR-AU | interface gi0/0
   - BR-AU | ip ospf message-digest-key 1 md5 Br4nchK3y
   - BR-AU | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not
-  on its allowed list at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan
-  add 60; end.
+solution_explanation: '1. VLAN that was never created on a distribution switch: A switch forwards a VLAN only if
+  the VLAN exists in its own database. On DIST-M: configure terminal; vlan 80; name LAN8; end.
 
-  2. OSPF passive interface on the uplink: A passive interface is advertised but never forms neighbours. On BR-PA:
-  configure terminal; router ospf 1; no passive-interface gi0/0; end.
+  2. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
+  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.
 
   3. OSPF authentication key mismatch: With MD5 authentication every packet is signed; a different key makes the
   neighbour invisible. On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y;
@@ -139,20 +137,19 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: VLAN missing from a trunk's allowed list, OSPF passive interface on the uplink and OSPF authentication
-    key mismatch
-  description: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. R1 and BR-PA
-    are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes. R1 and BR-AU are FULL with MD5 authentication
-    still enabled, and PC-AU reaches SRV1.
-  background: 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot reach its gateway although management
-    on the same uplink works. (2) BR-PA sends no OSPF hellos to R1, so its LAN is unknown at head office. (3) R1
-    rejects the OSPF packets of BR-AU since the key rotation (the new key is R1's). Fix all of them without breaking
-    or loosening anything that works today.
+  title: VLAN that was never created on a distribution switch, router subinterface tagging the wrong VLAN and OSPF
+    authentication key mismatch
+  description: VLAN 80 exists along the whole path and PC-MV reaches SRV1. R1 subinterface Gi0/9.90 tags VLAN 90
+    and PC-SUB reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
+  background: '3 problems have been reported. (1) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M.
+    (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). (3) R1 rejects the OSPF packets of
+    BR-AU since the key rotation (the new key is R1''s). Fix all of them without breaking or loosening anything
+    that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: VLAN missing from a trunk''s allowed list; OSPF passive interface on the uplink;
-      OSPF authentication key mismatch.'
+    error_message: 'Not fixed yet: VLAN that was never created on a distribution switch; router subinterface tagging
+      the wrong VLAN; OSPF authentication key mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -162,21 +159,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: trunk-allowed
-    command: '# task:trunk-allowed'
+    task: vlan-missing
+    command: '# task:vlan-missing'
     next_on: task_check
-    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
-    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
+    title: VLAN 80 exists along the whole path and PC-MV reaches SRV1
+    instruction: Compare `show vlan brief` on DIST-M with ACC-M. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: VLAN 80 exists along the whole path and PC-MV reaches SRV1
   - step: 2
-    task: ospf-passive
-    command: '# task:ospf-passive'
+    task: subif-tag
+    command: '# task:subif-tag'
     next_on: task_check
-    title: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
-    instruction: '`show ip ospf neighbor` is empty for BR-PA; read `show ip protocols` there. Press Check this task
-      when you are done; the check reads the live state.'
-    expected_output: R1 and BR-PA are FULL OSPF neighbours and PC-PA reaches SRV1 over learned routes
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
   - step: 3
     task: ospf-md5
     command: '# task:ospf-md5'

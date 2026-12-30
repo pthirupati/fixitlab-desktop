@@ -1,4 +1,4 @@
-title: VLAN missing from a trunk's allowed list, BGP MD5 password mismatch and new LAN not advertised to the provider
+title: Switch port in the wrong VLAN, router subinterface tagging the wrong VLAN and BGP MD5 password mismatch
 slug: academy-networking-034-troubleshoot-vlan-4
 technology: networking
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot
-  reach its gateway although management on the same uplink works. (2) BGP to provider ISP-B (198.51.24.2) stays
-  down; the provider''s password is `edge-b-pw`. (3) The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D
-  although the session is up. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-VL on switch ACC-A lost the
+  network after it was patched into port Gi0/2. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
+  (3) BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password is `edge-b-pw`. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,14 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works. BGP
-  to provider ISP-B (198.51.24.2) stays down; the provider''s password is `edge-b-pw`. The new LAN 10.34.0.0/24
-  (PC-AD) cannot use provider ISP-D although the session is up.
+  SYMPTOM: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-SUB in VLAN 90 cannot
+  reach its gateway on R1 (router-on-a-stick). BGP to provider ISP-B (198.51.24.2) stays down; the provider''s password
+  is `edge-b-pw`.
 
 
-  OBJECTIVE: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. The authenticated
-  session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. ISP-D learns 10.34.0.0/24 from R1 and PC-AD
-  reaches 203.0.26.1.
+  OBJECTIVE: PC-VL reaches SRV1 with its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches
+  SRV1. The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,59 +38,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- PC-VL reaches SRV1 with its port in VLAN 30.
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
 - The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
-- ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works.
-  BGP to provider ISP-B (198.51.24.2) stays down; the provider's password is `edge-b-pw`. The new LAN 10.34.0.0/24
-  (PC-AD) cannot use provider ISP-D although the session is up.
+initial_state: PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2. PC-SUB in VLAN 90 cannot
+  reach its gateway on R1 (router-on-a-stick). BGP to provider ISP-B (198.51.24.2) stays down; the provider's password
+  is `edge-b-pw`.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Run `show interfaces trunk` on both DIST-T and
-    ACC-T and compare the allowed lists. (2) `show ip bgp neighbors` on R1 gives the reason the session is not up.
-    (3) `show ip bgp` on R1 lists what is originated.'
+  content: 'Several separate faults are present. Start here: (1) On ACC-A compare `show vlan brief` for the uplink
+    port Gi0/1 and the PC port Gi0/2. (2) On R1 read `show running-config` for interface Gi0/9.90. (3) `show ip
+    bgp neighbors` on R1 gives the reason the session is not up.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) VLAN missing from a trunk''s allowed list: `show interfaces trunk`. (2) BGP
-    MD5 password mismatch: `show ip bgp neighbors`. (3) new LAN not advertised to the provider: `show ip bgp`.'
+  content: 'What shows each one: (1) switch port in the wrong VLAN: `show vlan brief`. (2) router subinterface tagging
+    the wrong VLAN: `show running-config`. (3) BGP MD5 password mismatch: `show ip bgp neighbors`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
-    10. Still to find after that: BGP MD5 password mismatch, new LAN not advertised to the provider.'
+  content: 'Cause of fault 1: Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN
+    30. Still to find after that: router subinterface tagging the wrong VLAN, BGP MD5 password mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
-    10. (2) R1 sends a different MD5 password than the provider''s `edge-b-pw`. (3) R1''s BGP process has no `network`
-    statement for 10.34.0.0/24.'
+  content: 'All the causes: (1) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in
+    VLAN 30. (2) The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames are never accepted.
+    (3) R1 sends a different MD5 password than the provider''s `edge-b-pw`.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60;
-    end. (2) On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end. (3) On R1:
-    configure terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0; end.'
-summary: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. The authenticated
-  session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. ISP-D learns 10.34.0.0/24 from R1 and PC-AD
-  reaches 203.0.26.1.
+  content: 'Full fix: (1) On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. (2) On
+    R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. (3) On R1: configure terminal; router
+    bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
+summary: PC-VL reaches SRV1 with its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+  The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - bgp
-- build
 - harden
 - networking
 - routing
 - security
 - switching
+- troubleshoot
 - trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
 - A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
-- BGP originates only the prefixes named by a network statement that exactly match the routing table.
 environment:
   nodes:
   - role: primary
@@ -106,52 +104,49 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. On R1: configure
-    terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end. On R1: configure terminal; router
-    bgp 65001; network 10.34.0.0 mask 255.255.255.0; end.'
+  summary: 'On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On R1: configure terminal;
+    interface gi0/9.90; encapsulation dot1q 90; end. On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2
+    password edge-b-pw; end.'
   files_changed: []
   commands_run:
-  - DIST-T | configure terminal
-  - DIST-T | interface gi0/2
-  - DIST-T | switchport trunk allowed vlan add 60
-  - DIST-T | end
+  - ACC-A | configure terminal
+  - ACC-A | interface gi0/2
+  - ACC-A | switchport access vlan 30
+  - ACC-A | end
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
   - R1 | configure terminal
   - R1 | router bgp 65001
   - R1 | neighbor 198.51.24.2 password edge-b-pw
   - R1 | end
-  - R1 | configure terminal
-  - R1 | router bgp 65001
-  - R1 | network 10.34.0.0 mask 255.255.255.0
-  - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not
-  on its allowed list at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan
-  add 60; end.
+solution_explanation: '1. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the
+  gateway has to be in the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
 
-  2. BGP MD5 password mismatch: A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
-  On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.
+  2. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
+  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.
 
-  3. New LAN not advertised to the provider: BGP originates only the prefixes named by a network statement that
-  exactly match the routing table. On R1: configure terminal; router bgp 65001; network 10.34.0.0 mask 255.255.255.0;
-  end.'
+  3. BGP MD5 password mismatch: A wrong TCP MD5 signature makes the segments be discarded, so TCP never completes.
+  On R1: configure terminal; router bgp 65001; neighbor 198.51.24.2 password edge-b-pw; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: VLAN missing from a trunk's allowed list, BGP MD5 password mismatch and new LAN not advertised to the provider
-  description: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. The authenticated
-    session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1. ISP-D learns 10.34.0.0/24 from R1 and PC-AD
-    reaches 203.0.26.1.
-  background: 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot reach its gateway although management
-    on the same uplink works. (2) BGP to provider ISP-B (198.51.24.2) stays down; the provider's password is `edge-b-pw`.
-    (3) The new LAN 10.34.0.0/24 (PC-AD) cannot use provider ISP-D although the session is up. Fix all of them without
-    breaking or loosening anything that works today.
+  title: Switch port in the wrong VLAN, router subinterface tagging the wrong VLAN and BGP MD5 password mismatch
+  description: PC-VL reaches SRV1 with its port in VLAN 30. R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches
+    SRV1. The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1.
+  background: 3 problems have been reported. (1) PC-VL on switch ACC-A lost the network after it was patched into
+    port Gi0/2. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). (3) BGP to provider ISP-B
+    (198.51.24.2) stays down; the provider's password is `edge-b-pw`. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: VLAN missing from a trunk''s allowed list; BGP MD5 password mismatch; new LAN
-      not advertised to the provider.'
+    error_message: 'Not fixed yet: switch port in the wrong VLAN; router subinterface tagging the wrong VLAN; BGP
+      MD5 password mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -161,14 +156,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: trunk-allowed
-    command: '# task:trunk-allowed'
+    task: access-vlan
+    command: '# task:access-vlan'
     next_on: task_check
-    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
-    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+    title: PC-VL reaches SRV1 with its port in VLAN 30
+    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
       this task when you are done; the check reads the live state.
-    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
+    expected_output: PC-VL reaches SRV1 with its port in VLAN 30
   - step: 2
+    task: subif-tag
+    command: '# task:subif-tag'
+    next_on: task_check
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+  - step: 3
     task: bgp-password
     command: '# task:bgp-password'
     next_on: task_check
@@ -176,11 +179,3 @@ guided_mode:
     instruction: '`show ip bgp neighbors` on R1 gives the reason the session is not up. Press Check this task when
       you are done; the check reads the live state.'
     expected_output: The authenticated session to 198.51.24.2 is Established and SRV1 reaches 203.0.24.1
-  - step: 3
-    task: bgp-advertise
-    command: '# task:bgp-advertise'
-    next_on: task_check
-    title: ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1
-    instruction: '`show ip bgp` on R1 lists what is originated. Press Check this task when you are done; the check
-      reads the live state.'
-    expected_output: ISP-D learns 10.34.0.0/24 from R1 and PC-AD reaches 203.0.26.1

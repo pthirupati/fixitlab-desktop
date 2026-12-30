@@ -1,5 +1,4 @@
-title: DHCP requests not relayed to the server, VLAN that was never created on a distribution switch and branch
-  LAN missing from OSPF
+title: PC that cannot resolve intranet names, firewall that blocks DNS and branch LAN missing from OSPF
 slug: academy-networking-092-build-dns-10
 technology: networking
 category: Fix
@@ -11,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-DH on LAN 10.30.0.0/24 never
-  gets an address; the DHCP server is 10.0.0.10. (2) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch
-  DIST-M. (3) BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix all of them
-  without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-DNS can ping 10.0.0.10 but
+  `ping intranet` fails there. (2) PC-FW opens http://10.0.0.10 but every host name lookup times out. (3) BR-NW
+  is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking or
+  loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-DH on LAN 10.30.0.0/24 never gets an address; the DHCP server is 10.0.0.10. PC-MV behind ACC-M is
-  isolated: its VLAN 80 stops at switch DIST-M. BR-NW is an OSPF neighbour, yet head office has no route to its
-  LAN 10.20.0.0/24.
+  SYMPTOM: PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. PC-FW opens http://10.0.0.10 but every host
+  name lookup times out. BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24.
 
 
-  OBJECTIVE: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1. VLAN 80 exists along the whole
-  path and PC-MV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+  OBJECTIVE: PC-DNS resolves the short name `intranet` through the company DNS server. PC-FW can resolve names at
+  10.0.0.10 and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,57 +37,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1.
-- VLAN 80 exists along the whole path and PC-MV reaches SRV1.
+- PC-DNS resolves the short name `intranet` through the company DNS server.
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
 - BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: 'PC-DH on LAN 10.30.0.0/24 never gets an address; the DHCP server is 10.0.0.10. PC-MV behind ACC-M
-  is isolated: its VLAN 80 stops at switch DIST-M. BR-NW is an OSPF neighbour, yet head office has no route to its
-  LAN 10.20.0.0/24.'
+initial_state: PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. PC-FW opens http://10.0.0.10 but every
+  host name lookup times out. BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Run `dhclient -v eth0` on PC-DH and read what comes
-    back. (2) Compare `show vlan brief` on DIST-M with ACC-M. (3) `show ip route` on R1 lacks 10.20.0.0/24; read
-    the `network` statements on BR-NW.'
+  content: 'Several separate faults are present. Start here: (1) On PC-DNS read `cat /etc/resolv.conf` and try `dig
+    intranet.corp.local @10.0.0.10`. (2) Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. (3)
+    `show ip route` on R1 lacks 10.20.0.0/24; read the `network` statements on BR-NW.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DHCP requests not relayed to the server: `dhclient -v eth0`. (2) VLAN that
-    was never created on a distribution switch: `show vlan brief`. (3) branch LAN missing from OSPF: `show ip route`.'
+  content: 'What shows each one: (1) PC that cannot resolve intranet names: `cat /etc/resolv.conf`. (2) firewall
+    that blocks DNS: `dig files.corp.local`. (3) branch LAN missing from OSPF: `show ip route`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: R1 Gi0/30 has no `ip helper-address`, and routers do not forward broadcasts. Still
-    to find after that: VLAN that was never created on a distribution switch, branch LAN missing from OSPF.'
+  content: 'Cause of fault 1: The nameserver line points at a server that does not exist and there is no search
+    domain; DNS runs on 10.0.0.10 for corp.local. Still to find after that: firewall that blocks DNS, branch LAN
+    missing from OSPF.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) R1 Gi0/30 has no `ip helper-address`, and routers do not forward broadcasts. (2)
-    DIST-M has ports assigned to VLAN 80 but no VLAN 80 in its database. (3) BR-NW has a network statement for the
-    uplink only.'
+  content: 'All the causes: (1) The nameserver line points at a server that does not exist and there is no search
+    domain; DNS runs on 10.0.0.10 for corp.local. (2) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use
+    udp/53 and hit the implicit deny. (3) BR-NW has a network statement for the uplink only.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; interface gi0/30; ip helper-address 10.0.0.10; end. On PC-DH:
-    dhclient -v eth0. (2) On DIST-M: configure terminal; vlan 80; name LAN8; end. (3) On BR-NW: configure terminal;
-    router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
-summary: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1. VLAN 80 exists along the whole
-  path and PC-MV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+  content: 'Full fix: (1) On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
+    >> /etc/resolv.conf. (2) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. (3) On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255
+    area 0; end.'
+summary: PC-DNS resolves the short name `intranet` through the company DNS server. PC-FW can resolve names at 10.0.0.10
+  and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- automation
-- build
-- dhcp
+- capture
 - dns
+- firewall
 - networking
 - ospf
+- resolution
 - routing
-- switching
-- vlan
+- security
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- A DHCP discover is a broadcast; the gateway must relay it as unicast to the server.
-- A switch forwards a VLAN only if the VLAN exists in its own database.
+- The resolver asks the configured nameservers in order and appends the search domain to short names.
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
 - OSPF advertises a subnet only if an interface in it is enabled by a network statement.
 environment:
   nodes:
@@ -105,31 +103,29 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; interface gi0/30; ip helper-address 10.0.0.10; end. On PC-DH: dhclient -v
-    eth0. On DIST-M: configure terminal; vlan 80; name LAN8; end. On BR-NW: configure terminal; router ospf 1; network
-    10.20.0.0 0.0.0.255 area 0; end.'
+  summary: 'On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.
+    On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10
+    eq 53; end. On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
   files_changed: []
   commands_run:
+  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
+  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
   - R1 | configure terminal
-  - R1 | interface gi0/30
-  - R1 | ip helper-address 10.0.0.10
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
   - R1 | end
-  - PC-DH | dhclient -v eth0
-  - DIST-M | configure terminal
-  - DIST-M | vlan 80
-  - DIST-M | name LAN8
-  - DIST-M | end
   - BR-NW | configure terminal
   - BR-NW | router ospf 1
   - BR-NW | network 10.20.0.0 0.0.0.255 area 0
   - BR-NW | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. DHCP requests not relayed to the server: A DHCP discover is a broadcast; the gateway must
-  relay it as unicast to the server. On R1: configure terminal; interface gi0/30; ip helper-address 10.0.0.10; end.
-  On PC-DH: dhclient -v eth0.
+solution_explanation: '1. PC that cannot resolve intranet names: The resolver asks the configured nameservers in
+  order and appends the search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf;
+  echo ''search corp.local'' >> /etc/resolv.conf.
 
-  2. VLAN that was never created on a distribution switch: A switch forwards a VLAN only if the VLAN exists in its
-  own database. On DIST-M: configure terminal; vlan 80; name LAN8; end.
+  2. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name lookups that come
+  before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+  0.0.0.255 host 10.0.0.10 eq 53; end.
 
   3. Branch LAN missing from OSPF: OSPF advertises a subnet only if an interface in it is enabled by a network statement.
   On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
@@ -138,19 +134,19 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: DHCP requests not relayed to the server, VLAN that was never created on a distribution switch and branch
-    LAN missing from OSPF
-  description: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1. VLAN 80 exists along the
-    whole path and PC-MV reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
-  background: '3 problems have been reported. (1) PC-DH on LAN 10.30.0.0/24 never gets an address; the DHCP server
-    is 10.0.0.10. (2) PC-MV behind ACC-M is isolated: its VLAN 80 stops at switch DIST-M. (3) BR-NW is an OSPF neighbour,
-    yet head office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking or loosening anything
-    that works today.'
+  title: PC that cannot resolve intranet names, firewall that blocks DNS and branch LAN missing from OSPF
+  description: PC-DNS resolves the short name `intranet` through the company DNS server. PC-FW can resolve names
+    at 10.0.0.10 and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches
+    SRV1.
+  background: 3 problems have been reported. (1) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (2)
+    PC-FW opens http://10.0.0.10 but every host name lookup times out. (3) BR-NW is an OSPF neighbour, yet head
+    office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking or loosening anything that works
+    today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DHCP requests not relayed to the server; VLAN that was never created on a distribution
-      switch; branch LAN missing from OSPF.'
+    error_message: 'Not fixed yet: PC that cannot resolve intranet names; firewall that blocks DNS; branch LAN missing
+      from OSPF.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -160,21 +156,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: dhcp-relay
-    command: '# task:dhcp-relay'
+    task: resolver
+    command: '# task:resolver'
     next_on: task_check
-    title: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1
-    instruction: Run `dhclient -v eth0` on PC-DH and read what comes back. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: R1 relays DHCP for that LAN and PC-DH obtains a lease and reaches SRV1
+    title: PC-DNS resolves the short name `intranet` through the company DNS server
+    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server
   - step: 2
-    task: vlan-missing
-    command: '# task:vlan-missing'
+    task: acl-dns
+    command: '# task:acl-dns'
     next_on: task_check
-    title: VLAN 80 exists along the whole path and PC-MV reaches SRV1
-    instruction: Compare `show vlan brief` on DIST-M with ACC-M. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: VLAN 80 exists along the whole path and PC-MV reaches SRV1
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
   - step: 3
     task: ospf-network
     command: '# task:ospf-network'
