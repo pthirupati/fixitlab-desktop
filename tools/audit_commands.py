@@ -373,6 +373,7 @@ def worker(args) -> int:
     from tests.labsim import harness
 
     harness.prepare()
+    harness.record_changes()  # this audit asks whether commands exist, not whether change control lets them run
     scenarios = verify_labs.load_yaml()
     wanted = json.loads((args.work / "wanted.json").read_text())
     mine = wanted[args.shard[0]::args.shard[1]]
