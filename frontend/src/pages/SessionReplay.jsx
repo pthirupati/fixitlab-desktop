@@ -4,6 +4,9 @@ import { labApi } from '../api/labs'
 import { Play, Pause, RotateCcw, Clock, Terminal, FastForward, Sparkles, CheckCircle2, AlertCircle } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { PageHeader, FixitPanel } from '../components/design'
+import { Terminal as XTerm } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import { loadTerminalPrefs, xtermPrefs } from '../components/terminal/terminalPrefs'
 
 export default function SessionReplay({ embedded = false, sessionId: sessionIdProp = '' }) {
   const params = useParams()
@@ -24,7 +27,10 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
   const [reviewLoading, setReviewLoading] = useState(false)
 
   const terminalRef = useRef(null)
-  const outputRef = useRef('')
+  // The recording is replayed through a terminal emulator, so cursor moves and colours look as they did.
+  const screenRef = useRef(null) // { term, next: index of the first event not yet written }
+  const timeRef = useRef(0)
+  timeRef.current = currentTime
   const timerRef = useRef(null)
 
   useEffect(() => {
@@ -72,33 +78,45 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
   }
 
   const renderUpToTime = useCallback((targetTime) => {
-    if (!replay?.events || !terminalRef.current) return
+    const host = terminalRef.current
+    if (!replay?.events || !host) return
+    let screen = screenRef.current
+    if (!screen) {
+      const term = new XTerm({
+        ...xtermPrefs(loadTerminalPrefs()),
+        cursorBlink: false,
+        disableStdin: true,
+        convertEol: true,
+        rows: 22,
+        fontFamily: '"JetBrains Mono", "Fira Code", monospace',
+        theme: { background: '#020617', foreground: '#e2e8f0' },
+      })
+      term.open(host)
+      screen = screenRef.current = { term, next: 0 }
+    }
+    const { events } = replay
+    let end = 0
+    while (end < events.length && events[end][0] <= targetTime) end += 1
+    if (end < screen.next) { // seeking back: start the screen again
+      screen.term.reset()
+      screen.next = 0
+    }
     let text = ''
-    for (const evt of replay.events) {
-      if (evt[0] > targetTime) break
-      if (evt[1] === 'o') {
-        text += evt[2]
-      }
-    }
-    let pre = terminalRef.current.querySelector('pre')
-    // Playback ticks 20 times a second; most ticks add no output, so skip the re-layout.
-    if (pre && outputRef.current === text && pre.textContent === text) return
-    outputRef.current = text
-    if (!pre) {
-      pre = document.createElement('pre')
-      pre.style.margin = '0'
-      pre.style.whiteSpace = 'pre-wrap'
-      pre.style.wordBreak = 'break-all'
-      pre.style.fontFamily = 'monospace'
-      pre.style.fontSize = '13px'
-      pre.style.lineHeight = '1.5'
-      pre.style.color = '#e2e8f0'
-      terminalRef.current.textContent = ''
-      terminalRef.current.appendChild(pre)
-    }
-    pre.textContent = text
-    terminalRef.current.scrollTop = terminalRef.current.scrollHeight
+    for (let i = screen.next; i < end; i += 1) if (events[i][1] === 'o') text += events[i][2]
+    screen.next = end
+    if (text) screen.term.write(text)
   }, [replay])
+
+  const dropScreen = useCallback(() => {
+    screenRef.current?.term.dispose()
+    screenRef.current = null
+  }, [])
+
+  // Switching tabs removes the screen; draw it again up to where playback stands.
+  useEffect(() => {
+    if (tab === 'replay' && timeRef.current > 0) renderUpToTime(timeRef.current)
+    return dropScreen
+  }, [tab, renderUpToTime, dropScreen])
 
   const handlePlay = () => {
     if (!replay?.events?.length) return
@@ -129,8 +147,7 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
   const handleReset = () => {
     handlePause()
     setCurrentTime(0)
-    if (terminalRef.current) terminalRef.current.innerHTML = ''
-    outputRef.current = ''
+    dropScreen()
   }
 
   const handleSeek = (e) => {
@@ -195,7 +212,8 @@ export default function SessionReplay({ embedded = false, sessionId: sessionIdPr
               {/* Terminal output */}
               <div
                 ref={terminalRef}
-                className="bg-surface-950 p-4 h-[400px] overflow-y-auto font-mono text-sm"
+                data-testid="replay-screen"
+                className="bg-surface-950 p-4 h-[400px] overflow-auto"
               />
 
               {/* Playback controls */}
