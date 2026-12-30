@@ -229,25 +229,11 @@ def start_round(round_obj: InterviewRound) -> dict:
         round_obj.save(update_fields=["metadata", "difficulty_level"])
     except Exception:  # noqa: BLE001 - planning is best-effort, never fatal
         pass
-    # Seed conversation memory for cross-turn intelligence + P2.R6 framing beats.
+    # Seed conversation memory for cross-turn intelligence.
     try:
         conv = _conversation_meta(round_obj)
-        dirty = False
         if "memory" not in conv:
             conv["memory"] = empty_memory()
-            dirty = True
-        if "framing_beats" not in conv:
-            from apps.interviews.services.realism.framing import (
-                framing_beat_sequence,
-                framing_signoff,
-            )
-
-            conv["framing_beats"] = framing_beat_sequence(
-                duration_minutes=round_obj.duration_minutes or 45,
-            )
-            conv["framing_signoff"] = framing_signoff()
-            dirty = True
-        if dirty:
             round_obj.save(update_fields=["metadata"])
     except Exception:  # noqa: BLE001
         pass

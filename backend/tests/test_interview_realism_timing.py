@@ -1,12 +1,7 @@
-"""P2.R1 realism timing + framing beats."""
+"""P2.R1 realism timing."""
 
 from django.test import SimpleTestCase
 
-from apps.interviews.services.realism.framing import (
-    framing_beat_sequence,
-    framing_opener,
-    framing_signoff,
-)
 from apps.interviews.services.realism.timing import compute_thinking_delay_ms
 from apps.interviews.services.persona_style import thinking_delay_ms
 
@@ -72,16 +67,6 @@ class RealismTimingTests(SimpleTestCase):
         )
         self.assertGreaterEqual(d, 500)
         self.assertLessEqual(d, 3500)
-
-
-class RealismFramingTests(SimpleTestCase):
-    def test_framing_beats(self):
-        beats = framing_beat_sequence(duration_minutes=45)
-        self.assertEqual(len(beats), 2)
-        self.assertTrue(beats[0]["content"])
-        self.assertIn("minute", beats[1]["content"])
-        self.assertTrue(framing_opener())
-        self.assertTrue(framing_signoff())
 
 
 class RealismPhrasingTests(SimpleTestCase):

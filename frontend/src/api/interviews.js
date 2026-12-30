@@ -225,6 +225,10 @@ export const interviewsApi = {
     return api.post(`/interviews/rounds/${roundId}/async/prompts/`).then(r => r.data)
   },
   // Submit one recorded answer. `blob` is the MediaRecorder Blob (optional).
+  getTrend() {
+    return api.get('/interviews/trend/', { silentError: true }).then(r => r.data)
+  },
+
   submitAsyncResponse(roundId, { questionIndex, transcript, durationSeconds, blob }) {
     const form = new FormData()
     form.append('question_index', String(questionIndex))

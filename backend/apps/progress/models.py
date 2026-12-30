@@ -91,3 +91,14 @@ class LearningPathProgress(models.Model):
     def __str__(self):
         return f"{self.user} — {self.technology.slug} ({len(self.completed_slugs)} steps)"
 
+
+
+class LearningGoal(models.Model):
+    """The learner's own weekly target. No row means no goal."""
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="learning_goal")
+    weekly_labs = models.PositiveSmallIntegerField(default=3)
+    remind = models.BooleanField(default=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.user} - {self.weekly_labs}/week"
