@@ -442,10 +442,11 @@ class Session:
                 raise Fail(f"Error: Inconsistent dependency lock file\n\nThe installed provider {src} {v} does not satisfy the constraint \"{reqs[src]}\".\n\n"
                            "To update the locked dependency selections to match a changed configuration, run:\n  terraform init -upgrade\n")
 
-    def require_init(self, cfg: core.Config) -> dict:
+    def require_init(self, cfg: core.Config, providers: bool = True) -> dict:
         """Everything `plan`/`apply` check before touching state. Returns the backend config in effect."""
         self.require_core_version(cfg)
-        self.require_providers(cfg)
+        if providers:  # `state push` and `state replace-provider` only need the backend
+            self.require_providers(cfg)
         init = self.tfw["init"]
         installed = set(init.get("modules") or [])
         for path, mc in cfg.modules.items():
@@ -1893,7 +1894,7 @@ def _taint(sess: Session, flags: dict, pos: list[str], cmd: str) -> int:
 
 def _state_ctx(sess: Session, flags: dict, need_lock: bool, op: str):
     cfg = sess.load(validate=False)
-    backend = sess.require_init(cfg)
+    backend = sess.require_init(cfg, providers=op not in ("OperationTypeStatePush", "OperationTypeStateReplaceProvider"))
     ws = sess.tfw["workspace"]
     if need_lock:
         sess.acquire(backend, ws, op, flags)

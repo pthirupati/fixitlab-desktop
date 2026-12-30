@@ -12,7 +12,7 @@ class SwarmTests(SimpleTestCase):
         cache.clear()
         self.addCleanup(cache.clear)
         self.sid = str(uuid.uuid4())
-        de.get_state(self.sid)
+        de.get_state(self.sid, "dock-port-already-allocated")  # swarm runs on the graded runtime model
 
     def sh(self, line, rc=0):
         res = de.apply_action(self.sid, "cli", {"line": line})
@@ -29,23 +29,23 @@ class SwarmTests(SimpleTestCase):
 
     def test_replicas_are_kept_and_scaled(self):
         self.sh("docker swarm init")
-        out = self.sh("docker service create --name web --replicas 3 -p 8088:80 nginx")
+        out = self.sh("docker service create --name fleet --replicas 3 -p 8088:80 nginx")
         self.assertIn("verify: Service converged", out)
         self.assertIn("3/3", self.sh("docker service ls"))
         self.assertIn("*:8088->80/tcp", self.sh("docker service ls"))
-        first = self.sh("docker ps -q").split()[0]
+        first = self.sh("docker ps -q --filter name=fleet").split()[0]
         self.sh(f"docker rm -f {first}")
         self.assertIn("3/3", self.sh("docker service ls"))
-        self.assertIn("task: non-zero exit", self.sh("docker service ps web"))
-        self.sh("docker service scale web=1")
-        self.assertEqual(len(self.sh("docker ps -q").split()), 1)
+        self.assertIn("task: non-zero exit", self.sh("docker service ps fleet"))
+        self.sh("docker service scale fleet=1")
+        self.assertEqual(len(self.sh("docker ps -q --filter name=fleet").split()), 1)
         self.sh("docker node update --availability drain self")
         self.assertIn("0/1", self.sh("docker service ls"))
         self.sh("docker node update --availability active self")
         self.assertIn("1/1", self.sh("docker service ls"))
-        self.assertIn("already in use by service 'web'", self.sh("docker service create --name other -p 8088:80 nginx", 1))
-        self.sh("docker service rm web")
-        self.assertEqual(self.sh("docker ps -aq").split(), [])
+        self.assertIn("already in use by service 'fleet'", self.sh("docker service create --name other -p 8088:80 nginx", 1))
+        self.sh("docker service rm fleet")
+        self.assertEqual(self.sh("docker ps -aq --filter name=fleet").split(), [])
 
     def test_stack_deploy_and_remove(self):
         self.sh("docker swarm init")

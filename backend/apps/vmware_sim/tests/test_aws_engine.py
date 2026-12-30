@@ -110,11 +110,13 @@ class DependencyViolationTests(AwsEngineBaseTest):
 
     def test_delete_unattached_sg_succeeds(self):
         sid = self._session()
-        # The default SG is not attached to any instance in the base world.
-        res = ae.apply_action(sid, "delete_security_group", {"group_id": "sg-0a1b2c3default03"})
+        res = ae.apply_action(sid, "create_security_group", {"name": "spare-sg", "description": "unused", "vpc_id": "vpc-0a1b2c3d4e5f67890"})
+        self.assertTrue(res["ok"], res)
+        gid = next(g["id"] for g in ae.get_state(sid)["state"]["securityGroups"] if g["name"] == "spare-sg")
+        res = ae.apply_action(sid, "delete_security_group", {"group_id": gid})
         self.assertTrue(res["ok"], res)
         state = ae.get_state(sid)["state"]
-        self.assertFalse(any(g["id"] == "sg-0a1b2c3default03" for g in state["securityGroups"]))
+        self.assertFalse(any(g["id"] == gid for g in state["securityGroups"]))
 
 
 class ValidationTests(AwsEngineBaseTest):
