@@ -199,7 +199,7 @@ class WindowsHelperTests(_Data, SimpleTestCase):  # UPD-004
         self.assertEqual(failed.read_text(encoding="utf-8-sig").strip(), "3.0.0")
 
     def test_a_version_that_comes_up_is_not_reported_as_failed(self):
-        failed, ran = self._run(f'echo 3.0.0> "{self.dir}\\update_ok"\r\nexit /b 0\r\n')
+        failed, ran = self._run(f'>"{self.dir}\\update_ok" echo 3.0.0\r\nexit /b 0\r\n')
         log = self.dir / "logs" / "update.log"
         deadline = time.monotonic() + 60
         while b"updated to 3.0.0" not in log.read_bytes().replace(b"\x00", b"") and time.monotonic() < deadline:
