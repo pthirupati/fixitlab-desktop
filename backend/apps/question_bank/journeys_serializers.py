@@ -85,17 +85,19 @@ class JourneyStepDetailSerializer(serializers.ModelSerializer):
             return []
 
         slug = obj.ref_slug
+        finished = ctx.get("completed_refs", {}).get(obj.kind)
+        mark = {} if finished is None else {"completed": slug in finished}
         if obj.kind == "project":
             titles = ctx.get("project_titles", {})
             return [{
                 "kind": "project", "slug": slug,
-                "title": titles.get(slug, slug), "resolved": slug in titles,
+                "title": titles.get(slug, slug), "resolved": slug in titles, **mark,
             }]
         if obj.kind == "certification":
             titles = ctx.get("cert_titles", {})
             return [{
                 "kind": "certification", "slug": slug,
-                "title": titles.get(slug, slug), "resolved": slug in titles,
+                "title": titles.get(slug, slug), "resolved": slug in titles, **mark,
             }]
         if obj.kind == "tutorial_course":
             # course_slug references live in apps.tutorials, which may be seeded
@@ -106,7 +108,7 @@ class JourneyStepDetailSerializer(serializers.ModelSerializer):
             return [{
                 "kind": "tutorial_course", "slug": slug,
                 "title": titles.get(slug) or obj.title,
-                "resolved": slug in titles,
+                "resolved": slug in titles, **mark,
             }]
         return [{"kind": obj.kind, "slug": slug, "title": obj.title, "resolved": None}]
 

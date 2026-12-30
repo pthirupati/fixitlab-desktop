@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -7,6 +7,7 @@ import { Shell } from './shell'
 import { xtermLineEditor } from '../../terminal/xtermLineEditor'
 import { defaultUser } from './vfs'
 import { useAwsStore } from '../store/awsStore'
+import LinuxEditor from '../../vmware/LinuxEditor'
 
 // Full xterm.js terminal bound to a simulated EC2 instance, running the Shell
 // interpreter behind the shared line editor.
@@ -14,6 +15,7 @@ export default function AwsTerminal({ instance, username, cloudShell = false }) 
   const containerRef = useRef(null)
   const termRef = useRef(null)
   const shellRef = useRef(null)
+  const [editing, setEditing] = useState(null) // { editor, shell, done } while vi or nano is open
 
   useEffect(() => {
     if (!containerRef.current) return undefined
@@ -70,7 +72,12 @@ export default function AwsTerminal({ instance, username, cloudShell = false }) 
         shell.onExit = () => { term.writeln('\r\nConnection to instance closed.'); }
         shell._aborted = false
         try {
-          await shell.run(line, write)
+          const opened = await shell.run(line, write)
+          if (opened?.editor) {
+            await new Promise((done) => setEditing({ ...opened, done }))
+            term.focus()
+            return false // the rest of a pasted block is not typed into the shell behind the editor
+          }
         } catch (e) {
           term.writeln(`\r\n\x1b[31m${e?.message || e}\x1b[0m`)
         }
@@ -85,5 +92,13 @@ export default function AwsTerminal({ instance, username, cloudShell = false }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instance?.id, username, cloudShell])
 
-  return <div ref={containerRef} style={{ width: '100%', height: '100%', background: '#16191f', padding: '4px 8px' }} />
+  return (
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      <div ref={containerRef} style={{ width: '100%', height: '100%', background: '#16191f', padding: '4px 8px' }} />
+      {editing && (
+        <LinuxEditor className="absolute inset-0 z-20" editor={editing.editor} shell={editing.shell}
+          onClose={() => { setEditing(null); editing.done() }} />
+      )}
+    </div>
+  )
 }

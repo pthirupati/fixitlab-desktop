@@ -5,6 +5,9 @@ from __future__ import annotations
 
 import posixpath
 import re
+import shlex
+
+from apps.labs.editor_core import console_request, descriptor
 
 ROOT = "/home/lab"
 MAX_FILES = 200
@@ -110,3 +113,35 @@ def list_dir(files: dict, path: str = ROOT) -> list[str] | None:
     if not names and path.rstrip("/") != ROOT:
         return None
     return sorted(names)
+
+
+def editor_request(files: dict, line: str, run) -> dict | None:
+    """``vi file`` or ``kubectl edit object`` typed in the lab terminal: the answer that opens the editor, else None.
+
+    `run(line)` runs a command and returns {"output", "exit_code"}.
+    """
+    reply = {"ok": True, "message": "", "output": "", "exit_code": 0}
+    request = console_request(line)
+    if request:
+        if not request["path"]:
+            return {**reply, "output": f"{request['name']}: missing filename", "exit_code": 1}
+        typed = request["path"]
+        try:
+            path = resolve(typed.replace("~/", "", 1) if typed.startswith("~/") else typed)
+        except FileError as exc:
+            return {**reply, "output": f'"{typed}": {exc}', "exit_code": 1}
+        if under(files, path):
+            return {**reply, "output": f'"{typed}" is a directory', "exit_code": 1}
+        text = files.get(path)
+        return {**reply, "editor": descriptor(path, text or "", tool=request["tool"], new=text is None,
+                                              readonly=request["readonly"], line=request["line"])}
+    try:
+        argv = shlex.split(line or "")
+    except ValueError:
+        return None
+    if len(argv) < 3 or argv[0] not in ("kubectl", "k") or argv[1] != "edit" or any(a in ("|", ";", "&&", ">") for a in argv):
+        return None
+    got = run(shlex.join(["kubectl", "get", *argv[2:], "-o", "yaml"]))
+    if got["exit_code"]:
+        return {**reply, "output": got["output"], "exit_code": got["exit_code"]}
+    return {**reply, "editor": {**descriptor("/tmp/kubectl-edit.yaml", got["output"].rstrip("\n") + "\n"), "apply": "manifest"}}

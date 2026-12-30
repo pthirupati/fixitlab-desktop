@@ -1712,6 +1712,9 @@ class LabHistoryView(APIView):
         )
         total = qs.count()
         sessions = qs[start:end]
+        passed = qs.filter(validation_passed=True).count()
+        # A lab that is still running has not been failed.
+        not_passed = qs.filter(validation_passed=False).exclude(status__in=["RUNNING", "PROVISIONING"]).count()
 
         data = []
         for s in sessions:
@@ -1726,10 +1729,13 @@ class LabHistoryView(APIView):
                 "provider": s.provider,
                 "score": s.score,
                 "hints_used": s.hints_used,
+                "paused": s.is_paused,
             })
         return Response({
             "history": data,
             "count": total,
+            "passed_count": passed,
+            "not_passed_count": not_passed,
             "page": page,
             "page_size": page_size,
             "total_pages": max(1, (total + page_size - 1) // page_size),
@@ -1746,10 +1752,12 @@ class SearchView(APIView):
         if not q or len(q) < 2:
             return Response({"results": []})
         from django.db.models import Q
-        results = Scenario.objects.filter(
-            Q(title__icontains=q) | Q(description__icontains=q) | Q(slug__icontains=q),
-            Scenario.browsable_q(),
-        ).order_by("-is_active", "title")[:20]  # scored labs first, then practice
+        matches = Q()
+        for word in q.split()[:8]:  # every word, in any order
+            matches &= (Q(title__icontains=word) | Q(description__icontains=word)
+                        | Q(slug__icontains=word) | Q(technology__name__icontains=word))
+        results = Scenario.objects.filter(matches, Scenario.browsable_q()).order_by(
+            "-is_active", "title")[:20]  # scored labs first, then practice
         data = []
         for s in results:
             data.append({

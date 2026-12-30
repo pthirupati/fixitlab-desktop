@@ -449,6 +449,12 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         try:
             data = json.loads(text_data)
 
+            if "editor" in data and isinstance(self.raw_socket, SimulationStreamHolder):
+                # A write or quit from the editor the page has open over the terminal.
+                await database_sync_to_async(self.raw_socket.editor_action)(data["editor"])
+                await self._maybe_snapshot_simulation()
+                return
+
             if "input" in data:
                 input_bytes = data["input"].encode("utf-8")
 
@@ -609,7 +615,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 vmware_link=vmware_link,
                 datacenter_link=datacenter_link,
             )
-            self._welcome_duration_limit = session.duration_limit or 0
+            self._welcome_duration_limit = 0 if session.is_untimed else (session.duration_limit or 0)
             return session
         except LabSession.DoesNotExist:
             return None

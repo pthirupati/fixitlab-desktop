@@ -15,6 +15,7 @@ import SupportDeskPanel from './SupportDeskPanel'
 import GpuHallPanel from './GpuHallPanel'
 import GpuSitePanel from './GpuSitePanel'
 import DcAssetPanel from './DcAssetPanel'
+import EstateBrowser from '../company/EstateBrowser'
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import {
   MotherboardPanel, RaidPanel, BiosPanel, BmcPanel, CampusRoomView,
@@ -382,6 +383,7 @@ export default function DatacenterSimulator({
   const st = state?.state || (state?.hall ? state : EMPTY_OBJ)
   const [labTasksOpen, setLabTasksOpen] = useState(true)
   const [supportOpen, setSupportOpen] = useState(false)
+  const [estateOpen, setEstateOpen] = useState(false)
   const [gpuOpen, setGpuOpen] = useState(true)
   // null = not chosen yet: the hall opens by itself unless the lab is worked on the floor console.
   const [aiHallChoice, setAiHallChoice] = useState(null)
@@ -742,6 +744,15 @@ export default function DatacenterSimulator({
           onClose={() => setAssetsOpen(false)} />
       )}
 
+      <button type="button" data-testid="dc-open-estate"
+        className="fixed right-3 bottom-3 z-40 rounded-full bg-slate-700 text-white text-xs px-3 py-1 shadow-lg"
+        onClick={() => setEstateOpen((v) => !v)}>{estateOpen ? 'Close all datacenters' : 'All datacenters'}</button>
+      {estateOpen && (
+        <div className="fixed inset-x-3 top-14 bottom-12 z-50 overflow-auto rounded-lg shadow-xl bg-[#0b0e14] p-3" data-testid="dc-estate-overlay"
+          role="dialog" aria-label="All company datacenters" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') setEstateOpen(false) }}>
+          <EstateBrowser links={false} />
+        </div>
+      )}
       {supportGraded && (
         <button type="button" data-testid="dc-open-support-desk"
           className="fixed left-3 bottom-3 z-40 rounded-full bg-orange-600 text-white text-xs px-3 py-1 shadow-lg"

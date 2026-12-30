@@ -90,7 +90,7 @@ class BackupTests(TestCase):
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(res.data, {"scenarios": 1, "tutorials": 0, "achievements": 1,
                                     "bookmarks": 1, "notes": 1, "lab_sessions": 0,
-                                    "interviews": 0, "certificates": 0, "skipped": 0})
+                                    "interviews": 0, "certificates": 0, "projects": 0, "workspaces": 0, "skipped": 0})
         p = UserScenarioProgress.objects.get(user=self.user)
         self.assertEqual((p.attempts, p.completed, p.best_score, p.best_time), (3, True, 90, 120))
         self.assertIn("<script>", UserNote.objects.get().body)

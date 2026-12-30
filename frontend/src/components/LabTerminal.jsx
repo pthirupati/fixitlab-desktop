@@ -4,6 +4,8 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { refreshSession } from '../api/client'
+import LazyTerminalEditor from './editor/LazyTerminalEditor'
+import { EDITOR_OSC, createEditorChannel } from './editor/terminalChannel'
 
 const WS_NO_RECONNECT = new Set([1000, 4001, 4003, 4004, 4005, 4008, 4500])
 
@@ -163,6 +165,7 @@ const TerminalPane = forwardRef(function TerminalPane({
   onStatus,
   visible = true,
 }, ref) {
+  const paneRef = useRef(null)
   const mountElRef = useRef(null)
   const [mountReady, setMountReady] = useState(false)
   const mountRef = useCallback((node) => {
@@ -199,6 +202,25 @@ const TerminalPane = forwardRef(function TerminalPane({
   const onStatusRef = useRef(onStatus)
   onStatusRef.current = onStatus
   const setStatusText = (text) => onStatusRef.current?.(text)
+  // vi/nano: the server opens the editor over this pane; see editor/terminalChannel.js.
+  const [editorFile, setEditorFile] = useState(null)
+  const channelRef = useRef(null)
+  if (!channelRef.current) {
+    channelRef.current = createEditorChannel({
+      onOpen: setEditorFile,
+      send: (frame) => {
+        const ws = wsRef.current
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false
+        ws.send(JSON.stringify(frame))
+        return true
+      },
+    })
+  }
+  const closeEditor = useCallback(() => {
+    channelRef.current.close()
+    setEditorFile(null)
+    requestAnimationFrame(() => xtermRef.current?.focus?.())
+  }, [])
 
   useImperativeHandle(ref, () => ({
     sendCommand(text) {
@@ -264,6 +286,7 @@ const TerminalPane = forwardRef(function TerminalPane({
       term.loadAddon(fitAddon)
       term.loadAddon(new WebLinksAddon())
       term.open(mountNode)
+      term.parser?.registerOscHandler?.(EDITOR_OSC, (data) => channelRef.current.receive(data))
       fitAddon.fit()
       xtermRef.current = term
       fitAddonRef.current = fitAddon
@@ -572,6 +595,8 @@ const TerminalPane = forwardRef(function TerminalPane({
 
       cleanup = () => {
         disposed = true
+        channelRef.current.close()
+        setEditorFile(null)
         document.removeEventListener('visibilitychange', onVisibility)
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current)
         if (resizeDebounceRef.current) clearTimeout(resizeDebounceRef.current)
@@ -623,11 +648,27 @@ const TerminalPane = forwardRef(function TerminalPane({
     if (!visible) return
     requestAnimationFrame(() => {
       fitAddonRef.current?.fit()
-      xtermRef.current?.focus?.()
+      const editing = paneRef.current?.querySelector('.cm-content')
+      if (editing) editing.focus()
+      else xtermRef.current?.focus?.()
     })
   }, [visible])
 
-  return <div ref={mountRef} className="min-h-0 min-w-0 h-full p-0.5 touch-manipulation" style={{ background: theme.background }} />
+  return (
+    <div ref={paneRef} className="relative min-h-0 min-w-0 h-full">
+      <div ref={mountRef} className="min-h-0 min-w-0 h-full p-0.5 touch-manipulation" style={{ background: theme.background }} />
+      {editorFile && (
+        <LazyTerminalEditor
+          key={editorFile.id}
+          session={editorFile}
+          fontSize={fontSize}
+          write={(content, options) => channelRef.current.request({ action: 'write', content, ...options })}
+          finish={(choice) => channelRef.current.request({ action: 'finish', choice })}
+          onClose={closeEditor}
+        />
+      )}
+    </div>
+  )
 })
 
 const MAX_TABS = 4

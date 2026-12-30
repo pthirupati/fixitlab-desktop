@@ -7,7 +7,7 @@ const KEYS = /\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-Za-z]|\r\n|[\s\S]/g // eslint-disab
  * Line editor for a console that drives its own xterm: cursor keys, Ctrl keys, history, Tab and multi-line paste.
  *
  * prompt() -> string (may carry colours), history() -> oldest-first array, complete -> see lineEditing,
- * run(line) may return a promise, interrupt() is Ctrl+C while a command runs. Returns the onData handler.
+ * run(line) may return a promise (of false to drop the rest of a pasted block), interrupt() is Ctrl+C while a command runs. Returns the onData handler.
  */
 export function xtermLineEditor(term, { prompt, history, complete, run, interrupt }) {
   let line = ''
@@ -53,7 +53,7 @@ export function xtermLineEditor(term, { prompt, history, complete, run, interrup
     if (text.trim()) {
       running = true
       try {
-        await run(text)
+        if ((await run(text)) === false) queue = []
       } finally {
         running = false
       }

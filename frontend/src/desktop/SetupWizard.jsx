@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
 import OllamaPanel from './OllamaPanel'
+import RestoreOnFirstRun from './RestoreOnFirstRun'
 import { FixitLogo } from '../components/design'
 
 const STEPS = ['Welcome', 'Your computer', 'Labs', 'AI interviews', 'Ready']
@@ -32,13 +33,15 @@ export default function SetupWizard({ onDone }) {
   }, [])
   useEffect(() => { runProbe() }, [runProbe])
 
-  const finish = async () => {
+  // `quick` skips the model download step, so it must not switch on a model that is not there.
+  const finish = async (quick = false) => {
     setSaving(true); setSaveError('')
     try {
+      const local = !quick && llm === 'ollama' && !!model
       await desktopApi.saveSetup({
         lab_runtime: labRuntime,
-        interview_llm: llm === 'ollama' && model ? 'ollama' : 'builtin',
-        ollama_model: llm === 'ollama' ? model : '',
+        interview_llm: local ? 'ollama' : 'builtin',
+        ollama_model: local ? model : '',
         setup_complete: true,
       })
       onDone()
@@ -85,6 +88,7 @@ export default function SetupWizard({ onDone }) {
                 <li>Your data stays on this machine.</li>
                 <li>The app goes online to check for new scenarios and updates. It reports its version only if you say yes.</li>
               </ul>
+              <RestoreOnFirstRun />
             </section>
           )}
 
@@ -176,10 +180,10 @@ export default function SetupWizard({ onDone }) {
             <button className="btn-secondary text-sm" onClick={back} disabled={step === 0 || saving}>Back</button>
             {step < STEPS.length - 1
               ? <div className="flex items-center gap-2">
-                  {step === 0 && <button className="btn-primary text-sm" onClick={finish} disabled={!probe || saving}>{probe ? (saving ? 'Setting up…' : 'Use recommended settings') : 'Checking your computer…'}</button>}
+                  {step === 0 && <button className="btn-primary text-sm" onClick={() => finish(true)} disabled={!probe || saving}>{probe ? (saving ? 'Setting up…' : 'Use recommended settings') : 'Checking your computer…'}</button>}
                   <button className={step === 0 ? 'btn-secondary text-sm' : 'btn-primary text-sm'} onClick={next} disabled={step === 1 && !probe}>{step === 0 ? 'Customise' : 'Continue'}</button>
                 </div>
-              : <button className="btn-primary text-sm" onClick={finish} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
+              : <button className="btn-primary text-sm" onClick={() => finish()} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
           </div>
         </div>
       </main>

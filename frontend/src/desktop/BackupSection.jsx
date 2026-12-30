@@ -27,17 +27,18 @@ export default function BackupSection() {
     try { data = JSON.parse(await file.text()) } catch { throw new Error('This is not a FixItLab backup file.') }
     const r = await desktopApi.restoreBackup(data)
     return `Restored ${r.scenarios} labs, ${r.tutorials} tutorials, ${r.achievements} achievements, `
-      + `${r.bookmarks} bookmarks, ${r.notes} notes, ${r.lab_sessions} lab sessions, ${r.interviews} interviews `
-      + `and ${r.certificates} certificates.${r.skipped ? ` ${r.skipped} items could not be matched and were skipped.` : ''}`
+      + `${r.bookmarks} bookmarks, ${r.notes} notes, ${r.lab_sessions} lab sessions, ${r.interviews} interviews, `
+      + `${r.certificates} certificates, ${r.projects || 0} projects and ${r.workspaces || 0} workspaces.${r.skipped ? ` ${r.skipped} items could not be matched and were skipped.` : ''}`
   })
 
   return (
     <section className="glass-card rounded-2xl p-5 mb-5" aria-labelledby="backup-title">
       <h2 id="backup-title" className="text-lg font-semibold mt-0 mb-2 text-white">Backup &amp; restore</h2>
       <p className="text-sm text-surface-400 mt-0">
-        Save your solved labs, scores, lab history, tutorials, interview transcripts and reports, certificates,
-        achievements, bookmarks, notes and preferences to a file. Restoring adds to what is here and never lowers
-        your progress. Resumes and recorded video are not included.
+        Save your solved labs, scores, lab history, projects, tickets, workspace folders, tutorials, your interview
+        setup, transcripts and reports, certificates, achievements, bookmarks, notes and preferences to a file.
+        Restoring adds to what is here and never lowers your progress. Resume files and recorded video are not
+        included, and very large workspaces are only partly included.
       </p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary text-sm" disabled={busy} onClick={exportBackup}>Export backup</button>

@@ -25,8 +25,8 @@ export default function DockerTerminal({ lines, onRun, busy, banner = BANNER, pr
 
   const run = async (line) => {
     setHist((h) => [...h, line])
-    if (line === 'clear') { setCleared(lines.length); return }
-    await onRun(line)
+    if (line === 'clear') { setCleared(lines.length); return false }
+    return onRun(line) // resolves true when the line opened an editor
   }
 
   const submit = async (e) => {
@@ -43,7 +43,7 @@ export default function DockerTerminal({ lines, onRun, busy, banner = BANNER, pr
     history: hist,
     complete: wordCompleter(COMMANDS),
     onClear: () => setCleared(lines.length),
-    onLines: async (pasted) => { for (const line of pasted) await run(line.trim()) },
+    onLines: async (pasted) => { for (const line of pasted) if ((await run(line.trim())) === true) break },
   })
 
   return (

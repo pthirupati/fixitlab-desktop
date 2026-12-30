@@ -105,8 +105,7 @@ export function createCloudShellShell(opts = {}) {
           nested = null
           return
         }
-        nested.run(line, onWrite)
-        return
+        return nested.run(line, onWrite)
       }
 
       if (line === 'aws' || line.startsWith('aws ')) {
@@ -174,9 +173,8 @@ export function createCloudShellShell(opts = {}) {
       const result = linux.run(line)
       if (result.clear) onWrite('\x1b[2J\x1b[H')
       if (result.editor) {
-        onWrite('\r\n\x1b[33m[Editor: use cat > file or your EC2 SSH session for vi/nano overlays.]\x1b[0m\r\n')
         writeLines(onWrite, result.lines)
-        return
+        return { editor: result.editor, shell: linux }
       }
       writeLines(onWrite, result.lines)
     },

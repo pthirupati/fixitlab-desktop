@@ -2,6 +2,7 @@ from django.urls import path
 
 from .billing_views import CertRazorpayOrderView, CertRazorpayVerifyView
 from .views import (
+    ActiveExamView,
     AdminTrackDetailView,
     AdminTrackListView,
     AdminTrackScenariosView,
@@ -47,6 +48,7 @@ urlpatterns = [
         AdminTrackScenariosView.as_view(),
         name="cert-admin-track-scenarios",
     ),
+    path("exam/active/", ActiveExamView.as_view(), name="cert-exam-active"),
     path("exam/<uuid:attempt_id>/", ExamDetailView.as_view(), name="cert-exam-detail"),
     path("exam/<uuid:attempt_id>/submit/", ExamSubmitView.as_view(), name="cert-exam-submit"),
     path(

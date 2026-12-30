@@ -39,4 +39,21 @@ function track(file, win) {
   win.on('close', () => { clearTimeout(timer); save(file, win) })
 }
 
-module.exports = { restoreBounds, load, save, track, DEFAULTS, MIN }
+/** A zoom level worth applying, or 0 (actual size). */
+const zoomLevel = (saved) => (Number.isFinite(saved?.level) && Math.abs(saved.level) <= 5 ? saved.level : 0)
+
+/** Apply the remembered zoom and save it as it changes (the menu shortcuts do not report it). */
+function keepZoom(file, contents) {
+  let level = zoomLevel(load(file))
+  contents.setZoomLevel(level)
+  const timer = setInterval(() => {
+    if (contents.isDestroyed()) return clearInterval(timer)
+    const now = contents.getZoomLevel()
+    if (now === level) return
+    level = now
+    try { fs.writeFileSync(file, JSON.stringify({ level })) } catch { /* not worth failing over */ }
+  }, 2000)
+  timer.unref?.()
+}
+
+module.exports = { restoreBounds, load, save, track, keepZoom, zoomLevel, DEFAULTS, MIN }

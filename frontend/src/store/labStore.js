@@ -7,7 +7,10 @@ export const useLabStore = create((set, get) => ({
   onExpireCallback: null,
   /** Session id the timer belongs to — expire must not fire for a previous lab. */
   timerSessionId: null,
+  /** A practice lab with no time limit: there is no countdown to show. */
+  untimed: false,
 
+  setUntimed: (untimed) => set({ untimed }),
   setActiveSession: (session) => set({ activeSession: session }),
 
   /**
@@ -26,6 +29,7 @@ export const useLabStore = create((set, get) => ({
       timeRemaining: duration,
       onExpireCallback: onExpire,
       timerSessionId: boundSessionId,
+      untimed: false,
     })
     // Count wall-clock seconds, not ticks: a hidden window runs timers late.
     let last = Date.now()
@@ -80,6 +84,7 @@ export const useLabStore = create((set, get) => ({
         timerInterval: null,
         onExpireCallback: null,
         timerSessionId: null,
+        untimed: false,
       }
     }),
 }))

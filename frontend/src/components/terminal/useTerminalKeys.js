@@ -48,6 +48,8 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
       return use()
     }
     if (!ctrl) return false
+    // utils/consoleKeys has already deleted the word where the browser would have closed the window on Ctrl+W.
+    if (key === 'w' && e.defaultPrevented) return true
     if (key === 'c') {
       if (input.selectionStart !== input.selectionEnd) return false // copy the selection
       state.index = null

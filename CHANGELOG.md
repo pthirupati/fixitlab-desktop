@@ -5,6 +5,13 @@ installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/r
 
 ## [Unreleased]
 
+vi is now vim. Every lab console opens the same editor for vi, vim, view, nano, vimdiff, visudo, crontab -e and the like.
+
+- Normal, insert, visual and command-line modes, arrow keys and Escape, motions, operators, search, substitute, undo and redo.
+- Saves write the simulated file under its permissions; read-only files, swap files and the usual vim messages behave as in vim.
+- Multi-line paste runs line by line, keys the terminal does not use no longer swallow the next one, and long lines repaint correctly.
+- Ctrl+R and Ctrl+W typed in a console command line no longer reload or close the app on Windows and Linux.
+
 Technologies in one lab now act on each other. What is and is not connected: [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
 - A reboot, stop and start, resize, disk change, snapshot revert or delete made in vSphere, AWS, Azure, Google Cloud, OpenStack, the data centre or MAAS is what the machine's terminal shows next, including its uptime.

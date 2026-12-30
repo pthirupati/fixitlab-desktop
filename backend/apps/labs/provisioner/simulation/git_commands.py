@@ -394,6 +394,7 @@ def _git_commit(repo: GitRepo, state, rest: list[str]) -> str:
         for rel in deleted:
             repo.staged[rel] = None
     amend = "--amend" in rest
+    given = bool(msg)
     if repo.pending:
         if repo.conflict_files:
             return _fail(state, "error: Committing is not possible because you have unmerged files.\nhint: Fix them up in the work tree, "
@@ -405,10 +406,15 @@ def _git_commit(repo: GitRepo, state, rest: list[str]) -> str:
         return _fail(state, "fatal: You have nothing to amend.", 128)
     if amend and not msg:
         msg = repo.commits()[-1]["message"]
-    if not msg:
-        return _fail(state, "Aborting commit due to empty commit message.")
     if not repo.staged and not repo.merge_conflict and not repo.pending and not amend:
         return _fail(state, 'nothing to commit, working tree clean\n(use "git add" to stage changes first)')
+    if not given and "--no-edit" not in rest and not any(a in ("-m", "--message", "-am") for a in rest):
+        # No message on the command line: the shell opens the editor on COMMIT_EDITMSG.
+        keep = [a for a in rest if a == "--amend"]
+        state.__dict__["git_editor"] = (repo, keep, msg)
+        return ""
+    if not msg:
+        return _fail(state, "Aborting commit due to empty commit message.")
     files = repo.tracked_files()
     added = sum(1 for rel, c in repo.staged.items() if rel not in files and c is not None)
     changed = len(repo.staged)

@@ -1,3 +1,4 @@
+import { useCommandEditor } from '../editor/useCommandEditor'
 import { useRef, useState } from 'react'
 import { Terminal, Cpu, FileText, AlertTriangle, ChevronRight } from 'lucide-react'
 import { gpuApi } from '../../api/gpu'
@@ -128,6 +129,9 @@ export default function GpuConsole({
   const [termLines, setTermLines] = useState([])
   const [labOpen, setLabOpen] = useState(true)
   const cliQueue = useRef(Promise.resolve())
+  const editor = useCommandEditor({
+    save: (file, content) => gpuApi.editorSave(sessionId, { path: file.path, content, sudo: Boolean(file.sudo) }),
+  })
 
   const lab = state?.lab || null
   const node = state?.node || {}
@@ -135,17 +139,19 @@ export default function GpuConsole({
 
   // Typed lines run strictly in order, so a fast typist never loses a command.
   const runCli = (line) => {
+    let opened = false
     cliQueue.current = cliQueue.current.then(async () => {
       setTermLines((l) => capLines([...l, { cmd: line }]))
       try {
         const res = await gpuApi.cli(sessionId, line)
         if (res?.state) setState(res.state)
+        if (res?.editor) { opened = true; editor.open(res.editor) }
         setTermLines((l) => capLines([...l, { out: res?.output ?? '', exit: res?.exit || 0 }]))
       } catch (e) {
         setTermLines((l) => capLines([...l, { out: e?.response?.data?.error || 'The lab terminal could not reach the node.', exit: 1 }]))
       }
     })
-    return cliQueue.current
+    return cliQueue.current.then(() => opened) // tells a pasted block to stop
   }
   const saveFile = async (path, content) => {
     const res = await run(() => gpuApi.writeFile(sessionId, path, content), `Saved ${path}`)
@@ -180,6 +186,7 @@ export default function GpuConsole({
 
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f0f4f0] text-slate-900')}>
+      {editor.overlay}
       <LabChromeBar title={consoleTitle(scenario)} subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={NAV} activeKey={nav} onSelect={setNav} accent={ACCENT} className="!w-[200px] !bg-[#1a2118] text-white" />

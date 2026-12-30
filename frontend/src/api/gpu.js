@@ -15,6 +15,9 @@ export const gpuApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   /** One typed command line (nvidia-smi, docker, kubectl, systemctl, vllm, ...) run by the node model. */
+  editorSave(sessionId, payload) {
+    return gpuApi.action(sessionId, 'editor_save', payload)
+  },
   cli(sessionId, line) {
     return gpuApi.action(sessionId, 'cli', { line })
   },

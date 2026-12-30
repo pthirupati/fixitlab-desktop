@@ -6,7 +6,8 @@ import { indentUnit, indentOnInput, bracketMatching, foldGutter, StreamLanguage 
 import { searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search'
 import { autocompletion, completeFromList } from '@codemirror/autocomplete'
 import { linter, lintGutter } from '@codemirror/lint'
-import { vim, Vim } from '@replit/codemirror-vim'
+import { vim } from '@replit/codemirror-vim'
+import { bindVimHost } from '../editor/vimCommands'
 import { python } from '@codemirror/lang-python'
 import { javascript } from '@codemirror/lang-javascript'
 import { json } from '@codemirror/lang-json'
@@ -447,21 +448,6 @@ const CodeEditor = forwardRef(function CodeEditor(
   useEffect(() => { onSaveRef.current = onSave }, [onSave])
   useEffect(() => { formatOnSaveRef.current = formatOnSave }, [formatOnSave])
 
-  // Wire Vim :w / :write / :x once — calls the same Save handler as Cmd-S.
-  useEffect(() => {
-    const saveFromVim = () => {
-      const view = viewRef.current
-      if (view && formatOnSaveRef.current) formatDoc(view)
-      onSaveRef.current?.(view?.state.doc.toString() ?? '')
-    }
-    try {
-      Vim.defineEx('write', 'w', () => { saveFromVim() })
-      Vim.defineEx('update', 'up', () => { saveFromVim() })
-      Vim.defineEx('xit', 'x', () => { saveFromVim() })
-      Vim.map('jj', '<Esc>', 'insert')
-    } catch { /* already defined across remounts */ }
-  }, [])
-
   useEffect(() => {
     if (!hostRef.current) return
 
@@ -503,7 +489,13 @@ const CodeEditor = forwardRef(function CodeEditor(
 
     const view = new EditorView({ state, parent: hostRef.current })
     viewRef.current = view
-    return () => { view.destroy(); viewRef.current = null }
+    // Vim :w / :x / :wq call the same Save handler as Cmd-S.
+    const save = () => {
+      if (formatOnSaveRef.current) formatDoc(view)
+      onSaveRef.current?.(view.state.doc.toString())
+    }
+    const unbind = bindVimHost(view, { write: save, writeQuit: save })
+    return () => { unbind(); view.destroy(); viewRef.current = null }
     // Create once — vim/lang/theme reconfigure via compartments below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])

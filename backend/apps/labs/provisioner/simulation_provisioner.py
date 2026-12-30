@@ -5,6 +5,9 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from types import SimpleNamespace
+
+from apps.labs.editor_core import EditorSession
 
 from .simulation.rhel_os import SimUser
 from .simulation.rhel_shell import RHELShell
@@ -740,8 +743,17 @@ def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
 
     hostname = gpu_engine.get_state(session_id, slug)["node"]["hostname"] or "gpu-node"
 
+    opened = SimpleNamespace(editor=None)
+
     def handler(line: str) -> str:
         res = gpu_engine.apply_action(session_id, "cli", {"line": line})
+        if res.get("editor"):
+            def write(content, _force, path, shown=res["editor"]):
+                saved = gpu_engine.apply_action(session_id, "editor_save", {"path": path or shown["path"], "content": content})
+                return "" if saved.get("ok") else saved.get("error", "E212: Can't open file for writing")
+
+            shown = {k: v for k, v in res["editor"].items() if k not in ("id", "path", "content")}
+            opened.editor = EditorSession(res["editor"]["path"], res["editor"]["content"], writer=write, **shown)
         return res.get("output") if res.get("ok") else res.get("error", "")
 
     def prompt() -> str:
@@ -749,7 +761,9 @@ def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
         cwd = entry["state"].get("cwd", "/root") if entry else "/root"
         return f"root@{hostname}:{'~' if cwd == '/root' else cwd}# "
 
-    return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node")
+    return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node",
+                                  get_editor_state=lambda: opened.editor,
+                                  clear_editor=lambda: setattr(opened, "editor", None))
 
 
 class SimulationProvisioner:
@@ -961,6 +975,8 @@ class SimulationProvisioner:
                 shell.create_stream_handler(),
                 prompt=shell.prompt,
                 dynamic_prompt=lambda: shell.prompt,
+                get_editor_state=lambda: shell.state.editor,
+                clear_editor=lambda: setattr(shell.state, "editor", None),
                 shell=shell,
                 banner=(
                     "FixitLab SSH Jump Box\r\n"
@@ -996,10 +1012,6 @@ class SimulationProvisioner:
             def get_ed():
                 return shell.state.editor
 
-            def save_ed(path, content):
-                shell.state.write_file(path, content)
-                shell.state.editor = None
-
             def clear_ed():
                 shell.state.editor = None
 
@@ -1008,7 +1020,6 @@ class SimulationProvisioner:
                 prompt=shell.prompt,
                 dynamic_prompt=lambda: shell.prompt,
                 get_editor_state=get_ed,
-                save_editor=save_ed,
                 clear_editor=clear_ed,
                 shell=shell,
             )

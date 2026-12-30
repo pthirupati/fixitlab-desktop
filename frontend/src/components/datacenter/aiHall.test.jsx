@@ -10,6 +10,16 @@ import {
 } from './aiHallLayout'
 
 vi.mock('./webglSupport', () => ({ detectWebGL: () => ({ ok: false }) }))
+// The editor has its own tests; here it only has to be handed the file and save it to the host.
+vi.mock('../editor/LazyTerminalEditor', () => ({
+  default: ({ session, write, onClose }) => (
+    <div>
+      <span>{`${session.tool || 'vim'} ${session.path}`}</span>
+      <button type="button" onClick={() => write('hello\n')}>write file</button>
+      <button type="button" onClick={onClose}>quit editor</button>
+    </div>
+  ),
+}))
 
 const gpu3 = { id: 'gpu3', kind: 'gpu', slot: 'GPU3', label: 'H100', present: true, health: 'failed', serial: 'X1' }
 const device = {
@@ -169,12 +179,10 @@ describe('AiHall panel', () => {
     const input = screen.getByLabelText('Terminal command')
     fireEvent.change(input, { target: { value: 'vi /etc/motd' } })
     fireEvent.submit(input.closest('form'))
-    const box = await screen.findByLabelText('File contents')
-    fireEvent.change(box, { target: { value: 'hello' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await screen.findByText('Saved')
-    expect(onAction).toHaveBeenLastCalledWith('aihall_write', { host: 'dgx-01', path: '/etc/motd', content: 'hello' })
-    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }))
+    await screen.findByText('vim /etc/motd')
+    fireEvent.click(screen.getByRole('button', { name: 'write file' }))
+    await waitFor(() => expect(onAction).toHaveBeenLastCalledWith('aihall_write', { host: 'dgx-01', path: '/etc/motd', content: 'hello\n' }))
+    fireEvent.click(screen.getByRole('button', { name: 'quit editor' }))
     expect(screen.getByLabelText('Terminal command')).toBeTruthy()
   })
 })

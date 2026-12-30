@@ -138,7 +138,14 @@ class LessonApiTests(TestCase):
         self.assertEqual(self.post("check/", {"step_id": "check"}).status_code, 400)
         self.assertEqual(self.post("quiz/", {"step_id": "exec", "choice": 0}).status_code, 400)
 
-    def test_editors_and_reboot_are_answered_not_run(self):
-        for command in ("vi /etc/hosts", "sudo reboot"):
-            res = self.post("run/", {"command": command})
-            self.assertEqual((res.status_code, res.data["exit_code"]), (200, 1), command)
+    def test_reboot_is_answered_not_run(self):
+        res = self.post("run/", {"command": "sudo reboot"})
+        self.assertEqual((res.status_code, res.data["exit_code"]), (200, 1))
+
+    def test_vi_opens_an_editor_that_writes_the_lesson_file(self):
+        res = self.post("run/", {"command": "vi /tmp/note.txt"})
+        self.assertEqual((res.status_code, res.data["editor"]["tool"]), (200, "vim"))
+        written = self.post("run/", {"editor": {"action": "write", "content": "from vim\n"}})
+        self.assertTrue(written.data["ok"], written.data)
+        self.assertIn("done", self.post("run/", {"editor": {"action": "finish"}}).data)
+        self.assertIn("from vim", self.post("run/", {"command": "cat /tmp/note.txt"}).data["output"])

@@ -159,9 +159,8 @@ export function createEc2SimShell(instance, opts = {}) {
       const result = linux.run(line)
       if (result.clear) onWrite('\x1b[2J\x1b[H')
       if (result.editor) {
-        onWrite('\r\n\x1b[33m[Editor mode: use the in-lab terminal for vi/nano overlays — editing is supported via echo/cat > file here.]\x1b[0m\r\n')
         writeLines(onWrite, result.lines)
-        return
+        return { editor: result.editor, shell: linux }
       }
       writeLines(onWrite, result.lines)
       if (result.exit && onExit) onExit()

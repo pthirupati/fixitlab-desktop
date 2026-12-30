@@ -522,8 +522,11 @@ def cmd_virsh(shell, args: list) -> Optional[CmdOut]:
     if sub == "version":
         return ok("Compiled against library: libvirt 10.0.0\nRunning hypervisor: QEMU 8.2.0")
     if sub == "edit":
-        return fail("error: no interactive editor on this console.  Use: virsh dumpxml <domain> > /root/<domain>.xml, edit the file, "
-                    "then virsh define /root/<domain>.xml")
+        if len(args) < 2:
+            return fail("error: command 'edit' requires <domain> option")
+        from .editor_mode import virsh_edit
+        out = virsh_edit(shell, args[1])
+        return CmdOut(out, state.last_exit_code)
     if sub == "define":
         if not ops:
             return fail("error: command 'define' requires <file> option")

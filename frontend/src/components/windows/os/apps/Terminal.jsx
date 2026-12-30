@@ -400,7 +400,7 @@ export default function Terminal({ win }) {
       {lines.map((l, i) => <div key={i} className={l.err ? 'err' : l.pr ? 'pr' : ''}>{l.t || '\u00A0'}</div>)}
       <div style={{ display: 'flex' }}>
         <span className="pr">{prompt()}</span>
-        <input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
+        <input ref={inputRef} data-console-input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
       </div>
     </div>
   )

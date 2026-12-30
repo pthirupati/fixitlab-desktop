@@ -13,12 +13,20 @@ import time
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Callable
+
+from apps.labs.editor_core import apply_frame, osc
+
 from .terminal_input import TerminalLineEditor
 
 logger = logging.getLogger(__name__)
 
-_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
+# What moves or colours but prints nothing, for telling whether the cursor is at the start of a line.
+_UNSEEN = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\r")
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+# A pasted chunk split into keys: whole escape sequences, CR LF as one Enter, otherwise single characters.
+_KEYS = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|O[@-~]|[^\x1b])?|\r\n|.", re.S)
 
 
 def _to_crlf(text: str) -> str:
@@ -127,7 +135,6 @@ class SimulationStreamHolder:
         prompt: str = "root@lab:~# ",
         dynamic_prompt: Callable[[], str] | None = None,
         get_editor_state: Callable[[], object | None] | None = None,
-        save_editor: Callable[[str, str], None] | None = None,
         clear_editor: Callable[[], None] | None = None,
         banner: str = "Lab Server — RHEL 9",
         shell: object | None = None,
@@ -137,7 +144,6 @@ class SimulationStreamHolder:
         self._prompt = prompt
         self._dynamic_prompt = dynamic_prompt
         self._get_editor = get_editor_state
-        self._save_editor = save_editor
         self._clear_editor = clear_editor
         self._editor = TerminalLineEditor()
         self._secret_line = secret_line  # True while the next line is a password (boot login)
@@ -151,10 +157,11 @@ class SimulationStreamHolder:
         self._typeahead = ""           # keys typed while a command ran; the next prompt receives them
         self._repl = None              # programs.PythonRepl while `python3` has the prompt
         self._shell_history = None     # the line history of the shell prompt, kept aside meanwhile
-        self._cols, self._rows = 80, 24
+        self._cols = 0                       # terminal width, once the client has said; 0 = unknown
+        self._rows = 24
+        self._shown = 0                      # where in the input line the terminal cursor sits
         self._tab = None               # tabs.TabSession for a second terminal on the same host
         self._banner = banner
-        self._vi_cmd_buf = ""
         self._continuation: list[str] = []   # lines typed so far of an unfinished command (PS2 "> ")
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._closed = False
@@ -209,7 +216,7 @@ class SimulationStreamHolder:
         if not self._closed:
             self._out_q.put(text.encode("utf-8", errors="replace"))
             clear = text.rfind("\x1b[2J\x1b[H")
-            plain = _ANSI.sub("", text if clear < 0 else text[clear:])
+            plain = _UNSEEN.sub("", text if clear < 0 else text[clear:])
             if plain:
                 self._at_line_start = plain.endswith("\n")
             elif clear >= 0:
@@ -226,6 +233,7 @@ class SimulationStreamHolder:
                 pass
         # A new line only when the cursor is not already at the start of one, so no blank line precedes the prompt.
         self._emit(("" if self._at_line_start else "\r\n") + self.prompt)
+        self._shown = 0
 
     # ---- foreground commands that hold the terminal (sleep, tail -f, watch ...)
     def _begin_fg(self, fg) -> None:
@@ -350,7 +358,7 @@ class SimulationStreamHolder:
         """Start whatever keeps the terminal after this line; False when the prompt comes straight back."""
         from . import programs
         try:
-            program = programs.program_for(self._shell, line, out, lambda: (self._cols, self._rows))
+            program = programs.program_for(self._shell, line, out, lambda: (self._cols or 80, self._rows))
         except Exception:  # noqa: BLE001 - fall back to printing the output
             logger.warning("could not start a foreground program", exc_info=True)
             program = None
@@ -503,65 +511,79 @@ class SimulationStreamHolder:
             self._leave_repl()
         self._emit_prompt()
 
-    def _redraw_line(self, buffer: str) -> None:
-        # Redraw the current input line robustly: return to column 0, repaint the
-        # prompt + buffer, then erase anything left over from a longer previous
-        # line with "erase to end of line" (\x1b[K). This is independent of the
-        # terminal width and the prompt's printable length, so backspace and
-        # mid-line edits render correctly (the old version hardcoded 80 cols and
-        # an absolute column jump, which misplaced the cursor after a backspace).
-        self._emit("\r")
-        self._emit(self.prompt + buffer)
-        self._emit("\x1b[K")
-        # Place the cursor where the line editor's cursor actually is. When it's
-        # not at the end of the buffer (mid-line editing), step it back left by
-        # the number of trailing characters using a relative CSI move.
-        trailing = len(buffer) - getattr(self._editor, "cursor", len(buffer))
-        if trailing > 0:
-            self._emit(f"\x1b[{trailing}D")
+    def _ps(self) -> str:
+        return "> " if self._continuation else self.prompt
 
-    def _handle_editor_input(self, chunk: str) -> None:
-        session = self._get_editor() if self._get_editor else None
-        if not session:
+    def _prompt_width(self) -> int:
+        return len(_ANSI.sub("", self._ps()).rsplit("\n", 1)[-1])
+
+    def _redraw_line(self, buffer: str) -> None:
+        """Repaint the prompt and the input line and put the cursor where the line editor's cursor is."""
+        cursor = getattr(self._editor, "cursor", len(buffer))
+        width, lead = self._cols, self._prompt_width()
+        rows_up = (lead + self._shown) // width if width else 0
+        if not width or (rows_up == 0 and lead + len(buffer) < width):
+            self._emit("\r")
+            self._emit(self._ps() + buffer)
+            self._emit("\x1b[K")
+            trailing = len(buffer) - cursor
+            if trailing > 0:
+                self._emit(f"\x1b[{trailing}D")
+        else:
+            # A wrapped line: go back up to the prompt's row, repaint everything, then walk to the cursor.
+            if rows_up:
+                self._emit(f"\x1b[{rows_up}A")
+            self._emit("\r" + self._ps() + buffer)
+            end = lead + len(buffer)
+            if end % width == 0:
+                self._emit("\r\n")
+            self._emit("\x1b[J")
+            at = lead + cursor
+            up = end // width - at // width
+            self._emit((f"\x1b[{up}A" if up else "") + "\r" + (f"\x1b[{at % width}C" if at % width else ""))
+        self._shown = cursor
+
+    def _move_to(self, cursor: int) -> None:
+        """Move the terminal cursor along the input line, across wrapped rows."""
+        if cursor == self._shown:
             return
-        # Enter vi command mode on a ":" — handle both the char-by-char case and
-        # batched input (e.g. the whole ":wq\r" arriving in one chunk).
-        if session.editor_type == "vi" and not self._vi_cmd_buf.startswith(":") and chunk.startswith(":"):
-            self._vi_cmd_buf = ":"
-            self._emit(":")
-            chunk = chunk[1:]
-            if not chunk:
-                return
-        if self._vi_cmd_buf.startswith(":"):
-            self._vi_cmd_buf += chunk
-            if "\r" in self._vi_cmd_buf or "\n" in self._vi_cmd_buf:
-                cmd = self._vi_cmd_buf.strip()
-                self._vi_cmd_buf = ""
-                out, closed = session.process_vi_command(cmd)
-                if out:
-                    self._emit(out)
-                if closed:
-                    if cmd in (":wq", ":x", "ZZ") and self._save_editor:
-                        self._save_editor(session.path, session.content())
-                    elif self._clear_editor:
-                        self._clear_editor()
-                    self._emit("\x1b[2J\x1b[H")
-                    self._emit_prompt()
-                else:
-                    self._emit(session.render())
-            return
-        out, closed = session.process(chunk)
-        self._emit("\x1b[2J\x1b[H")
-        self._emit(out)
-        if closed:
-            # Persist if the buffer ever diverged from disk. `dirty` stays True
-            # after Ctrl+O (which clears `modified`), so Ctrl+O then Ctrl+X no
-            # longer discards the write.
-            if getattr(session, "dirty", session.modified) and self._save_editor:
-                self._save_editor(session.path, session.content())
-            elif self._clear_editor:
+        width, lead = self._cols, self._prompt_width()
+        old, new = lead + self._shown, lead + cursor
+        if not width or old // width == new // width:
+            step = cursor - self._shown
+            count = abs(step) if abs(step) > 1 else ""
+            self._emit(f"\x1b[{count}{'C' if step > 0 else 'D'}")
+        else:
+            rows = new // width - old // width
+            self._emit(f"\x1b[{abs(rows)}{'B' if rows > 0 else 'A'}\r" + (f"\x1b[{new % width}C" if new % width else ""))
+        self._shown = cursor
+
+    def _echo(self, text: str) -> None:
+        self._emit(text)
+        self._shown = self._editor.cursor
+        if self._cols and (self._prompt_width() + self._shown) % self._cols == 0:
+            self._emit("\r\n")   # the terminal waits at the right margin; step to the next row as bash does
+
+    # ---- vi, nano and friends ------------------------------------------------
+    def _editor_session(self):
+        return self._get_editor() if self._get_editor else None
+
+    def _announce_editor(self, session) -> None:
+        self._emit(osc("open", session.describe()))
+
+    def editor_action(self, frame: dict) -> None:
+        """A write or a quit sent by the editor the page has open."""
+        with self._turn():       # a second tab saves and leaves in its own session
+            session = self._editor_session()
+            holder = SimpleNamespace(editor=session)
+            result = apply_frame(holder, frame)
+            if holder.editor is None and self._clear_editor:
                 self._clear_editor()
-            self._emit_prompt()
+            self._emit(osc("result", {"request": frame.get("request"), **result}))
+            if "done" in result:
+                if result["done"]:
+                    self._emit(_to_crlf(str(result["done"]).rstrip("\n")))
+                self._emit_prompt()
 
     def send(self, data: bytes) -> None:
         with self._turn():
@@ -575,8 +597,10 @@ class SimulationStreamHolder:
         except Exception:
             return
 
-        if self._get_editor and self._get_editor():
-            self._handle_editor_input(chunk)
+        session = self._editor_session()
+        if session is not None:
+            # Keys only reach the shell while its editor is open if the page lost the editor (a reconnect): show it again.
+            self._announce_editor(session)
             return
 
         if self._prog is not None:
@@ -587,15 +611,29 @@ class SimulationStreamHolder:
             self._fg_key(chunk)
             return
 
-        if self._hidden():
-            self._hidden_keys(chunk)
-            return
+        # One key (or escape sequence) at a time, so each line of a pasted block runs before the next one is read.
+        # A line may start a program, a wait or a password prompt, which then takes the rest of the block.
+        tokens = _KEYS.findall(chunk)
+        for index, token in enumerate(tokens):
+            if self._prog is not None:
+                self._program_keys("".join(tokens[index:]))
+                return
+            if self._fg is not None and self._shell is not None:
+                self._fg_key("".join(tokens[index:]))
+                return
+            if self._hidden():
+                self._hidden_keys("".join(tokens[index:]))
+                return
+            if not self._feed("\r" if token == "\r\n" else token):
+                return
 
+    def _feed(self, token: str) -> bool:
+        """Handle one key; False once an editor has taken over the terminal."""
         if self._shell is not None and self._repl is None:
             from . import shell_term
             # Up arrow and Ctrl-R read the same list `history` shows, so it survives reconnects and `history -c`.
             self._editor.history[:] = shell_term.hist(self._shell)[-500:]
-        for action, payload in self._editor.process(chunk):
+        for action, payload in self._editor.process(token):
             if self._repl is not None and action in ("tab", "eof", "interrupt", "suspend", "submit"):
                 if action == "tab":
                     for event, text in self._editor.process("    "):
@@ -629,11 +667,9 @@ class SimulationStreamHolder:
             elif action == "eof":
                 self._on_eof()
             elif action == "emit":
-                self._emit(payload)
-            elif action == "cursor_left":
-                self._emit("\x1b[D")
-            elif action == "cursor_right":
-                self._emit("\x1b[C")
+                self._echo(payload)
+            elif action in ("cursor_left", "cursor_right"):
+                self._move_to(self._editor.cursor)
             elif action == "redraw_line":
                 self._redraw_line(payload)
             elif action == "clear_screen":
@@ -649,6 +685,7 @@ class SimulationStreamHolder:
                 self._emit("^C\r\n")
                 self._emit_prompt()
             elif action == "submit":
+                self._move_to(len(self._editor.buffer))   # output must start below a wrapped line, not inside it
                 line = self._editor.submit()
                 self._emit("\r\n")
                 if self._takes_continuation():
@@ -656,6 +693,7 @@ class SimulationStreamHolder:
                     if command is None:
                         self._continuation.append(line)
                         self._emit("> ")
+                        self._shown = 0
                         continue
                     continued, self._continuation = bool(self._continuation), []
                     if continued:
@@ -691,12 +729,14 @@ class SimulationStreamHolder:
                         self._editor.reset()
                         self._emit_prompt()
                         continue
-                    if out == "__EDITOR__":
-                        session = self._get_editor() if self._get_editor else None
-                        if session:
-                            self._emit("\x1b[2J\x1b[H")
-                            self._emit(session.render())
-                        continue
+                    session = self._editor_session()
+                    if session is not None:
+                        said = str(out).replace("__EDITOR__", "").strip("\n")
+                        if said:
+                            self._emit(_to_crlf(said) + "\r\n")
+                        self._editor.reset()
+                        self._announce_editor(session)
+                        return False
                     if self._after_command(line, out):
                         continue
                     text_for_prompt = str(out) if out else ""
@@ -707,6 +747,7 @@ class SimulationStreamHolder:
                     elif text_for_prompt and "grub>" in text_for_prompt.lower() and "GNU GRUB" in text_for_prompt:
                         self.set_prompt("grub> ")
                 self._emit_prompt()
+        return True
 
     def _db_repl(self) -> dict | None:
         """The mysql / psql / sqlite3 client session open in this shell, if any."""
@@ -747,6 +788,8 @@ class SimulationStreamHolder:
         if res["list"]:
             self._emit("\r\n" + _to_crlf(res["list"]) + "\r\n")
             self._editor.buffer = res["buffer"] + rest
+            self._editor.cursor = len(res["buffer"])
+            self._shown = 0                  # the list ended on a fresh row
             self._redraw_line(self._editor.buffer)
             return
         if res["buffer"] != buffer:
@@ -780,8 +823,13 @@ class SimulationStreamHolder:
         pass
 
     def resize_pty(self, width: int = 120, height: int = 40) -> None:
-        """The window size, which top, watch and the pagers lay their screens out to."""
-        self._cols, self._rows = max(20, int(width or 80)), max(5, int(height or 24))
+        """The window size: wrapped input lines are repainted to it, and top, watch and the pagers fill it."""
+        try:
+            width, height = int(width), int(height or 24)
+        except (TypeError, ValueError):
+            return
+        self._cols = width if 20 <= width <= 1000 else 0
+        self._rows = max(5, min(height, 500))
 
 
 _SIM_SESSIONS: dict[str, dict] = {}

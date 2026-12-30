@@ -553,15 +553,18 @@ export default function TutorialDetail() {
   }, [tutorial])
 
   useEffect(() => {
+    // The app shell scrolls inside <main>; the document itself does not move.
+    const main = document.getElementById('main-content')
     const onScroll = () => {
-      const doc = document.documentElement
+      const doc = main || document.documentElement
       const max = Math.max(1, doc.scrollHeight - doc.clientHeight)
       setScrollProgress(Math.min(100, Math.max(0, Math.round((doc.scrollTop / max) * 100))))
     }
     onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
+    const target = main || window
+    target.addEventListener('scroll', onScroll, { passive: true })
+    return () => target.removeEventListener('scroll', onScroll)
+  }, [loading])
 
   useEffect(() => {
     if (!tutorial?.sections?.length) return

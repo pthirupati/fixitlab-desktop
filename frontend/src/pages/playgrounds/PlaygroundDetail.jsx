@@ -1,3 +1,4 @@
+import { useCommandEditor } from '../../components/editor/useCommandEditor'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { ChevronLeft, Play, RotateCcw, Terminal, Database, Code2 } from 'lucide-react'
@@ -38,6 +39,12 @@ export default function PlaygroundDetail() {
   const [output, setOutput] = useState('')
   const [busy, setBusy] = useState(false)
 
+  const append = (text) => setOutput((prev) => `${prev}${prev ? '\n' : ''}${text}`.slice(-120000))
+  const editorFrame = (frame) => playgroundApi.run(slug, { session: sessionRef.current, editor: frame })
+  const saveFile = (file, content, options) => editorFrame({ action: 'write', content, ...options })
+  saveFile.endsSession = () => editorFrame({ action: 'finish' })
+  const editor = useCommandEditor({ save: saveFile, onClose: (done) => { if (done.trim()) append(done.replace(/\r/g, '')) } })
+
   usePageTitle(pg?.name || 'Playground', pg?.tagline || '')
 
   useEffect(() => {
@@ -64,6 +71,7 @@ export default function PlaygroundDetail() {
     try {
       const payload = { session: sessionRef.current, input: cmd ?? input }
       const res = await playgroundApi.run(slug, payload)
+      if (res.editor) editor.open(res.editor)
       const text = formatRunResult(res)
       setOutput((prev) => `${prev}${prev ? '\n' : ''}${text}`.slice(-120000))
     } catch {
@@ -118,6 +126,7 @@ export default function PlaygroundDetail() {
           <ChevronLeft size={15} /> All playgrounds
         </Link>
 
+        {editor.overlay}
         <header className="mb-6">
           <div className="flex items-center gap-3 mb-2">
             <div className="w-11 h-11 rounded-xl bg-surface-800 border border-surface-700 flex items-center justify-center text-accent-cyan">
