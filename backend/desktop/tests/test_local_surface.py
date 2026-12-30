@@ -102,5 +102,7 @@ class SandboxedFrameTests(SimpleTestCase):
             with override_settings(FRONTEND_DIST_DIR=dist):
                 allowed = self.client.get("/pyodide/pyodide.js", HTTP_HOST="127.0.0.1", HTTP_ORIGIN="null")
                 other = self.client.get("/assets/app.js", HTTP_HOST="127.0.0.1", HTTP_ORIGIN="null")
+                allowed.close()
+                other.close()  # Windows cannot remove a folder while its files are open
         self.assertEqual(allowed["Access-Control-Allow-Origin"], "*")
         self.assertFalse(other.has_header("Access-Control-Allow-Origin"))

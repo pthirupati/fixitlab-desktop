@@ -262,6 +262,7 @@ class PipelineExpressionTests(SimpleTestCase):  # REL-006
 
 
 class SandboxProfileTests(SimpleTestCase):  # SEC-006
+    @unittest.skipIf(sys.platform == "win32", "Windows has no Seatbelt profile to build")
     def test_the_model_server_is_denied_after_loopback_is_allowed(self):
         from common import learner_sandbox
 
