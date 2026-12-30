@@ -1,5 +1,5 @@
-title: 'Grafana: datasource with a mistyped host, dead webhook contact point and request panel showing a lifetime
-  total'
+title: 'Grafana: Loki datasource on the gRPC port, Loki datasource in browser access mode and p95 panel without
+  buckets'
 slug: academy-grafana-019-backup-loki-2
 technology: grafana
 category: Fix
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Network datasource fails with ''no such host''.
+  1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. Database alerts fire but no page arrives.
+  2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-  3. The Traffic dashboard claims the api serves millions of requests per second.
+  3. The p95 latency panel on the Performance dashboard is empty.
 
 
-  OBJECTIVE: Resolve every reported problem: The Network datasource answers and its dashboard shows data; Critical
-  db alerts are delivered by db-webhook; The Requests per second panel shows a rate.
+  OBJECTIVE: Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit
+  logs Loki datasource passes Save & test; The p95 latency panel shows a percentile.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -37,44 +37,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere.'
+  is fixed and nothing is sent anywhere. Loki is modelled as a datasource connection only: LogQL queries and log
+  panels are not modelled.'
 objectives:
-- Read a name-resolution error
-- Test a webhook contact point
-- Turn counters into rates
-initial_state: '1. The Network datasource fails with ''no such host''.
+- Connect Grafana to Loki
+- Reach Loki through the Grafana server
+- Chart histogram percentiles
+initial_state: '1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. Database alerts fire but no page arrives.
+  2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-  3. The Traffic dashboard claims the api serves millions of requests per second.'
+  3. The p95 latency panel on the Performance dashboard is empty.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Network datasource
-    (2) Test on contact point db-webhook (3) the query of Requests per second
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Application
+    logs datasource (2) Save & test on the Audit logs datasource (3) the aggregation in p95 latency
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the host name is misspelled. (2) the webhook URL path is wrong. (3) a
-    counter is shown without rate().'
+  content: 'What is wrong underneath: (1) the URL points at Loki''s gRPC port 9095. (2) the datasource uses browser
+    access. (3) the le label is aggregated away.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Read the host name in the error. (2) The on-call endpoint path contains
-    /pagerduty/v2/enqueue. (3) Apply rate() to the counter before summing.'
+  content: 'How to approach each repair: (1) Loki serves its HTTP API on 3100. (2) Grafana, not the browser, must
+    call Loki. (3) histogram_quantile needs the le label.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The Network datasource answers and its dashboard shows data.
-    (2) Critical db alerts are delivered by db-webhook. (3) The Requests per second panel shows a rate.'
+  content: 'What has to be true when you finish: (1) The Application logs Loki datasource passes Save & test. (2)
+    The Audit logs Loki datasource passes Save & test. (3) The p95 latency panel shows a percentile.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the url of the Network datasource to http://prometheus:9090.
+    Set the url of the Application logs datasource to http://loki:3100.
 
-    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+    Set access to proxy on the Audit logs datasource.
 
-    Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
-summary: 'Resolve every reported problem: The Network datasource answers and its dashboard shows data; Critical
-  db alerts are delivered by db-webhook; The Requests per second panel shows a rate.'
+    Aggregate with sum by (le) inside histogram_quantile.'
+summary: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit logs
+  Loki datasource passes Save & test; The p95 latency panel shows a percentile.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- container DNS names
-- contact point testing
-- $__rate_interval
+- Loki's HTTP and gRPC ports
+- server access mode for Loki
+- le buckets
 environment:
   nodes:
   - role: primary
@@ -105,42 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the url of the Network datasource to http://prometheus:9090.
+  summary: 'Set the url of the Application logs datasource to http://loki:3100.
 
-    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+    Set access to proxy on the Audit logs datasource.
 
-    Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
+    Aggregate with sum by (le) inside histogram_quantile.'
   files_changed: []
   commands_run:
-  - Set the url of the Network datasource to http://prometheus:9090.
-  - Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
-  - Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).
+  - Set the url of the Application logs datasource to http://loki:3100.
+  - Set access to proxy on the Audit logs datasource.
+  - Aggregate with sum by (le) inside histogram_quantile.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. The Network datasource answers and its dashboard shows data. Cause: the host name is misspelled.
+solution_explanation: '1. The Application logs Loki datasource passes Save & test. Cause: the URL points at Loki''s
+  gRPC port 9095.
 
-  Set the url of the Network datasource to http://prometheus:9090.
-
-
-  2. Critical db alerts are delivered by db-webhook. Cause: the webhook URL path is wrong.
-
-  Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+  Set the url of the Application logs datasource to http://loki:3100.
 
 
-  3. The Requests per second panel shows a rate. Cause: a counter is shown without rate().
+  2. The Audit logs Loki datasource passes Save & test. Cause: the datasource uses browser access.
 
-  Use sum(rate(http_requests_total{job="api"}[$__rate_interval])).'
+  Set access to proxy on the Audit logs datasource.
+
+
+  3. The p95 latency panel shows a percentile. Cause: the le label is aggregated away.
+
+  Aggregate with sum by (le) inside histogram_quantile.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: datasource with a mistyped host, dead webhook contact point and request panel showing a lifetime
-    total'
-  description: 'Resolve every reported problem: The Network datasource answers and its dashboard shows data; Critical
-    db alerts are delivered by db-webhook; The Requests per second panel shows a rate.'
-  background: '1. The Network datasource fails with ''no such host''.
+  title: 'Grafana: Loki datasource on the gRPC port, Loki datasource in browser access mode and p95 panel without
+    buckets'
+  description: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit
+    logs Loki datasource passes Save & test; The p95 latency panel shows a percentile.'
+  background: '1. Log queries on the Application logs datasource fail with connection refused.
 
-    2. Database alerts fire but no page arrives.
+    2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-    3. The Traffic dashboard claims the api serves millions of requests per second.'
+    3. The p95 latency panel on the Performance dashboard is empty.'
   validation:
     type: custom_script
     script: check.sh
@@ -148,3 +150,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
+- 'Loki is modelled as a datasource connection only: LogQL queries and log panels are not modelled.'

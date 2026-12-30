@@ -1,5 +1,5 @@
-title: 'Ecs fargate: the task role cannot be assumed, uploads fail with AccessDenied and the nightly export rule
-  is disabled'
+title: 'Ecs fargate: the reporting services have no ECS cluster, the one-off migration task never ran and the task
+  role cannot be assumed'
 slug: academy-aws-135-production-ecs-fargate-3
 technology: aws
 category: Project
@@ -19,12 +19,11 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The nightly ECS task fails with ''unable to assume role''. The media service gets AccessDenied when it
-  uploads a photo. The nightly export has not run for three days.
+  SYMPTOM: The Fargate reporting services cannot be deployed: their ECS cluster is missing. The release is blocked:
+  the database migration Fargate task was not started. The nightly ECS task fails with ''unable to assume role''.
 
 
-  OBJECTIVE: Let ECS tasks assume nightly-task-role. Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/
-  and nothing broader. Enable the EventBridge rule nightly-export.
+  OBJECTIVE: Create the ECS cluster reporting-cluster. Run the Fargate task db-migrate. Let ECS tasks assume nightly-task-role.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +33,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Create the ECS cluster reporting-cluster.
+- Run the Fargate task db-migrate.
 - Let ECS tasks assume nightly-task-role.
-- Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
-- Enable the EventBridge rule nightly-export.
-initial_state: The nightly ECS task fails with 'unable to assume role'. The media service gets AccessDenied when
-  it uploads a photo. The nightly export has not run for three days.
+initial_state: 'The Fargate reporting services cannot be deployed: their ECS cluster is missing. The release is
+  blocked: the database migration Fargate task was not started. The nightly ECS task fails with ''unable to assume
+  role''.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) IAM > Roles > nightly-task-role > Trust relationships. (2) IAM > Roles > media-upload-role
-    > Permissions. (3) EventBridge > Rules, Status column.
+  content: Where to look. (1) ECS > Clusters. (2) ECS > Tasks. (3) IAM > Roles > nightly-task-role > Trust relationships.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The trust policy of nightly-task-role names ec2.amazonaws.com. (2) media-upload-role
-    has no policy that allows s3:PutObject. (3) The rule nightly-export is Disabled.
+  content: What is wrong. (1) There is no cluster named reporting-cluster. (2) No task named db-migrate is running.
+    (3) The trust policy of nightly-task-role names ec2.amazonaws.com.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit trust policy. (2) Add an inline policy to media-upload-role. (3) Open
-    nightly-export and use Enable.
+  content: Which control changes it. (1) Create cluster. (2) Run a task with launch type FARGATE. (3) Edit trust
+    policy.
 - order: 4
   cost: 40
-  content: Target state. (1) Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.
-    (2) Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. (3) nightly-export shows the status
-    Active.
+  content: Target state. (1) A cluster named exactly reporting-cluster exists. (2) A task named exactly db-migrate
+    exists. (3) Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
-    and no wildcard principal.
+    1. the reporting services have no ECS cluster: Create cluster. A cluster named exactly reporting-cluster exists.
 
-    2. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
+    2. the one-off migration task never ran: Run a task with launch type FARGATE. A task named exactly db-migrate
+    exists.
 
-    3. the nightly export rule is disabled: Open nightly-export and use Enable. nightly-export shows the status
-    Active.'
-summary: 'Fix 3 problems: the task role cannot be assumed; uploads fail with AccessDenied; the nightly export rule
-  is disabled.'
+    3. the task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
+    and no wildcard principal.'
+summary: 'Fix 3 problems: the reporting services have no ECS cluster; the one-off migration task never ran; the
+  task role cannot be assumed.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +78,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- There is no cluster named reporting-cluster.
+- No task named db-migrate is running.
 - The trust policy of nightly-task-role names ec2.amazonaws.com.
-- media-upload-role has no policy that allows s3:PutObject.
-- The rule nightly-export is Disabled.
 environment:
   nodes:
   - role: primary
@@ -100,62 +98,59 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
-    and no wildcard principal. Uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow
-    s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. The nightly export rule is disabled: Open nightly-export
-    and use Enable. nightly-export shows the status Active.'
+  summary: 'The reporting services have no ECS cluster: Create cluster. A cluster named exactly reporting-cluster
+    exists. The one-off migration task never ran: Run a task with launch type FARGATE. A task named exactly db-migrate
+    exists. The task role cannot be assumed: Edit trust policy. Principal Service ecs-tasks.amazonaws.com with sts:AssumeRole,
+    and no wildcard principal.'
   files_changed: []
   commands_run:
+  - create_ecs_cluster(service='ecs', resource='clusters', name='reporting-cluster')
+  - create_ecs_task(service='ecs', resource='tasks', name='db-migrate')
   - 'update_assume_role_policy(role=''nightly-task-role'', policy={''Version'': ''2012-10-17'', ''Statement'': [{''Effect'':
     ''Allow'', ''Principal'': {''Service'': ''ecs-tasks.amazonaws.com''}, ''Action'': ''sts:AssumeRole''}]})'
-  - 'put_role_policy(role=''media-upload-role'', name=''put-incoming'', document={''Version'': ''2012-10-17'', ''Statement'':
-    [{''Effect'': ''Allow'', ''Action'': ''s3:PutObject'', ''Resource'': ''arn:aws:s3:::fixitlab-media-uploads/incoming/*''}]})'
-  - 'update_generic_resource(service=''eventbridge'', resource=''rules'', id=''eventbridge-nightly-export'', patch={''status'':
-    ''Active''})'
   reference_docs: aws-fundamentals
-solution_explanation: '1. The trust policy of nightly-task-role names ec2.amazonaws.com. Edit trust policy. Principal
-  Service ecs-tasks.amazonaws.com with sts:AssumeRole, and no wildcard principal.
+solution_explanation: '1. There is no cluster named reporting-cluster. Create cluster. A cluster named exactly reporting-cluster
+  exists.
 
-  2. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
-  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
+  2. No task named db-migrate is running. Run a task with launch type FARGATE. A task named exactly db-migrate exists.
 
-  3. The rule nightly-export is Disabled. Open nightly-export and use Enable. nightly-export shows the status Active.'
+  3. The trust policy of nightly-task-role names ec2.amazonaws.com. Edit trust policy. Principal Service ecs-tasks.amazonaws.com
+  with sts:AssumeRole, and no wildcard principal.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ecs_cluster
+    command: '# task:ecs_cluster'
+    next_on: task_check
+    title: Create the ECS cluster reporting-cluster.
+    instruction: Create cluster. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the ECS cluster reporting-cluster.
+  - step: 2
+    task: ecs_task
+    command: '# task:ecs_task'
+    next_on: task_check
+    title: Run the Fargate task db-migrate.
+    instruction: Run a task with launch type FARGATE. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Run the Fargate task db-migrate.
+  - step: 3
     task: iam_trust
     command: '# task:iam_trust'
     next_on: task_check
     title: Let ECS tasks assume nightly-task-role.
     instruction: Edit trust policy. Press Check this task when you are done; the check reads the live state.
     expected_output: Let ECS tasks assume nightly-task-role.
-  - step: 2
-    task: iam_missing
-    command: '# task:iam_missing'
-    next_on: task_check
-    title: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ a…
-    instruction: Add an inline policy to media-upload-role. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
-  - step: 3
-    task: rule_off
-    command: '# task:rule_off'
-    next_on: task_check
-    title: Enable the EventBridge rule nightly-export.
-    instruction: Open nightly-export and use Enable. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Enable the EventBridge rule nightly-export.
 tasks:
 - id: task_1
-  title: 'Ecs fargate: the task role cannot be assumed, uploads fail with AccessDenied and the nightly export rule
-    is disabled'
-  description: 'Fix 3 problems: the task role cannot be assumed; uploads fail with AccessDenied; the nightly export
-    rule is disabled.'
-  background: The nightly ECS task fails with 'unable to assume role'. The media service gets AccessDenied when
-    it uploads a photo. The nightly export has not run for three days.
+  title: 'Ecs fargate: the reporting services have no ECS cluster, the one-off migration task never ran and the
+    task role cannot be assumed'
+  description: 'Fix 3 problems: the reporting services have no ECS cluster; the one-off migration task never ran;
+    the task role cannot be assumed.'
+  background: 'The Fargate reporting services cannot be deployed: their ECS cluster is missing. The release is blocked:
+    the database migration Fargate task was not started. The nightly ECS task fails with ''unable to assume role''.'
   validation:
     type: custom_script
     script: check.sh

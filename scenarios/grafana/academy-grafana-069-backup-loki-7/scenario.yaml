@@ -1,4 +1,5 @@
-title: 'Grafana: alert bound to a missing datasource, alert threshold out of reach and p95 panel without buckets'
+title: 'Grafana: Loki datasource on the gRPC port, Loki datasource without a tenant header and dead webhook contact
+  point'
 slug: academy-grafana-069-backup-loki-7
 technology: grafana
 category: Fix
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Mail relay busy is in state Error.
+  1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. cache-1 is saturated and the Cache overloaded rule is Normal.
+  2. The Shop logs datasource answers 401 Unauthorized: no org id.
 
-  3. The p95 latency panel on the Performance dashboard is empty.
+  3. Database alerts fire but no page arrives.
 
 
-  OBJECTIVE: Resolve every reported problem: Mail relay busy evaluates against the Prometheus datasource; Cache
-  overloaded fires above a load of 4 and not on an idle host; The p95 latency panel shows a percentile.
+  OBJECTIVE: Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Shop logs
+  Loki datasource passes Save & test; Critical db alerts are delivered by db-webhook.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,44 +37,46 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere.'
+  is fixed and nothing is sent anywhere. Loki is modelled as a datasource connection only: LogQL queries and log
+  panels are not modelled.'
 objectives:
-- Repair an erroring rule
-- Set a reachable threshold
-- Chart histogram percentiles
-initial_state: '1. Mail relay busy is in state Error.
+- Connect Grafana to Loki
+- Query a multi-tenant Loki
+- Test a webhook contact point
+initial_state: '1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. cache-1 is saturated and the Cache overloaded rule is Normal.
+  2. The Shop logs datasource answers 401 Unauthorized: no org id.
 
-  3. The p95 latency panel on the Performance dashboard is empty.'
+  3. Database alerts fire but no page arrives.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the datasource of Mail relay
-    busy (2) the threshold of Cache overloaded (3) the aggregation in p95 latency
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Application
+    logs datasource (2) Save & test on the Shop logs datasource (3) Test on contact point db-webhook
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the rule references a datasource that does not exist. (2) the threshold
-    is far above anything the host reaches. (3) the le label is aggregated away.'
+  content: 'What is wrong underneath: (1) the URL points at Loki''s gRPC port 9095. (2) the gateway serves the tenant
+    shop and the datasource sends no X-Scope-OrgID header. (3) the webhook URL path is wrong.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The datasource uid is prom-main. (2) The host has a load of 9 when
-    saturated. (3) histogram_quantile needs the le label.'
+  content: 'How to approach each repair: (1) Loki serves its HTTP API on 3100. (2) Multi-tenant Loki wants a custom
+    HTTP header. (3) The on-call endpoint path contains /pagerduty/v2/enqueue.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Mail relay busy evaluates against the Prometheus datasource.
-    (2) Cache overloaded fires above a load of 4 and not on an idle host. (3) The p95 latency panel shows a percentile.'
+  content: 'What has to be true when you finish: (1) The Application logs Loki datasource passes Save & test. (2)
+    The Shop logs Loki datasource passes Save & test. (3) Critical db alerts are delivered by db-webhook.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set datasource to prom-main on Mail relay busy.
+    Set the url of the Application logs datasource to http://loki:3100.
 
-    Set the threshold of Cache overloaded to greater than 4.
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
 
-    Aggregate with sum by (le) inside histogram_quantile.'
-summary: 'Resolve every reported problem: Mail relay busy evaluates against the Prometheus datasource; Cache overloaded
-  fires above a load of 4 and not on an idle host; The p95 latency panel shows a percentile.'
+    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.'
+summary: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Shop logs
+  Loki datasource passes Save & test; Critical db alerts are delivered by db-webhook.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,9 +87,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- rule datasources
-- rule thresholds
-- le buckets
+- Loki's HTTP and gRPC ports
+- the X-Scope-OrgID header
+- contact point testing
 environment:
   nodes:
   - role: primary
@@ -104,43 +107,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set datasource to prom-main on Mail relay busy.
+  summary: 'Set the url of the Application logs datasource to http://loki:3100.
 
-    Set the threshold of Cache overloaded to greater than 4.
+    On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
 
-    Aggregate with sum by (le) inside histogram_quantile.'
+    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.'
   files_changed: []
   commands_run:
-  - Set datasource to prom-main on Mail relay busy.
-  - Set the threshold of Cache overloaded to greater than 4.
-  - Aggregate with sum by (le) inside histogram_quantile.
+  - Set the url of the Application logs datasource to http://loki:3100.
+  - On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1
+    = shop.
+  - Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. Mail relay busy evaluates against the Prometheus datasource. Cause: the rule references
-  a datasource that does not exist.
+solution_explanation: '1. The Application logs Loki datasource passes Save & test. Cause: the URL points at Loki''s
+  gRPC port 9095.
 
-  Set datasource to prom-main on Mail relay busy.
-
-
-  2. Cache overloaded fires above a load of 4 and not on an idle host. Cause: the threshold is far above anything
-  the host reaches.
-
-  Set the threshold of Cache overloaded to greater than 4.
+  Set the url of the Application logs datasource to http://loki:3100.
 
 
-  3. The p95 latency panel shows a percentile. Cause: the le label is aggregated away.
+  2. The Shop logs Loki datasource passes Save & test. Cause: the gateway serves the tenant shop and the datasource
+  sends no X-Scope-OrgID header.
 
-  Aggregate with sum by (le) inside histogram_quantile.'
+  On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1 =
+  shop.
+
+
+  3. Critical db alerts are delivered by db-webhook. Cause: the webhook URL path is wrong.
+
+  Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: alert bound to a missing datasource, alert threshold out of reach and p95 panel without buckets'
-  description: 'Resolve every reported problem: Mail relay busy evaluates against the Prometheus datasource; Cache
-    overloaded fires above a load of 4 and not on an idle host; The p95 latency panel shows a percentile.'
-  background: '1. Mail relay busy is in state Error.
+  title: 'Grafana: Loki datasource on the gRPC port, Loki datasource without a tenant header and dead webhook contact
+    point'
+  description: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Shop
+    logs Loki datasource passes Save & test; Critical db alerts are delivered by db-webhook.'
+  background: '1. Log queries on the Application logs datasource fail with connection refused.
 
-    2. cache-1 is saturated and the Cache overloaded rule is Normal.
+    2. The Shop logs datasource answers 401 Unauthorized: no org id.
 
-    3. The p95 latency panel on the Performance dashboard is empty.'
+    3. Database alerts fire but no page arrives.'
   validation:
     type: custom_script
     script: check.sh
@@ -148,3 +155,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
+- 'Loki is modelled as a datasource connection only: LogQL queries and log panels are not modelled.'

@@ -1,9 +1,9 @@
-title: 'Ssm session manager: the bastion is stopped, an idle Elastic IP is being billed and the analytics database
-  is out of space'
+title: 'Ssm session manager: SSH is still open on a host managed with Session Manager, the session policy refuses
+  a report host and an idle Elastic IP is being billed'
 slug: academy-aws-225-production-ssm-session-manager-5
 technology: aws
 category: Project
-difficulty: easy
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly charge
-  for a public address nothing uses. Loads into the analytics database fail: it is nearly out of allocated storage.
+  SYMPTOM: Access to ops-shell-01 moved to Session Manager, but its SSH port was never closed. Engineers get AccessDenied
+  from Session Manager on report-shell-01: the policy allows only hosts tagged SessionAccess=allowed. The bill shows
+  an hourly charge for a public address nothing uses.
 
 
-  OBJECTIVE: Start the existing bastion-01 instance (do not launch a new one). Release the unassociated Elastic
-  IP 3.91.200.14. Raise the allocated storage of analytics-db to at least 200 GiB.
+  OBJECTIVE: Remove the SSH (22) rule from ops-shell-sg; Session Manager needs no inbound port. Tag report-shell-01
+  with SessionAccess=allowed and keep its Owner tag. Release the unassociated Elastic IP 3.91.200.14.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +35,44 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Start the existing bastion-01 instance (do not launch a new one).
+- Remove the SSH (22) rule from ops-shell-sg; Session Manager needs no inbound port.
+- Tag report-shell-01 with SessionAccess=allowed and keep its Owner tag.
 - Release the unassociated Elastic IP 3.91.200.14.
-- Raise the allocated storage of analytics-db to at least 200 GiB.
-initial_state: 'Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly
-  charge for a public address nothing uses. Loads into the analytics database fail: it is nearly out of allocated
-  storage.'
+initial_state: 'Access to ops-shell-01 moved to Session Manager, but its SSH port was never closed. Engineers get
+  AccessDenied from Session Manager on report-shell-01: the policy allows only hosts tagged SessionAccess=allowed.
+  The bill shows an hourly charge for a public address nothing uses.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Instances, state column. (2) EC2 > Elastic IPs, Association column. (3) RDS
-    > Databases > analytics-db.
+  content: Where to look. (1) EC2 > Security Groups > ops-shell-sg, Inbound rules. (2) EC2 > Instances > report-shell-01,
+    Tags. (3) EC2 > Elastic IPs, Association column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) bastion-01 is in the stopped state. (2) 3.91.200.14 is allocated and associated with
-    nothing. (3) analytics-db has only 50 GiB allocated.
+  content: What is wrong. (1) ops-shell-sg still allows TCP 22 from the office range. (2) report-shell-01 has no
+    SessionAccess tag, and the ssm:StartSession policy requires it. (3) 3.91.200.14 is allocated and associated
+    with nothing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Instance state > Start instance on bastion-01. (2) Actions > Release Elastic
-    IP address. (3) Modify analytics-db and change allocated storage.
+  content: Which control changes it. (1) Delete the SSH rule. (2) Manage tags on report-shell-01. (3) Actions >
+    Release Elastic IP address.
 - order: 4
   cost: 40
-  content: Target state. (1) bastion-01 reaches the running state. (2) The allocation for 3.91.200.14 no longer
-    exists. (3) 200 GiB or more; the instance class stays db.t3.medium.
+  content: Target state. (1) ops-shell-sg has no inbound rule for port 22 and ops-shell-01 keeps running. (2) Key
+    SessionAccess with the value allowed; Owner stays as it is. (3) The allocation for 3.91.200.14 no longer exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running state.
+    1. SSH is still open on a host managed with Session Manager: Delete the SSH rule. ops-shell-sg has no inbound
+    rule for port 22 and ops-shell-01 keeps running.
 
-    2. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists.
+    2. the session policy refuses a report host: Manage tags on report-shell-01. Key SessionAccess with the value
+    allowed; Owner stays as it is.
 
-    3. the analytics database is out of space: Modify analytics-db and change allocated storage. 200 GiB or more;
-    the instance class stays db.t3.medium.'
-summary: 'Fix 3 problems: the bastion is stopped; an idle Elastic IP is being billed; the analytics database is
-  out of space.'
+    3. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
+    no longer exists.'
+summary: 'Fix 3 problems: SSH is still open on a host managed with Session Manager; the session policy refuses a
+  report host; an idle Elastic IP is being billed.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +84,9 @@ tags:
 - aws-track:iac
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- bastion-01 is in the stopped state.
+- ops-shell-sg still allows TCP 22 from the office range.
+- report-shell-01 has no SessionAccess tag, and the ssm:StartSession policy requires it.
 - 3.91.200.14 is allocated and associated with nothing.
-- analytics-db has only 50 GiB allocated.
 environment:
   nodes:
   - role: primary
@@ -101,39 +104,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The bastion is stopped: Instance state > Start instance on bastion-01. bastion-01 reaches the running
-    state. An idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists. The analytics database is out of space: Modify analytics-db and change allocated storage.
-    200 GiB or more; the instance class stays db.t3.medium.'
+  summary: 'SSH is still open on a host managed with Session Manager: Delete the SSH rule. ops-shell-sg has no inbound
+    rule for port 22 and ops-shell-01 keeps running. The session policy refuses a report host: Manage tags on report-shell-01.
+    Key SessionAccess with the value allowed; Owner stays as it is. An idle Elastic IP is being billed: Actions
+    > Release Elastic IP address. The allocation for 3.91.200.14 no longer exists.'
   files_changed: []
   commands_run:
-  - instance_action(op='start', instance_ids=['i-0a11bastion0000010'])
+  - remove_sg_rule(group_id='sg-0a11opsshell00046', direction='inbound', port=22, source='198.51.100.0/24')
+  - 'set_tags(instance_id=''i-0a11reportshell0047'', tags={''SessionAccess'': ''allowed''})'
   - release_eip(allocation_id='eipalloc-0a11idle000013')
-  - 'modify_rds(id=''db-analytics-db'', name=''analytics-db'', patch={''storage'': 200})'
   reference_docs: aws-fundamentals
 learning_track: iac
-solution_explanation: '1. bastion-01 is in the stopped state. Instance state > Start instance on bastion-01. bastion-01
-  reaches the running state.
+solution_explanation: '1. ops-shell-sg still allows TCP 22 from the office range. Delete the SSH rule. ops-shell-sg
+  has no inbound rule for port 22 and ops-shell-01 keeps running.
 
-  2. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
-  for 3.91.200.14 no longer exists.
+  2. report-shell-01 has no SessionAccess tag, and the ssm:StartSession policy requires it. Manage tags on report-shell-01.
+  Key SessionAccess with the value allowed; Owner stays as it is.
 
-  3. analytics-db has only 50 GiB allocated. Modify analytics-db and change allocated storage. 200 GiB or more;
-  the instance class stays db.t3.medium.'
+  3. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
+  for 3.91.200.14 no longer exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: bastion_stopped
-    command: '# task:bastion_stopped'
+    task: ssm_ssh
+    command: '# task:ssm_ssh'
     next_on: task_check
-    title: Start the existing bastion-01 instance (do not launch a new one).
-    instruction: Instance state > Start instance on bastion-01. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Start the existing bastion-01 instance (do not launch a new one).
+    title: Remove the SSH (22) rule from ops-shell-sg; Session Manager needs no inbound po…
+    instruction: Delete the SSH rule. Press Check this task when you are done; the check reads the live state.
+    expected_output: Remove the SSH (22) rule from ops-shell-sg; Session Manager needs no inbound port.
   - step: 2
+    task: ssm_tag
+    command: '# task:ssm_tag'
+    next_on: task_check
+    title: Tag report-shell-01 with SessionAccess=allowed and keep its Owner tag.
+    instruction: Manage tags on report-shell-01. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Tag report-shell-01 with SessionAccess=allowed and keep its Owner tag.
+  - step: 3
     task: eip_release
     command: '# task:eip_release'
     next_on: task_check
@@ -141,23 +151,15 @@ guided_mode:
     instruction: Actions > Release Elastic IP address. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Release the unassociated Elastic IP 3.91.200.14.
-  - step: 3
-    task: rds_storage
-    command: '# task:rds_storage'
-    next_on: task_check
-    title: Raise the allocated storage of analytics-db to at least 200 GiB.
-    instruction: Modify analytics-db and change allocated storage. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Raise the allocated storage of analytics-db to at least 200 GiB.
 tasks:
 - id: task_1
-  title: 'Ssm session manager: the bastion is stopped, an idle Elastic IP is being billed and the analytics database
-    is out of space'
-  description: 'Fix 3 problems: the bastion is stopped; an idle Elastic IP is being billed; the analytics database
-    is out of space.'
-  background: 'Nobody can reach the private hosts because the bastion does not answer. The bill shows an hourly
-    charge for a public address nothing uses. Loads into the analytics database fail: it is nearly out of allocated
-    storage.'
+  title: 'Ssm session manager: SSH is still open on a host managed with Session Manager, the session policy refuses
+    a report host and an idle Elastic IP is being billed'
+  description: 'Fix 3 problems: SSH is still open on a host managed with Session Manager; the session policy refuses
+    a report host; an idle Elastic IP is being billed.'
+  background: 'Access to ops-shell-01 moved to Session Manager, but its SSH port was never closed. Engineers get
+    AccessDenied from Session Manager on report-shell-01: the policy allows only hosts tagged SessionAccess=allowed.
+    The bill shows an hourly charge for a public address nothing uses.'
   validation:
     type: custom_script
     script: check.sh

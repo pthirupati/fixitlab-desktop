@@ -216,3 +216,18 @@ describe('refreshSession', () => {
     post.mockRestore()
   })
 })
+
+describe('a console state refused to a disabled directory account', () => {
+  it('signs the console out so that the next load works', async () => {
+    const attempts = stubAdapter([
+      { status: 403, data: { code: 'directory_account_refused', error: 'Sign-in failed: the directory account ravi is disabled' } },
+      { status: 200 },
+    ])
+    await expect(api.get('/vmware/azure/sessions/s1/', { silentError: true })).rejects.toBeTruthy()
+    await Promise.resolve()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(attempts[1].url).toBe('/vmware/azure/sessions/s1/action/')
+    expect(JSON.parse(attempts[1].data).action).toBe('logout')
+    expect(toastCalls[0].msg).toContain('disabled')
+  })
+})

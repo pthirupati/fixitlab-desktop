@@ -1,9 +1,9 @@
-title: 'Ecs fargate: the billing image has no hardened repository, the partner API was never published and a queue
-  is blocked by poison messages'
+title: 'Ecs fargate: the worker service runs no tasks, the reporting services have no ECS cluster and the billing
+  image has no hardened repository'
 slug: academy-aws-037-automation-ecs-fargate
 technology: aws
 category: Optimize
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The release policy needs a private, immutable, scanned repository for billing-api. Partners get 404 because
-  the REST API has not been created. The invoice mailer loops on thousands of malformed messages from a bad release.
+  SYMPTOM: Jobs pile up: the ECS service worker-svc runs zero tasks. The Fargate reporting services cannot be deployed:
+  their ECS cluster is missing. The release policy needs a private, immutable, scanned repository for billing-api.
 
 
-  OBJECTIVE: Create the ECR repository billing-api: private, immutable tags, scan on push. Create the REST API partner-api
-  with stage v1. Purge the queue invoice-mail without deleting it.
+  OBJECTIVE: Scale worker-svc to 3 tasks. Create the ECS cluster reporting-cluster. Create the ECR repository billing-api:
+  private, immutable tags, scan on push.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Scale worker-svc to 3 tasks.
+- Create the ECS cluster reporting-cluster.
 - 'Create the ECR repository billing-api: private, immutable tags, scan on push.'
-- Create the REST API partner-api with stage v1.
-- Purge the queue invoice-mail without deleting it.
-initial_state: The release policy needs a private, immutable, scanned repository for billing-api. Partners get 404
-  because the REST API has not been created. The invoice mailer loops on thousands of malformed messages from a
-  bad release.
+initial_state: 'Jobs pile up: the ECS service worker-svc runs zero tasks. The Fargate reporting services cannot
+  be deployed: their ECS cluster is missing. The release policy needs a private, immutable, scanned repository for
+  billing-api.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) ECR > Repositories. (2) API Gateway > APIs. (3) SQS > Queues > invoice-mail.
+  content: Where to look. (1) ECS > Services > worker-svc. (2) ECS > Clusters. (3) ECR > Repositories.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No repository named billing-api exists. (2) There is no API called partner-api. (3)
-    invoice-mail holds 4182 messages that can never be processed.
+  content: What is wrong. (1) worker-svc has a desired count of 0. (2) There is no cluster named reporting-cluster.
+    (3) No repository named billing-api exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create it from ECR > Repositories. (2) Create it from API Gateway > APIs.
-    (3) Purge the queue.
+  content: Which control changes it. (1) Update the desired count. (2) Create cluster. (3) Create it from ECR >
+    Repositories.
 - order: 4
   cost: 40
-  content: Target state. (1) Visibility Private, tag immutability Immutable, scan on push Enabled. (2) Type REST,
-    stage v1. (3) 0 available messages; the queue still exists.
+  content: Target state. (1) Desired count 3 (running 3). (2) A cluster named exactly reporting-cluster exists.
+    (3) Visibility Private, tag immutability Immutable, scan on push Enabled.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the billing image has no hardened repository: Create it from ECR > Repositories. Visibility Private, tag
-    immutability Immutable, scan on push Enabled.
+    1. the worker service runs no tasks: Update the desired count. Desired count 3 (running 3).
 
-    2. the partner API was never published: Create it from API Gateway > APIs. Type REST, stage v1.
+    2. the reporting services have no ECS cluster: Create cluster. A cluster named exactly reporting-cluster exists.
 
-    3. a queue is blocked by poison messages: Purge the queue. 0 available messages; the queue still exists.'
-summary: 'Fix 3 problems: the billing image has no hardened repository; the partner API was never published; a queue
-  is blocked by poison messages.'
+    3. the billing image has no hardened repository: Create it from ECR > Repositories. Visibility Private, tag
+    immutability Immutable, scan on push Enabled.'
+summary: 'Fix 3 problems: the worker service runs no tasks; the reporting services have no ECS cluster; the billing
+  image has no hardened repository.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +78,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- worker-svc has a desired count of 0.
+- There is no cluster named reporting-cluster.
 - No repository named billing-api exists.
-- There is no API called partner-api.
-- invoice-mail holds 4182 messages that can never be processed.
 environment:
   nodes:
   - role: primary
@@ -98,30 +98,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The billing image has no hardened repository: Create it from ECR > Repositories. Visibility Private,
-    tag immutability Immutable, scan on push Enabled. The partner API was never published: Create it from API Gateway
-    > APIs. Type REST, stage v1. A queue is blocked by poison messages: Purge the queue. 0 available messages; the
-    queue still exists.'
+  summary: 'The worker service runs no tasks: Update the desired count. Desired count 3 (running 3). The reporting
+    services have no ECS cluster: Create cluster. A cluster named exactly reporting-cluster exists. The billing
+    image has no hardened repository: Create it from ECR > Repositories. Visibility Private, tag immutability Immutable,
+    scan on push Enabled.'
   files_changed: []
   commands_run:
+  - scale_ecs(name='worker-svc', id='ecs-worker-svc', desired=3)
+  - create_ecs_cluster(service='ecs', resource='clusters', name='reporting-cluster')
   - create_ecr_repository(service='ecr', resource='repositories', name='billing-api', tagMutability='Immutable',
     scanOnPush='Enabled', visibility='Private')
-  - create_api(service='apigateway', resource='apis', name='partner-api', type='REST', stage='v1')
-  - purge_sqs(name='invoice-mail', id='sqs-invoice-mail')
   reference_docs: aws-fundamentals
-solution_explanation: '1. No repository named billing-api exists. Create it from ECR > Repositories. Visibility
-  Private, tag immutability Immutable, scan on push Enabled.
+solution_explanation: '1. worker-svc has a desired count of 0. Update the desired count. Desired count 3 (running
+  3).
 
-  2. There is no API called partner-api. Create it from API Gateway > APIs. Type REST, stage v1.
+  2. There is no cluster named reporting-cluster. Create cluster. A cluster named exactly reporting-cluster exists.
 
-  3. invoice-mail holds 4182 messages that can never be processed. Purge the queue. 0 available messages; the queue
-  still exists.'
+  3. No repository named billing-api exists. Create it from ECR > Repositories. Visibility Private, tag immutability
+  Immutable, scan on push Enabled.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ecs_down
+    command: '# task:ecs_down'
+    next_on: task_check
+    title: Scale worker-svc to 3 tasks.
+    instruction: Update the desired count. Press Check this task when you are done; the check reads the live state.
+    expected_output: Scale worker-svc to 3 tasks.
+  - step: 2
+    task: ecs_cluster
+    command: '# task:ecs_cluster'
+    next_on: task_check
+    title: Create the ECS cluster reporting-cluster.
+    instruction: Create cluster. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the ECS cluster reporting-cluster.
+  - step: 3
     task: ecr_repo
     command: '# task:ecr_repo'
     next_on: task_check
@@ -129,30 +143,15 @@ guided_mode:
     instruction: Create it from ECR > Repositories. Press Check this task when you are done; the check reads the
       live state.
     expected_output: 'Create the ECR repository billing-api: private, immutable tags, scan on push.'
-  - step: 2
-    task: apigw_stage
-    command: '# task:apigw_stage'
-    next_on: task_check
-    title: Create the REST API partner-api with stage v1.
-    instruction: Create it from API Gateway > APIs. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Create the REST API partner-api with stage v1.
-  - step: 3
-    task: poison_queue
-    command: '# task:poison_queue'
-    next_on: task_check
-    title: Purge the queue invoice-mail without deleting it.
-    instruction: Purge the queue. Press Check this task when you are done; the check reads the live state.
-    expected_output: Purge the queue invoice-mail without deleting it.
 tasks:
 - id: task_1
-  title: 'Ecs fargate: the billing image has no hardened repository, the partner API was never published and a queue
-    is blocked by poison messages'
-  description: 'Fix 3 problems: the billing image has no hardened repository; the partner API was never published;
-    a queue is blocked by poison messages.'
-  background: The release policy needs a private, immutable, scanned repository for billing-api. Partners get 404
-    because the REST API has not been created. The invoice mailer loops on thousands of malformed messages from
-    a bad release.
+  title: 'Ecs fargate: the worker service runs no tasks, the reporting services have no ECS cluster and the billing
+    image has no hardened repository'
+  description: 'Fix 3 problems: the worker service runs no tasks; the reporting services have no ECS cluster; the
+    billing image has no hardened repository.'
+  background: 'Jobs pile up: the ECS service worker-svc runs zero tasks. The Fargate reporting services cannot be
+    deployed: their ECS cluster is missing. The release policy needs a private, immutable, scanned repository for
+    billing-api.'
   validation:
     type: custom_script
     script: check.sh

@@ -91,3 +91,35 @@ class ComposedLabsTest(SimpleTestCase):
             actions = {s[0] for f in mod(f"{tech}_practice_faults").FAULTS for s in f.fix if not isinstance(s, str) and not s[0].startswith("__")}
             missing = sorted(a for a in actions if not re.search(rf"['\"`]{a}['\"`]|\b{a}\b", text))
             self.assertEqual(missing, [], tech)
+
+
+@override_settings(CACHES=LOCMEM)
+class DocumentedCommandsTest(SimpleTestCase):
+    def _run(self, tech, lab, command):
+        if tech == "azure":
+            res = lab.engine.run_command(lab.sid, command)
+            self.assertTrue(res.get("ok"), f"{command}: {res.get('stderr') or res}")
+            return
+        import shlex
+        from types import SimpleNamespace
+
+        from apps.labs.provisioner.simulation import aws_cli
+
+        shell = SimpleNamespace(state=SimpleNamespace(session_id=lab.sid, scenario_slug=lab.slug, env={}))
+        out = aws_cli.run(shell, shlex.split(command))
+        self.assertEqual(out.code, 0, f"{command}: {out}")
+
+    def test_commands_in_the_solution_complete_their_task(self):
+        for tech in ("aws", "azure"):
+            faults = mod(f"{tech}_practice_faults").BY_KEY
+            mapping = mod(f"{tech}_practice_map").MAP
+            for key, f in faults.items():
+                if not f.cli:
+                    continue
+                slug = next(s for s, keys in mapping.items() if key in keys)
+                with self.subTest(tech=tech, fault=key):
+                    lab = Driver(tech, slug)
+                    for command in f.cli:
+                        self._run(tech, lab, command)
+                    getattr(lab.family, "settle", lambda sid: None)(lab.sid)
+                    self.assertTrue(lab.done()[key])

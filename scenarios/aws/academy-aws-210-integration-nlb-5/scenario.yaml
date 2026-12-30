@@ -1,8 +1,9 @@
-title: 'Nlb: storefront refuses HTTPS, the web ACL is disabled and customer sign-in is disabled'
+title: 'Nlb: a second MQTT broker takes no connections, the NLB health check probes a port nothing listens on and
+  the web ACL is disabled'
 slug: academy-aws-210-integration-nlb-5
 technology: aws
 category: Project
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -18,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Customers cannot open the storefront: connections to port 443 time out. Injection probes reach the application
-  again. Every customer sign-in fails.
+  SYMPTOM: mqtt-02 was added for capacity but the Network Load Balancer never sends it a connection. The Network
+  Load Balancer marks every game server unhealthy although players could connect on 7777 before the change. Injection
+  probes reach the application again.
 
 
-  OBJECTIVE: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else. Enable the
-  WAF web ACL edge-web-acl. Enable the Cognito user pool customer-pool.
+  OBJECTIVE: Register mqtt-02 in the NLB target group mqtt-nlb-tg on port 1883. Make game-nlb-tg run its health
+  check on the traffic port. Enable the WAF web ACL edge-web-acl.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,40 +35,43 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+- Register mqtt-02 in the NLB target group mqtt-nlb-tg on port 1883.
+- Make game-nlb-tg run its health check on the traffic port.
 - Enable the WAF web ACL edge-web-acl.
-- Enable the Cognito user pool customer-pool.
-initial_state: 'Customers cannot open the storefront: connections to port 443 time out. Injection probes reach the
-  application again. Every customer sign-in fails.'
+initial_state: mqtt-02 was added for capacity but the Network Load Balancer never sends it a connection. The Network
+  Load Balancer marks every game server unhealthy although players could connect on 7777 before the change. Injection
+  probes reach the application again.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > storefront-sg, Inbound rules. (2) WAF > Web ACLs, Status column.
-    (3) Cognito > User pools, Status column.
+  content: Where to look. (1) EC2 > Target Groups > mqtt-nlb-tg, Targets. (2) EC2 > Target Groups > game-nlb-tg,
+    Health checks. (3) WAF > Web ACLs, Status column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) storefront-sg only has a port 80 rule, so port 443 is dropped. (2) The web ACL edge-web-acl
-    is Disabled. (3) The user pool customer-pool is Disabled.
+  content: What is wrong. (1) mqtt-02 (i-0a11mqtt0000000042) is not registered in mqtt-nlb-tg. (2) game-nlb-tg probes
+    port 9999; the servers listen only on the traffic port. (3) The web ACL edge-web-acl is Disabled.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit inbound rules on storefront-sg. (2) Open edge-web-acl and use Enable.
-    (3) Open customer-pool and use Enable.
+  content: Which control changes it. (1) Register targets on mqtt-nlb-tg. (2) Edit health check settings of game-nlb-tg.
+    (3) Open edge-web-acl and use Enable.
 - order: 4
   cost: 40
-  content: Target state. (1) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
-    (2) edge-web-acl shows the status Active. (3) customer-pool shows the status Active.
+  content: Target state. (1) mqtt-02 registered on port 1883 next to mqtt-01. (2) Health check port traffic-port.
+    (3) edge-web-acl shows the status Active.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
-    and leave SSH closed to the internet.
+    1. a second MQTT broker takes no connections: Register targets on mqtt-nlb-tg. mqtt-02 registered on port 1883
+    next to mqtt-01.
 
-    2. the web ACL is disabled: Open edge-web-acl and use Enable. edge-web-acl shows the status Active.
+    2. the NLB health check probes a port nothing listens on: Edit health check settings of game-nlb-tg. Health
+    check port traffic-port.
 
-    3. customer sign-in is disabled: Open customer-pool and use Enable. customer-pool shows the status Active.'
+    3. the web ACL is disabled: Open edge-web-acl and use Enable. edge-web-acl shows the status Active.'
 cross_technology: true
-summary: 'Fix 3 problems: storefront refuses HTTPS; the web ACL is disabled; customer sign-in is disabled.'
+summary: 'Fix 3 problems: a second MQTT broker takes no connections; the NLB health check probes a port nothing
+  listens on; the web ACL is disabled.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +82,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- storefront-sg only has a port 80 rule, so port 443 is dropped.
+- mqtt-02 (i-0a11mqtt0000000042) is not registered in mqtt-nlb-tg.
+- game-nlb-tg probes port 9999; the servers listen only on the traffic port.
 - The web ACL edge-web-acl is Disabled.
-- The user pool customer-pool is Disabled.
 environment:
   nodes:
   - role: primary
@@ -97,40 +102,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
-    0.0.0.0/0 and leave SSH closed to the internet. The web ACL is disabled: Open edge-web-acl and use Enable. edge-web-acl
-    shows the status Active. Customer sign-in is disabled: Open customer-pool and use Enable. customer-pool shows
+  summary: 'A second MQTT broker takes no connections: Register targets on mqtt-nlb-tg. mqtt-02 registered on port
+    1883 next to mqtt-01. The NLB health check probes a port nothing listens on: Edit health check settings of game-nlb-tg.
+    Health check port traffic-port. The web ACL is disabled: Open edge-web-acl and use Enable. edge-web-acl shows
     the status Active.'
   files_changed: []
   commands_run:
-  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
-    to_port=443, source='0.0.0.0/0')
+  - register_target(target_group_id='tg-0a11mqtt', instance_id='i-0a11mqtt0000000042', port=1883)
+  - modify_target_group(id='tg-0a11game', healthCheckPort='traffic-port')
   - 'update_generic_resource(service=''waf'', resource=''web-acls'', id=''waf-edge-web-acl'', patch={''status'':
     ''Active''})'
-  - 'update_generic_resource(service=''cognito'', resource=''user-pools'', id=''cognito-customer-pool'', patch={''status'':
-    ''Active''})'
   reference_docs: aws-fundamentals
-solution_explanation: '1. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg.
-  Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
+solution_explanation: '1. mqtt-02 (i-0a11mqtt0000000042) is not registered in mqtt-nlb-tg. Register targets on mqtt-nlb-tg.
+  mqtt-02 registered on port 1883 next to mqtt-01.
 
-  2. The web ACL edge-web-acl is Disabled. Open edge-web-acl and use Enable. edge-web-acl shows the status Active.
+  2. game-nlb-tg probes port 9999; the servers listen only on the traffic port. Edit health check settings of game-nlb-tg.
+  Health check port traffic-port.
 
-  3. The user pool customer-pool is Disabled. Open customer-pool and use Enable. customer-pool shows the status
-  Active.'
+  3. The web ACL edge-web-acl is Disabled. Open edge-web-acl and use Enable. edge-web-acl shows the status Active.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: web_https
-    command: '# task:web_https'
+    task: nlb_register
+    command: '# task:nlb_register'
     next_on: task_check
-    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
-    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+    title: Register mqtt-02 in the NLB target group mqtt-nlb-tg on port 1883.
+    instruction: Register targets on mqtt-nlb-tg. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Register mqtt-02 in the NLB target group mqtt-nlb-tg on port 1883.
   - step: 2
+    task: nlb_health
+    command: '# task:nlb_health'
+    next_on: task_check
+    title: Make game-nlb-tg run its health check on the traffic port.
+    instruction: Edit health check settings of game-nlb-tg. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make game-nlb-tg run its health check on the traffic port.
+  - step: 3
     task: waf_off
     command: '# task:waf_off'
     next_on: task_check
@@ -138,20 +149,15 @@ guided_mode:
     instruction: Open edge-web-acl and use Enable. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Enable the WAF web ACL edge-web-acl.
-  - step: 3
-    task: pool_off
-    command: '# task:pool_off'
-    next_on: task_check
-    title: Enable the Cognito user pool customer-pool.
-    instruction: Open customer-pool and use Enable. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Enable the Cognito user pool customer-pool.
 tasks:
 - id: task_1
-  title: 'Nlb: storefront refuses HTTPS, the web ACL is disabled and customer sign-in is disabled'
-  description: 'Fix 3 problems: storefront refuses HTTPS; the web ACL is disabled; customer sign-in is disabled.'
-  background: 'Customers cannot open the storefront: connections to port 443 time out. Injection probes reach the
-    application again. Every customer sign-in fails.'
+  title: 'Nlb: a second MQTT broker takes no connections, the NLB health check probes a port nothing listens on
+    and the web ACL is disabled'
+  description: 'Fix 3 problems: a second MQTT broker takes no connections; the NLB health check probes a port nothing
+    listens on; the web ACL is disabled.'
+  background: mqtt-02 was added for capacity but the Network Load Balancer never sends it a connection. The Network
+    Load Balancer marks every game server unhealthy although players could connect on 7777 before the change. Injection
+    probes reach the application again.
   validation:
     type: custom_script
     script: check.sh

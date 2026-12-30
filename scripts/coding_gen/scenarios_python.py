@@ -2647,7 +2647,7 @@ add(Scenario(
     hidden_tests=[
         Test("single element", "assert last_or_none([42]) == 42"),
         Test("strings", "assert last_or_none(['a', 'b']) == 'b'"),
-        Test("empty does not raise", "assert last_or_none([]) is None"),
+        Test("falsy last element", "assert last_or_none([1, 0]) == 0"),
     ],
     hints=[
         "items[-1] on an empty list raises IndexError (per the log).",
