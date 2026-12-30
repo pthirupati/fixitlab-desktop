@@ -208,8 +208,9 @@ def retopic(mapping: dict[str, list[str]], faults: dict[str, Any], topics: dict[
             want = max(len(out[slug]), 2)
             others = [k for k in out[slug] if k in general] + general[i % len(general):] + general[:i % len(general)]
             others = [k for k in dict.fromkeys(others) if k not in keys]
-            combos = ([*pairs[(i + j) % len(pairs)], *extra] for j in range(len(pairs))
-                      for extra in itertools.combinations(others, want - size))
+            # a two-fault lab of a two-fault topic has only one possible set: such a lab grows by one task instead
+            combos = ([*pairs[(i + j) % len(pairs)], *extra] for total in (want, want + 1) for j in range(len(pairs))
+                      for extra in itertools.combinations(others, total - size))
             found = next((c for c in combos if frozenset(c) not in used and not any(x <= frozenset(c) for x in clashes) and fits(c)), None)
             if found is None:
                 raise ValueError(f"{slug}: no unused combination for topic {topic}")
