@@ -1,0 +1,41 @@
+"""A lab named after a topic teaches and grades that topic.
+
+Solvability (documented solution passes, untouched fails) is proven for every composed lab by the composed-lab tests."""
+
+import importlib
+import pathlib
+
+import yaml
+from django.test import SimpleTestCase
+
+from apps.vmware_sim import practice_kit
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+SIM = ROOT / "backend" / "apps" / "vmware_sim"
+
+
+class TopicLabsTest(SimpleTestCase):
+    def test_labs_plant_and_describe_their_named_topic(self):
+        loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        checked = 0
+        for path in sorted(SIM.glob("*_practice_faults.py")):
+            tech = path.name[:-len("_practice_faults.py")]
+            module = importlib.import_module(f"apps.vmware_sim.{path.stem}")
+            topics = getattr(module, "TOPICS", {})
+            if not topics:
+                continue
+            mapping = importlib.import_module(f"apps.vmware_sim.{tech}_practice_map").MAP
+            scenarios = {}
+            for f in (ROOT / "scenarios" / tech).glob("*/scenario.yaml"):
+                if practice_kit.series(f.parent.name) in topics:
+                    scenarios[f.parent.name] = yaml.load(f.read_text(encoding="utf-8"), Loader=loader)
+            self.assertTrue(scenarios, tech)
+            for slug, data in scenarios.items():
+                keys = topics[practice_kit.series(slug)]
+                planted = [k for k in mapping[slug] if k in keys]
+                with self.subTest(slug=slug):
+                    self.assertGreaterEqual(len(planted), min(2, len(keys)))
+                    for key in planted:
+                        self.assertIn(module.BY_KEY[key].task, data["objectives"])
+                checked += 1
+        self.assertGreater(checked, 0)

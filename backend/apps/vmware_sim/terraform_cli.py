@@ -403,7 +403,7 @@ class Session:
                     reqs.setdefault(src, "")
         for mc in cfg.modules.values():
             used = {rb.type.split("_")[0] for rb in list(mc.resources.values()) + list(mc.data.values())}
-            for u in used:
+            for u in used - {"terraform"}:   # terraform_remote_state is built into Terraform itself
                 reqs.setdefault(f"hashicorp/{u}", "")
         return reqs
 

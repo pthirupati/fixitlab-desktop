@@ -177,3 +177,37 @@ def assign(labs: list[tuple[str, str]], faults: dict[str, Fault], existing: dict
         for k in best:
             load[k] += 1
     return out
+
+
+def series(slug: str) -> str:
+    """'academy-aws-012-build-route53-2' -> 'route53'; '' for a slug outside the academy series."""
+    m = re.match(r"academy-[a-z-]+?-\d{3}-[a-z]+-(.+?)(-\d+)?$", slug)
+    return m.group(1) if m else ""
+
+
+def retopic(mapping: dict[str, list[str]], faults: dict[str, Fault], topics: dict[str, tuple], clash: tuple = ()) -> dict[str, list[str]]:
+    """Every lab of a series in `topics` gets two of that topic's faults (one when the topic has only one), followed by one
+    or two other faults so no two labs are alike. The topic faults come first: an unrelated later fix (a full apply, say)
+    must not be able to finish them. Labs that already teach their topic are left alone."""
+    out = dict(mapping)
+    topical = {k for keys in topics.values() for k in keys}
+    general = [k for k in faults if k not in topical]
+    clashes = [frozenset(c) for c in clash]
+    for topic, keys in topics.items():
+        size = min(2, len(keys))
+        pairs = list(itertools.combinations(keys, size))
+        for i, slug in enumerate(sorted(s for s in out if series(s) == topic)):
+            if sum(k in keys for k in out[slug][:size]) == size:
+                continue
+            used = {frozenset(v) for s, v in out.items() if s != slug}
+            pair = pairs[i % len(pairs)]
+            others = [k for k in out[slug] if k in general] + general[i % len(general):] + general[:i % len(general)]
+            for extra in others:
+                combo = [*pair, extra]
+                if (frozenset(combo) not in used and not any(c <= frozenset(combo) for c in clashes)
+                        and any(faults[k].keep for k in combo)):
+                    out[slug] = combo
+                    break
+            else:
+                raise ValueError(f"{slug}: no unused combination for topic {topic}")
+    return out

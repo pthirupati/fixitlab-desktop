@@ -26,7 +26,7 @@ provider "aws" {
 
 
 def reset(state: dict) -> None:
-    state["_tf"] = {"files": {"main.tf": MAIN}, "cloud": []}
+    state["_tf"] = {"files": {"main.tf": MAIN}, "cloud": [], "world": []}
 
 
 def build(state: dict) -> None:
@@ -39,6 +39,8 @@ def build(state: dict) -> None:
             cloud.create(rtype, dict(attrs), f"{rtype}.manual")
         from .terraform_graded import Probe
         tl.record_ids(st, *Probe(st).addrs())
+        for change in parts["world"]:
+            change(st)
 
     tl.bootstrap(state, parts["files"], steps=["terraform init", "terraform apply -auto-approve"], after=parts["files"], mutate=mutate)
 
