@@ -21,7 +21,7 @@ test('AWS lab: the console opens, and so do EC2 and S3', async ({ page }) => {
   const search = page.getByRole('textbox', { name: /Search for services/ })
   await expect(search).toBeVisible()
   const broken = page.getByText(/Lab environment error|Something went wrong/)
-  for (const [term, heading] of [['EC2', /EC2|Instances|Resources/], ['S3', /Buckets|Amazon S3/]]) {
+  for (const [term, heading] of [['EC2', /EC2|Instances|Resources/], ['S3', /buckets|Amazon S3/i]]) {
     await search.fill(term)
     await search.press('Enter')
     await expect(page.getByRole('heading', { name: heading }).first()).toBeVisible()
