@@ -228,3 +228,123 @@ class ReplayedListTests(_Data, SimpleTestCase):  # UPD-001
         with self.assertRaisesRegex(updater.UpdateError, "expired"):
             self._fetch(sequence=5, expires=1)
         self._fetch(sequence=4)  # the refused one was not remembered
+
+
+class PipelineExpressionTests(SimpleTestCase):  # REL-006
+    def test_expressions_that_would_stall_the_engine_are_false_at_once(self):
+        from apps.vmware_sim.secops_pipeline import eval_expr
+
+        started = time.monotonic()
+        for src in ("9**9**9", "'a' * 999999999", "9 ** 9 ** 9 == 1", "github.ref.upper()", "().__class__"):
+            self.assertIs(eval_expr(src, {"github": {"ref": "x"}}), False, src)
+        self.assertLess(time.monotonic() - started, 1)
+
+    def test_what_workflows_use_still_works(self):
+        from apps.vmware_sim.secops_pipeline import eval_expr
+
+        ctx = {"github": {"ref": "refs/heads/main", "event_name": "push"}, "needs": {"build": {"result": "success"}}}
+        for src in ("github.ref == 'refs/heads/main' && github.event_name != 'pull_request'",
+                    "startsWith(github.ref, 'refs/heads/') && success()", "contains(github.ref, 'MAIN') || failure()",
+                    "needs.build.result == 'success' && !cancelled()", "always()"):
+            self.assertIs(eval_expr(src, ctx), True, src)
+
+
+class SandboxProfileTests(SimpleTestCase):  # SEC-006
+    def test_the_model_server_is_denied_after_loopback_is_allowed(self):
+        from common import learner_sandbox
+
+        with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:12000"}):
+            rules = learner_sandbox.profile([sys.executable], tempfile.gettempdir())
+        allow = rules.index('(allow network-outbound (remote ip "localhost:*"))')
+        for port in (11434, 12000):
+            self.assertGreater(rules.index(f'(deny network-outbound (remote ip "localhost:{port}"))'), allow)
+
+    @unittest.skipUnless(sys.platform == "darwin", "Seatbelt")
+    def test_sandboxed_code_cannot_connect_to_the_model_server(self):
+        import socket
+
+        from common import learner_sandbox
+
+        with socket.socket() as server, tempfile.TemporaryDirectory() as cwd:
+            server.bind(("127.0.0.1", 0))
+            server.listen()
+            port = server.getsockname()[1]
+            code = f"import socket; socket.create_connection(('127.0.0.1', {port}), timeout=3); print('connected')"
+            argv = ["/usr/bin/python3", "-c", code]
+            for url, expected in ((f"http://127.0.0.1:{port}", False), ("http://127.0.0.1:11434", True)):
+                with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
+                    rules = learner_sandbox.profile(argv, cwd)
+                done = subprocess.run(["/usr/bin/sandbox-exec", "-p", rules, *argv], cwd=cwd,
+                                      capture_output=True, text=True, timeout=60)
+                self.assertEqual("connected" in done.stdout, expected, done.stderr)
+
+
+class ReleaseWorkflowTests(SimpleTestCase):  # SEC-008, SEC-009, UPD-002
+    def _text(self, name):
+        return (Path(__file__).resolve().parents[3] / name).read_text(encoding="utf-8")
+
+    def test_a_release_installs_the_lock_and_waits_for_the_audit(self):
+        release = self._text(".github/workflows/release.yml")
+        self.assertIn("pip install --require-hashes -r backend/requirements-lock.txt", release)
+        self.assertIn("needs: [build, sbom, audit]", release)
+        self.assertNotIn("--clobber", release)
+        lock = self._text("backend/requirements-lock.txt")
+        for name in ("django==", "pyinstaller==", "wasmtime==51.0.0"):
+            self.assertIn("\n" + name, lock)
+        self.assertIn("--hash=sha256:", lock)
+
+    def test_a_release_never_takes_the_shell_machine_from_the_cache(self):
+        workflow = self._text(".github/workflows/shell-vm.yml")
+        step = workflow[workflow.index("- uses: actions/cache@"):]
+        self.assertIn("if: ${{ !startsWith(github.ref, 'refs/tags/') }}", step[:step.index("path:")])
+
+
+@override_settings(ROOT_URLCONF="config.urls_desktop")
+class EraseTests(_Data, SimpleTestCase):  # DATA-002
+    databases = {"default"}
+
+    def _fill(self):
+        for name in ("fixitlab.sqlite3", "fixitlab.sqlite3-wal", "pre-update.sqlite3", "backups/before-1.sqlite3",
+                     "media/resume.pdf", "logs/fixitlab.log", "config.json", "workspaces/a/notes", "secret.key"):
+            path = self.dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("learner text")
+
+    def _left(self):
+        return sorted(p.relative_to(self.dir).as_posix() for p in self.dir.rglob("*") if p.is_file())
+
+    def test_nothing_the_learner_wrote_remains(self):
+        from desktop import erase
+
+        self._fill()
+        url = "/api/desktop/erase/"
+        no = self.client.post(url, {"confirm": "yes"}, content_type="application/json", HTTP_HOST="127.0.0.1")
+        self.assertEqual(no.status_code, 400)
+        self.assertFalse(erase.apply_pending(self.dir))
+        self.client.post(url, {"confirm": "ERASE", "workspaces": True}, content_type="application/json",
+                         HTTP_HOST="127.0.0.1")
+        self.assertIn("fixitlab.sqlite3", self._left())  # nothing until the next start
+        self.assertTrue(erase.apply_pending(self.dir))
+        self.assertEqual(self._left(), ["secret.key"])
+
+    def test_workspaces_stay_unless_asked_for(self):
+        from desktop import erase
+
+        self._fill()
+        erase.request(self.dir, workspaces=False)
+        erase.apply_pending(self.dir)
+        self.assertEqual(self._left(), ["secret.key", "workspaces/a/notes"])
+
+
+class NoticesTests(SimpleTestCase):
+    def test_every_shipped_interface_package_is_listed_and_none_is_copyleft(self):
+        import json
+
+        root = Path(__file__).resolve().parents[3]
+        package = json.loads((root / "frontend" / "package.json").read_text(encoding="utf-8"))
+        notices = (root / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        section = notices[notices.index("## Frontend"):notices.index("## Backend")]
+        rows = dict(line.split("|")[1:4:2] for line in section.splitlines() if line.startswith("| `"))
+        licences = {name.strip().strip("`"): licence.strip() for name, licence in rows.items()}
+        self.assertEqual(set(package["dependencies"]) - set(licences), set())
+        self.assertEqual([n for n, l in licences.items() if "GPL" in l or l == "UNKNOWN"], [])

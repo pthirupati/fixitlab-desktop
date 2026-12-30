@@ -46,6 +46,36 @@ jobs:
   labs:
     uses: ./.github/workflows/labs.yml
 
+  # A known-vulnerable dependency stops the release, checked on each system so that its own pins are seen.
+  audit:
+    name: Dependency audit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Engine (pip)
+        # CVE-2026-137940 (Pillow) has no fixed release yet; drop the exception when it does (also in test.yml).
+        shell: bash
+        run: |
+          pip install pip-audit
+          pip-audit --require-hashes -r backend/requirements-lock.txt --ignore-vuln CVE-2026-137940
+      - name: Interface (npm)
+        working-directory: frontend
+        run: npm audit --audit-level=high
+      - name: Desktop shell (npm)
+        # As test.yml: high is blocked by a build-time-only package under electron-builder.
+        working-directory: desktop-app
+        run: npm audit --audit-level=critical
+
   build:
     name: Build ${{ matrix.label }}
     needs: [catalog, labs]
@@ -95,7 +125,8 @@ jobs:
         env:
           DJANGO_SETTINGS_MODULE: config.settings_desktop
         run: |
-          pip install -r backend/requirements-desktop.txt pyinstaller
+          # Exactly the versions and files in the lock (tools/release/lock_requirements.sh).
+          pip install --require-hashes -r backend/requirements-lock.txt
           # pip would pick numpy built for the runner's macOS; take the build for older macOS instead.
           case "${{ matrix.label }}" in
             mac-arm64) numpy_platform=macosx_11_0_arm64 ;;
@@ -104,7 +135,9 @@ jobs:
           esac
           if [ -n "$numpy_platform" ]; then
             ver=$(python -c "import numpy; print(numpy.__version__)")
-            pip download --only-binary=:all: --no-deps --platform "$numpy_platform" -d "$RUNNER_TEMP/whl" "numpy==$ver"
+            # numpy's own entry from the lock, hashes and all.
+            awk -v want="numpy==$ver" '/^[^ #]/ { on = ($1 == want) } on && !/^ *#/' backend/requirements-lock.txt > "$RUNNER_TEMP/numpy.txt"
+            pip download --only-binary=:all: --no-deps --platform "$numpy_platform" -d "$RUNNER_TEMP/whl" --require-hashes -r "$RUNNER_TEMP/numpy.txt"
             pip install --force-reinstall --no-deps "$RUNNER_TEMP"/whl/numpy-*.whl
           fi
           cd backend
@@ -177,11 +210,40 @@ jobs:
           assert ran[:3] == (True, 0, 'hi\n'), ran
           print('sandbox ok')
           " | grep "sandbox ok"
+      # From the environment that was actually frozen, not a second resolution elsewhere.
+      - name: Bill of materials for this engine
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/sbom-tool"
+          bin="$RUNNER_TEMP/sbom-tool/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/sbom-tool/Scripts"
+          "$bin/python" -m pip install cyclonedx-bom==7.3.0
+          mkdir sbom
+          "$bin/cyclonedx-py" environment "$(python -c 'import sys; print(sys.executable)')" -o "sbom/sbom-engine-python-${{ matrix.label }}.cdx.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom-${{ matrix.label }}
+          path: sbom/
+          if-no-files-found: error
       - name: Build installer
         working-directory: desktop-app
         run: |
           npm ci
           npm run ${{ matrix.script }}
+      # What was built, recorded by the run itself: signing refuses a release asset that differs.
+      - name: Record installer digests
+        shell: bash
+        run: |
+          python -c 'import glob, hashlib, os, sys
+          for path in sorted(glob.glob(sys.argv[1])):
+              with open(path, "rb") as f:
+                  print(hashlib.file_digest(f, "sha256").hexdigest() + "  " + os.path.basename(path))' \
+            "${{ matrix.glob }}" > digests-${{ matrix.label }}.txt
+          test -s digests-${{ matrix.label }}.txt && cat digests-${{ matrix.label }}.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digests-${{ matrix.label }}
+          path: digests-${{ matrix.label }}.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: installer-${{ matrix.label }}
@@ -193,22 +255,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: "3.12"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      # CycloneDX files: the engine's Python packages (as resolved on Linux), the UI's
-      # runtime packages, and the desktop shell with Electron and the build tools.
+      # CycloneDX files: the UI's runtime packages, and the desktop shell with Electron and the build tools. The
+      # engine's Python packages are listed by each build job.
       - name: Generate
         run: |
           mkdir sbom
-          python -m venv "$RUNNER_TEMP/app"
-          "$RUNNER_TEMP/app/bin/pip" install -r backend/requirements-desktop.txt
-          python -m venv "$RUNNER_TEMP/tool"
-          "$RUNNER_TEMP/tool/bin/pip" install cyclonedx-bom==7.3.0
-          "$RUNNER_TEMP/tool/bin/cyclonedx-py" environment "$RUNNER_TEMP/app/bin/python" -o sbom/sbom-engine-python.cdx.json
           (cd frontend && npm sbom --package-lock-only --omit=dev --sbom-format=cyclonedx) > sbom/sbom-interface-npm.cdx.json
           (cd desktop-app && npm sbom --package-lock-only --sbom-format=cyclonedx) > sbom/sbom-desktop-shell-npm.cdx.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -219,11 +273,13 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [build, sbom]
+    needs: [build, sbom, audit]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write       # build provenance
+      attestations: write
     steps:
       # Only for the release notes. It comes first because checkout empties the workspace.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -237,15 +293,27 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: sbom
+          pattern: sbom*
           path: out
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digests-*
+          path: digests
+          merge-multiple: true
       # The installers carry GPL software inside shell.wasm: its source goes on the same release.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: shell-source
           path: out
       - name: Checksums
-        run: cd out && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          cd out
+          cat ../digests/*.txt | sha256sum --check --strict
+          sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: out/SHA256SUMS.txt
       # The GitHub CLI on the runner, so no third-party action holds the write token.
       - name: Create the release
         env:
@@ -255,5 +323,6 @@ jobs:
           # This version's section of the changelog: generated notes would link to a comparison with older tags.
           awk -v head="## [${GITHUB_REF_NAME#v}]" 'index($0, head) == 1 { on = 1; next } /^## \[/ { on = 0 } on' CHANGELOG.md > notes.md
           test -s notes.md || { echo "CHANGELOG.md has no section for $GITHUB_REF_NAME"; exit 1; }
+          # Never replaces an asset already published: a re-run over a complete release fails here.
           gh release create "$GITHUB_REF_NAME" out/* --notes-file notes.md --verify-tag \
-            || gh release upload "$GITHUB_REF_NAME" out/* --clobber
+            || gh release upload "$GITHUB_REF_NAME" out/*
