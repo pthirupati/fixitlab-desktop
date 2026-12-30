@@ -162,9 +162,17 @@ def framework_start(tech: str, lab: dict) -> str:
 
 def framework_hints(tech: str, lab: dict) -> list[str]:
     file = entrypoint(tech)
-    todo = [n for n, line in enumerate(lab["starter"].splitlines(), 1) if "TODO" in line]
-    where = (f"Fill in the TODO on line {', '.join(map(str, todo))} of {file}." if todo else
-             f"Compare each line of {file} with the rules in the task: nothing is missing, something is wrong.")
+    lines = lab["starter"].splitlines()
+    todo = [n for n, line in enumerate(lines, 1) if "TODO" in line]
+    checks = ", ".join(f"'{t['name']}'" for t in lab["tests"])
+    # Quote the lab's own code and check names: a bare "line 5" is the same text in many labs (templated-hints gate).
+    if todo:
+        around = "\n".join(lines[max(todo[0] - 2, 0):todo[0]])
+        where = (f"Fill in the TODO on line {', '.join(map(str, todo))} of {file}, starting here:\n{around}\n"
+                 f"The checks to satisfy are {checks}.")
+    else:
+        where = (f"Compare each line of {file} with the rules in the task: nothing is missing, something is wrong. "
+                 f"The checks to satisfy are {checks}.")
     return [f"Read the task closely:\n{lab['task'].strip()}",
             f"The Run check '{lab['tests'][0]['name']}' does this:\n{lab['tests'][0]['code']}",
             where,
