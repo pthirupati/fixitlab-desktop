@@ -693,7 +693,7 @@
     inherit(IncomingMessage, Readable);
     function ServerResponse(send) {
       Writable.call(this, {});
-      this.statusCode = 200; this.statusMessage = undefined; this.headersSent = false; this._headers = new Map(); this._body = [];
+      this.statusCode = 200; this.statusMessage = undefined; this.headersSent = false; this._headers = new Map();
       this._send = send;
     }
     inherit(ServerResponse, Writable);
@@ -732,8 +732,9 @@
         this.headersSent = true;
         return this;
       },
-      _write: function (c, e, cb) { this._body.push(c); cb(); },
-      _final: function (cb) { var s = this; cb(); later(function () { s._send(s); }); },
+      /* Each chunk reaches the client as it is written, so streaming responses work. */
+      _write: function (c, e, cb) { this._send.data(this, c); cb(); },
+      _final: function (cb) { var s = this; cb(); later(function () { s._send.done(s); }); },
     });
     function Server(options, handler) {
       Stream.call(this);
@@ -816,19 +817,41 @@
         if (body.length && incoming.headers['content-length'] === undefined) incoming.headers['content-length'] = String(body.length);
         incoming.socket = { remoteAddress: o.remoteAddress || '127.0.0.1', encrypted: false };
         server.connections++;
-        var response = new ServerResponse(function (res) {
-          server.connections--;
-          if (req.destroyed) return;
-          var reply = new IncomingMessage();
+        var reply = null, over = false;
+        var head = function (res) {
+          if (reply || req.destroyed) return;
+          reply = new IncomingMessage();
           reply.statusCode = res.statusCode;
           reply.statusMessage = res.statusMessage || STATUS[res.statusCode] || '';
           res._headers.forEach(function (v, n) { reply.headers[n] = n === 'set-cookie' ? [].concat(v) : String(Array.isArray(v) ? v.join(', ') : v); });
           req.emit('response', reply);
-          var data = req.method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304 ? Buffer.alloc(0) : Buffer.concat(res._body);
-          if (data.length) reply.push(data);
-          reply.complete = true;
-          reply.push(null);
+        };
+        var bodiless = function (res) { return req.method === 'HEAD' || res.statusCode === 204 || res.statusCode === 304; };
+        var response = new ServerResponse({
+          data: function (res, chunk) {
+            head(res);
+            if (reply && !req.destroyed && !bodiless(res)) reply.push(chunk);
+          },
+          done: function (res) {
+            if (over) return;
+            over = true;
+            server.connections--;
+            head(res);
+            if (reply && !req.destroyed) { reply.complete = true; reply.push(null); }
+            res.emit('close');
+          },
         });
+        /* A client that goes away closes the response the server is still writing. */
+        var abandon = req.destroy;
+        req.destroy = function (err) {
+          if (!over) {
+            over = true;
+            server.connections--;
+            response.destroyed = true;
+            later(function () { incoming.emit('aborted'); response.emit('close'); });
+          }
+          return abandon.call(req, err);
+        };
         response.req = incoming;
         try { server.emit('request', incoming, response); }
         catch (e) { server.connections--; g.console.error('Uncaught ' + e.message); req.emit('error', mkerr('ECONNRESET', 'socket hang up')); return; }

@@ -32,6 +32,8 @@ import SqlSchemaBrowser from './SqlSchemaBrowser'
 import { useThemeStore } from '../../store/themeStore'
 import { currentUserScopedKey } from '../../utils/userScopedStorage'
 
+const FRAMEWORK_LABEL = { react: 'React', 'node-api': 'Node.js' }
+
 const LANG_LABEL = {
   python: 'Python', javascript: 'JavaScript', js: 'JavaScript', node: 'Node.js', nodejs: 'Node.js',
   bash: 'Bash', shell: 'Shell', sh: 'Shell', typescript: 'TypeScript', ts: 'TypeScript',
@@ -481,7 +483,9 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
     setDirtyPaths((prev) => (prev.has(activePath) ? prev : new Set(prev).add(activePath)))
   }, [activePath])
 
-  const isJs = ['javascript', 'js', 'node', 'nodejs'].includes((language || '').toLowerCase())
+  // React (JSX) and Node module labs cannot run in a browser worker, so Run goes to the server's sandbox.
+  const framework = ['react', 'node-api'].includes(spec?.runtime) ? spec.runtime : ''
+  const isJs = !framework && ['javascript', 'js', 'node', 'nodejs'].includes((language || '').toLowerCase())
   const isPython = (language || '').toLowerCase() === 'python'
   const isSql = (language || '').toLowerCase() === 'sql'
   const isPage = ['html', 'htm', 'css'].includes((language || '').toLowerCase())
@@ -522,7 +526,8 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
     setBottomTab('output')
     setOutput('')
     setLogsText('')
-    appendTerminal(`$ run ${entrypoint || 'solution'} (${LANG_LABEL[language] || language})`)
+    const framed = ['react', 'node-api'].includes(spec?.runtime)
+    appendTerminal(`$ run ${entrypoint || 'solution'} (${framed ? FRAMEWORK_LABEL[spec.runtime] : LANG_LABEL[language] || language})`)
     const source = composedSource()
     let stdout = ''
     let stderr = ''
@@ -535,6 +540,14 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
         setRuntimeMissing(Boolean(res.runtimeMissing))
         stdout = res.stdout || (res.ok ? '(no output)' : '')
         stderr = [res.stderr, res.error].filter(Boolean).join('\n')
+        setOutput(stdout)
+        if (stderr) { setLogsText(stderr); setBottomTab('logs') }
+      } else if (framed) {
+        const res = await labApi.codeRun(sessionId, { files, entrypoint })
+        if (!mountedRef.current) return
+        const lines = (res.tests || []).map((r) => `${r.passed ? 'PASS' : 'FAIL'}  ${r.name}${r.message ? ` - ${r.message}` : ''}`)
+        stdout = [res.stdout, ...lines, 'Check Solution grades the lab with its hidden tests.'].filter(Boolean).join('\n')
+        stderr = res.error || ''
         setOutput(stdout)
         if (stderr) { setLogsText(stderr); setBottomTab('logs') }
       } else if (isJs) {

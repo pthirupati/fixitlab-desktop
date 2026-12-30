@@ -1,4 +1,4 @@
-"""Academy JS/React/HTML/Java/Shell/Node coding labs grade via hidden_tests (not systemd)."""
+"""Academy JS/HTML/Java/Shell coding labs grade via hidden_tests (not systemd). React and Node: test_coding_frameworks."""
 
 from pathlib import Path
 
@@ -25,22 +25,6 @@ class AcademyCodingIdeTests(SimpleTestCase):
         fixed = (
             "function arraySum(arr) {\n"
             "  return arr.reduce((a, b) => a + Number(b), 0);\n"
-            "}\n"
-        )
-        ok = grade_submission("javascript", fixed, tests, timeout=8)
-        self.assertTrue(ok.all_passed, ok.error or ok.outcomes)
-
-    def test_react_academy_components_grades(self):
-        path = ROOT / "scenarios/react/academy-react-001-learn-components/scenario.yaml"
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertTrue(data.get("coding_mode"))
-        spec = data["coding_spec"]
-        tests = [{**t, "hidden": False} for t in spec["visible_tests"]] + [
-            {**t, "hidden": True} for t in spec["hidden_tests"]
-        ]
-        fixed = (
-            "function createGreeting(name) {\n"
-            "  return { type: 'h1', props: { children: 'Hello, ' + name } };\n"
             "}\n"
         )
         ok = grade_submission("javascript", fixed, tests, timeout=8)
@@ -115,26 +99,6 @@ class AcademyCodingIdeTests(SimpleTestCase):
         data = yaml.safe_load((ROOT / "scenarios/shell-script" / slug / "scenario.yaml").read_text(encoding="utf-8"))
         self.assertFalse(data.get("coding_mode"))
         self.assertIn(slug, LABS)
-
-    def test_nodejs_academy_express_grades(self):
-        path = ROOT / "scenarios/nodejs/academy-nodejs-001-learn-express/scenario.yaml"
-        data = yaml.safe_load(path.read_text(encoding="utf-8"))
-        self.assertTrue(data.get("coding_mode"))
-        spec = data["coding_spec"]
-        tests = [{**t, "hidden": False} for t in spec["visible_tests"]] + [
-            {**t, "hidden": True} for t in spec["hidden_tests"]
-        ]
-        stub = grade_submission("javascript", spec["files"][0]["content"], tests, timeout=8)
-        self.assertFalse(stub.all_passed)
-        fixed = (
-            "function routePath(base, resource) {\n"
-            "  const b = String(base).replace(/\\/+$/, '');\n"
-            "  const r = String(resource).replace(/^\\/+/, '');\n"
-            "  return b + '/' + r;\n"
-            "}\n"
-        )
-        ok = grade_submission("javascript", fixed, tests, timeout=8)
-        self.assertTrue(ok.all_passed, ok.error or ok.outcomes)
 
     def test_python_academy_venv_grades(self):
         path = ROOT / "scenarios/python/academy-python-001-learn-venv/scenario.yaml"

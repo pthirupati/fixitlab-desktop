@@ -7,7 +7,13 @@
 A table holds LABS, a list of dicts. Every entry: slug (an existing lab), title, task (what to build, with the rules
 the tests check). Then by technology:
 
-  javascript / nodejs / react / java / python / data-science:
+  react / nodejs (see coding_specs/_framework.py): a module graded by apps.labs.jsrealm
+      starter  App.jsx / app.js as shipped
+      ref      the whole solved file
+      tests    [{"name": ..., "code": js with awaits, ...}] at least 2, the first is visible
+      fix      True when the starter holds broken code to repair
+
+  javascript / java / python / data-science:
       fn     the function (or class) name
       starter the stub the learner gets (a signature with an empty body)
       ref    a correct solution, the whole file
@@ -37,7 +43,17 @@ from coding_specs._symptom import symptom
 
 ROOT = Path(__file__).resolve().parent.parent
 SPECS = ROOT / "scripts" / "coding_specs"
-JS_TECHS = ("javascript", "nodejs", "react", "java")
+JS_TECHS = ("javascript", "java")
+# technology -> (grader runtime, file the learner edits, what the learner is told about the runtime)
+FRAMEWORK_TECHS = {
+    "react": ("react", "App.jsx", "Export what the task names from App.jsx. It is rendered and tested with real "
+                                  "React (JSX and hooks) inside the sandbox; there is no browser DOM, so inputs and "
+                                  "events are driven by the tests."),
+    "nodejs": ("node-api", "app.js", "Export what the task names from app.js with module.exports. require() gives "
+                                     "sandbox versions of fs, path, events, stream, http and crypto: files are kept "
+                                     "in memory and servers listen on an in-memory network. npm packages are not "
+                                     "available."),
+}
 DEEP = ("const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)==="
         "Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype."
         "hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));")
@@ -58,6 +74,8 @@ def techs() -> list[str]:
 
 
 def entrypoint(tech: str) -> str:
+    if tech in FRAMEWORK_TECHS:
+        return FRAMEWORK_TECHS[tech][1]
     return {"html": "index.html", "sqlite": "solution.sql", "python": "solution.py", "data-science": "solution.py"}.get(
         tech, "solution.js")
 
@@ -70,6 +88,8 @@ def reference_files(tech: str, lab: dict) -> dict:
 
 
 def tests(tech: str, lab: dict) -> list[dict]:
+    if tech in FRAMEWORK_TECHS:
+        return [dict(t) for t in lab["tests"]]
     out = []
     for i, (left, right) in enumerate(lab["cases"]):
         if tech in ("html", "sqlite"):
@@ -93,6 +113,8 @@ def is_stub(starter: str) -> bool:
 
 
 def coding_spec(tech: str, lab: dict, old: dict) -> dict:
+    if tech in FRAMEWORK_TECHS:
+        return framework_spec(tech, lab, old)
     spec = dict(old)
     every = tests(tech, lab)
     visible = 2 if tech == "html" else 1
@@ -113,11 +135,39 @@ def coding_spec(tech: str, lab: dict, old: dict) -> dict:
     if tech in JS_TECHS:
         spec["language"] = "javascript"      # a converted lab may still say python
         spec.pop("runtime", None)
-    if tech == "react":
-        spec["starter_note"] = "Plain JavaScript exercise modelling a React idea: no React runtime is loaded."
     if tech == "java":
         spec["starter_note"] = old.get("starter_note", "Java concept, JavaScript exercise: you write it in solution.js.")
     return spec
+
+
+def framework_spec(tech: str, lab: dict, old: dict) -> dict:
+    runtime, file, note = FRAMEWORK_TECHS[tech]
+    every = tests(tech, lab)
+    spec = {k: v for k, v in old.items() if k not in ("starter_note", "api_client")}
+    spec.update(language="javascript", runtime=runtime, entrypoint=file, timeout=15,
+                kind="fix" if lab["fix"] else "impl",
+                instructions=f"{lab['task'].strip()}\n\n{note}\nClick Run to try it, then Check Solution to grade.\n",
+                files=[{"path": file, "content": lab["starter"], "readonly": False}],
+                visible_tests=every[:1], hidden_tests=every[1:])
+    return spec
+
+
+def framework_start(tech: str, lab: dict) -> str:
+    file = entrypoint(tech)
+    state = (f"{file} has code that runs but breaks the rules of the task" if lab["fix"]
+             else f"{file} has the outline with parts marked TODO")
+    return f"{state}. The Run check is '{lab['tests'][0]['name']}'; Check Solution runs the rest."
+
+
+def framework_hints(tech: str, lab: dict) -> list[str]:
+    file = entrypoint(tech)
+    todo = [n for n, line in enumerate(lab["starter"].splitlines(), 1) if "TODO" in line]
+    where = (f"Fill in the TODO on line {', '.join(map(str, todo))} of {file}." if todo else
+             f"Compare each line of {file} with the rules in the task: nothing is missing, something is wrong.")
+    return [f"Read the task closely:\n{lab['task'].strip()}",
+            f"The Run check '{lab['tests'][0]['name']}' does this:\n{lab['tests'][0]['code']}",
+            where,
+            f"Reference solution ({file}):\n{lab['ref'].strip()}"]
 
 
 def lab_path(tech: str, lab: dict) -> Path:
@@ -149,12 +199,12 @@ def validate(tech: str) -> list[str]:
             if not lab_path(tech, lab).exists():
                 bad.append(f"{slug}: no such lab")
                 continue
-            need = 3 if tech == "sqlite" else 4 if tech == "html" else 5
-            if len(lab["cases"]) < need:
+            need = 3 if tech == "sqlite" else 4 if tech == "html" else 2 if tech in FRAMEWORK_TECHS else 5
+            if len(tests(tech, lab)) < need:
                 bad.append(f"{slug}: needs {need} cases")
             if lab.get("fn") in others:
                 bad.append(f"{slug}: {lab['fn']} is already the task of another {tech} lab")
-            if tech not in ("html", "sqlite"):
+            if tech not in ("html", "sqlite", *FRAMEWORK_TECHS):
                 if len({c[1] for c in lab["cases"]}) < 2:
                     bad.append(f"{slug}: every expected value is the same, a constant answer passes")
             old = yaml.load(lab_path(tech, lab).read_text(encoding="utf-8"), Loader=yaml.CSafeLoader)["coding_spec"]
@@ -168,6 +218,8 @@ def validate(tech: str) -> list[str]:
             empty = run(spec, start)
             if empty.all_passed:
                 bad.append(f"{slug}: the starter already passes")
+            elif tech in FRAMEWORK_TECHS and not empty.ran:
+                bad.append(f"{slug}: the starter does not compile: {str(empty)[:300]}")
         except Exception as exc:  # noqa: BLE001 - report every broken entry, not only the first
             bad.append(f"{slug}: {type(exc).__name__}: {exc}"[:300])
     print(f"{tech}: {len(labs)} labs, {len(bad)} problems")
@@ -190,13 +242,13 @@ def write(tech: str) -> None:
     for lab in load(tech):
         path = lab_path(tech, lab)
         data = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.CSafeLoader)
-        # No JDK and no React runtime ship with the app, so these two say what the learner really writes.
-        suffix = {"java": " (in JavaScript)", "react": " (plain JavaScript)"}.get(tech, "")
+        # No JDK ships with the app, so the Java track says what the learner really writes.
+        suffix = {"java": " (in JavaScript)"}.get(tech, "")
         task, title = lab["task"].strip(), lab["title"] + suffix
         data["title"] = title
         data["coding_spec"] = coding_spec(tech, lab, data["coding_spec"])
         file = entrypoint(tech)
-        start = symptom(file, data["coding_spec"])
+        start = framework_start(tech, lab) if tech in FRAMEWORK_TECHS else symptom(file, data["coding_spec"])
         data["initial_state"] = start
         data["description"] = (f"CONTEXT: Ticket: {title}.\n\nENVIRONMENT: FixitLab code editor. Edit {file}, press Run for "
                                f"the visible checks, then Check Solution.\n\nSYMPTOM / STARTING STATE: {start}\n\n"
@@ -205,7 +257,10 @@ def write(tech: str) -> None:
                               "Pass the hidden tests with Check Solution"]
         data["what_you_will_learn"] = list(data["objectives"])
         data["summary"] = f"{title}: write {lab.get('fn') or file} so every check passes."
-        hints = hand_written_hints(tech, lab["slug"]) or [f"Read the task closely:\n{task}"]
+        if tech in FRAMEWORK_TECHS:
+            hints = framework_hints(tech, lab)
+        else:
+            hints = hand_written_hints(tech, lab["slug"]) or [f"Read the task closely:\n{task}"]
         data["hints"] = [{"order": i + 1, "cost": cost, "content": text}
                          for i, (cost, text) in enumerate(zip((0, 10, 25, 45), hints))]
         data["solution"] = {"summary": "", "files_changed": [file], "commands_run": [],

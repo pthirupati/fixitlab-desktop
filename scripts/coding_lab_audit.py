@@ -224,7 +224,8 @@ def classify(tech: str, d: dict, with_reference: bool = True, generic: dict | No
         row["class"] = "title-mismatch"
         row["detail"] = f"generic stub shared by {len(generic[spec_key(d)])} labs with different titles"
         return row
-    if names and not called and not is_markup:
+    # A framework lab's tests use the module's exports, not every name the starter declares.
+    if names and not called and not is_markup and runtime not in ("react", "node-api"):
         row["class"], row["detail"] = "title-mismatch", "tests never call anything the starter defines"
         return row
 
