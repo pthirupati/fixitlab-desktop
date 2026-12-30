@@ -1,4 +1,5 @@
-title: A password printed in the job log, a loop that reads the wrong variable and hosts in the wrong group
+title: A password printed in the job log, vaulted files the run cannot decrypt and a config change that never restarts
+  the service
 slug: academy-ansible-056-security-vault-6
 technology: ansible
 category: Harden
@@ -11,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A password printed in the job log, a loop that reads the wrong variable and hosts in the
-  wrong group.
+description: 'CONTEXT: A password printed in the job log, vaulted files the run cannot decrypt and a config change
+  that never restarts the service.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -20,49 +21,52 @@ description: 'CONTEXT: A password printed in the job log, a loop that reads the 
 
 
   TICKET: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) The play fails with ''users is undefined''. (3) Web tasks ran on the database server.
+  text. (2) Production runs stop with ''no vault secrets were found that could decrypt''. (3) Config changes are
+  copied but nginx keeps serving the old settings.
 
 
-  OBJECTIVE: Repair a password printed in the job log, a loop that reads the wrong variable and hosts in the wrong
-  group in the project files.
+  OBJECTIVE: Repair a password printed in the job log, vaulted files the run cannot decrypt and a config change
+  that never restarts the service in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The database password comes from the vault and never appears in logs or the process list
-- Both operators are created by a loop that keeps their existing groups
-- web holds web1 and web2, db holds db1 and prod contains both groups
+- Files of both vault ids decrypt from password files, with no password in the repository
+- A changed nginx config is validated and then restarts nginx
 initial_state: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) The play fails with 'users is undefined'. (3) Web tasks ran on the database server.
+  text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) Config changes are copied
+  but nginx keeps serving the old settings.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The job output
-    shows the database password in clear text. The play fails with ''users is undefined''. Web tasks ran on the
-    database server.'
+    shows the database password in clear text. Production runs stop with ''no vault secrets were found that could
+    decrypt''. Config changes are copied but nginx keeps serving the old settings.'
 - order: 2
   cost: 10
   content: Where to look. In playbooks/dbuser.yml, check where the password is defined and how it reaches the command.
-    In playbooks/users.yml, check the loop keyword, variable name and group options. In inventory/hosts.ini, check
-    group membership and the children list.
+    In config/vault.cfg, check the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+    In playbooks/nginx.yml, check the notify name, handler state and template validation.
 - order: 3
   cost: 20
-  content: Background. no_log hides module arguments; Vault encrypts them at rest. Each loop iteration exposes the
-    element as item. Group membership decides where a play runs.
+  content: Background. no_log hides module arguments; Vault encrypts them at rest. A vault id label selects which
+    password decrypts a file. Handlers run only when notified by the exact name.
 - order: 4
   cost: 35
   content: 'Start with playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
-    no_log: true. Then playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true.
-    For inventory/hosts.ini, apply the same thinking to group membership and the children list.'
+    no_log: true. Then config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. For playbooks/nginx.yml, apply the same thinking to the notify name, handler
+    state and template validation.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and
-    set no_log: true. playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. inventory/hosts.ini:
-    add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under prod:children. Run `ansible-lint` until
-    all three pass, then press Check.'
-summary: Repair a password printed in the job log, a loop that reads the wrong variable and hosts in the wrong group
-  in the project files.
+    set no_log: true. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted
+    and add validate: nginx -t -c %s. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a password printed in the job log, vaulted files the run cannot decrypt and a config change that
+  never restarts the service in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -70,13 +74,13 @@ prerequisites:
 tags:
 - ansible
 - secretlog
-- loop
-- inventory
+- vaultid
+- handler
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - no_log hides module arguments; Vault encrypts them at rest.
-- Each loop iteration exposes the element as item.
-- Group membership decides where a play runs.
+- A vault id label selects which password decrypts a file.
+- Handlers run only when notified by the exact name.
 environment:
   nodes:
   - role: primary
@@ -88,23 +92,24 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set no_log: true.
-    playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. inventory/hosts.ini:
-    add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under prod:children.'
+    config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+    = True. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate: nginx
+    -t -c %s.'
   files_changed:
   - playbooks/dbuser.yml
-  - playbooks/users.yml
-  - inventory/hosts.ini
+  - config/vault.cfg
+  - playbooks/nginx.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
   no_log: true. Why: no_log hides module arguments; Vault encrypts them at rest.
 
-  2. playbooks/users.yml: use name ''{{ item }}'', loop ''{{ operators }}'' and append: true. Why: Each loop iteration
-  exposes the element as item.
+  2. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.
 
-  3. inventory/hosts.ini: add web2 ansible_host=10.0.0.12 to web, move db1 to db and list db under prod:children.
-  Why: Group membership decides where a play runs.'
+  3. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate: nginx -t -c
+  %s. Why: Handlers run only when notified by the exact name.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -125,25 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Both operators are created by a loop that keeps their existing groups
-    instruction: 'Edit playbooks/users.yml: the loop keyword, variable name and group options. Press Check this
-      task when you are done.'
-    expected_output: Both operators are created by a loop that keeps their existing groups
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: web holds web1 and web2, db holds db1 and prod contains both groups
-    instruction: 'Edit inventory/hosts.ini: group membership and the children list. Press Check this task when you
-      are done.'
-    expected_output: web holds web1 and web2, db holds db1 and prod contains both groups
+    title: A changed nginx config is validated and then restarts nginx
+    instruction: 'Edit playbooks/nginx.yml: the notify name, handler state and template validation. Press Check
+      this task when you are done.'
+    expected_output: A changed nginx config is validated and then restarts nginx
 tasks:
 - id: task_1
-  title: A password printed in the job log, a loop that reads the wrong variable and hosts in the wrong group
-  description: Repair a password printed in the job log, a loop that reads the wrong variable and hosts in the wrong
-    group in the project files.
+  title: A password printed in the job log, vaulted files the run cannot decrypt and a config change that never
+    restarts the service
+  description: Repair a password printed in the job log, vaulted files the run cannot decrypt and a config change
+    that never restarts the service in the project files.
   background: Three problems were reported on this project. (1) The job output shows the database password in clear
-    text. (2) The play fails with 'users is undefined'. (3) Web tasks ran on the database server.
+    text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) Config changes are
+    copied but nginx keeps serving the old settings.
   validation:
     type: custom_script
     script: check.sh

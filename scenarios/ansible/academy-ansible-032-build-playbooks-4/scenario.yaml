@@ -1,5 +1,5 @@
-title: A config change that never restarts the service, a package task without privilege and a template deployed
-  without rendering
+title: A package task without privilege, an edit that appends a duplicate every run and an AWX job template that
+  runs the wrong thing
 slug: academy-ansible-032-build-playbooks-4
 technology: ansible
 category: Build
@@ -12,74 +12,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A config change that never restarts the service, a package task without privilege and a template
-  deployed without rendering.
+description: 'CONTEXT: A package task without privilege, an edit that appends a duplicate every run and an AWX job
+  template that runs the wrong thing.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving the
-  old settings. (2) The install fails with a permission error and then ''no package matching''. (3) The service
-  reads literal {{ db_host }} from a world-writable config.
+  TICKET: Three problems were reported on this project. (1) The install fails with a permission error and then ''no
+  package matching''. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) The job is green
+  but production never changes, and launching on staging fails to authenticate.
 
 
-  OBJECTIVE: Repair a config change that never restarts the service, a package task without privilege and a template
-  deployed without rendering in the project files.
+  OBJECTIVE: Repair a package task without privilege, an edit that appends a duplicate every run and an AWX job
+  template that runs the wrong thing in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- A changed nginx config is validated and then restarts nginx
 - The web server package installs with privilege, by its real name, idempotently
-- The config is rendered, owned by app, private and backed up
-initial_state: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
-  the old settings. (2) The install fails with a permission error and then 'no package matching'. (3) The service
-  reads literal {{ db_host }} from a world-writable config.
+- PermitRootLogin is replaced in place, validated and activated
+- The Deploy web template runs against production with both credentials, one job at a time
+initial_state: Three problems were reported on this project. (1) The install fails with a permission error and then
+  'no package matching'. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) The job is
+  green but production never changes, and launching on staging fails to authenticate.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: Config changes
-    are copied but nginx keeps serving the old settings. The install fails with a permission error and then ''no
-    package matching''. The service reads literal {{ db_host }} from a world-writable config.'
+  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The install fails
+    with a permission error and then ''no package matching''. sshd_config has two PermitRootLogin lines and root
+    can still log in. The job is green but production never changes, and launching on staging fails to authenticate.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/nginx.yml, check the notify name, handler state and template validation.
-    In playbooks/packages.yml, check become, the package name and state. In playbooks/motd.yml, check module choice,
-    ownership and mode.
+  content: Where to look. In playbooks/packages.yml, check become, the package name and state. In playbooks/sshd.yml,
+    check regexp, validation and the reload. In awx/job_template.yml, check job type, inventory, credentials and
+    launch options.
 - order: 3
   cost: 20
-  content: Background. Handlers run only when notified by the exact name. Package managers need root; latest is
-    not idempotent. Octal modes must be quoted strings.
+  content: Background. Package managers need root; latest is not idempotent. sshd honours the first occurrence of
+    a setting. A job template binds project, inventory and credentials; check mode changes nothing.
 - order: 4
   cost: 35
-  content: 'Start with playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate:
-    nginx -t -c %s. Then playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
-    true. For playbooks/motd.yml, apply the same thinking to module choice, ownership and mode.'
+  content: 'Start with playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
+    true. Then playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload
+    sshd handler. For awx/job_template.yml, apply the same thinking to job type, inventory, credentials and launch
+    options.'
 - order: 5
   cost: 50
-  content: 'Full solution. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
-    validate: nginx -t -c %s. playbooks/packages.yml: add become: true, install apache2 with state: present and
-    update_cache: true. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true. Run
-    `ansible-lint` until all three pass, then press Check.'
-summary: Repair a config change that never restarts the service, a package task without privilege and a template
-  deployed without rendering in the project files.
+  content: 'Full solution. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
+    true. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd
+    handler. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+    true and allow_simultaneous false. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a package task without privilege, an edit that appends a duplicate every run and an AWX job template
+  that runs the wrong thing in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
 - Basic ansible literacy
 tags:
 - ansible
-- handler
 - become
-- copy
+- lineinfile
+- awx
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
-- Handlers run only when notified by the exact name.
 - Package managers need root; latest is not idempotent.
-- Octal modes must be quoted strings.
+- sshd honours the first occurrence of a setting.
+- A job template binds project, inventory and credentials; check mode changes nothing.
 environment:
   nodes:
   - role: primary
@@ -90,24 +91,26 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add validate: nginx
-    -t -c %s. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true.
-    playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true.'
+  summary: 'playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true.
+    playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
+    awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+    true and allow_simultaneous false.'
   files_changed:
-  - playbooks/nginx.yml
   - playbooks/packages.yml
-  - playbooks/motd.yml
+  - playbooks/sshd.yml
+  - awx/job_template.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
-solution_explanation: '1. playbooks/nginx.yml: name the handler ''restart nginx'', use state: restarted and add
-  validate: nginx -t -c %s. Why: Handlers run only when notified by the exact name.
+solution_explanation: '1. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache:
+  true. Why: Package managers need root; latest is not idempotent.
 
-  2. playbooks/packages.yml: add become: true, install apache2 with state: present and update_cache: true. Why:
-  Package managers need root; latest is not idempotent.
+  2. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
+  Why: sshd honours the first occurrence of a setting.
 
-  3. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true. Why: Octal modes must
-  be quoted strings.'
+  3. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+  true and allow_simultaneous false. Why: A job template binds project, inventory and credentials; check mode changes
+  nothing.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -120,35 +123,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: A changed nginx config is validated and then restarts nginx
-    instruction: 'Edit playbooks/nginx.yml: the notify name, handler state and template validation. Press Check
-      this task when you are done.'
-    expected_output: A changed nginx config is validated and then restarts nginx
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: The web server package installs with privilege, by its real name, idempotently
     instruction: 'Edit playbooks/packages.yml: become, the package name and state. Press Check this task when you
       are done.'
     expected_output: The web server package installs with privilege, by its real name, idempotently
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: PermitRootLogin is replaced in place, validated and activated
+    instruction: 'Edit playbooks/sshd.yml: regexp, validation and the reload. Press Check this task when you are
+      done.'
+    expected_output: PermitRootLogin is replaced in place, validated and activated
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The config is rendered, owned by app, private and backed up
-    instruction: 'Edit playbooks/motd.yml: module choice, ownership and mode. Press Check this task when you are
-      done.'
-    expected_output: The config is rendered, owned by app, private and backed up
+    title: The Deploy web template runs against production with both credentials, one job at a time
+    instruction: 'Edit awx/job_template.yml: job type, inventory, credentials and launch options. Press Check this
+      task when you are done.'
+    expected_output: The Deploy web template runs against production with both credentials, one job at a time
 tasks:
 - id: task_1
-  title: A config change that never restarts the service, a package task without privilege and a template deployed
-    without rendering
-  description: Repair a config change that never restarts the service, a package task without privilege and a template
-    deployed without rendering in the project files.
-  background: Three problems were reported on this project. (1) Config changes are copied but nginx keeps serving
-    the old settings. (2) The install fails with a permission error and then 'no package matching'. (3) The service
-    reads literal {{ db_host }} from a world-writable config.
+  title: A package task without privilege, an edit that appends a duplicate every run and an AWX job template that
+    runs the wrong thing
+  description: Repair a package task without privilege, an edit that appends a duplicate every run and an AWX job
+    template that runs the wrong thing in the project files.
+  background: Three problems were reported on this project. (1) The install fails with a permission error and then
+    'no package matching'. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) The job
+    is green but production never changes, and launching on staging fails to authenticate.
   validation:
     type: custom_script
     script: check.sh

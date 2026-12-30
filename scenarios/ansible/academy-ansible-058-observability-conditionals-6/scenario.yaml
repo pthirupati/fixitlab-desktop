@@ -1,5 +1,5 @@
-title: A condition that compares the wrong type, an edit that appends a duplicate every run and a template that
-  fails on a missing value
+title: A condition that compares the wrong type, a check task that always reports changed and a cleanup job that
+  runs every minute
 slug: academy-ansible-058-observability-conditionals-6
 technology: ansible
 category: Optimize
@@ -12,60 +12,61 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A condition that compares the wrong type, an edit that appends a duplicate every run and
-  a template that fails on a missing value.
+description: 'CONTEXT: A condition that compares the wrong type, a check task that always reports changed and a
+  cleanup job that runs every minute.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) sshd_config
-  has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax error and then ''http_port
-  is undefined''.
+  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) crontab has hundreds of copies of a job that runs every
+  minute of the 3am hour.
 
 
-  OBJECTIVE: Repair a condition that compares the wrong type, an edit that appends a duplicate every run and a template
-  that fails on a missing value in the project files.
+  OBJECTIVE: Repair a condition that compares the wrong type, a check task that always reports changed and a cleanup
+  job that runs every minute in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The tuning command runs only on RHEL 9 and is idempotent
-- PermitRootLogin is replaced in place, validated and activated
-- The virtual host template renders, with port 80 as the default
-initial_state: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) sshd_config
-  has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax error and then 'http_port
-  is undefined'.
+- Reading the version never reports a change and fails when it should
+- One named cron entry runs the cleanup once a night
+initial_state: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) crontab has hundreds of copies of a job that runs every
+  minute of the 3am hour.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The task is skipped
-    on every RHEL 9 host. sshd_config has two PermitRootLogin lines and root can still log in. Templating fails
-    with a syntax error and then ''http_port is undefined''.'
+    on every RHEL 9 host. Every run reports changes and a broken app still passes. crontab has hundreds of copies
+    of a job that runs every minute of the 3am hour.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In playbooks/sshd.yml,
-    check regexp, validation and the reload. In templates/vhost.conf.j2, check the delimiters and the optional variable.
+  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In playbooks/health.yml,
+    check change reporting and failure conditions. In playbooks/cron.yml, check which module manages the entry and
+    its time fields.
 - order: 3
   cost: 20
-  content: Background. Facts are strings; list items in when are ANDed. sshd honours the first occurrence of a setting.
-    Every {% for %} needs {% endfor %}.
+  content: Background. Facts are strings; list items in when are ANDed. command tasks report changed unless told
+    otherwise. The cron module finds its entry again by name.
 - order: 4
   cost: 35
   content: 'Start with playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. Then playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t
-    -f %s and notify a reload sshd handler. For templates/vhost.conf.j2, apply the same thinking to the delimiters
-    and the optional variable.'
+    | int == 9, plus args.creates. Then playbooks/health.yml: register the result, set changed_when: false, fail
+    on rc != 0 or empty stdout and drop ignore_errors. For playbooks/cron.yml, apply the same thinking to which
+    module manages the entry and its time fields.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s
-    and notify a reload sshd handler. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port
-    | default(80) }}. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a condition that compares the wrong type, an edit that appends a duplicate every run and a template
-  that fails on a missing value in the project files.
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. playbooks/cron.yml: use the cron module with name, minute ''0'',
+    hour ''3'' and job /opt/clean.sh. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a condition that compares the wrong type, a check task that always reports changed and a cleanup
+  job that runs every minute in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,13 +74,13 @@ prerequisites:
 tags:
 - ansible
 - when
-- lineinfile
-- jinja
+- changed
+- cron
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - Facts are strings; list items in when are ANDed.
-- sshd honours the first occurrence of a setting.
-- Every {% for %} needs {% endfor %}.
+- command tasks report changed unless told otherwise.
+- The cron module finds its entry again by name.
 environment:
   nodes:
   - role: primary
@@ -91,24 +92,24 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s
-    and notify a reload sshd handler. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port
-    | default(80) }}.'
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. playbooks/cron.yml: use the cron module with name, minute ''0'',
+    hour ''3'' and job /opt/clean.sh.'
   files_changed:
   - playbooks/osupdate.yml
-  - playbooks/sshd.yml
-  - templates/vhost.conf.j2
+  - playbooks/health.yml
+  - playbooks/cron.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
   | int == 9, plus args.creates. Why: Facts are strings; list items in when are ANDed.
 
-  2. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
-  Why: sshd honours the first occurrence of a setting.
+  2. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
+  ignore_errors. Why: command tasks report changed unless told otherwise.
 
-  3. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. Why: Every
-  {% for %} needs {% endfor %}.'
+  3. playbooks/cron.yml: use the cron module with name, minute ''0'', hour ''3'' and job /opt/clean.sh. Why: The
+  cron module finds its entry again by name.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -129,27 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: PermitRootLogin is replaced in place, validated and activated
-    instruction: 'Edit playbooks/sshd.yml: regexp, validation and the reload. Press Check this task when you are
-      done.'
-    expected_output: PermitRootLogin is replaced in place, validated and activated
+    title: Reading the version never reports a change and fails when it should
+    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
+      you are done.'
+    expected_output: Reading the version never reports a change and fails when it should
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The virtual host template renders, with port 80 as the default
-    instruction: 'Edit templates/vhost.conf.j2: the delimiters and the optional variable. Press Check this task
-      when you are done.'
-    expected_output: The virtual host template renders, with port 80 as the default
+    title: One named cron entry runs the cleanup once a night
+    instruction: 'Edit playbooks/cron.yml: which module manages the entry and its time fields. Press Check this
+      task when you are done.'
+    expected_output: One named cron entry runs the cleanup once a night
 tasks:
 - id: task_1
-  title: A condition that compares the wrong type, an edit that appends a duplicate every run and a template that
-    fails on a missing value
-  description: Repair a condition that compares the wrong type, an edit that appends a duplicate every run and a
-    template that fails on a missing value in the project files.
-  background: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) sshd_config
-    has two PermitRootLogin lines and root can still log in. (3) Templating fails with a syntax error and then 'http_port
-    is undefined'.
+  title: A condition that compares the wrong type, a check task that always reports changed and a cleanup job that
+    runs every minute
+  description: Repair a condition that compares the wrong type, a check task that always reports changed and a cleanup
+    job that runs every minute in the project files.
+  background: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+    run reports changes and a broken app still passes. (3) crontab has hundreds of copies of a job that runs every
+    minute of the 3am hour.
   validation:
     type: custom_script
     script: check.sh
