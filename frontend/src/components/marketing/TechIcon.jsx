@@ -119,6 +119,14 @@ const ICONS = {
       <path d="M13 4l2.5 6.5L22 13l-6.5 2.5L13 22l-2.5-6.5L4 13l6.5-2.5z" />
     </>
   ),
+  git: (
+    <>
+      <circle cx="6" cy="6" r="2.5" />
+      <circle cx="6" cy="18" r="2.5" />
+      <circle cx="18" cy="8" r="2.5" />
+      <path d="M6 8.5v7M18 10.5c0 4-6 4-11 6" />
+    </>
+  ),
 }
 
 /** Map alternative / legacy slugs to a canonical icon key. */
