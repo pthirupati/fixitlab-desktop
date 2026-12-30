@@ -206,3 +206,25 @@ class WindowsHelperTests(_Data, SimpleTestCase):  # UPD-004
             time.sleep(0.5)
         self.assertIn(b"updated to 3.0.0", log.read_bytes().replace(b"\x00", b""))
         self.assertFalse(failed.exists() or ran.exists())
+
+
+class ReplayedListTests(_Data, SimpleTestCase):  # UPD-001
+    def _fetch(self, **extra):
+        srv = Server({"/m.json": (200, sign({"schema": 1, "app": {"version": "2.0.0"}, **extra}))})
+        self.addCleanup(srv.close)
+        with mock.patch.object(updater, "TRUSTED_PUBLIC_KEYS_B64", [TEST_PUB_B64]), \
+                mock.patch.dict(os.environ, {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": "1"}):
+            return updater.fetch_manifest(srv.url + "/m.json")
+
+    def test_an_earlier_list_is_not_accepted_again(self):
+        self._fetch()  # lists signed before numbering are fine until a numbered one is seen
+        self._fetch(sequence=200)
+        for extra in ({"sequence": 100}, {}):
+            with self.assertRaisesRegex(updater.UpdateError, "older than one already seen"):
+                self._fetch(**extra)
+        self._fetch(sequence=200)
+
+    def test_an_expired_list_is_not_used(self):
+        with self.assertRaisesRegex(updater.UpdateError, "expired"):
+            self._fetch(sequence=5, expires=1)
+        self._fetch(sequence=4)  # the refused one was not remembered

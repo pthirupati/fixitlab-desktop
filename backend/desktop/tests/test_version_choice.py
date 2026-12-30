@@ -253,7 +253,8 @@ class ReleaseListTests(TestCase):
 
         def run(manifest):
             src.write_text(json.dumps(manifest))
-            with mock.patch.dict(os.environ, {"FIXITLAB_KEY_FILE": str(key)}):
+            with mock.patch.dict(os.environ, {"FIXITLAB_KEY_FILE": str(key)}), \
+                    mock.patch.object(tool, "_asset_sha256", return_value="b" * 64):
                 return tool.main([str(src), str(out), "--sums", str(sums), "--allow-untrusted-key"])
 
         self.assertEqual(run(source), 0)
@@ -261,6 +262,9 @@ class ReleaseListTests(TestCase):
         self.assertTrue(updater.verify_manifest(signed, [TEST_PUB_B64]))
         self.assertEqual(signed["versions"], source["versions"])
         self.assertEqual(signed["app"]["sha256"]["mac-x64"], "b" * 64)
+        self.assertGreater(signed["expires"], signed["sequence"])
+        with mock.patch.object(tool, "_asset_sha256", return_value="c" * 64), self.assertRaisesRegex(SystemExit, "was built"):
+            tool.add_checksums({"app": {k: v for k, v in source["app"].items() if k != "sha256"}}, sums)  # an asset replaced on the release
         first = source["versions"][0]
         for bad in ({**first, "downloads": {"win-x64": "https://evil.example/FixItLab-1.3.0.exe"}},
                     {**first, "version": "99.0.0"}, {**first, "version": source["app"]["version"]}):

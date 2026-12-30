@@ -208,7 +208,30 @@ def fetch_manifest(url: str | None = None, timeout: float = 8.0) -> dict:
                           "Your app and progress are unaffected.")
     if not manifest_trusted(manifest):
         raise UpdateError("Update list failed its integrity check; ignoring it")
+    _check_fresh(manifest)
     return manifest
+
+
+def _check_fresh(manifest: dict) -> None:
+    """A validly signed list can still be an old one, served again to hide a fix or to offer a withdrawn
+    release. Each list is numbered and dated when it is signed; a lower number than one already seen, or a
+    list past its date, is ignored. Lists signed before this carry neither and count as number 0."""
+    record = Path(settings.DATA_DIR) / "update_sequence"
+    try:
+        seen = int(record.read_text())
+    except (OSError, ValueError):
+        seen = 0
+    sequence = _as_int(manifest.get("sequence"))
+    if sequence < seen:
+        raise UpdateError("The update list is older than one already seen, so it was not used.")
+    expires = manifest.get("expires")
+    if expires is not None and time.time() > _as_int(expires):
+        raise UpdateError("The update list has expired, so it was not used. Your app and progress are unaffected.")
+    if sequence > seen:
+        try:
+            record.write_text(str(sequence))
+        except OSError as exc:
+            logger.warning("could not record the update list number: %s", exc.__class__.__name__)
 
 
 def _as_int(x) -> int:

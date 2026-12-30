@@ -3,8 +3,9 @@
 
     make site-manifest        # site/manifest.src.json -> site/manifest.json
 
-Installer checksums are added from the release's SHA256SUMS.txt, so publish the
-release first. For a new app version run add_release.py before this: it sets "app"
+Installer checksums are the ones the release workflow run recorded when it built them
+(fetched with `gh`), and each installer is downloaded from the release and compared
+before it is signed, so publish the release first. The list is numbered and dated. For a new app version run add_release.py before this: it sets "app"
 and keeps the release it replaces in "versions", which the update screen offers.
 
 `manifest.src.json` (you edit this):
@@ -22,10 +23,14 @@ The key is read from $FIXITLAB_KEY_FILE or ~/.fixitlab-release-keys/manifest-sig
 """
 import argparse
 import base64
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
+import time
 import urllib.request
 from pathlib import Path
 
@@ -34,6 +39,10 @@ from cryptography.hazmat.primitives import serialization
 REPO = Path(__file__).resolve().parents[2]
 # The app ignores installers anywhere else (backend/desktop/updater.py).
 RELEASES_PREFIX = "https://github.com/pthirupati/fixitlab-desktop/releases/download/"
+GITHUB_REPO = "pthirupati/fixitlab-desktop"
+# How long apps accept a signed list. Sign again (a release does) before it runs out.
+VALID_DAYS = 365
+MAX_INSTALLER_BYTES = 800 * 1024 * 1024  # as the app's own limit
 
 
 def _numbers(version) -> tuple:
@@ -86,13 +95,8 @@ def load_key(path: Path):
     return serialization.load_pem_private_key(path.read_bytes(), password=None)
 
 
-def _published_sums(url: str, sums_file: Path | None) -> dict:
-    """{file name: sha256} from a local SHA256SUMS.txt, or the one next to `url`."""
-    if sums_file:
-        text = sums_file.read_text()
-    else:
-        with urllib.request.urlopen(url.rpartition("/")[0] + "/SHA256SUMS.txt", timeout=30) as resp:  # noqa: S310 https checked
-            text = resp.read(256 * 1024).decode()
+def _parse_sums(text: str) -> dict:
+    """{file name: sha256} from sha256sum output."""
     out = {}
     for line in text.splitlines():
         parts = line.split()
@@ -101,9 +105,38 @@ def _published_sums(url: str, sums_file: Path | None) -> dict:
     return out
 
 
+def _build_digests(tag: str) -> dict:
+    """What the release workflow run for `tag` recorded as it built each installer. A run's artifacts
+    cannot be rewritten by editing the release."""
+    def gh(*args: str) -> str:
+        return subprocess.run(["gh", *args, "-R", GITHUB_REPO], check=True,  # noqa: S603,S607
+                              capture_output=True, text=True, timeout=300).stdout
+
+    run = gh("run", "list", "--workflow", "release.yml", "--branch", tag, "--status", "success",
+             "--limit", "1", "--json", "databaseId", "--jq", ".[0].databaseId").strip()
+    if not run:
+        raise SystemExit(f"No successful release run for {tag}; not signing")
+    with tempfile.TemporaryDirectory() as tmp:
+        gh("run", "download", run, "--pattern", "digests-*", "--dir", tmp)
+        return _parse_sums("\n".join(p.read_text() for p in Path(tmp).rglob("*.txt")))
+
+
+def _asset_sha256(url: str) -> str:
+    """The checksum of the installer as the release serves it now."""
+    digest, size = hashlib.sha256(), 0
+    with urllib.request.urlopen(url, timeout=120) as resp:  # noqa: S310 https checked
+        while chunk := resp.read(1 << 20):
+            size += len(chunk)
+            if size > MAX_INSTALLER_BYTES:
+                raise SystemExit(f"{url} is larger than an installer may be; not signing")
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def add_checksums(manifest: dict, sums_file: Path | None = None) -> None:
     """The signature has to cover each installer's bytes: apps refuse a download
-    whose checksum is not in the signed list."""
+    whose checksum is not in the signed list. The release host is not trusted for
+    them: the build's record says what the bytes must be."""
     cache: dict = {}
     for release in releases(manifest):
         downloads = release.get("downloads") or {}
@@ -112,11 +145,14 @@ def add_checksums(manifest: dict, sums_file: Path | None = None) -> None:
             if re.fullmatch(r"[0-9a-fA-F]{64}", str(have.get(platform, ""))):
                 continue
             base, _, name = url.rpartition("/")
-            if base not in cache:
-                cache[base] = _published_sums(url, sums_file)
-            if name not in cache[base]:
-                raise SystemExit(f"No checksum published for {name}; not signing")
-            have[platform] = cache[base][name]
+            tag = base.rsplit("/", 1)[-1]
+            if tag not in cache:
+                cache[tag] = _parse_sums(sums_file.read_text()) if sums_file else _build_digests(tag)
+            if name not in cache[tag]:
+                raise SystemExit(f"The build recorded no checksum for {name}; not signing")
+            if _asset_sha256(url) != cache[tag][name]:
+                raise SystemExit(f"{name} on the release is not the file that was built; not signing")
+            have[platform] = cache[tag][name]
         if downloads:
             release["sha256"] = have
 
@@ -137,7 +173,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("src", type=Path)
     ap.add_argument("dst", type=Path)
-    ap.add_argument("--sums", type=Path, help="local SHA256SUMS.txt (default: read it from the release)")
+    ap.add_argument("--sums", type=Path, help="digests you kept from the build (default: fetched from its workflow run)")
     ap.add_argument("--allow-untrusted-key", action="store_true", help="for testing with a throwaway key")
     a = ap.parse_args(argv)
     key_path = Path(os.environ.get("FIXITLAB_KEY_FILE", Path.home() / ".fixitlab-release-keys" / "manifest-signing.pem"))
@@ -158,6 +194,8 @@ def main(argv=None) -> int:
         print("This key is not one the app trusts (backend/desktop/update_keys.py); not signing.", file=sys.stderr)
         return 1
     add_checksums(manifest, a.sums)
+    now = int(time.time())
+    manifest.update(sequence=now, expires=now + VALID_DAYS * 86400)
     a.dst.parent.mkdir(parents=True, exist_ok=True)
     a.dst.write_text(json.dumps(sign(manifest, key), indent=2) + "\n")
     print(f"Signed manifest written to {a.dst}")
