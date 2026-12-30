@@ -194,3 +194,17 @@ MODS = [
         "review, signing and bypass settings", "Source integrity starts the chain of custody.",
         "require 2 reviews, signed commits, dismiss stale reviews and empty the bypass list", ("core", "review", "source", "incident")),
 ]
+
+# academy series -> the modules that teach the topic in its name
+TOPICS = {
+    'sca': ('lock', 'confusion'),
+    'image-scan': ('base', 'trivy'),
+    'signing': ('sign', 'verify'),
+    'sbom': ('sbom',),
+    'policy-gates': ('verify', 'trivy', 'podsec'),
+    'secrets-scan': ('scanner', 'dockerignore', 'layersecret'),
+    'pipeline-hardening': ('workflow', 'cache', 'oidc', 'branch'),
+    'provenance': ('slsa', 'sign'),
+    'admission': ('verify', 'podsec'),
+    'remediation': ('base', 'trivy', 'lock'),
+}

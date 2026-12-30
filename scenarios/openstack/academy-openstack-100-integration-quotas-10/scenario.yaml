@@ -1,5 +1,5 @@
-title: 'Quotas: the public address still points at the old server, an unused floating IP is still allocated and
-  a subnet is not routed'
+title: 'Quotas: the analytics core quota blocks the batch run, the analytics volume quota is too small and a subnet
+  is not routed'
 slug: academy-openstack-100-integration-quotas-10
 technology: openstack
 category: Cross-Technology
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: DNS resolves to 172.24.4.160, which is still on portal-old. 172.24.4.170 has been idle for months and
-  uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface on it.
+  SYMPTOM: Launching the nightly batch fails: analytics may only use 4 cores. analytics cannot create volumes: the
+  storage quota is 20 GB. Servers on reports-net cannot leave their subnet: router1 has no interface on it.
 
 
-  OBJECTIVE: Move floating IP 172.24.4.160 from portal-old to portal-new. Release the floating IP 172.24.4.170.
-  Add reports-net-subnet as an interface of router1.
+  OBJECTIVE: Raise the cores quota of project analytics to 32. Set the volume storage quota (gigabytes) of project
+  analytics to 500. Add reports-net-subnet as an interface of router1.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,69 +34,65 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-- Release the floating IP 172.24.4.170.
+- Raise the cores quota of project analytics to 32.
+- Set the volume storage quota (gigabytes) of project analytics to 500.
 - Add reports-net-subnet as an interface of router1.
-initial_state: 'DNS resolves to 172.24.4.160, which is still on portal-old. 172.24.4.170 has been idle for months
-  and uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface on
-  it.'
+initial_state: 'Launching the nightly batch fails: analytics may only use 4 cores. analytics cannot create volumes:
+  the storage quota is 20 GB. Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Network > Routers > router1,
-    interfaces.
+  content: Where to look. (1) Identity > Projects > analytics > quotas. (2) openstack quota show analytics. (3)
+    Network > Routers > router1, interfaces.
 - order: 2
   cost: 10
-  content: What is wrong. (1) 172.24.4.160 is associated with portal-old. (2) 172.24.4.170 is allocated to nothing.
-    (3) router1 has no port on reports-net-subnet.
+  content: What is wrong. (1) The cores quota of analytics is 4. (2) gigabytes is 20 for analytics. (3) router1
+    has no port on reports-net-subnet.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Disassociate it, then associate it with the new server. (2) Use `openstack
-    floating ip delete`. (3) Use `openstack router add subnet`.
+  content: Which control changes it. (1) Use `openstack quota set --cores 32 analytics`. (2) Use `openstack quota
+    set --gigabytes 500 analytics`. (3) Use `openstack router add subnet`.
 - order: 4
   cost: 40
-  content: Target state. (1) 172.24.4.160 on portal-new. (2) The address is released. (3) router1 has an interface
-    on reports-net-subnet.
+  content: Target state. (1) analytics cores quota 32; production untouched. (2) analytics gigabytes quota 500.
+    (3) router1 has an interface on reports-net-subnet.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the public address still points at the old server:\n   `openstack server remove\
-    \ floating ip portal-old 172.24.4.160`\n   `openstack server add floating ip portal-new 172.24.4.160`\n   Done\
-    \ when: 172.24.4.160 on portal-new.\n2. an unused floating IP is still allocated:\n   `openstack floating ip\
-    \ delete 172.24.4.170`\n   Done when: The address is released.\n3. a subnet is not routed:\n   `openstack router\
-    \ add subnet router1 reports-net-subnet`\n   Done when: router1 has an interface on reports-net-subnet."
+  content: "Full walkthrough:\n1. the analytics core quota blocks the batch run:\n   `openstack quota set --cores\
+    \ 32 analytics`\n   Done when: analytics cores quota 32; production untouched.\n2. the analytics volume quota\
+    \ is too small:\n   `openstack quota set --gigabytes 500 analytics`\n   Done when: analytics gigabytes quota\
+    \ 500.\n3. a subnet is not routed:\n   `openstack router add subnet router1 reports-net-subnet`\n   Done when:\
+    \ router1 has an interface on reports-net-subnet."
 cross_technology: true
 solution:
-  summary: 'The public address still points at the old server: openstack server remove floating ip portal-old 172.24.4.160;
-    openstack server add floating ip portal-new 172.24.4.160. An unused floating IP is still allocated: openstack
-    floating ip delete 172.24.4.170. A subnet is not routed: openstack router add subnet router1 reports-net-subnet.'
+  summary: 'The analytics core quota blocks the batch run: openstack quota set --cores 32 analytics. The analytics
+    volume quota is too small: openstack quota set --gigabytes 500 analytics. A subnet is not routed: openstack
+    router add subnet router1 reports-net-subnet.'
   files_changed: []
   commands_run:
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
-  - release_floating_ip(address='172.24.4.170')
+  - set_quota(project='analytics', cores=32)
+  - set_quota(project='analytics', gigabytes=500)
   - add_router_interface(router='router1', subnet='reports-net-subnet')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. 172.24.4.160 is associated with portal-old.
+solution_explanation: '1. The cores quota of analytics is 4.
 
   ```
 
-  openstack server remove floating ip portal-old 172.24.4.160
-
-  openstack server add floating ip portal-new 172.24.4.160
+  openstack quota set --cores 32 analytics
 
   ```
 
-  Done when: 172.24.4.160 on portal-new.
+  Done when: analytics cores quota 32; production untouched.
 
-  2. 172.24.4.170 is allocated to nothing.
-
-  ```
-
-  openstack floating ip delete 172.24.4.170
+  2. gigabytes is 20 for analytics.
 
   ```
 
-  Done when: The address is released.
+  openstack quota set --gigabytes 500 analytics
+
+  ```
+
+  Done when: analytics gigabytes quota 500.
 
   3. router1 has no port on reports-net-subnet.
 
@@ -108,10 +104,10 @@ solution_explanation: '1. 172.24.4.160 is associated with portal-old.
 
   Done when: router1 has an interface on reports-net-subnet.'
 what_you_will_learn:
-- 172.24.4.160 is associated with portal-old.
-- 172.24.4.170 is allocated to nothing.
+- The cores quota of analytics is 4.
+- gigabytes is 20 for analytics.
 - router1 has no port on reports-net-subnet.
-summary: 'Fix 3 problems: the public address still points at the old server; an unused floating IP is still allocated;
+summary: 'Fix 3 problems: the analytics core quota blocks the batch run; the analytics volume quota is too small;
   a subnet is not routed.'
 estimated_minutes: 36
 graded_family: openstack_practice
@@ -120,21 +116,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fip_move
-    command: '# task:fip_move'
+    task: quota_cores
+    command: '# task:quota_cores'
     next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    title: Raise the cores quota of project analytics to 32.
+    instruction: Use `openstack quota set --cores 32 analytics`. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Raise the cores quota of project analytics to 32.
   - step: 2
-    task: fip_release
-    command: '# task:fip_release'
+    task: quota_volumes
+    command: '# task:quota_volumes'
     next_on: task_check
-    title: Release the floating IP 172.24.4.170.
-    instruction: Use `openstack floating ip delete`. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Release the floating IP 172.24.4.170.
+    title: Set the volume storage quota (gigabytes) of project analytics to 500.
+    instruction: Use `openstack quota set --gigabytes 500 analytics`. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Set the volume storage quota (gigabytes) of project analytics to 500.
   - step: 3
     task: router_iface
     command: '# task:router_iface'
@@ -145,13 +141,12 @@ guided_mode:
     expected_output: Add reports-net-subnet as an interface of router1.
 tasks:
 - id: task_1
-  title: 'Quotas: the public address still points at the old server, an unused floating IP is still allocated and
-    a subnet is not routed'
-  description: 'Fix 3 problems: the public address still points at the old server; an unused floating IP is still
-    allocated; a subnet is not routed.'
-  background: 'DNS resolves to 172.24.4.160, which is still on portal-old. 172.24.4.170 has been idle for months
-    and uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface on
-    it.'
+  title: 'Quotas: the analytics core quota blocks the batch run, the analytics volume quota is too small and a subnet
+    is not routed'
+  description: 'Fix 3 problems: the analytics core quota blocks the batch run; the analytics volume quota is too
+    small; a subnet is not routed.'
+  background: 'Launching the nightly batch fails: analytics may only use 4 cores. analytics cannot create volumes:
+    the storage quota is 20 GB. Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory exports to a closed port and the Tempo
-  exporter insists on TLS'
+title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and traces are
+  sent to the wrong Tempo port'
 slug: academy-opentelemetry-046-security-context-propagation-5
 technology: opentelemetry
 category: Security
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The Prometheus target for the Collector is down.
+  1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Nothing from `inventory` appears in Tempo.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.
+  3. Tempo shows no traces at all, although the Collector pod is up.
 
 
-  OBJECTIVE: Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Telemetry from inventory
-  reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).
+  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Traces reach Tempo through the otlp/tempo exporter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Align the scrape port
-- Point an SDK at the Collector
-- Match exporter TLS settings to the backend
-initial_state: '1. The Prometheus target for the Collector is down.
+- Correlate logs with traces
+- Keep context propagation consistent
+- Read an exporter error and correct the backend address
+initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-  2. Nothing from `inventory` appears in Tempo.
+  2. One request shows up in Tempo as several unconnected traces.
 
-  3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+  3. Tempo shows no traces at all, although the Collector pod is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) exporters.prometheus and environment.txt
-    (2) the inventory SDK log and its endpoint (3) the Collector log and the backend list in environment.txt
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
+    the trace_id column (2) OTEL_PROPAGATORS in services.yaml (3) `kubectl logs` of the Collector (export errors)
+    and environment.txt'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The exporter listens on 9999 while Prometheus scrapes 8889. (2) The endpoint
-    uses port 4319. (3) The exporter attempts TLS against a plaintext backend.'
+  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) checkout propagates B3 while
+    the others use W3C tracecontext. (3) The gRPC exporter points at Tempo''s HTTP port.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) environment.txt names the scraped address: otel-collector:8889. (2)
-    The Service exposes 4317 (gRPC) and 4318 (HTTP). (3) environment.txt says Tempo is plaintext: set tls.insecure
-    to true.'
+  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
+    enabled. (2) All services must use the same propagation format, tracecontext. (3) Tempo''s OTLP gRPC port is
+    4317 (see environment.txt).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Prometheus can scrape the Collector''s metrics. (2) Telemetry
-    from inventory reaches the Collector. (3) Traces reach Tempo (which serves plaintext inside the cluster).'
+  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) Each request is
+    one complete trace across the services. (3) Traces reach Tempo through the otlp/tempo exporter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
+  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
-    In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+    In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
     kubectl apply -f collector.yaml
 
@@ -95,21 +96,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while
-  Prometheus scrapes 8889.
+solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
 
-  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
-
-
-  2. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
-
-  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
 
 
-  3. Traces reach Tempo (which serves plaintext inside the cluster). Cause: The exporter attempts TLS against a
-  plaintext backend.
+  2. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
+  W3C tracecontext.
 
-  In collector.yaml set exporters.otlp/tempo.tls.insecure to true.
+  In services.yaml remove OTEL_PROPAGATORS from checkout.
+
+
+  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
+
+  In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
 
 
   Then:
@@ -118,25 +118,25 @@ solution_explanation: '1. Prometheus can scrape the Collector''s metrics. Cause:
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Pull-based metric export
-- OTEL_EXPORTER_OTLP_ENDPOINT
-- tls.insecure
-summary: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Telemetry from inventory
-  reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).'
+- Log correlation
+- OTEL_PROPAGATORS
+- OTLP gRPC and HTTP ports
+summary: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+  trace across the services; Traces reach Tempo through the otlp/tempo exporter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: Prometheus scrapes a port nothing serves, inventory exports to a closed port and the Tempo
-    exporter insists on TLS'
-  description: 'Resolve every reported problem: Prometheus can scrape the Collector''s metrics; Telemetry from inventory
-    reaches the Collector; Traces reach Tempo (which serves plaintext inside the cluster).'
-  background: '1. The Prometheus target for the Collector is down.
+  title: 'OpenTelemetry: checkout logs cannot be joined to traces, checkout breaks the trace context and traces
+    are sent to the wrong Tempo port'
+  description: 'Resolve every reported problem: checkout log records carry the trace id; Each request is one complete
+    trace across the services; Traces reach Tempo through the otlp/tempo exporter.'
+  background: '1. From a failed checkout trace there is no way to find the matching log lines.
 
-    2. Nothing from `inventory` appears in Tempo.
+    2. One request shows up in Tempo as several unconnected traces.
 
-    3. No traces arrive in Tempo; the Collector log mentions a TLS handshake.'
+    3. Tempo shows no traces at all, although the Collector pod is up.'
   validation:
     type: custom_script
     script: check.sh

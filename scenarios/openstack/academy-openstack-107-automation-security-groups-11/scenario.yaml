@@ -1,9 +1,9 @@
-title: 'Security groups: a debugging group was left on a server, the shop server has no public address and a router
-  is administratively down'
+title: 'Security groups: SSH is open to the internet, a debugging group was left on a server and a router is administratively
+  down'
 slug: academy-openstack-107-automation-security-groups-11
 technology: openstack
 category: Automation
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,11 +19,11 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. The partner network is cut off: partner-router is down.
+  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. db-01 still carries debug-open-sg, which
+  opens every TCP port. The partner network is cut off: partner-router is down.
 
 
-  OBJECTIVE: Remove debug-open-sg from db-01 and keep db-sg. Associate floating IP 172.24.4.150 with shop-01. Bring
+  OBJECTIVE: In jump-sg allow SSH from the office range only. Remove debug-open-sg from db-01 and keep db-sg. Bring
   partner-router administratively up.
 
 
@@ -34,46 +34,63 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- In jump-sg allow SSH from the office range only.
 - Remove debug-open-sg from db-01 and keep db-sg.
-- Associate floating IP 172.24.4.150 with shop-01.
 - Bring partner-router administratively up.
-initial_state: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. The partner network is cut off: partner-router is down.'
+initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. db-01 still carries debug-open-sg,
+  which opens every TCP port. The partner network is cut off: partner-router is down.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances > db-01, security groups. (2) Network > Floating IPs. (3) Network
-    > Routers.
+  content: Where to look. (1) Network > Security groups > jump-sg. (2) Compute > Instances > db-01, security groups.
+    (3) Network > Routers.
 - order: 2
   cost: 10
-  content: What is wrong. (1) debug-open-sg is attached to db-01. (2) 172.24.4.150 is DOWN and unassigned. (3) partner-router
-    admin state is DOWN.
+  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) debug-open-sg is attached to db-01. (3)
+    partner-router admin state is DOWN.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server remove security group`. (2) Use `openstack server
-    add floating ip`. (3) Use `openstack router set --enable`.
+  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) Use `openstack server
+    remove security group`. (3) Use `openstack router set --enable`.
 - order: 4
   cost: 40
-  content: Target state. (1) db-01 has db-sg and not debug-open-sg. (2) 172.24.4.150 on shop-01. (3) partner-router
+  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) db-01 has db-sg and not debug-open-sg. (3) partner-router
     admin state UP.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. a debugging group was left on a server:\n   `openstack server remove security\
-    \ group db-01 debug-open-sg`\n   Done when: db-01 has db-sg and not debug-open-sg.\n2. the shop server has no\
-    \ public address:\n   `openstack server add floating ip shop-01 172.24.4.150`\n   Done when: 172.24.4.150 on\
-    \ shop-01.\n3. a router is administratively down:\n   `openstack router set --enable partner-router`\n   Done\
-    \ when: partner-router admin state UP."
+  content: "Full walkthrough:\n1. SSH is open to the internet:\n   `openstack security group rule list jump-sg`\n\
+    \   `openstack security group rule delete <ID of the 0.0.0.0/0 rule>`\n   `openstack security group rule create\
+    \ --protocol tcp --dst-port 22 --remote-ip 198.51.100.0/24 jump-sg`\n   Done when: tcp/22 only from 198.51.100.0/24.\n\
+    2. a debugging group was left on a server:\n   `openstack server remove security group db-01 debug-open-sg`\n\
+    \   Done when: db-01 has db-sg and not debug-open-sg.\n3. a router is administratively down:\n   `openstack\
+    \ router set --enable partner-router`\n   Done when: partner-router admin state UP."
 solution:
-  summary: 'A debugging group was left on a server: openstack server remove security group db-01 debug-open-sg.
-    The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. A router is administratively
-    down: openstack router set --enable partner-router.'
+  summary: 'SSH is open to the internet: openstack security group rule list jump-sg; openstack security group rule
+    delete <ID of the 0.0.0.0/0 rule>; openstack security group rule create --protocol tcp --dst-port 22 --remote-ip
+    198.51.100.0/24 jump-sg. A debugging group was left on a server: openstack server remove security group db-01
+    debug-open-sg. A router is administratively down: openstack router set --enable partner-router.'
   files_changed: []
   commands_run:
+  - delete_security_group_rule(sg='jump-sg', port=22)
+  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
   - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
-  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
   - set_router(router='partner-router', enable='true')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. debug-open-sg is attached to db-01.
+solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0.
+
+  ```
+
+  openstack security group rule list jump-sg
+
+  openstack security group rule delete <ID of the 0.0.0.0/0 rule>
+
+  openstack security group rule create --protocol tcp --dst-port 22 --remote-ip 198.51.100.0/24 jump-sg
+
+  ```
+
+  Done when: tcp/22 only from 198.51.100.0/24.
+
+  2. debug-open-sg is attached to db-01.
 
   ```
 
@@ -82,16 +99,6 @@ solution_explanation: '1. debug-open-sg is attached to db-01.
   ```
 
   Done when: db-01 has db-sg and not debug-open-sg.
-
-  2. 172.24.4.150 is DOWN and unassigned.
-
-  ```
-
-  openstack server add floating ip shop-01 172.24.4.150
-
-  ```
-
-  Done when: 172.24.4.150 on shop-01.
 
   3. partner-router admin state is DOWN.
 
@@ -103,11 +110,11 @@ solution_explanation: '1. debug-open-sg is attached to db-01.
 
   Done when: partner-router admin state UP.'
 what_you_will_learn:
+- jump-sg allows tcp/22 from 0.0.0.0/0.
 - debug-open-sg is attached to db-01.
-- 172.24.4.150 is DOWN and unassigned.
 - partner-router admin state is DOWN.
-summary: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; a router
-  is administratively down.'
+summary: 'Fix 3 problems: SSH is open to the internet; a debugging group was left on a server; a router is administratively
+  down.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -115,6 +122,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: sg_ssh
+    command: '# task:sg_ssh'
+    next_on: task_check
+    title: In jump-sg allow SSH from the office range only.
+    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: In jump-sg allow SSH from the office range only.
+  - step: 2
     task: sg_detach
     command: '# task:sg_detach'
     next_on: task_check
@@ -122,14 +137,6 @@ guided_mode:
     instruction: Use `openstack server remove security group`. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Remove debug-open-sg from db-01 and keep db-sg.
-  - step: 2
-    task: fip_attach
-    command: '# task:fip_attach'
-    next_on: task_check
-    title: Associate floating IP 172.24.4.150 with shop-01.
-    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Associate floating IP 172.24.4.150 with shop-01.
   - step: 3
     task: router_up
     command: '# task:router_up'
@@ -140,12 +147,12 @@ guided_mode:
     expected_output: Bring partner-router administratively up.
 tasks:
 - id: task_1
-  title: 'Security groups: a debugging group was left on a server, the shop server has no public address and a router
-    is administratively down'
-  description: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; a
-    router is administratively down.'
-  background: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-    its floating IP was never associated. The partner network is cut off: partner-router is down.'
+  title: 'Security groups: SSH is open to the internet, a debugging group was left on a server and a router is administratively
+    down'
+  description: 'Fix 3 problems: SSH is open to the internet; a debugging group was left on a server; a router is
+    administratively down.'
+  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. db-01 still carries debug-open-sg,
+    which opens every TCP port. The partner network is cut off: partner-router is down.'
   validation:
     type: custom_script
     script: check.sh

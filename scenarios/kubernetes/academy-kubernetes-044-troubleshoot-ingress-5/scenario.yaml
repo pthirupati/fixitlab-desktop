@@ -1,5 +1,5 @@
-title: 'Kubernetes: the basket Service forwards to the wrong port, products cannot pull its image and display pods
-  carry an API token they never use'
+title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and cruncher
+  cannot use its dedicated node'
 slug: academy-kubernetes-044-troubleshoot-ingress-5
 technology: kubernetes
 category: Fix
@@ -23,15 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
-  mount a token.
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
 
 
-  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
-  products in namespace catalog runs 2 ready replicas from an image tag that exists; display pods run without a
-  mounted ServiceAccount token.
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; cruncher runs on the dedicated node batch-1, which keeps its taint.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,33 +40,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   a small contract per image and timings are instant.'
 objectives:
 - Correct a Service target port
-- Diagnose an image pull failure
-- Remove unused API credentials from pods
+- Match a Service selector to pod labels
+- Tolerate a taint instead of removing it
 initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
-  mount a token.'
+  3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
-    -n cart (2) kubectl describe pod -n catalog (Events section) (3) kubectl get deploy display -n kiosk -o yaml
+    -n cart (2) kubectl get endpoints query -n search; kubectl get pods -n search --show-labels (3) kubectl describe
+    node batch-1; kubectl describe pod -n batch
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The Deployment
-    names tag 1.9, which was never pushed. (3) Token automounting is left at its default.'
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The Service
+    selects app=querry, a label no pod carries. (3) The node is tainted dedicated=batch and the pods do not tolerate
+    it.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
-    (2) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
-    -n catalog (3) Set spec.template.spec.automountServiceAccountToken to false.'
+    (2) Make the Service selector match the pod label app=query. (3) Add a toleration for dedicated=batch:NoSchedule
+    to the pod template.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
-    Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) display pods
-    run without a mounted ServiceAccount token.'
+    http://query.search:8080/ answers from inside the cluster. (3) cruncher runs on the dedicated node batch-1,
+    which keeps its taint.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -76,13 +75,12 @@ hints:
     kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
     8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}'''
-summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment products
-  in namespace catalog runs 2 ready replicas from an image tag that exists; display pods run without a mounted ServiceAccount
-  token.'
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; cruncher runs on the dedicated node batch-1, which keeps its taint.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,8 +92,8 @@ tags:
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
 - port versus targetPort
-- ImagePullBackOff and set image
-- automountServiceAccountToken
+- How Services find pods
+- Taints and tolerations
 environment:
   nodes:
   - role: primary
@@ -116,17 +114,17 @@ solution:
   summary: 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port":
     8080, "targetPort": 8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}'''
+    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
   files_changed: []
   commands_run:
   - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
     8080}]}}'''
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
-  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}'''
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
   reference_docs: kubernetes-platform-zero-hero
 solution_explanation: '1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while
   the application listens on 8080.
@@ -135,30 +133,29 @@ solution_explanation: '1. http://basket.cart:8080/ answers from inside the clust
   8080}]}}''
 
 
-  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
-  names tag 1.9, which was never pushed.
+  2. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
+  pod carries.
 
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
 
-  3. display pods run without a mounted ServiceAccount token. Cause: Token automounting is left at its default.
+  3. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
+  and the pods do not tolerate it.
 
-  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-  false}}}}'''
+  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
+  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the basket Service forwards to the wrong port, products cannot pull its image and display
-    pods carry an API token they never use'
-  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Deployment
-    products in namespace catalog runs 2 ready replicas from an image tag that exists; display pods run without
-    a mounted ServiceAccount token.'
+  title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and cruncher
+    cannot use its dedicated node'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+    answers from inside the cluster; cruncher runs on the dedicated node batch-1, which keeps its taint.'
   background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+    2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-    3. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
-    mount a token.'
+    3. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.'
   validation:
     type: custom_script
     script: check.sh

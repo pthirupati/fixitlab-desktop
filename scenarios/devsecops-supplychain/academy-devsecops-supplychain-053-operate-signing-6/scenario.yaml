@@ -1,5 +1,5 @@
-title: Images published without a verifiable signature, runtime detection that was switched off and long-lived cloud
-  keys in the pipeline
+title: Images published without a verifiable signature, admission that accepts any signer and a registry anyone
+  can write to
 slug: academy-devsecops-supplychain-053-operate-signing-6
 technology: devsecops-supplychain
 category: Operations
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Images published without a verifiable signature, runtime detection that was switched off
-  and long-lived cloud keys in the pipeline.
+description: 'CONTEXT: Images published without a verifiable signature, admission that accepts any signer and a
+  registry anyone can write to.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
@@ -21,85 +21,93 @@ description: 'CONTEXT: Images published without a verifiable signature, runtime 
 
 
   TICKET: Three problems were reported on this project. (1) Signature verification cannot prove which build produced
-  :latest. (2) An attacker opened a root shell in a pod and nothing fired. (3) Admin access keys for the cloud account
-  are in the repository.
+  :latest. (2) An image signed from a contributor''s fork was admitted to production. (3) A released tag now points
+  to an image nobody built.
 
 
-  OBJECTIVE: Repair images published without a verifiable signature, runtime detection that was switched off and
-  long-lived cloud keys in the pipeline in the project files.
+  OBJECTIVE: Repair images published without a verifiable signature, admission that accepts any signer and a registry
+  anyone can write to in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Images are pushed under a unique tag and signed keyless by digest with a log entry
-- Shells and privilege escalation in containers raise alerts
-- The pipeline gets short-lived, narrowly scoped credentials through OIDC
+- Only images signed by the release workflow on main are admitted
+- The registry requires authentication, keeps tags immutable and scans pushes
 initial_state: Three problems were reported on this project. (1) Signature verification cannot prove which build
-  produced :latest. (2) An attacker opened a root shell in a pod and nothing fired. (3) Admin access keys for the
-  cloud account are in the repository.
+  produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A released tag
+  now points to an image nobody built.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: Signature verification cannot
-    prove which build produced :latest. An attacker opened a root shell in a pod and nothing fired. Admin access
-    keys for the cloud account are in the repository.'
+    prove which build produced :latest. An image signed from a contributor''s fork was admitted to production. A
+    released tag now points to an image nobody built.'
 - order: 2
   cost: 10
-  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In runtime/falco_rules.yaml,
-    check enabled flags, priorities and the escalation condition. In ci/cloud-auth.yaml, check the authentication
-    method, role and lifetime.
+  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In policy/verify.yaml, check
+    enforcement mode, issuer and subject. In registry/policy.json, check access, mutability and scanning.
 - order: 3
   cost: 20
-  content: Background. Signing a tag signs whatever it pointed to at that instant. Runtime detection is the last
-    layer after build controls. Federated tokens expire on their own.
+  content: Background. Signing a tag signs whatever it pointed to at that instant. A valid signature says nothing
+    until you say whose it must be. Mutable tags turn a registry into an update channel for attackers.
 - order: 4
   cost: 35
   content: 'Start with ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. Then runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL
-    and match proc.name in (sudo, su). For ci/cloud-auth.yaml, apply the same thinking to the authentication method,
-    role and lifetime.'
+    without a key file or tlog opt-out. Then policy/verify.yaml: Enforce, scope to registry.local/*, and set the
+    GitHub Actions issuer and the release.yml@refs/heads/main subject. For registry/policy.json, apply the same
+    thinking to access, mutability and scanning.'
 - order: 5
   cost: 50
   content: 'Full solution. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and
-    match proc.name in (sudo, su). ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys. Run `ci` until all three pass, then press Check.'
+    without a key file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub
+    Actions issuer and the release.yml@refs/heads/main subject. registry/policy.json: disable anonymous pull and
+    push, enable immutableTags and scanOnPush. Run `ci` until all three pass, then press Check.'
 solution:
   summary: 'ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
-    file or tlog opt-out. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name
-    in (sudo, su). ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
-    900 seconds, and delete the keys.'
+    file or tlog opt-out. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer
+    and the release.yml@refs/heads/main subject. registry/policy.json: disable anonymous pull and push, enable immutableTags
+    and scanOnPush.'
   files_changed:
   - ci/sign.sh
-  - runtime/falco_rules.yaml
-  - ci/cloud-auth.yaml
+  - policy/verify.yaml
+  - registry/policy.json
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
 solution_explanation: '1. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
   without a key file or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
 
-  2. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su). Why:
-  Runtime detection is the last layer after build controls.
+  2. policy/verify.yaml: Enforce, scope to registry.local/*, and set the GitHub Actions issuer and the release.yml@refs/heads/main
+  subject. Why: A valid signature says nothing until you say whose it must be.
 
-  3. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main, 900 seconds,
-  and delete the keys. Why: Federated tokens expire on their own.'
+  3. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush. Why: Mutable tags
+  turn a registry into an update channel for attackers.'
 what_you_will_learn:
 - Signing a tag signs whatever it pointed to at that instant.
-- Runtime detection is the last layer after build controls.
-- Federated tokens expire on their own.
-summary: Repair images published without a verifiable signature, runtime detection that was switched off and long-lived
-  cloud keys in the pipeline in the project files.
-consoles:
-- secops
+- A valid signature says nothing until you say whose it must be.
+- Mutable tags turn a registry into an update channel for attackers.
+summary: Repair images published without a verifiable signature, admission that accepts any signer and a registry
+  anyone can write to in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
 - sign
-- falco
-- oidc
+- verify
+- registry
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -115,27 +123,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Shells and privilege escalation in containers raise alerts
-    instruction: 'Edit runtime/falco_rules.yaml: enabled flags, priorities and the escalation condition. Press Check
-      this task when you are done.'
-    expected_output: Shells and privilege escalation in containers raise alerts
+    title: Only images signed by the release workflow on main are admitted
+    instruction: 'Edit policy/verify.yaml: enforcement mode, issuer and subject. Press Check this task when you
+      are done.'
+    expected_output: Only images signed by the release workflow on main are admitted
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The pipeline gets short-lived, narrowly scoped credentials through OIDC
-    instruction: 'Edit ci/cloud-auth.yaml: the authentication method, role and lifetime. Press Check this task when
-      you are done.'
-    expected_output: The pipeline gets short-lived, narrowly scoped credentials through OIDC
+    title: The registry requires authentication, keeps tags immutable and scans pushes
+    instruction: 'Edit registry/policy.json: access, mutability and scanning. Press Check this task when you are
+      done.'
+    expected_output: The registry requires authentication, keeps tags immutable and scans pushes
 tasks:
 - id: task_1
-  title: Images published without a verifiable signature, runtime detection that was switched off and long-lived
-    cloud keys in the pipeline
-  description: Repair images published without a verifiable signature, runtime detection that was switched off and
-    long-lived cloud keys in the pipeline in the project files.
+  title: Images published without a verifiable signature, admission that accepts any signer and a registry anyone
+    can write to
+  description: Repair images published without a verifiable signature, admission that accepts any signer and a registry
+    anyone can write to in the project files.
   background: Three problems were reported on this project. (1) Signature verification cannot prove which build
-    produced :latest. (2) An attacker opened a root shell in a pod and nothing fired. (3) Admin access keys for
-    the cloud account are in the repository.
+    produced :latest. (2) An image signed from a contributor's fork was admitted to production. (3) A released tag
+    now points to an image nobody built.
   validation:
     type: custom_script
     script: check.sh
@@ -144,12 +152,3 @@ limitations:
 - The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
   nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

@@ -1,5 +1,4 @@
-title: 'Docker: billing exits for missing settings, finished CI containers pile up and the site image ships a secret
-  file'
+title: 'Docker: chatty fills the disk with logs, portal cannot resolve its cache and indexer has no memory limit'
 slug: academy-docker-057-automation-logs-6
 technology: docker
 category: Build
@@ -21,18 +20,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.
+  1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-  but must be kept as audit evidence.
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
 
 
-  OBJECTIVE: Resolve every reported problem: `billing` runs with the settings from billing.env and answers on port
-  9330; All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/site:1.1 is
-  built from the project without the .env file.
+  OBJECTIVE: Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+  and keeps its restart policy; `portal` reaches `ledger-cache` by name and answers on port 9390; `indexer` (working
+  set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,54 +40,55 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Pass configuration to a container with an env file
-- Prune by label without collateral damage
-- Keep secrets out of the build context
-initial_state: '1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept
-  in billing.env in the project folder.
+- Configure container log rotation
+- Use a user-defined network for name resolution
+- Cap the memory of a container without killing it
+initial_state: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-  but must be kept as audit evidence.
+  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker logs billing; then read
-    billing.env in the Files tab (2) docker ps -a --filter label=purpose=ci-job (3) docker history acme/site:1.0;
-    docker run --rm acme/site:1.0 ls -a /app
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty (2) docker logs portal; docker network ls (3) docker stats --no-stream; docker inspect -f '{{.HostConfig.Memory}}'
+    indexer
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `billing` was run without its environment settings. (2) CI jobs were run
-    without --rm. (3) COPY . . copies the whole build context and there is no .dockerignore.'
+  content: 'What is wrong underneath: (1) `chatty` uses json-file logging with no rotation options. (2) Both containers
+    are on the default bridge, which has no DNS for container names. (3) `indexer` runs with unlimited memory.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Remove the dead container and run it again with --env-file billing.env.
-    (2) docker container prune -f --filter label=purpose=ci-job (3) Create .dockerignore containing .env (Files
-    tab), then docker build -t acme/site:1.1 .'
+  content: 'How to approach each repair: (1) Log options are fixed at creation: docker rm -f chatty, then run it
+    with --log-opt max-size=10m --log-opt max-file=3. (2) Create a user-defined network, connect ledger-cache to
+    it, and recreate portal with --network. (3) docker update --memory 384m --memory-swap 384m indexer'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `billing` runs with the settings from billing.env and answers
-    on port 9330. (2) All stopped containers labelled purpose=ci-job are removed; the audit container stays. (3)
-    acme/site:1.1 is built from the project without the .env file.'
+  content: 'What has to be true when you finish: (1) `chatty` rotates its logs (max-size 50m or less, max-file 5
+    or less) and keeps its restart policy. (2) `portal` reaches `ledger-cache` by name and answers on port 9390.
+    (3) `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker rm billing
+    docker rm -f chatty
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    docker container prune -f --filter label=purpose=ci-job
+    docker network create finance
 
-    Edit .dockerignore so that it reads:
+    docker network connect finance ledger-cache
 
-    .env
+    docker rm portal
 
-    docker build -t acme/site:1.1 .'
-summary: 'Resolve every reported problem: `billing` runs with the settings from billing.env and answers on port
-  9330; All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/site:1.1 is
-  built from the project without the .env file.'
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+    docker update --memory 384m --memory-swap 384m indexer'
+summary: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and
+  keeps its restart policy; `portal` reaches `ledger-cache` by name and answers on port 9390; `indexer` (working
+  set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -100,9 +99,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Reading a startup error and supplying the environment
-- Filtered prune
-- .dockerignore
+- Log driver options cannot be changed in place
+- Embedded DNS on user-defined networks
+- Setting memory limits above the working set
 environment:
   nodes:
   - role: primary
@@ -119,64 +118,68 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm billing
+  summary: 'docker rm -f chatty
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    docker container prune -f --filter label=purpose=ci-job
+    docker network create finance
 
-    Edit .dockerignore so that it reads:
+    docker network connect finance ledger-cache
 
-    .env
+    docker rm portal
 
-    docker build -t acme/site:1.1 .'
-  files_changed:
-  - .dockerignore
+    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+    docker update --memory 384m --memory-swap 384m indexer'
+  files_changed: []
   commands_run:
-  - docker rm billing
-  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
-  - docker container prune -f --filter label=purpose=ci-job
-  - docker build -t acme/site:1.1 .
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker network create finance
+  - docker network connect finance ledger-cache
+  - docker rm portal
+  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  - docker update --memory 384m --memory-swap 384m indexer
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing`
-  was run without its environment settings.
+solution_explanation: '1. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy. Cause: `chatty` uses json-file logging with no rotation options.
 
-  docker rm billing
+  docker rm -f chatty
 
-  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
-
-
-  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
-  run without --rm.
-
-  docker container prune -f --filter label=purpose=ci-job
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
 
-  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
-  and there is no .dockerignore.
+  2. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
+  bridge, which has no DNS for container names.
 
-  Edit .dockerignore so that it reads:
+  docker network create finance
 
-  .env
+  docker network connect finance ledger-cache
 
-  docker build -t acme/site:1.1 .'
+  docker rm portal
+
+  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+
+
+  3. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running. Cause: `indexer` runs
+  with unlimited memory.
+
+  docker update --memory 384m --memory-swap 384m indexer'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: billing exits for missing settings, finished CI containers pile up and the site image ships a
-    secret file'
-  description: 'Resolve every reported problem: `billing` runs with the settings from billing.env and answers on
-    port 9330; All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/site:1.1
-    is built from the project without the .env file.'
-  background: '1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept
-    in billing.env in the project folder.
+  title: 'Docker: chatty fills the disk with logs, portal cannot resolve its cache and indexer has no memory limit'
+  description: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+    and keeps its restart policy; `portal` reaches `ledger-cache` by name and answers on port 9390; `indexer` (working
+    set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
+  background: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-    but must be kept as audit evidence.
+    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
 
-    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+    3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+    about 200 MiB.'
   validation:
     type: custom_script
     script: check.sh

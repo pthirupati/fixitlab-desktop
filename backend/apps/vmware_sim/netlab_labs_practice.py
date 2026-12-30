@@ -844,4 +844,15 @@ try:
 except ImportError:  # not generated yet
     MAP = {}
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "bonding": ("etherchannel", "duplex", "trunk-native"),
+    "dns": ("resolver", "acl-dns", "dhcp-relay"),
+    "firewall": ("acl-order", "acl-dns", "ntp-filter"),
+    "nat": ("nat",),
+    "mtu": ("ospf-mtu",),
+    "vlan": ("access-vlan", "trunk-allowed", "trunk-native", "vlan-missing", "subif-tag"),
+    "routing": ("gateway", "static-nexthop", "return-route", "ospf-area", "ospf-passive", "bgp-as"),
+}
+
 pc.register(LABS, POOL, MAP, base=base, finish=finish_net, base_keep=base_keep, limitations=NET_LIMITS)

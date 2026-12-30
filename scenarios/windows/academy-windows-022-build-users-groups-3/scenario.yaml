@@ -1,4 +1,5 @@
-title: Account lockout switched off, a disabled backup task and a DNS forwarder that no longer exists
+title: A disabled user account, a contractor holding server administrator rights and an unknown scheduled task running
+  as SYSTEM
 slug: academy-windows-022-build-users-groups-3
 technology: windows
 category: Fix
@@ -10,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Password guessing is unlimited:
-  the domain has no lockout threshold. (2) No backup copy has run on FS01 since last week. (3) Internet names such
-  as www.contoso.com do not resolve; the approved resolver is 10.0.0.2. Fix all of them without breaking or loosening
-  anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Rosa Lopez (rlopez) is back
+  from leave and is told her account is disabled. (2) An audit found the contractor account vendor01 in Server-Admins.
+  (3) Security sees WIN-SRV-APP01 contacting the internet every few minutes. Fix all of them without breaking or
+  loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +22,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Password guessing is unlimited: the domain has no lockout threshold. No backup copy has run on FS01 since
-  last week. Internet names such as www.contoso.com do not resolve; the approved resolver is 10.0.0.2.
+  SYMPTOM: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. An audit found the contractor
+  account vendor01 in Server-Admins. Security sees WIN-SRV-APP01 contacting the internet every few minutes.
 
 
-  OBJECTIVE: Accounts lock after 3 to 10 bad attempts. The scheduled task NightlyExport on FS01 is enabled again.
-  DC01 forwards only to the approved resolver 10.0.0.2.
+  OBJECTIVE: rlopez can sign in again. vendor01 is no longer a member of Server-Admins and the account still exists.
+  The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,120 +38,124 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- Accounts lock after 3 to 10 bad attempts.
-- The scheduled task NightlyExport on FS01 is enabled again.
-- DC01 forwards only to the approved resolver 10.0.0.2.
+- rlopez can sign in again.
+- vendor01 is no longer a member of Server-Admins and the account still exists.
+- The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 - Leave everything that already works exactly as it was.
-initial_state: 'Password guessing is unlimited: the domain has no lockout threshold. No backup copy has run on FS01
-  since last week. Internet names such as www.contoso.com do not resolve; the approved resolver is 10.0.0.2.'
+initial_state: Rosa Lopez (rlopez) is back from leave and is told her account is disabled. An audit found the contractor
+  account vendor01 in Server-Admins. Security sees WIN-SRV-APP01 contacting the internet every few minutes.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read LockoutThreshold in the domain password policy.
-    (2) List the scheduled tasks on FS01 and their state. (3) Read the server''s forwarder list.'
+  content: 'Several separate faults are present. Start here: (1) Check the account''s Enabled state with Get-ADUser.
+    (2) List the members of Server-Admins. (3) Read every task with its author and description on WIN-SRV-APP01.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (2) a disabled
-    backup task: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-ScheduledTask }`. (3) a DNS forwarder that
-    no longer exists: `Get-DnsServerForwarder`.'
+  content: 'What shows each one: (1) a disabled user account: `Get-ADUser -Identity rlopez`. (2) a contractor holding
+    server administrator rights: `Get-ADGroupMember -Identity Server-Admins`. (3) an unknown scheduled task running
+    as SYSTEM: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-ScheduledTask }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: LockoutThreshold is 0 (never lock). Still to find after that: a disabled backup task,
-    a DNS forwarder that no longer exists.'
+  content: 'Cause of fault 1: The account was disabled and never re-enabled. Still to find after that: a contractor
+    holding server administrator rights, an unknown scheduled task running as SYSTEM.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) LockoutThreshold is 0 (never lock). (2) NightlyExport is Disabled. (3) The only
-    forwarder, 10.0.1.250, was retired.'
+  content: 'All the causes: (1) The account was disabled and never re-enabled. (2) A temporary grant was never revoked.
+    (3) The task WinTelemetry2 has no legitimate author and downloads a script.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -LockoutThreshold 5` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask
-    -TaskName NightlyExport }` (3) In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`'
-summary: Accounts lock after 3 to 10 bad attempts. The scheduled task NightlyExport on FS01 is enabled again. DC01
-  forwards only to the approved resolver 10.0.0.2.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` (2) In PowerShell on DC01
+    run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false` (3) In PowerShell on DC01
+    run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2
+    }`'
+summary: rlopez can sign in again. vendor01 is no longer a member of Server-Admins and the account still exists.
+  The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- automation
-- backup
-- dns
-- gpo
+- active
+- directory
+- event
+- groups
+- harden
+- powershell
 - security
-- services
-- troubleshoot
 - users
+- viewer
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- A threshold stops online password guessing without locking people out for one typo.
-- A disabled task never fires and raises no error, so it goes unnoticed.
-- A server that is not authoritative for a name has to ask someone who answers.
+- A disabled account is refused before its password is even checked.
+- Temporary privileged access has to be removed, not forgotten.
+- Persistence through scheduled tasks is common; judge a task by author and action, not by its friendly name.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
-    5` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName
-    NightlyExport }` In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`'
+  summary: 'In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` In PowerShell on DC01 run: `Remove-ADGroupMember
+    -Identity Server-Admins -Members vendor01 -Confirm:$false` In PowerShell on DC01 run: `Invoke-Command -ComputerName
+    WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
   files_changed: []
   commands_run:
-  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName NightlyExport }
-  - Set-DnsServerForwarder -IPAddress 10.0.0.2
+  - Enable-ADAccount -Identity rlopez
+  - Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }
   reference_docs: windows-fundamentals
-solution_explanation: '1. Account lockout switched off: A threshold stops online password guessing without locking
-  people out for one typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-  -LockoutThreshold 5`
+solution_explanation: '1. A disabled user account: A disabled account is refused before its password is even checked.
+  In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez`
 
-  2. A disabled backup task: A disabled task never fires and raises no error, so it goes unnoticed. In PowerShell
-  on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName NightlyExport }`
+  2. A contractor holding server administrator rights: Temporary privileged access has to be removed, not forgotten.
+  In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false`
 
-  3. A DNS forwarder that no longer exists: A server that is not authoritative for a name has to ask someone who
-  answers. In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`'
+  3. An unknown scheduled task running as SYSTEM: Persistence through scheduled tasks is common; judge a task by
+  author and action, not by its friendly name. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: pw-lockout
-    command: '# task:pw-lockout'
+    task: acct-disabled
+    command: '# task:acct-disabled'
     next_on: task_check
-    title: Accounts lock after 3 to 10 bad attempts
-    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
+    title: rlopez can sign in again
+    instruction: Check the account's Enabled state with Get-ADUser. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Accounts lock after 3 to 10 bad attempts
+    expected_output: rlopez can sign in again
   - step: 2
-    task: task-disabled
-    command: '# task:task-disabled'
+    task: group-excess
+    command: '# task:group-excess'
     next_on: task_check
-    title: The scheduled task NightlyExport on FS01 is enabled again
-    instruction: List the scheduled tasks on FS01 and their state. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: The scheduled task NightlyExport on FS01 is enabled again
-  - step: 3
-    task: dns-forwarder
-    command: '# task:dns-forwarder'
-    next_on: task_check
-    title: DC01 forwards only to the approved resolver 10.0.0.2
-    instruction: Read the server's forwarder list. Press Check this task when you are done; the check reads the
+    title: vendor01 is no longer a member of Server-Admins and the account still exists
+    instruction: List the members of Server-Admins. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: DC01 forwards only to the approved resolver 10.0.0.2
+    expected_output: vendor01 is no longer a member of Server-Admins and the account still exists
+  - step: 3
+    task: task-rogue
+    command: '# task:task-rogue'
+    next_on: task_check
+    title: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
+    instruction: Read every task with its author and description on WIN-SRV-APP01. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
 tasks:
 - id: task_1
-  title: Account lockout switched off, a disabled backup task and a DNS forwarder that no longer exists
-  description: Accounts lock after 3 to 10 bad attempts. The scheduled task NightlyExport on FS01 is enabled again.
-    DC01 forwards only to the approved resolver 10.0.0.2.
-  background: '3 problems have been reported. (1) Password guessing is unlimited: the domain has no lockout threshold.
-    (2) No backup copy has run on FS01 since last week. (3) Internet names such as www.contoso.com do not resolve;
-    the approved resolver is 10.0.0.2. Fix all of them without breaking or loosening anything that works today.'
+  title: A disabled user account, a contractor holding server administrator rights and an unknown scheduled task
+    running as SYSTEM
+  description: rlopez can sign in again. vendor01 is no longer a member of Server-Admins and the account still exists.
+    The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
+  background: 3 problems have been reported. (1) Rosa Lopez (rlopez) is back from leave and is told her account
+    is disabled. (2) An audit found the contractor account vendor01 in Server-Admins. (3) Security sees WIN-SRV-APP01
+    contacting the internet every few minutes. Fix all of them without breaking or loosening anything that works
+    today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: account lockout switched off; a disabled backup task; a DNS forwarder that no
-      longer exists.'
+    error_message: 'Not fixed yet: a disabled user account; a contractor holding server administrator rights; an
+      unknown scheduled task running as SYSTEM.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

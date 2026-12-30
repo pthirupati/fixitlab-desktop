@@ -1,5 +1,5 @@
-title: 'Vpc: storefront refuses HTTPS, the queue backlog alarm can never fire in time and the nightly export rule
-  is disabled'
+title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and the queue backlog alarm can
+  never fire in time'
 slug: academy-aws-124-troubleshoot-vpc-13
 technology: aws
 category: Fix
@@ -19,12 +19,14 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Customers cannot open the storefront: connections to port 443 time out. The backlog alarm waits for 100000
-  messages for 24 periods and tells nobody. The nightly export has not run for three days.
+  SYMPTOM: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a fixed
+  address, and the VPN node no longer answers on it. The backlog alarm waits for 100000 messages for 24 periods
+  and tells nobody.
 
 
-  OBJECTIVE: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else. Make queue-backlog
-  fire above 500 messages after at most 3 periods and notify the ops topic. Enable the EventBridge rule nightly-export.
+  OBJECTIVE: Give batch-private-rtb a default route through the existing NAT gateway. Associate the reserved Elastic
+  IP 52.44.19.80 with vpn-01. Make queue-backlog fire above 500 messages after at most 3 periods and notify the
+  ops topic.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,43 +36,44 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+- Give batch-private-rtb a default route through the existing NAT gateway.
+- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 - Make queue-backlog fire above 500 messages after at most 3 periods and notify the ops topic.
-- Enable the EventBridge rule nightly-export.
-initial_state: 'Customers cannot open the storefront: connections to port 443 time out. The backlog alarm waits
-  for 100000 messages for 24 periods and tells nobody. The nightly export has not run for three days.'
+initial_state: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. The backlog alarm waits for 100000 messages for 24
+  periods and tells nobody.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > storefront-sg, Inbound rules. (2) CloudWatch > Alarms > queue-backlog.
-    (3) EventBridge > Rules, Status column.
+  content: Where to look. (1) VPC > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways. (2) EC2 > Elastic
+    IPs. (3) CloudWatch > Alarms > queue-backlog.
 - order: 2
   cost: 10
-  content: What is wrong. (1) storefront-sg only has a port 80 rule, so port 443 is dropped. (2) Threshold 100000,
-    24 evaluation periods and no action. (3) The rule nightly-export is Disabled.
+  content: What is wrong. (1) batch-private-rtb has only the local route. (2) The Elastic IP 52.44.19.80 is allocated
+    but not associated with any instance. (3) Threshold 100000, 24 evaluation periods and no action.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit inbound rules on storefront-sg. (2) Edit the alarm queue-backlog.
-    (3) Open nightly-export and use Enable.
+  content: Which control changes it. (1) Add a route to batch-private-rtb. (2) Associate Elastic IP address. (3)
+    Edit the alarm queue-backlog.
 - order: 4
   cost: 40
-  content: Target state. (1) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
-    (2) Threshold 500, 3 or fewer evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops. (3) nightly-export
-    shows the status Active.
+  content: Target state. (1) Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet
+    gateway). (2) 52.44.19.80 is associated with vpn-01; no new address is allocated. (3) Threshold 500, 3 or fewer
+    evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
-    and leave SSH closed to the internet.
+    1. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
+    gateway nat-0a11egress0000007 (not the internet gateway).
 
-    2. the queue backlog alarm can never fire in time: Edit the alarm queue-backlog. Threshold 500, 3 or fewer evaluation
-    periods, action arn:aws:sns:us-east-1:123456789012:ops.
+    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
+    no new address is allocated.
 
-    3. the nightly export rule is disabled: Open nightly-export and use Enable. nightly-export shows the status
-    Active.'
-summary: 'Fix 3 problems: storefront refuses HTTPS; the queue backlog alarm can never fire in time; the nightly
-  export rule is disabled.'
+    3. the queue backlog alarm can never fire in time: Edit the alarm queue-backlog. Threshold 500, 3 or fewer evaluation
+    periods, action arn:aws:sns:us-east-1:123456789012:ops.'
+summary: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; the queue backlog
+  alarm can never fire in time.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,9 +86,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- storefront-sg only has a port 80 rule, so port 443 is dropped.
+- batch-private-rtb has only the local route.
+- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 - Threshold 100000, 24 evaluation periods and no action.
-- The rule nightly-export is Disabled.
 environment:
   nodes:
   - role: primary
@@ -103,40 +106,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
-    0.0.0.0/0 and leave SSH closed to the internet. The queue backlog alarm can never fire in time: Edit the alarm
-    queue-backlog. Threshold 500, 3 or fewer evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.
-    The nightly export rule is disabled: Open nightly-export and use Enable. nightly-export shows the status Active.'
+  summary: 'The batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the
+    NAT gateway nat-0a11egress0000007 (not the internet gateway). The VPN node lost its fixed address: Associate
+    Elastic IP address. 52.44.19.80 is associated with vpn-01; no new address is allocated. The queue backlog alarm
+    can never fire in time: Edit the alarm queue-backlog. Threshold 500, 3 or fewer evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.'
   files_changed: []
   commands_run:
-  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
-    to_port=443, source='0.0.0.0/0')
+  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
+  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   - put_metric_alarm(name='queue-backlog', thresholdValue=500, evaluationPeriods=3, alarmActions=['arn:aws:sns:us-east-1:123456789012:ops'])
-  - 'update_generic_resource(service=''eventbridge'', resource=''rules'', id=''eventbridge-nightly-export'', patch={''status'':
-    ''Active''})'
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg.
-  Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
+solution_explanation: '1. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination
+  0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway).
 
-  2. Threshold 100000, 24 evaluation periods and no action. Edit the alarm queue-backlog. Threshold 500, 3 or fewer
-  evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.
+  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
+  52.44.19.80 is associated with vpn-01; no new address is allocated.
 
-  3. The rule nightly-export is Disabled. Open nightly-export and use Enable. nightly-export shows the status Active.'
+  3. Threshold 100000, 24 evaluation periods and no action. Edit the alarm queue-backlog. Threshold 500, 3 or fewer
+  evaluation periods, action arn:aws:sns:us-east-1:123456789012:ops.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: web_https
-    command: '# task:web_https'
+    task: nat_route
+    command: '# task:nat_route'
     next_on: task_check
-    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
-    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
+    title: Give batch-private-rtb a default route through the existing NAT gateway.
+    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
   - step: 2
+    task: eip_attach
+    command: '# task:eip_attach'
+    next_on: task_check
+    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  - step: 3
     task: alarm_tune
     command: '# task:alarm_tune'
     next_on: task_check
@@ -144,22 +154,15 @@ guided_mode:
     instruction: Edit the alarm queue-backlog. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make queue-backlog fire above 500 messages after at most 3 periods and notify the ops topic.
-  - step: 3
-    task: rule_off
-    command: '# task:rule_off'
-    next_on: task_check
-    title: Enable the EventBridge rule nightly-export.
-    instruction: Open nightly-export and use Enable. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Enable the EventBridge rule nightly-export.
 tasks:
 - id: task_1
-  title: 'Vpc: storefront refuses HTTPS, the queue backlog alarm can never fire in time and the nightly export rule
-    is disabled'
-  description: 'Fix 3 problems: storefront refuses HTTPS; the queue backlog alarm can never fire in time; the nightly
-    export rule is disabled.'
-  background: 'Customers cannot open the storefront: connections to port 443 time out. The backlog alarm waits for
-    100000 messages for 24 periods and tells nobody. The nightly export has not run for three days.'
+  title: 'Vpc: the batch subnet has no way out, the VPN node lost its fixed address and the queue backlog alarm
+    can never fire in time'
+  description: 'Fix 3 problems: the batch subnet has no way out; the VPN node lost its fixed address; the queue
+    backlog alarm can never fire in time.'
+  background: Batch hosts in the private subnet cannot download anything from the internet. Partners whitelist a
+    fixed address, and the VPN node no longer answers on it. The backlog alarm waits for 100000 messages for 24
+    periods and tells nobody.
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and the pipeline cannot
-  read its secret'
+title: 'Managed disks: the ledger data disk is full, a deleted data disk must be restored and the catalogue app
+  uses the wrong API address'
 slug: academy-azure-032-build-managed-disks-4
 technology: azure
 category: Build Lab
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-  subnet to pass the firewall at 10.50.0.4. The release pipeline fails with Forbidden when it reads from kv-release.
+  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. The wiki data disk was deleted by mistake;
+  only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing host.
 
 
-  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-  Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+  Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,27 +35,27 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
 - Grow disk-ledger-data to at least 256 GiB.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-initial_state: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-  subnet to pass the firewall at 10.50.0.4. The release pipeline fails with Forbidden when it reads from kv-release.
+- Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'Writes to vm-ledger fail because its data disk is out of space. The wiki data disk was deleted by
+  mistake; only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Route tables > rt-workload, Routes.
-    (3) Key vaults > kv-release > Access policies.
+  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Snapshots > snap-wiki-nightly. (3)
+    App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) rt-workload has no default route, so traffic
-    goes straight to the internet. (3) kv-release uses vault access policies and none exists for sp-release-pipeline.
+  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) The wiki disk no longer exists; snap-wiki-nightly
+    holds its data. (3) PRICING_URL points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Add a route with next hop
-    type VirtualAppliance. (3) Set an access policy (az keyvault set-policy).
+  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Create a disk from the
+    snapshot (az disk create --source). (3) Update the app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) Address prefix 0.0.0.0/0, next hop
-    VirtualAppliance 10.50.0.4. (3) Secret permissions get and list only.
+  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) A disk named disk-wiki-restored sourced
+    from snap-wiki-nightly; keep the snapshot. (3) PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -63,37 +63,37 @@ hints:
     1. the ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
     to vm-ledger.
 
-    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.
+    2. a deleted data disk must be restored: Create a disk from the snapshot (az disk create --source). A disk named
+    disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-    3. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
-    and list only.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 solution:
   summary: 'The ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address
-    prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. The pipeline cannot read its secret: Set an access policy
-    (az keyvault set-policy). Secret permissions get and list only.'
+    to vm-ledger. A deleted data disk must be restored: Create a disk from the snapshot (az disk create --source).
+    A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot. The catalogue app uses the
+    wrong API address: Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+    LOG_LEVEL unchanged.'
   files_changed: []
   commands_run:
   - resize_disk(disk_name='disk-ledger-data', size_gb=256)
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
-  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - create_disk(name='disk-wiki-restored', source_snapshot='snap-wiki-nightly')
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
 solution_explanation: '1. disk-ledger-data is only 64 GiB. Resize the disk (az disk update --size-gb). 256 GiB or
   more, still attached to vm-ledger.
 
-  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  2. The wiki disk no longer exists; snap-wiki-nightly holds its data. Create a disk from the snapshot (az disk
+  create --source). A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.
 
-  3. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
-  set-policy). Secret permissions get and list only.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
 - disk-ledger-data is only 64 GiB.
-- rt-workload has no default route, so traffic goes straight to the internet.
-- kv-release uses vault access policies and none exists for sp-release-pipeline.
-summary: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; the pipeline cannot
-  read its secret.'
+- The wiki disk no longer exists; snap-wiki-nightly holds its data.
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: the ledger data disk is full; a deleted data disk must be restored; the catalogue app
+  uses the wrong API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -109,29 +109,29 @@ guided_mode:
       reads the live state.
     expected_output: Grow disk-ledger-data to at least 256 GiB.
   - step: 2
-    task: route_nva
-    command: '# task:route_nva'
+    task: disk_restore
+    command: '# task:disk_restore'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    title: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
+    instruction: Create a disk from the snapshot (az disk create --source). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Create disk-wiki-restored from the snapshot snap-wiki-nightly.
   - step: 3
-    task: kv_policy
-    command: '# task:kv_policy'
+    task: app_setting
+    command: '# task:app_setting'
     next_on: task_check
-    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Managed disks: the ledger data disk is full, egress bypasses the firewall appliance and the pipeline cannot
-    read its secret'
-  description: 'Fix 3 problems: the ledger data disk is full; egress bypasses the firewall appliance; the pipeline
-    cannot read its secret.'
-  background: Writes to vm-ledger fail because its data disk is out of space. Policy requires egress from the workload
-    subnet to pass the firewall at 10.50.0.4. The release pipeline fails with Forbidden when it reads from kv-release.
+  title: 'Managed disks: the ledger data disk is full, a deleted data disk must be restored and the catalogue app
+    uses the wrong API address'
+  description: 'Fix 3 problems: the ledger data disk is full; a deleted data disk must be restored; the catalogue
+    app uses the wrong API address.'
+  background: 'Writes to vm-ledger fail because its data disk is out of space. The wiki data disk was deleted by
+    mistake; only its snapshot is left. app-catalogue shows stale prices: it still calls the retired pricing host.'
   validation:
     type: custom_script
     script: check.sh

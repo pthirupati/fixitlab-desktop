@@ -7,15 +7,23 @@ from __future__ import annotations
 
 from . import practice_dso_kit as kit
 from .practice_dso_ansible import MODS as ANSIBLE
+from .practice_dso_ansible import TOPICS as ANSIBLE_TOPICS
 from .practice_dso_devops import MODS as DEVOPS
+from .practice_dso_devops import TOPICS as DEVOPS_TOPICS
 from .practice_dso_gitops import MODS as GITOPS
+from .practice_dso_gitops import TOPICS as GITOPS_TOPICS
 from .practice_dso_map import MAP
 from .practice_dso_security import MODS as SECURITY
+from .practice_dso_security import TOPICS as SECURITY_TOPICS
 from .practice_dso_soc import MODS as SOC
+from .practice_dso_soc import TOPICS as SOC_TOPICS
 from .practice_dso_supply import MODS as SUPPLY
+from .practice_dso_supply import TOPICS as SUPPLY_TOPICS
 from .secops_labs import META, register_lab
 
 POOLS = {"devops": DEVOPS, "gitops": GITOPS, "ansible": ANSIBLE, "devsecops-supplychain": SUPPLY, "security": SECURITY, "soc": SOC}
+TOPICS = {"devops": DEVOPS_TOPICS, "gitops": GITOPS_TOPICS, "ansible": ANSIBLE_TOPICS, "devsecops-supplychain": SUPPLY_TOPICS,
+          "security": SECURITY_TOPICS, "soc": SOC_TOPICS}
 MODS = {tech: {m.key: m for m in pool} for tech, pool in POOLS.items()}
 
 # technology -> (console command, what the command stands for)

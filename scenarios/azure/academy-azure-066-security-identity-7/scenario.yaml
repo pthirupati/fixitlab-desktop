@@ -1,9 +1,9 @@
-title: 'Identity: an action group notifies nobody, the export container is missing and the load balancer does not
-  forward HTTPS'
+title: 'Identity: an auditor holds Owner, the analyst cannot read blobs and the catalogue app uses the wrong API
+  address'
 slug: academy-azure-066-security-identity-7
 technology: azure
 category: Security
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +19,13 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Database alerts fire but no one receives an email. The export job fails with ContainerNotFound. lb-shop
-  answers on port 80 but HTTPS connections are refused.
+  SYMPTOM: Access review: the external auditor has Owner on the production resource group. The analyst gets 403
+  reading the reports account although they can see it in the portal. app-catalogue shows stale prices: it still
+  calls the retired pricing host.
 
 
-  OBJECTIVE: Add the receiver dba@fixitlab.example to the action group ag-database. Create the private container
-  exports in stfixitjobs. Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+  OBJECTIVE: Leave the auditor with Reader only on rg-fixitlab-prod. Grant the analyst Storage Blob Data Reader
+  on stfixitreports only. Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +35,69 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Add the receiver dba@fixitlab.example to the action group ag-database.
-- Create the private container exports in stfixitjobs.
-- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
-initial_state: Database alerts fire but no one receives an email. The export job fails with ContainerNotFound. lb-shop
-  answers on port 80 but HTTPS connections are refused.
+- Leave the auditor with Reader only on rg-fixitlab-prod.
+- Grant the analyst Storage Blob Data Reader on stfixitreports only.
+- Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
+initial_state: 'Access review: the external auditor has Owner on the production resource group. The analyst gets
+  403 reading the reports account although they can see it in the portal. app-catalogue shows stale prices: it still
+  calls the retired pricing host.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Monitor > Action groups > ag-database. (2) Storage account stfixitjobs > Containers.
-    (3) Load balancers > lb-shop > Load balancing rules.
+  content: Where to look. (1) Resource group > Access control (IAM). (2) Storage account stfixitreports > Access
+    control (IAM). (3) App Services > app-catalogue > Environment variables.
 - order: 2
   cost: 10
-  content: What is wrong. (1) ag-database has no receivers. (2) The container exports does not exist. (3) lb-shop
-    only has a rule for port 80.
+  content: What is wrong. (1) auditor@fixitlab.onmicrosoft.com has the Owner role. (2) analyst@fixitlab.onmicrosoft.com
+    has Reader (management plane) but no data-plane role. (3) PRICING_URL points at pricing-v1.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an email receiver. (2) Create a container (az storage container create).
-    (3) Create a load balancing rule (az network lb rule create).
+  content: Which control changes it. (1) Remove the Owner assignment and add Reader. (2) Add a role assignment scoped
+    to the storage account. (3) Update the app settings (az webapp config appsettings set).
 - order: 4
   cost: 40
-  content: Target state. (1) An email receiver with address dba@fixitlab.example. (2) Container exports with public
-    access None. (3) Frontend port 443, backend port 8443, protocol Tcp.
+  content: Target state. (1) auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
+    (2) Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription). (3) PRICING_URL=https://pricing-v2.fixitlab.internal;
+    LOG_LEVEL unchanged.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. an action group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example.
+    1. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
+    Reader on the resource group and no Owner or Contributor.
 
-    2. the export container is missing: Create a container (az storage container create). Container exports with
-    public access None.
+    2. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
+    Reader, scope the stfixitreports account (not the subscription).
 
-    3. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
-    port 443, backend port 8443, protocol Tcp.'
+    3. the catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set).
+    PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.'
 solution:
-  summary: 'An action group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example.
-    The export container is missing: Create a container (az storage container create). Container exports with public
-    access None. The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
-    Frontend port 443, backend port 8443, protocol Tcp.'
+  summary: 'An auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
+    has Reader on the resource group and no Owner or Contributor. The analyst cannot read blobs: Add a role assignment
+    scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
+    The catalogue app uses the wrong API address: Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+    LOG_LEVEL unchanged.'
   files_changed: []
   commands_run:
-  - 'update_action_group(name=''ag-database'', add_receiver={''name'': ''dba'', ''type'': ''email'', ''address'':
-    ''dba@fixitlab.example''})'
-  - create_blob_container(account='stfixitjobs', name='exports')
-  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
+  - remove_role_assignment(id='ra-auditor')
+  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
+  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
+  - 'set_app_settings(app=''app-catalogue'', settings={''PRICING_URL'': ''https://pricing-v2.fixitlab.internal''})'
   reference_docs: azure-fundamentals
-solution_explanation: '1. ag-database has no receivers. Add an email receiver. An email receiver with address dba@fixitlab.example.
+solution_explanation: '1. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add
+  Reader. auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
 
-  2. The container exports does not exist. Create a container (az storage container create). Container exports with
-  public access None.
+  2. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role. Add a role assignment
+  scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
 
-  3. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule create). Frontend port
-  443, backend port 8443, protocol Tcp.'
+  3. PRICING_URL points at pricing-v1. Update the app settings (az webapp config appsettings set). PRICING_URL=https://pricing-v2.fixitlab.internal;
+  LOG_LEVEL unchanged.'
 what_you_will_learn:
-- ag-database has no receivers.
-- The container exports does not exist.
-- lb-shop only has a rule for port 80.
-summary: 'Fix 3 problems: an action group notifies nobody; the export container is missing; the load balancer does
-  not forward HTTPS.'
+- auditor@fixitlab.onmicrosoft.com has the Owner role.
+- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
+- PRICING_URL points at pricing-v1.
+summary: 'Fix 3 problems: an auditor holds Owner; the analyst cannot read blobs; the catalogue app uses the wrong
+  API address.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,36 +105,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: alert_receiver
-    command: '# task:alert_receiver'
+    task: role_excess
+    command: '# task:role_excess'
     next_on: task_check
-    title: Add the receiver dba@fixitlab.example to the action group ag-database.
-    instruction: Add an email receiver. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add the receiver dba@fixitlab.example to the action group ag-database.
+    title: Leave the auditor with Reader only on rg-fixitlab-prod.
+    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
   - step: 2
-    task: sa_container
-    command: '# task:sa_container'
+    task: role_blob
+    command: '# task:role_blob'
     next_on: task_check
-    title: Create the private container exports in stfixitjobs.
-    instruction: Create a container (az storage container create). Press Check this task when you are done; the
+    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Create the private container exports in stfixitjobs.
+    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
   - step: 3
-    task: lb_rule
-    command: '# task:lb_rule'
+    task: app_setting
+    command: '# task:app_setting'
     next_on: task_check
-    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
-    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    title: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and ke…
+    instruction: Update the app settings (az webapp config appsettings set). Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.
 tasks:
 - id: task_1
-  title: 'Identity: an action group notifies nobody, the export container is missing and the load balancer does
-    not forward HTTPS'
-  description: 'Fix 3 problems: an action group notifies nobody; the export container is missing; the load balancer
-    does not forward HTTPS.'
-  background: Database alerts fire but no one receives an email. The export job fails with ContainerNotFound. lb-shop
-    answers on port 80 but HTTPS connections are refused.
+  title: 'Identity: an auditor holds Owner, the analyst cannot read blobs and the catalogue app uses the wrong API
+    address'
+  description: 'Fix 3 problems: an auditor holds Owner; the analyst cannot read blobs; the catalogue app uses the
+    wrong API address.'
+  background: 'Access review: the external auditor has Owner on the production resource group. The analyst gets
+    403 reading the reports account although they can see it in the portal. app-catalogue shows stale prices: it
+    still calls the retired pricing host.'
   validation:
     type: custom_script
     script: check.sh

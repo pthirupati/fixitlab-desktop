@@ -1,4 +1,4 @@
-title: 'State: a hand-made bucket is unmanaged, logs are kept forever and a database can be destroyed by a plan'
+title: 'State: a hand-made bucket is unmanaged, a hand-made queue is unmanaged and logs are kept forever'
 slug: academy-terraform-052-build-state-6
 technology: terraform
 category: Build
@@ -18,13 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill grows.
-  A colleague nearly ran destroy against the ledger database.
+  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the console.
+  The API log group never expires and the bill grows.
 
 
   OBJECTIVE: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating
-  it. Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Make Terraform refuse to destroy aws_db_instance.ledger
-  (lifecycle prevent_destroy).
+  it. Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it. Set a 90 day retention
+  on aws_cloudwatch_log_group.api and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,26 +35,27 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
 - Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating it.
+- Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
 - Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-initial_state: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
-  grows. A colleague nearly ran destroy against the ledger database.
+initial_state: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the
+  console. The API log group never expires and the bill grows.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) log_retention.tf. (3) db_protect.tf.
+  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) sqs_import.tf is a placeholder for it. (3)
+    log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) retention_in_days
-    is 0 (never expire). (3) The resource has no lifecycle protection.
+  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) The queue
+    is in the account but not in state. (3) retention_in_days is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Change retention_in_days
-    and apply. (3) Add a lifecycle block.
+  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Write the resource
+    block, then terraform import. (3) Change retention_in_days and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) retention_in_days
-    90. (3) A destroy plan for the ledger database fails.
+  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) aws_sqs_queue.billing
+    in state for billing-events, nothing planned. (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -62,11 +63,11 @@ hints:
     1. a hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media in
     state for that bucket and no planned change.
 
-    2. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
+    2. a hand-made queue is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in
+    state for billing-events, nothing planned.
 
-    3. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
-summary: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; a database can be destroyed by
-  a plan.'
+    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
+summary: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made queue is unmanaged; logs are kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,8 +79,8 @@ tags:
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
 - The bucket exists in the account but not in state or configuration.
+- The queue is in the account but not in state.
 - retention_in_days is 0 (never expire).
-- The resource has no lifecycle protection.
 environment:
   nodes:
   - role: primary
@@ -96,23 +97,25 @@ environment:
     password: lab123
 solution:
   summary: 'A hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media
-    in state for that bucket and no planned change. Logs are kept forever: Change retention_in_days and apply. retention_in_days
-    90. A database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
+    in state for that bucket and no planned change. A hand-made queue is unmanaged: Write the resource block, then
+    terraform import. aws_sqs_queue.billing in state for billing-events, nothing planned. Logs are kept forever:
+    Change retention_in_days and apply. retention_in_days 90.'
   files_changed: []
   commands_run:
   - "Add to s3_import.tf:\nresource \"aws_s3_bucket\" \"media\" {\n  bucket = \"fixitlab-legacy-media\"\n}"
   - terraform import aws_s3_bucket.media fixitlab-legacy-media
+  - "Add to sqs_import.tf:\nresource \"aws_sqs_queue\" \"billing\" {\n  name = \"billing-events\"\n}"
+  - terraform import aws_sqs_queue.billing billing-events
   - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
   reference_docs: terraform-fundamentals
 solution_explanation: '1. The bucket exists in the account but not in state or configuration. Write the resource
   block, then terraform import. aws_s3_bucket.media in state for that bucket and no planned change.
 
-  2. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.
+  2. The queue is in the account but not in state. Write the resource block, then terraform import. aws_sqs_queue.billing
+  in state for billing-events, nothing planned.
 
-  3. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.'
+  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
@@ -128,6 +131,14 @@ guided_mode:
     expected_output: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without
       recreating it.
   - step: 2
+    task: sqs_import
+    command: '# task:sqs_import'
+    next_on: task_check
+    title: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recre…
+    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
+  - step: 3
     task: log_retention
     command: '# task:log_retention'
     next_on: task_check
@@ -135,20 +146,12 @@ guided_mode:
     instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-  - step: 3
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
 tasks:
 - id: task_1
-  title: 'State: a hand-made bucket is unmanaged, logs are kept forever and a database can be destroyed by a plan'
-  description: 'Fix 3 problems: a hand-made bucket is unmanaged; logs are kept forever; a database can be destroyed
-    by a plan.'
-  background: The bucket fixitlab-legacy-media was created by hand. The API log group never expires and the bill
-    grows. A colleague nearly ran destroy against the ledger database.
+  title: 'State: a hand-made bucket is unmanaged, a hand-made queue is unmanaged and logs are kept forever'
+  description: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made queue is unmanaged; logs are kept forever.'
+  background: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the
+    console. The API log group never expires and the bill grows.
   validation:
     type: custom_script
     script: check.sh

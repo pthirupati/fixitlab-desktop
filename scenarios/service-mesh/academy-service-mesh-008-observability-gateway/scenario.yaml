@@ -1,5 +1,5 @@
-title: 'Service mesh: the old inventory URL returns 404, a chaos experiment is still failing cart calls and quotes
-  fails every other call'
+title: 'Service mesh: the staff portal route is not bound to its gateway, the old inventory URL returns 404 and
+  a chaos experiment is still failing cart calls'
 slug: academy-service-mesh-008-observability-gateway
 technology: service-mesh
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+  1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
 
-  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
-  3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
 
-  OBJECTIVE: Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
-  All requests to cart succeed; Clients of quotes see no errors thanks to a bounded retry policy.
+  OBJECTIVE: Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; All requests to cart succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,96 +38,102 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
+- Bind a route to a gateway
 - Rewrite a request path
 - Recognise injected faults
-- Configure retries for transient errors
-initial_state: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
-  `/stock`.
+initial_state: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves
+  that host.
 
-  2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+  2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
-  3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.'
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice warehouse
-    -n logistics -o yaml (2) kubectl get virtualservice cart -n checkout -o yaml (3) kubectl get virtualservice
-    quotes -n broker -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) istioctl analyze -n staff (2)
+    kubectl get virtualservice warehouse -n logistics -o yaml (3) kubectl get virtualservice cart -n checkout -o
+    yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route forwards the old path unchanged. (2) A fault.abort block injects
-    HTTP 500. (3) Retries are set to 0 attempts.'
+  content: 'What is wrong underneath: (1) The VirtualService references a gateway name that does not exist. (2)
+    The route forwards the old path unchanged. (3) A fault.abort block injects HTTP 500.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add rewrite: {uri: /stock} to the /inventory route. (2) Remove the
-    fault section from the VirtualService. (3) Add retries with attempts 3 and retryOn 5xx.'
+  content: 'How to approach each repair: (1) The gateways field of the VirtualService must name the Gateway. (2)
+    Add rewrite: {uri: /stock} to the /inventory route. (3) Remove the fault section from the VirtualService.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) http://warehouse.logistics/inventory works by being rewritten
-    to /stock. (2) All requests to cart succeed. (3) Clients of quotes see no errors thanks to a bounded retry policy.'
+  content: 'What has to be true when you finish: (1) http://staff.example.com/ answers through the ingress gateway.
+    (2) http://warehouse.logistics/inventory works by being rewritten to /stock. (3) All requests to cart succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n\
-    \    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n\
-    \      uri: /stock\nkubectl apply -f logistics.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
-    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\nEdit broker.yaml so that\
-    \ it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace:\
-    \ broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n\
-    \      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml"
+  content: "Full solution:\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+    metadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n\
+    \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+    spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n\
+    \  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host:\
+    \ warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\nEdit checkout.yaml so that it\
+    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\n\
+    spec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 solution:
-  summary: "Edit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n\
-    \        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n    rewrite:\n      uri:\
-    \ /stock\nkubectl apply -f logistics.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
-    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\nEdit broker.yaml so that\
-    \ it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace:\
-    \ broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n\
-    \      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml"
+  summary: "Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name:\
+    \ staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n     \
+    \ number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n\
+    \  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\n\
+    kubectl apply -f staff.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+    \ VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n\
+    \  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
+    \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\nEdit checkout.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n\
+    \  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
   files_changed:
+  - staff.yaml
   - logistics.yaml
   - checkout.yaml
-  - broker.yaml
   commands_run:
+  - kubectl apply -f staff.yaml
   - kubectl apply -f logistics.yaml
   - kubectl apply -f checkout.yaml
-  - kubectl apply -f broker.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. http://warehouse.logistics/inventory works by being rewritten to /stock. Cause: The route\
-  \ forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n \
-  \ http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
-  \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n2. All requests to cart succeed. Cause: A\
-  \ fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n  -\
-  \ route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml\n\n3. Clients of quotes see no\
-  \ errors thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml so that it\
-  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\n\
-  spec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n   \
-  \   attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml"
+solution_explanation: "1. http://staff.example.com/ answers through the ingress gateway. Cause: The VirtualService\
+  \ references a gateway name that does not exist.\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: Gateway\nmetadata:\n  name: staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n\
+  \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
+  spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n \
+  \       host: portal\nkubectl apply -f staff.yaml\n\n2. http://warehouse.logistics/inventory works by being rewritten\
+  \ to /stock. Cause: The route forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n\
+  \  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n\
+  \        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml\n\n3. All requests\
+  \ to cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n\
+  \  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 what_you_will_learn:
+- The gateways field
 - rewrite.uri
 - The FI response flag
-- retries and retryOn
-summary: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to /stock;
-  All requests to cart succeed; Clients of quotes see no errors thanks to a bounded retry policy.'
+summary: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+  works by being rewritten to /stock; All requests to cart succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: the old inventory URL returns 404, a chaos experiment is still failing cart calls and quotes
-    fails every other call'
-  description: 'Resolve every reported problem: http://warehouse.logistics/inventory works by being rewritten to
-    /stock; All requests to cart succeed; Clients of quotes see no errors thanks to a bounded retry policy.'
-  background: '1. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves
-    `/stock`.
+  title: 'Service mesh: the staff portal route is not bound to its gateway, the old inventory URL returns 404 and
+    a chaos experiment is still failing cart calls'
+  description: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://warehouse.logistics/inventory
+    works by being rewritten to /stock; All requests to cart succeed.'
+  background: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that
+    host.
 
-    2. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
+    2. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
 
-    3. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.'
+    3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
   validation:
     type: custom_script
     script: check.sh

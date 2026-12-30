@@ -1,5 +1,5 @@
-title: A client that does not trust a certificate, a transfer that keeps retransmitting and connections refused
-  by a server
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a receiver that
+  advertises a zero window
 slug: academy-wireshark-044-troubleshoot-tls-5
 technology: wireshark
 category: Fix
@@ -11,23 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A script calling the CRM on
-  10.0.14.10 aborts during the handshake. (2) Downloads from backup-srv (10.0.1.10) stall for seconds. (3) A client
-  of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening anything that
-  works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: A script calling the CRM on 10.0.14.10 aborts during the handshake. Downloads from backup-srv (10.0.1.10)
-  stall for seconds. A client of app-04 (10.0.4.10) reports ''connection refused''.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss.
 
 
-  OBJECTIVE: Isolate the TLS alert of that connection and record its alert number. Isolate the retransmitted segments
-  from 10.0.1.10 and record how many there are. Isolate the resets from 10.0.4.10 and record the TCP port that refuses
-  connections.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the zero-window frames of that upload and record which host is not reading
+  its data.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,50 +41,48 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the TLS alert from 10.0.13.10 and record its alert number.
 - Isolate the TLS alert of that connection and record its alert number.
-- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
-- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
 - Leave everything that already works exactly as it was.
-initial_state: A script calling the CRM on 10.0.14.10 aborts during the handshake. Downloads from backup-srv (10.0.1.10)
-  stall for seconds. A client of app-04 (10.0.4.10) reports 'connection refused'.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Look for the fatal alert right after the handshake
-    starts. (2) TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. (3) A refused connection is a
-    SYN answered by a reset. Filter on the reset flag.'
+  content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) A sender must stop when
+    the receive window is zero. Expert analysis flags it.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a client that does not trust a certificate: `tls.alert_message`. (2) a transfer
-    that keeps retransmitting: `tcp.analysis.retransmission`. (3) connections refused by a server: `tcp.flags.reset
-    == 1`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) a receiver that advertises a zero window: `tcp.analysis.zero_window`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The handshake ends with alert 48: the certificate chain leads to an unknown authority.
-    Still to find after that: a transfer that keeps retransmitting, connections refused by a server.'
+  content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
+    Still to find after that: a client that does not trust a certificate, a receiver that advertises a zero window.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The handshake ends with alert 48: the certificate chain leads to an unknown authority.
-    (2) The same segment is sent again and again with a doubling delay: the retransmission timer is firing. (3)
-    Nothing is listening on the port the client uses.'
+  content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) The application
+    on the receiving side stopped reading, so its buffer filled up.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert
-    description number'' = 48. (2) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10`
-    and record ''Number of retransmitted segments from 10.0.1.10'' = 3. (3) Apply the display filter `tcp.flags.reset
-    == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
-summary: Isolate the TLS alert of that connection and record its alert number. Isolate the retransmitted segments
-  from 10.0.1.10 and record how many there are. Isolate the resets from 10.0.4.10 and record the TCP port that refuses
-  connections.
+  content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10`
+    and record ''Address of the host advertising the zero window'' = 10.0.3.10.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the zero-window frames of that upload and record which host is not reading
+  its data.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- build
 - latency
+- observability
 - production
-- retransmits
 - security
 - tcp
 - tls
@@ -92,10 +90,9 @@ tags:
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
 - Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
-- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
-  to reveal it.
-- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- A zero window is flow control from the receiver, not a network fault.
 environment:
   nodes:
   - role: primary
@@ -107,36 +104,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
-    = 48. Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of retransmitted
-    segments from 10.0.1.10' = 3. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
-    'TCP port that refuses the connection' = 8443.
+  summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
+    host advertising the zero window' = 10.0.3.10.
   files_changed: []
   commands_run:
+  - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
+  - record finding tls-version = 70
   - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
   - record finding tls-trust = 48
-  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
-  - record finding tcp-rto = 3
-  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
-  - record finding tcp-refused = 8443
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing
-  intermediate or an untrusted issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and
-  record ''Alert description number'' = 48.
+solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
+  the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
+  == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps mean segments or their
-  ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission &&
-  ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
-  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
-  the connection'' = 8443.'
+  3. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
+  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
+  the zero window'' = 10.0.3.10.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: tls-version
+    command: '# task:tls-version'
+    next_on: task_check
+    title: Isolate the TLS alert from 10.0.13.10 and record its alert number
+    instruction: A failed handshake ends in a TLS alert; its description number says why. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
+  - step: 2
     task: tls-trust
     command: '# task:tls-trust'
     next_on: task_check
@@ -144,37 +149,29 @@ guided_mode:
     instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
       the check reads the live state.
     expected_output: Isolate the TLS alert of that connection and record its alert number
-  - step: 2
-    task: tcp-rto
-    command: '# task:tcp-rto'
-    next_on: task_check
-    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
-    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 3
-    task: tcp-refused
-    command: '# task:tcp-refused'
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
     next_on: task_check
-    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
-    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
 tasks:
 - id: task_1
-  title: A client that does not trust a certificate, a transfer that keeps retransmitting and connections refused
-    by a server
-  description: Isolate the TLS alert of that connection and record its alert number. Isolate the retransmitted segments
-    from 10.0.1.10 and record how many there are. Isolate the resets from 10.0.4.10 and record the TCP port that
-    refuses connections.
-  background: 3 problems have been reported. (1) A script calling the CRM on 10.0.14.10 aborts during the handshake.
-    (2) Downloads from backup-srv (10.0.1.10) stall for seconds. (3) A client of app-04 (10.0.4.10) reports 'connection
-    refused'. Fix all of them without breaking or loosening anything that works today.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a receiver
+    that advertises a zero window
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the zero-window frames of that upload and record which host
+    is not reading its data.
+  background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Uploads to nas-03 (10.0.3.10) pause
+    for seconds with no packet loss. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a client that does not trust a certificate; a transfer that keeps retransmitting;
-      connections refused by a server.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      a receiver that advertises a zero window.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

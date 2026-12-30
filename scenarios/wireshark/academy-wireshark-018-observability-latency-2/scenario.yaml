@@ -1,4 +1,4 @@
-title: A host calling home on a timer, a name the resolver fails on and data leaving inside DNS queries
+title: A transfer that keeps retransmitting, DNS queries nobody answers and a port scan against a database server
 slug: academy-wireshark-018-observability-latency-2
 technology: wireshark
 category: Fix
@@ -10,22 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Endpoint protection suspects
-  malware on 10.0.0.39. (2) The partner VPN client on 10.0.0.29 reports a name resolution failure. (3) Security
-  flags unusual DNS volume from 10.0.0.30. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
+  stall for seconds. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) The IDS raised an alert
+  about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Endpoint protection suspects malware on 10.0.0.39. The partner VPN client on 10.0.0.29 reports a name
-  resolution failure. Security flags unusual DNS volume from 10.0.0.30.
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Workstation 10.0.0.28 takes ages to open file
+  shares by name. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the repeating connections and record the interval between them in seconds. Isolate the failed
-  answers and record the name the resolver cannot resolve. Isolate the suspicious lookups and record the registered
-  domain that receives them.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the queries
+  that get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,58 +39,61 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the repeating connections and record the interval between them in seconds.
-- Isolate the failed answers and record the name the resolver cannot resolve.
-- Isolate the suspicious lookups and record the registered domain that receives them.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Endpoint protection suspects malware on 10.0.0.39. The partner VPN client on 10.0.0.29 reports a
-  name resolution failure. Security flags unusual DNS volume from 10.0.0.30.
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Workstation 10.0.0.28 takes ages to open
+  file shares by name. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Plot the conversations of 10.0.0.39 over time in
-    the I/O graph. (2) Response code 2 is ''server failure''. (3) Compare the query names from 10.0.0.30: long random-looking
-    labels under one domain.'
+  content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
+    view to 10.0.1.10. (2) Wireshark marks queries without a response. (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a host calling home on a timer: `ip.src == 10.0.0.39`. (2) a name the resolver
-    fails on: `dns.flags.rcode == 2`. (3) data leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`.'
+  content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) DNS
+    queries nobody answers: `dns.response_missing`. (3) a port scan against a database server: `tcp.flags.syn ==
+    1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The host opens the same short connection to 203.0.113.19 at a fixed interval. Still
-    to find after that: a name the resolver fails on, data leaving inside DNS queries.'
+  content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. Still to find after that: DNS queries nobody answers, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The host opens the same short connection to 203.0.113.19 at a fixed interval. (2)
-    The resolver itself fails to resolve the partner''s zone, after a long delay. (3) The host encodes data in subdomain
-    labels of one domain: DNS tunnelling.'
+  content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. (2) The workstation still uses a resolver that has been decommissioned. (3) One host walks
+    the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections''
-    = 5. (2) Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure'' = vpn.partner.example.
-    (3) Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the
-    encoded queries'' = badcdn.example.'
-summary: Isolate the repeating connections and record the interval between them in seconds. Isolate the failed answers
-  and record the name the resolver cannot resolve. Isolate the suspicious lookups and record the registered domain
-  that receives them.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `dns.response_missing
+    && ip.dst == 10.0.8.53` and record ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the queries that
+  get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record the
+  scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
+- capture
 - dns
-- export
+- filters
 - latency
-- production
+- observability
+- retransmits
 - security
-- troubleshoot
+- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Machine-regular timing separates a beacon from human traffic.
-- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
-- DNS is often allowed out unfiltered, so it is abused to carry data.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -102,72 +105,72 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections' = 5.
-    Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure' = vpn.partner.example.
-    Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that receives the encoded
-    queries' = badcdn.example.
+  summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53`
+    and record 'DNS server that never answers' = 10.0.8.53. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
-  - 'display filter: dns.flags.rcode == 2'
-  - record finding dns-servfail = vpn.partner.example
-  - 'display filter: dns.qry.name contains "badcdn.example"'
-  - record finding dns-tunnel = badcdn.example
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic.
-  Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
+solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
+  mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
+  && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
-  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-  = vpn.partner.example.
+  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
+  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
+  = 10.0.8.53.
 
-  3. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
-  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
-  = badcdn.example.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: beacon
-    command: '# task:beacon'
+    task: tcp-rto
+    command: '# task:tcp-rto'
     next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
       are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 2
-    task: dns-servfail
-    command: '# task:dns-servfail'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the failed answers and record the name the resolver cannot resolve
-    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 3
-    task: dns-tunnel
-    command: '# task:dns-tunnel'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the suspicious lookups and record the registered domain that receives t…
-    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
-      this task when you are done; the check reads the live state.'
-    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A host calling home on a timer, a name the resolver fails on and data leaving inside DNS queries
-  description: Isolate the repeating connections and record the interval between them in seconds. Isolate the failed
-    answers and record the name the resolver cannot resolve. Isolate the suspicious lookups and record the registered
-    domain that receives them.
-  background: 3 problems have been reported. (1) Endpoint protection suspects malware on 10.0.0.39. (2) The partner
-    VPN client on 10.0.0.29 reports a name resolution failure. (3) Security flags unusual DNS volume from 10.0.0.30.
-    Fix all of them without breaking or loosening anything that works today.
+  title: A transfer that keeps retransmitting, DNS queries nobody answers and a port scan against a database server
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the queries
+    that get no answer and record which DNS server they are sent to. Isolate the probes against 10.0.17.10 and record
+    the scanning host.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Workstation
+    10.0.0.28 takes ages to open file shares by name. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix
+    all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a host calling home on a timer; a name the resolver fails on; data leaving inside
-      DNS queries.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; DNS queries nobody answers; a port scan
+      against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

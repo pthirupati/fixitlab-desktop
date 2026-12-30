@@ -1,5 +1,4 @@
-title: 'Docker: transcoder hogs every CPU, the compose services do not restart and the worker image defaults to
-  root'
+title: 'Docker: transcoder hogs every CPU, thumbnailer is OOM killed and the compose front end is on the wrong port'
 slug: academy-docker-060-integration-resource-limits-6
 technology: docker
 category: Build
@@ -23,14 +22,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
-  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
 
 
-  OBJECTIVE: Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; Both compose services
-  are running with a restart policy, set in docker-compose.yml; acme/worker:1.1 declares a non-root default user.
+  OBJECTIVE: Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs within
+  a 300-768 MiB limit and answers on port 9320; `docker compose` serves the front service on port 9490.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,43 +39,41 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Limit the CPU share of a noisy neighbour
-- Declare restart behaviour in the compose file
-- Set a safe default user in the image
+- Recognise an OOM kill and size the limit correctly
+- Change a compose service and apply it
 initial_state: '1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
-  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.'
+  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.NanoCpus}}'
-    transcoder (2) docker compose ps; read docker-compose.yml (3) docker inspect -f '{{.Config.User}}' acme/worker:1.0
+    transcoder (2) docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' thumbnailer (3) docker compose ps;
+    read docker-compose.yml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `transcoder` has no CPU limit. (2) The compose file sets no restart policy.
-    (3) The Dockerfile has no USER instruction.'
+  content: 'What is wrong underneath: (1) `transcoder` has no CPU limit. (2) `thumbnailer` is limited to 128 MiB,
+    below its working set, so the kernel kills it (exit 137). (3) docker-compose.yml publishes 9491 instead of 9490.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker update --cpus 1 transcoder (2) Add `restart: unless-stopped`
-    under each service and run docker compose up -d. (3) Add `USER 10001` to the Dockerfile before CMD and build
-    acme/worker:1.1.'
+  content: 'How to approach each repair: (1) docker update --cpus 1 transcoder (2) docker update --memory 512m --memory-swap
+    512m thumbnailer, then docker start thumbnailer. (3) Change the published port in docker-compose.yml to 9490:80
+    and run docker compose up -d.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `transcoder` is limited to 1.5 CPUs or fewer. (2) Both compose
-    services are running with a restart policy, set in docker-compose.yml. (3) acme/worker:1.1 declares a non-root
-    default user.'
+  content: 'What has to be true when you finish: (1) `transcoder` is limited to 1.5 CPUs or fewer. (2) `thumbnailer`
+    runs within a 300-768 MiB limit and answers on port 9320. (3) `docker compose` serves the front service on port
+    9490.'
 - order: 5
   cost: 60
-  content: "Full solution:\ndocker update --cpus 1 transcoder\nEdit docker-compose.yml so that it reads:\nservices:\n\
-    \  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart:\
-    \ unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d\nEdit Dockerfile so that it reads:\n\
-    FROM python:3.12-slim\nWORKDIR /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"python\", \"worker.py\"]\ndocker\
-    \ build -t acme/worker:1.1 ."
+  content: "Full solution:\ndocker update --cpus 1 transcoder\ndocker update --memory 512m --memory-swap 512m thumbnailer\n\
+    docker start thumbnailer\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+    \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
 cross_technology: true
-summary: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; Both compose services are
-  running with a restart policy, set in docker-compose.yml; acme/worker:1.1 declares a non-root default user.'
+summary: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs within
+  a 300-768 MiB limit and answers on port 9320; `docker compose` serves the front service on port 9490.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -89,8 +85,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - CPU limits with docker update
-- Compose service options
-- The USER instruction
+- Reading OOMKilled and exit code 137
+- compose up recreates only what changed
 environment:
   nodes:
   - role: primary
@@ -107,41 +103,38 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "docker update --cpus 1 transcoder\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
-    \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-    \    ports:\n      - \"9492:80\"\ndocker compose up -d\nEdit Dockerfile so that it reads:\nFROM python:3.12-slim\n\
-    WORKDIR /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"python\", \"worker.py\"]\ndocker build -t acme/worker:1.1\
-    \ ."
+  summary: "docker update --cpus 1 transcoder\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker\
+    \ start thumbnailer\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+    \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
   files_changed:
   - docker-compose.yml
-  - Dockerfile
   commands_run:
   - docker update --cpus 1 transcoder
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
   - docker compose up -d
-  - docker build -t acme/worker:1.1 .
   reference_docs: docker-containers-zero-hero
 solution_explanation: "1. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.\n\
-  docker update --cpus 1 transcoder\n\n2. Both compose services are running with a restart policy, set in docker-compose.yml.\
-  \ Cause: The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
-  \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n3. acme/worker:1.1 declares a non-root default user.\
-  \ Cause: The Dockerfile has no USER instruction.\nEdit Dockerfile so that it reads:\nFROM python:3.12-slim\nWORKDIR\
-  \ /srv\nCOPY worker.py ./\nUSER 10001\nCMD [\"python\", \"worker.py\"]\ndocker build -t acme/worker:1.1 ."
+  docker update --cpus 1 transcoder\n\n2. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.\
+  \ Cause: `thumbnailer` is limited to 128 MiB, below its working set, so the kernel kills it (exit 137).\ndocker\
+  \ update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\n3. `docker compose` serves\
+  \ the front service on port 9490. Cause: docker-compose.yml publishes 9491 instead of 9490.\nEdit docker-compose.yml\
+  \ so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n\
+  \      - \"9490:80\"\ndocker compose up -d"
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: transcoder hogs every CPU, the compose services do not restart and the worker image defaults to
-    root'
-  description: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; Both compose services
-    are running with a restart policy, set in docker-compose.yml; acme/worker:1.1 declares a non-root default user.'
+  title: 'Docker: transcoder hogs every CPU, thumbnailer is OOM killed and the compose front end is on the wrong
+    port'
+  description: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs
+    within a 300-768 MiB limit and answers on port 9320; `docker compose` serves the front service on port 9490.'
   background: '1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
-    2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+    2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-    3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-    --user.'
+    3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
   validation:
     type: custom_script
     script: check.sh

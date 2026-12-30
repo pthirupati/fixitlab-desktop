@@ -1,9 +1,9 @@
-title: 'Floating ips: the search server is too small, a compute host was left disabled and a forgotten test server
-  burns quota'
+title: 'Floating ips: the shop server has no public address, a new server has no floating IP at all and an attached
+  database volume is full'
 slug: academy-openstack-028-observability-floating-ips-3
 technology: openstack
 category: Observability
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,13 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: search-01 swaps constantly on an m1.small. Capacity is missing: nova-compute on compute-02 is still disabled
-  after maintenance. An old load-test server, loadtest-old, was never removed.
+  SYMPTOM: shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must be reachable
+  from outside and no address was ever allocated for it. vol-ledger on ledger-01 is full and this cloud cannot extend
+  in-use volumes.
 
 
-  OBJECTIVE: Resize search-01 to flavor m1.large. Enable the nova-compute service on compute-02. Delete the server
-  loadtest-old and keep loadtest-runner.
+  OBJECTIVE: Associate floating IP 172.24.4.150 with shop-01. Allocate a floating IP from the public network and
+  associate it with partner-gw-01. Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,80 +35,91 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Resize search-01 to flavor m1.large.
-- Enable the nova-compute service on compute-02.
-- Delete the server loadtest-old and keep loadtest-runner.
-initial_state: 'search-01 swaps constantly on an m1.small. Capacity is missing: nova-compute on compute-02 is still
-  disabled after maintenance. An old load-test server, loadtest-old, was never removed.'
+- Associate floating IP 172.24.4.150 with shop-01.
+- Allocate a floating IP from the public network and associate it with partner-gw-01.
+- Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+initial_state: 'shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must
+  be reachable from outside and no address was ever allocated for it. vol-ledger on ledger-01 is full and this cloud
+  cannot extend in-use volumes.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances > search-01, flavor. (2) Admin > Compute services (openstack compute
-    service list). (3) Compute > Instances.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volumes > vol-ledger.
 - order: 2
   cost: 10
-  content: What is wrong. (1) search-01 runs on m1.small (2 GB). (2) nova-compute on compute-02 is disabled. (3)
-    loadtest-old is no longer used.
+  content: What is wrong. (1) 172.24.4.150 is DOWN and unassigned. (2) partner-gw-01 has no floating IP. (3) vol-ledger
+    is 40 GB and in-use.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server resize --flavor`. (2) Use `openstack compute service
-    set --enable`. (3) Use `openstack server delete`.
+  content: Which control changes it. (1) Use `openstack server add floating ip`. (2) Use `openstack floating ip
+    create public, then openstack server add floating ip`. (3) Detach, extend, attach again.
 - order: 4
   cost: 40
-  content: Target state. (1) search-01 has flavor m1.large; do not rebuild it. (2) compute-02 service status enabled.
-    (3) loadtest-old gone, loadtest-runner kept.
+  content: Target state. (1) 172.24.4.150 on shop-01. (2) partner-gw-01 holds a floating IP. (3) 80 GB or more and
+    attached to ledger-01.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the search server is too small:\n   `openstack server resize --flavor m1.large\
-    \ search-01`\n   Done when: search-01 has flavor m1.large; do not rebuild it.\n2. a compute host was left disabled:\n\
-    \   `openstack compute service set --enable compute-02 nova-compute`\n   Done when: compute-02 service status\
-    \ enabled.\n3. a forgotten test server burns quota:\n   `openstack server delete loadtest-old`\n   Done when:\
-    \ loadtest-old gone, loadtest-runner kept."
+  content: "Full walkthrough:\n1. the shop server has no public address:\n   `openstack server add floating ip shop-01\
+    \ 172.24.4.150`\n   Done when: 172.24.4.150 on shop-01.\n2. a new server has no floating IP at all:\n   `openstack\
+    \ floating ip create public`\n   `openstack server add floating ip partner-gw-01 <the address the previous command\
+    \ printed>`\n   Done when: partner-gw-01 holds a floating IP.\n3. an attached database volume is full:\n   `openstack\
+    \ server remove volume ledger-01 vol-ledger`\n   `openstack volume set --size 80 vol-ledger`\n   `openstack\
+    \ server add volume ledger-01 vol-ledger`\n   Done when: 80 GB or more and attached to ledger-01."
 solution:
-  summary: 'The search server is too small: openstack server resize --flavor m1.large search-01. A compute host
-    was left disabled: openstack compute service set --enable compute-02 nova-compute. A forgotten test server burns
-    quota: openstack server delete loadtest-old.'
+  summary: 'The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. A new
+    server has no floating IP at all: openstack floating ip create public; openstack server add floating ip partner-gw-01
+    <the address the previous command printed>. An attached database volume is full: openstack server remove volume
+    ledger-01 vol-ledger; openstack volume set --size 80 vol-ledger; openstack server add volume ledger-01 vol-ledger.'
   files_changed: []
   commands_run:
-  - resize_instance(instance_id='search-01', flavor='m1.large')
-  - set_compute_service(host='compute-02', enable=True)
-  - delete_instance(instance_id='loadtest-old')
+  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - allocate_floating_ip(pool='public')
+  - openstack server add floating ip partner-gw-01 <the address the previous command printed>
+  - detach_volume(volume='vol-ledger')
+  - extend_volume(volume='vol-ledger', size_gb=80)
+  - attach_volume(volume='vol-ledger', instance_id='ledger-01')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. search-01 runs on m1.small (2 GB).
+solution_explanation: '1. 172.24.4.150 is DOWN and unassigned.
 
   ```
 
-  openstack server resize --flavor m1.large search-01
+  openstack server add floating ip shop-01 172.24.4.150
 
   ```
 
-  Done when: search-01 has flavor m1.large; do not rebuild it.
+  Done when: 172.24.4.150 on shop-01.
 
-  2. nova-compute on compute-02 is disabled.
-
-  ```
-
-  openstack compute service set --enable compute-02 nova-compute
+  2. partner-gw-01 has no floating IP.
 
   ```
 
-  Done when: compute-02 service status enabled.
+  openstack floating ip create public
 
-  3. loadtest-old is no longer used.
-
-  ```
-
-  openstack server delete loadtest-old
+  openstack server add floating ip partner-gw-01 <the address the previous command printed>
 
   ```
 
-  Done when: loadtest-old gone, loadtest-runner kept.'
+  Done when: partner-gw-01 holds a floating IP.
+
+  3. vol-ledger is 40 GB and in-use.
+
+  ```
+
+  openstack server remove volume ledger-01 vol-ledger
+
+  openstack volume set --size 80 vol-ledger
+
+  openstack server add volume ledger-01 vol-ledger
+
+  ```
+
+  Done when: 80 GB or more and attached to ledger-01.'
 what_you_will_learn:
-- search-01 runs on m1.small (2 GB).
-- nova-compute on compute-02 is disabled.
-- loadtest-old is no longer used.
-summary: 'Fix 3 problems: the search server is too small; a compute host was left disabled; a forgotten test server
-  burns quota.'
+- 172.24.4.150 is DOWN and unassigned.
+- partner-gw-01 has no floating IP.
+- vol-ledger is 40 GB and in-use.
+summary: 'Fix 3 problems: the shop server has no public address; a new server has no floating IP at all; an attached
+  database volume is full.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -115,37 +127,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_resize
-    command: '# task:server_resize'
+    task: fip_attach
+    command: '# task:fip_attach'
     next_on: task_check
-    title: Resize search-01 to flavor m1.large.
-    instruction: Use `openstack server resize --flavor`. Press Check this task when you are done; the check reads
+    title: Associate floating IP 172.24.4.150 with shop-01.
+    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Resize search-01 to flavor m1.large.
+    expected_output: Associate floating IP 172.24.4.150 with shop-01.
   - step: 2
-    task: host_enable
-    command: '# task:host_enable'
+    task: fip_allocate
+    command: '# task:fip_allocate'
     next_on: task_check
-    title: Enable the nova-compute service on compute-02.
-    instruction: Use `openstack compute service set --enable`. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Enable the nova-compute service on compute-02.
+    title: Allocate a floating IP from the public network and associate it with partner-gw…
+    instruction: Use `openstack floating ip create public, then openstack server add floating ip`. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Allocate a floating IP from the public network and associate it with partner-gw-01.
   - step: 3
-    task: server_stray
-    command: '# task:server_stray'
+    task: vol_grow_used
+    command: '# task:vol_grow_used'
     next_on: task_check
-    title: Delete the server loadtest-old and keep loadtest-runner.
-    instruction: Use `openstack server delete`. Press Check this task when you are done; the check reads the live
+    title: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+    instruction: Detach, extend, attach again. Press Check this task when you are done; the check reads the live
       state.
-    expected_output: Delete the server loadtest-old and keep loadtest-runner.
+    expected_output: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 tasks:
 - id: task_1
-  title: 'Floating ips: the search server is too small, a compute host was left disabled and a forgotten test server
-    burns quota'
-  description: 'Fix 3 problems: the search server is too small; a compute host was left disabled; a forgotten test
-    server burns quota.'
-  background: 'search-01 swaps constantly on an m1.small. Capacity is missing: nova-compute on compute-02 is still
-    disabled after maintenance. An old load-test server, loadtest-old, was never removed.'
+  title: 'Floating ips: the shop server has no public address, a new server has no floating IP at all and an attached
+    database volume is full'
+  description: 'Fix 3 problems: the shop server has no public address; a new server has no floating IP at all; an
+    attached database volume is full.'
+  background: 'shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must
+    be reachable from outside and no address was ever allocated for it. vol-ledger on ledger-01 is full and this
+    cloud cannot extend in-use volumes.'
   validation:
     type: custom_script
     script: check.sh

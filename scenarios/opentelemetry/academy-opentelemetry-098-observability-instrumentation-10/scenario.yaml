@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the memory limiter is not first, frontend speaks gRPC to the HTTP port and a pipeline names
-  a processor that is not defined'
+title: 'OpenTelemetry: payment logs are switched off, payment reports no service name and a duration without a unit
+  crashes the Collector'
 slug: academy-opentelemetry-098-observability-instrumentation-10
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. `frontend` exports fail with a protocol error.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. The Collector will not start since someone edited the traces pipeline.
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry
-  from frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.
+  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; payment telemetry arrives as service.name=payment;
+  The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Order processors correctly
-- Match protocol and port
-- Fix a component reference
-initial_state: '1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+- Enable the logs signal
+- Name every service
+- Validate a configuration before applying it
+initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. `frontend` exports fail with a protocol error.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. The Collector will not start since someone edited the traces pipeline.'
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the processors order in each
-    pipeline (2) the frontend environment in services.yaml (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
+    services.yaml, the payment environment (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) memory_limiter comes after batching. (2) OTLP/gRPC is sent to the HTTP
-    port 4318. (3) The traces pipeline references attributes/cleanup, which does not exist.'
+  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) OTEL_SERVICE_NAME is missing. (3)
+    batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Put memory_limiter at the start of each processors list. (2) Protocol
-    and port must agree: gRPC uses 4317, http/protobuf uses 4318. (3) Remove the reference to the missing processor,
-    or define it.'
+  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Set OTEL_SERVICE_NAME
+    for payment. (3) Run otelcol validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) memory_limiter is the first processor of every pipeline. (2)
-    Telemetry from frontend reaches the Collector. (3) Every component used by a pipeline is defined and the Collector
-    runs.'
+  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) payment telemetry arrives
+    as service.name=payment. (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml list memory_limiter first in all three pipelines.
+  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
@@ -96,21 +94,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after
-  batching.
+solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
-  In collector.yaml list memory_limiter first in all three pipelines.
-
-
-  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
-
-  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
+  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
 
-  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
-  attributes/cleanup, which does not exist.
+  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
 
 
   Then:
@@ -119,25 +115,25 @@ solution_explanation: '1. memory_limiter is the first processor of every pipelin
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Why memory_limiter goes first
-- OTLP transports
-- Pipelines refer to defined component ids
-summary: 'Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry from
-  frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
+- Per-signal exporters
+- OTEL_SERVICE_NAME
+- otelcol validate
+summary: 'Resolve every reported problem: payment log records reach Loki; payment telemetry arrives as service.name=payment;
+  The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the memory limiter is not first, frontend speaks gRPC to the HTTP port and a pipeline names
-    a processor that is not defined'
-  description: 'Resolve every reported problem: memory_limiter is the first processor of every pipeline; Telemetry
-    from frontend reaches the Collector; Every component used by a pipeline is defined and the Collector runs.'
-  background: '1. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  title: 'OpenTelemetry: payment logs are switched off, payment reports no service name and a duration without a
+    unit crashes the Collector'
+  description: 'Resolve every reported problem: payment log records reach Loki; payment telemetry arrives as service.name=payment;
+    The Collector configuration validates and the pod stays Running.'
+  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    2. `frontend` exports fail with a protocol error.
+    2. Tempo lists a service called unknown_service:java and none called payment.
 
-    3. The Collector will not start since someone edited the traces pipeline.'
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:
     type: custom_script
     script: check.sh

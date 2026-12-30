@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter refuses everything and a duration
-  without a unit crashes the Collector'
+title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and payment
+  samples on its own'
 slug: academy-opentelemetry-032-build-metrics-4
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Only about one request in ten has a trace.
+  1. Every service except `inventory` has request metrics.
 
-  2. The Collector is up but logs that data is refused due to high memory usage.
+  2. Prometheus has no application metrics.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  3. Traces often stop before `payment`.
 
 
-  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts
-  data again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+  to Prometheus; payment records spans whenever its caller does.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Find where traces are being dropped
-- Size the memory limiter
-- Validate a configuration before applying it
-initial_state: '1. Only about one request in ten has a trace.
+- Enable the metrics signal
+- Expose metrics for scraping
+- Use consistent sampling decisions
+initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. The Collector is up but logs that data is refused due to high memory usage.
+  2. Prometheus has no application metrics.
 
-  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+  3. Traces often stop before `payment`.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) processors.memory_limiter
-    and the container limit in environment.txt (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
+    service.pipelines.metrics in collector.yaml (3) OTEL_TRACES_SAMPLER in services.yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) limit_mib is below what the Collector
-    uses when idle. (3) batch.timeout is a bare number.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The metrics pipeline exports
+    only to `debug`. (3) payment uses traceidratio 0.2 and ignores the caller''s decision.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) The limit
-    must leave headroom above the baseline: 400 MiB with a 100 MiB spike suits a 512 MiB container. (3) Run otelcol
-    validate --config collector.yaml: durations need a unit.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) Use the prometheus exporter
+    in the metrics pipeline. (3) Use a parent based sampler, or remove the override.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) The Collector
-    accepts data again while keeping a memory limiter. (3) The Collector configuration validates and the pod stays
-    Running.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Metrics
+    are exposed to Prometheus. (3) payment records spans whenever its caller does.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove probabilistic_sampler from the traces pipeline.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
+  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
     kubectl apply -f collector.yaml
 
@@ -96,20 +94,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
+  none.
 
-  In collector.yaml remove probabilistic_sampler from the traces pipeline.
-
-
-  2. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
-  uses when idle.
-
-  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+  2. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
 
-  In collector.yaml set processors.batch.timeout to 2s.
+  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+
+
+  3. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
+  decision.
+
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
   Then:
@@ -118,25 +117,25 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Head sampling in the Collector
-- limit_mib and spike_limit_mib
-- otelcol validate
-summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts data
-  again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.'
+- Per-signal exporters
+- The prometheus exporter
+- parentbased samplers
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed to
+  Prometheus; payment records spans whenever its caller does.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter refuses everything and a duration
-    without a unit crashes the Collector'
-  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; The Collector accepts
-    data again while keeping a memory limiter; The Collector configuration validates and the pod stays Running.'
-  background: '1. Only about one request in ten has a trace.
+  title: 'OpenTelemetry: inventory metrics are switched off, the metrics pipeline never exposes metrics and payment
+    samples on its own'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Metrics are exposed
+    to Prometheus; payment records spans whenever its caller does.'
+  background: '1. Every service except `inventory` has request metrics.
 
-    2. The Collector is up but logs that data is refused due to high memory usage.
+    2. Prometheus has no application metrics.
 
-    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
+    3. Traces often stop before `payment`.'
   validation:
     type: custom_script
     script: check.sh

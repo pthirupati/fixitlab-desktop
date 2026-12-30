@@ -18,7 +18,7 @@ BOOL_FLAGS = {
     "private", "shared", "community", "egress", "ingress", "existing", "yes", "wait", "long", "dhcp", "no_dhcp",
     "no_allocation_pool", "no_external_gateway", "y",
 }
-REPEAT = {"parameter", "security_group", "allocation_pool", "c", "column"}
+REPEAT = {"property", "parameter", "security_group", "allocation_pool", "c", "column"}
 Do = Callable[[str, dict], dict]
 
 
@@ -458,12 +458,33 @@ def _image(state, ctx, args, o, do):
 
 
 def _flavor(state, ctx, args, o, do):
-    if args[:1] == ["list"]:
+    verb, rest = (args[0] if args else ""), args[1:]
+    if verb == "list":
         return _out(table(["Name", "RAM (GiB)", "Disk", "VCPUs"], [[f["name"], f["ram_gb"], f["disk_gb"], f["vcpus"]] for f in state["flavors"]]))
-    if args[:1] == ["show"] and len(args) > 1:
-        f = W.flavor_of(state, args[1])
-        return _out(_kv({"name": f["name"], "vcpus": f["vcpus"], "ram": f["ram_gb"] * 1024, "disk": f["disk_gb"]})) if f else _fail(f"No flavor with a name or ID of '{args[1]}' exists.")
-    return _fail("openstack flavor: list | show are modelled", 2)
+    if verb == "show" and rest:
+        f = W.flavor_of(state, rest[0])
+        if not f:
+            return _fail(f"No flavor with a name or ID of '{rest[0]}' exists.")
+        props = ", ".join(f"{k}='{v}'" for k, v in (f.get("properties") or {}).items())
+        return _out(_kv({"name": f["name"], "vcpus": f["vcpus"], "ram": f["ram_gb"] * 1024, "disk": f["disk_gb"], "properties": props}))
+    if verb == "create" and rest:
+        ram = str(o.get("ram") or "")
+        return do("create_flavor", {"name": rest[-1], "vcpus": o.get("vcpus"), "disk_gb": o.get("disk"),
+                                    "ram_gb": int(ram) // 1024 if ram.isdigit() else ram})
+    if verb == "delete" and rest:
+        return do("delete_flavor", {"name": rest[0]})
+    if verb == "set" and rest:
+        props = o.get("property")
+        props = props if isinstance(props, list) else [props] if props else []
+        if not props:
+            return _fail("openstack flavor set: --property key=value is required", 2)
+        res = None
+        for prop in props:
+            res = do("set_flavor", {"name": rest[-1], "property": prop})
+            if not res.get("ok"):
+                break
+        return res
+    return _fail("openstack flavor: list | show | create --vcpus N --ram MB --disk GB NAME | set --property k=v NAME | delete are modelled", 2)
 
 
 def _quota(state, ctx, args, o, do):
@@ -596,6 +617,7 @@ HELP = """Supported commands (python-openstackclient 6.6, release 2024.1; global
   server list|show|create|delete|start|stop|reboot|resize|migrate --live-migration [--host H]
   server add|remove volume <server> <volume> [--device DEV]
   server add|remove floating ip <server> <ip>   server add|remove security group <server> <group>
+  flavor list|show|create --vcpus N --ram MB --disk GB NAME|set --property k=v NAME|delete
   volume list|show|create [--size N] [--snapshot S]|set --size N <vol>|delete
   volume snapshot list|create --volume V [--force] NAME|delete
   network list|show|create NAME   subnet create --network N --subnet-range CIDR [--gateway IP|none] [--no-dhcp] NAME

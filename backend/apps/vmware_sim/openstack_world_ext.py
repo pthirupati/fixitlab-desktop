@@ -212,7 +212,52 @@ def a_set_user(state: dict, p: dict, ctx: dict) -> dict:
     return W.ok(f"User {user['name']} is now {'enabled' if user['enabled'] else 'disabled'}")
 
 
+def a_create_flavor(state: dict, p: dict, ctx: dict) -> dict:
+    e = W.need_admin(ctx, "os_compute_api:os-flavor-manage:create")
+    if e:
+        return e
+    name = str(p.get("name") or "").strip()
+    if not name:
+        return W.err("Flavor name is required")
+    if W.flavor_of(state, name):
+        return W.err(f"Flavor with name {name} already exists. (HTTP 409)")
+    try:
+        vcpus, ram, disk = int(p.get("vcpus") or 1), int(p.get("ram_gb") or 0), int(p.get("disk_gb") or 0)
+    except (TypeError, ValueError):
+        return W.err("vCPUs, RAM and disk must be whole numbers (HTTP 400)")
+    if vcpus < 1 or ram < 1 or disk < 0:
+        return W.err("Invalid input: vCPUs and RAM must be positive (HTTP 400)")
+    state["flavors"].append({"name": name, "vcpus": vcpus, "ram_gb": ram, "disk_gb": disk, "properties": {}})
+    return W.ok(f"Created flavor {name}")
+
+
+def a_delete_flavor(state: dict, p: dict, ctx: dict) -> dict:
+    e = W.need_admin(ctx, "os_compute_api:os-flavor-manage:delete")
+    if e:
+        return e
+    name = str(p.get("name") or "")
+    if not W.flavor_of(state, name):
+        return W.err(f"No flavor with a name or ID of '{name}' exists.")
+    state["flavors"] = [f for f in state["flavors"] if f["name"] != name]
+    return W.ok(f"Deleted flavor {name} (running servers keep the sizes they were built with)")
+
+
+def a_set_flavor(state: dict, p: dict, ctx: dict) -> dict:
+    e = W.need_admin(ctx, "os_compute_api:os-flavor-extra-specs:create")
+    if e:
+        return e
+    flavor = W.flavor_of(state, str(p.get("name") or ""))
+    if not flavor:
+        return W.err(f"No flavor with a name or ID of '{p.get('name')}' exists.")
+    key, eq, value = str(p.get("property") or "").partition("=")
+    if not (key and eq and value):
+        return W.err("A property in the form key=value is required")
+    flavor.setdefault("properties", {})[key.strip()] = value.strip()
+    return W.ok(f"Set {key.strip()} on flavor {flavor['name']}")
+
+
 ACTIONS: dict[str, Any] = {
+    "create_flavor": a_create_flavor, "delete_flavor": a_delete_flavor, "set_flavor": a_set_flavor,
     "release_floating_ip": a_release_fip, "create_keypair": a_create_keypair, "delete_keypair": a_delete_keypair,
     "create_network": a_create_network, "create_subnet": a_create_subnet, "create_router": a_create_router,
     "set_router": a_set_router, "add_server_sg": a_add_server_sg, "remove_server_sg": a_remove_server_sg,

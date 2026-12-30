@@ -1,5 +1,5 @@
-title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and edge has no
-  autoscaler'
+title: 'Kubernetes: the journal volume claim stays Pending, loader asks for more CPU than any node has and products
+  cannot pull its image'
 slug: academy-kubernetes-077-automation-storage-8
 technology: kubernetes
 category: Optimize
@@ -21,18 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
-  still exists.
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
 
   2. `loader` pods in namespace `etl` stay Pending.
 
-  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-  CPU.
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
 
-  OBJECTIVE: Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
-  2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge between
-  2 and 6 replicas at 70% CPU.
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; loader
+  runs 2 ready replicas with a CPU request of 1 core or less; Deployment products in namespace catalog runs 2 ready
+  replicas from an image tag that exists.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,47 +40,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Resume a suspended CronJob
+- Bind a volume claim
 - Make a workload schedulable
-- Add horizontal autoscaling
-initial_state: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
-  02:00 daily) still exists.
+- Diagnose an image pull failure
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
   2. `loader` pods in namespace `etl` stay Pending.
 
-  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-  CPU.'
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get cronjob -n archive
-    (2) kubectl describe pod -n etl (3) kubectl get hpa -n front
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n etl (3) kubectl describe pod -n catalog (Events
+    section)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The CronJob is suspended. (2) Each pod requests 16 CPUs; the nodes have
-    4. (3) No HorizontalPodAutoscaler was created.'
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) Each pod requests
+    16 CPUs; the nodes have 4. (3) The Deployment names tag 1.9, which was never pushed.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.
-    (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi (3) kubectl autoscale deployment
-    edge -n front --min=2 --max=6 --cpu-percent=70'
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
+    (3) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
+    -n catalog'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) CronJob nightly-dump runs again on its original schedule. (2)
-    loader runs 2 ready replicas with a CPU request of 1 core or less. (3) A HorizontalPodAutoscaler scales deployment
-    edge between 2 and 6 replicas at 70% CPU.'
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) loader runs 2 ready replicas with a CPU request of 1 core or less. (3) Deployment products in namespace
+    catalog runs 2 ready replicas from an image tag that exists.'
 - order: 5
   cost: 60
-  content: 'Full solution:
-
-    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
-summary: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader runs
-  2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge between
-  2 and 6 replicas at 70% CPU.'
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set resources deployment\
+    \ loader -n etl --requests=cpu=200m,memory=64Mi\nkubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1\
+    \ -n catalog"
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; loader
+  runs 2 ready replicas with a CPU request of 1 core or less; Deployment products in namespace catalog runs 2 ready
+  replicas from an image tag that exists.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -93,9 +89,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- spec.suspend
+- StorageClasses
 - Requests drive scheduling
-- HorizontalPodAutoscaler
+- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -113,47 +109,41 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl set resources deployment loader -n\
+    \ etl --requests=cpu=200m,memory=64Mi\nkubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1\
+    \ -n catalog"
   files_changed: []
   commands_run:
-  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
   - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
-
-  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-
-  2. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
-  have 4.
-
-  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-
-  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
-  was created.
-
-  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. loader runs 2 ready\
+  \ replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes have 4.\nkubectl\
+  \ set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi\n\n3. Deployment products in namespace\
+  \ catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment names tag 1.9, which was\
+  \ never pushed.\nkubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog"
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the nightly dump stopped running, loader asks for more CPU than any node has and edge has
-    no autoscaler'
-  description: 'Resolve every reported problem: CronJob nightly-dump runs again on its original schedule; loader
-    runs 2 ready replicas with a CPU request of 1 core or less; A HorizontalPodAutoscaler scales deployment edge
-    between 2 and 6 replicas at 70% CPU.'
-  background: '1. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`,
-    02:00 daily) still exists.
+  title: 'Kubernetes: the journal volume claim stays Pending, loader asks for more CPU than any node has and products
+    cannot pull its image'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    loader runs 2 ready replicas with a CPU request of 1 core or less; Deployment products in namespace catalog
+    runs 2 ready replicas from an image tag that exists.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
     2. `loader` pods in namespace `etl` stay Pending.
 
-    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-    CPU.'
+    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
   validation:
     type: custom_script
     script: check.sh

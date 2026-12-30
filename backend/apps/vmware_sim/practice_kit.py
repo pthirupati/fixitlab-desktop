@@ -90,6 +90,8 @@ def command_text(step: Any) -> str:
         return f"In {step[1]}, replace `{step[2]}` with `{step[3]}`"
     if step[0] == "__append__":
         return f"Add to {step[1]}:\n{step[2].strip()}"
+    if step[0] == "__new_fip__":
+        return f"openstack server add floating ip {step[1]['instance_id']} <the address the previous command printed>"
     if step[0] == "__settle__":
         return "Wait until the instance has stopped"
     action, payload = step
@@ -198,4 +200,41 @@ def assign(labs: list[tuple[str, str]], faults: dict[str, Fault], existing: dict
         used.add(frozenset(best))
         for k in best:
             load[k] += 1
+    return out
+
+
+def series(slug: str) -> str:
+    """'academy-aws-012-build-route53-2' -> 'route53'; '' for a slug outside the academy series."""
+    m = re.match(r"academy-[a-z-]+?-\d{3}-[a-z]+-(.+?)(-\d+)?$", slug)
+    return m.group(1) if m else ""
+
+
+def retopic(mapping: dict[str, list[str]], faults: dict[str, Any], topics: dict[str, tuple], clash: tuple = (),
+            fits: Callable[[list], bool] | None = None) -> dict[str, list[str]]:
+    """Every lab of a series in `topics` gets two of that topic's faults (one when the topic has only one), followed by
+    other faults up to its old size (at least two) so no two labs are alike. The topic faults come first: an unrelated later
+    fix (a full apply, say) must not be able to finish them. Labs that already teach their topic are left alone.
+    `fits(combo)` vetoes combinations; by default every lab needs one collateral-damage guard."""
+    out = dict(mapping)
+    topical = {k for keys in topics.values() for k in keys}
+    general = [k for k in faults if k not in topical] or list(faults)
+    clashes = [frozenset(c) for c in clash]
+    fits = fits or (lambda combo: any(faults[k].keep for k in combo))
+    for topic, keys in topics.items():
+        size = min(2, len(keys))
+        pairs = list(itertools.combinations(keys, size))
+        for i, slug in enumerate(sorted(s for s in out if series(s) == topic)):
+            if sum(k in keys for k in out[slug][:size]) == size:
+                continue
+            used = {frozenset(v) for s, v in out.items() if s != slug}
+            want = max(len(out[slug]), 2)
+            others = [k for k in out[slug] if k in general] + general[i % len(general):] + general[:i % len(general)] + list(faults)
+            others = [k for k in dict.fromkeys(others) if k not in keys]
+            # a two-fault lab of a two-fault topic has only one possible set: such a lab grows by one task instead
+            combos = ([*pairs[(i + j) % len(pairs)], *extra] for total in (want, want + 1) for j in range(len(pairs))
+                      for extra in itertools.combinations(others, total - size))
+            found = next((c for c in combos if frozenset(c) not in used and not any(x <= frozenset(c) for x in clashes) and fits(c)), None)
+            if found is None:
+                raise ValueError(f"{slug}: no unused combination for topic {topic}")
+            out[slug] = found
     return out

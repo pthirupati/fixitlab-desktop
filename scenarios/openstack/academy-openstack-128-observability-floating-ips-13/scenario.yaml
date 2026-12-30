@@ -1,9 +1,9 @@
-title: 'Floating ips: the billing server is shut off, the search server is too small and a deleted volume must be
-  restored'
+title: 'Floating ips: the shop server has no public address, the public address still points at the old server and
+  a deleted volume must be restored'
 slug: academy-openstack-128-observability-floating-ips-13
 technology: openstack
 category: Observability
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,11 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. The wiki
-  volume was deleted; only snap-wiki-nightly remains.
+  SYMPTOM: shop-01 cannot be reached from outside: its floating IP was never associated. DNS resolves to 172.24.4.160,
+  which is still on portal-old. The wiki volume was deleted; only snap-wiki-nightly remains.
 
 
-  OBJECTIVE: Start billing-01. Resize search-01 to flavor m1.large. Create the volume vol-wiki-restored from snap-wiki-nightly.
+  OBJECTIVE: Associate floating IP 172.24.4.150 with shop-01. Move floating IP 172.24.4.160 from portal-old to portal-new.
+  Create the volume vol-wiki-restored from snap-wiki-nightly.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,64 +34,68 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Start billing-01.
-- Resize search-01 to flavor m1.large.
+- Associate floating IP 172.24.4.150 with shop-01.
+- Move floating IP 172.24.4.160 from portal-old to portal-new.
 - Create the volume vol-wiki-restored from snap-wiki-nightly.
-initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. The
-  wiki volume was deleted; only snap-wiki-nightly remains.'
+initial_state: 'shop-01 cannot be reached from outside: its floating IP was never associated. DNS resolves to 172.24.4.160,
+  which is still on portal-old. The wiki volume was deleted; only snap-wiki-nightly remains.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances (openstack server list). (2) Compute > Instances > search-01,
-    flavor. (3) Volume snapshots > snap-wiki-nightly.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volume snapshots > snap-wiki-nightly.
 - order: 2
   cost: 10
-  content: What is wrong. (1) billing-01 is SHUTOFF. (2) search-01 runs on m1.small (2 GB). (3) The wiki data exists
-    only as a snapshot.
+  content: What is wrong. (1) 172.24.4.150 is DOWN and unassigned. (2) 172.24.4.160 is associated with portal-old.
+    (3) The wiki data exists only as a snapshot.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server start`. (2) Use `openstack server resize --flavor`.
-    (3) Use `openstack volume create --snapshot`.
+  content: Which control changes it. (1) Use `openstack server add floating ip`. (2) Disassociate it, then associate
+    it with the new server. (3) Use `openstack volume create --snapshot`.
 - order: 4
   cost: 40
-  content: Target state. (1) billing-01 is ACTIVE. (2) search-01 has flavor m1.large; do not rebuild it. (3) vol-wiki-restored
-    created from snap-wiki-nightly; keep the snapshot.
+  content: Target state. (1) 172.24.4.150 on shop-01. (2) 172.24.4.160 on portal-new. (3) vol-wiki-restored created
+    from snap-wiki-nightly; keep the snapshot.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the billing server is shut off:\n   `openstack server start billing-01`\n   Done\
-    \ when: billing-01 is ACTIVE.\n2. the search server is too small:\n   `openstack server resize --flavor m1.large\
-    \ search-01`\n   Done when: search-01 has flavor m1.large; do not rebuild it.\n3. a deleted volume must be restored:\n\
-    \   `openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored`\n   Done when: vol-wiki-restored\
-    \ created from snap-wiki-nightly; keep the snapshot."
+  content: "Full walkthrough:\n1. the shop server has no public address:\n   `openstack server add floating ip shop-01\
+    \ 172.24.4.150`\n   Done when: 172.24.4.150 on shop-01.\n2. the public address still points at the old server:\n\
+    \   `openstack server remove floating ip portal-old 172.24.4.160`\n   `openstack server add floating ip portal-new\
+    \ 172.24.4.160`\n   Done when: 172.24.4.160 on portal-new.\n3. a deleted volume must be restored:\n   `openstack\
+    \ volume create --snapshot snap-wiki-nightly vol-wiki-restored`\n   Done when: vol-wiki-restored created from\
+    \ snap-wiki-nightly; keep the snapshot."
 solution:
-  summary: 'The billing server is shut off: openstack server start billing-01. The search server is too small: openstack
-    server resize --flavor m1.large search-01. A deleted volume must be restored: openstack volume create --snapshot
+  summary: 'The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. The public
+    address still points at the old server: openstack server remove floating ip portal-old 172.24.4.160; openstack
+    server add floating ip portal-new 172.24.4.160. A deleted volume must be restored: openstack volume create --snapshot
     snap-wiki-nightly vol-wiki-restored.'
   files_changed: []
   commands_run:
-  - start_instance(instance_id='billing-01')
-  - resize_instance(instance_id='search-01', flavor='m1.large')
+  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - disassociate_floating_ip(address='172.24.4.160')
+  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
   - create_volume(name='vol-wiki-restored', snapshot='snap-wiki-nightly')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. billing-01 is SHUTOFF.
+solution_explanation: '1. 172.24.4.150 is DOWN and unassigned.
 
   ```
 
-  openstack server start billing-01
+  openstack server add floating ip shop-01 172.24.4.150
 
   ```
 
-  Done when: billing-01 is ACTIVE.
+  Done when: 172.24.4.150 on shop-01.
 
-  2. search-01 runs on m1.small (2 GB).
-
-  ```
-
-  openstack server resize --flavor m1.large search-01
+  2. 172.24.4.160 is associated with portal-old.
 
   ```
 
-  Done when: search-01 has flavor m1.large; do not rebuild it.
+  openstack server remove floating ip portal-old 172.24.4.160
+
+  openstack server add floating ip portal-new 172.24.4.160
+
+  ```
+
+  Done when: 172.24.4.160 on portal-new.
 
   3. The wiki data exists only as a snapshot.
 
@@ -102,11 +107,11 @@ solution_explanation: '1. billing-01 is SHUTOFF.
 
   Done when: vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.'
 what_you_will_learn:
-- billing-01 is SHUTOFF.
-- search-01 runs on m1.small (2 GB).
+- 172.24.4.150 is DOWN and unassigned.
+- 172.24.4.160 is associated with portal-old.
 - The wiki data exists only as a snapshot.
-summary: 'Fix 3 problems: the billing server is shut off; the search server is too small; a deleted volume must
-  be restored.'
+summary: 'Fix 3 problems: the shop server has no public address; the public address still points at the old server;
+  a deleted volume must be restored.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -114,21 +119,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_start
-    command: '# task:server_start'
+    task: fip_attach
+    command: '# task:fip_attach'
     next_on: task_check
-    title: Start billing-01.
-    instruction: Use `openstack server start`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Start billing-01.
-  - step: 2
-    task: server_resize
-    command: '# task:server_resize'
-    next_on: task_check
-    title: Resize search-01 to flavor m1.large.
-    instruction: Use `openstack server resize --flavor`. Press Check this task when you are done; the check reads
+    title: Associate floating IP 172.24.4.150 with shop-01.
+    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Resize search-01 to flavor m1.large.
+    expected_output: Associate floating IP 172.24.4.150 with shop-01.
+  - step: 2
+    task: fip_move
+    command: '# task:fip_move'
+    next_on: task_check
+    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
   - step: 3
     task: vol_restore
     command: '# task:vol_restore'
@@ -139,12 +144,12 @@ guided_mode:
     expected_output: Create the volume vol-wiki-restored from snap-wiki-nightly.
 tasks:
 - id: task_1
-  title: 'Floating ips: the billing server is shut off, the search server is too small and a deleted volume must
-    be restored'
-  description: 'Fix 3 problems: the billing server is shut off; the search server is too small; a deleted volume
-    must be restored.'
-  background: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. The
-    wiki volume was deleted; only snap-wiki-nightly remains.'
+  title: 'Floating ips: the shop server has no public address, the public address still points at the old server
+    and a deleted volume must be restored'
+  description: 'Fix 3 problems: the shop server has no public address; the public address still points at the old
+    server; a deleted volume must be restored.'
+  background: 'shop-01 cannot be reached from outside: its floating IP was never associated. DNS resolves to 172.24.4.160,
+    which is still on portal-old. The wiki volume was deleted; only snap-wiki-nightly remains.'
   validation:
     type: custom_script
     script: check.sh

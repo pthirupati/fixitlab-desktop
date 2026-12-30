@@ -483,6 +483,18 @@ F("beacon", "a host calling home on a timer", "Endpoint protection suspects malw
   ("latency", "security", "automation"), _e_beacon)
 
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "dhcp": ("dhcp-rogue",),
+    "export": ("tcp-rstmid", "dns-tunnel", "http-cleartext", "exfil"),
+    "latency": ("tcp-rto", "tcp-zerowin", "dns-noreply", "http-slow", "beacon"),
+    "dns": ("dns-nxdomain", "dns-noreply", "dns-servfail", "dns-tunnel"),
+    "tcp": ("tcp-rto", "tcp-dupack", "tcp-zerowin", "tcp-refused", "tcp-nosyn", "tcp-rstmid"),
+    "http": ("http-5xx", "http-brute", "http-slow", "http-cleartext"),
+    "tls": ("tls-version", "tls-trust"),
+    "retransmits": ("tcp-rto", "tcp-dupack"),
+}
+
 for _slug, _keys in MAP.items():
     _mods = [POOL[k] for k in _keys]
     wl.reg(_slug, title=pc.title_for(_mods),

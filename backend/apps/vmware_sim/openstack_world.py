@@ -52,6 +52,7 @@ OWNED = {
     "update_heat_stack", "delete_heat_stack", "probe",
     "release_floating_ip", "create_keypair", "delete_keypair", "create_network", "create_subnet", "create_router",
     "set_router", "add_server_sg", "remove_server_sg", "create_project", "create_user", "set_user",
+    "create_flavor", "delete_flavor", "set_flavor",
 }
 REFUSED = {"clear_failure", "inject_failure", "reset_server_state", "reset_state"}
 

@@ -289,6 +289,20 @@ try:
 except ImportError:  # not generated yet
     MAP = {}
 
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "udp-scan": ("snmp-public", "tftp-open"),
+    "service-detection": ("redis-hidden", "ssh-on-web", "old-apache", "admin-console"),
+    "output": ("redis-hidden", "cert-expired", "admin-console"),
+    "os-detect": ("eol-os", "old-apache"),
+    "firewall": ("telnet-noping", "fw-filtered", "ssh-on-web"),
+    "timing": ("telnet-noping", "rogue-device"),
+    "traceroute": ("rogue-device",),
+    "tcp-scan": ("redis-hidden", "vnc-open", "docker-api", "fw-filtered"),
+    "nse": ("ftp-anon", "smb-ms17", "mongo-noauth", "nfs-world", "mysql-empty", "cert-expired"),
+    "safe-scans": ("ftp-anon", "cert-expired", "vnc-open"),
+}
+
 for _slug, _keys in MAP.items():
     _mods = [POOL[k] for k in _keys]
 

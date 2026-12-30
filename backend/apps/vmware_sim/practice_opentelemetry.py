@@ -513,3 +513,13 @@ def _nothing_removed(state):
 
 for _slug in PLAN:
     _register(_slug)
+
+
+# academy series -> the faults that teach the topic in its name
+TOPICS = {
+    'sampling': ('lowsample', 'headsample', 'droperrors', 'healthnoise'),
+    'metrics': ('metricswire', 'promport', 'invmetrics'),
+    'instrumentation': ('payname', 'invmetrics', 'paylogs', 'propagation', 'feproto'),
+    'logs': ('logswire', 'lokiport', 'piilogs', 'paylogs', 'correlation'),
+    'context-propagation': ('propagation', 'correlation'),
+}

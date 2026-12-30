@@ -1,5 +1,5 @@
-title: 'Nova: the deploy key pair is missing, a leaked key pair is still registered and a forgotten test server
-  burns quota'
+title: 'Nova: the billing server is shut off, a host due for repair still runs a server and the deploy key pair
+  is missing'
 slug: academy-openstack-121-learn-nova-13
 technology: openstack
 category: Core Skills
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found in
-  a public repository. An old load-test server, loadtest-old, was never removed.
+  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. compute-03 has a failing DIMM and render-01 still
+  runs on it. Deployments fail: the key pair deploy-key does not exist.
 
 
-  OBJECTIVE: Register the key pair deploy-key. Delete the key pair old-ci-key and keep lab-key. Delete the server
-  loadtest-old and keep loadtest-runner.
+  OBJECTIVE: Start billing-01. Disable nova-compute on compute-03 and live migrate render-01 to another host. Register
+  the key pair deploy-key.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,43 +34,69 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Start billing-01.
+- Disable nova-compute on compute-03 and live migrate render-01 to another host.
 - Register the key pair deploy-key.
-- Delete the key pair old-ci-key and keep lab-key.
-- Delete the server loadtest-old and keep loadtest-runner.
-initial_state: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-  in a public repository. An old load-test server, loadtest-old, was never removed.'
+initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. compute-03 has a failing DIMM and render-01 still
+  runs on it. Deployments fail: the key pair deploy-key does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Key pairs. (2) Compute > Key pairs. (3) Compute > Instances.
+  content: Where to look. (1) Compute > Instances (openstack server list). (2) Admin > Hypervisors, and render-01's
+    host. (3) Compute > Key pairs.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No key pair named deploy-key. (2) old-ci-key is still registered. (3) loadtest-old
-    is no longer used.
+  content: What is wrong. (1) billing-01 is SHUTOFF. (2) compute-03 is still schedulable and hosts render-01. (3)
+    No key pair named deploy-key.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack keypair create`. (2) Use `openstack keypair delete`. (3)
-    Use `openstack server delete`.
+  content: Which control changes it. (1) Use `openstack server start`. (2) Disable the compute service, then openstack
+    server migrate --live-migration. (3) Use `openstack keypair create`.
 - order: 4
   cost: 40
-  content: Target state. (1) Key pair deploy-key. (2) old-ci-key gone, lab-key kept. (3) loadtest-old gone, loadtest-runner
-    kept.
+  content: Target state. (1) billing-01 is ACTIVE. (2) compute-03 disabled; render-01 ACTIVE on another host. (3)
+    Key pair deploy-key.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the deploy key pair is missing:\n   `openstack keypair create deploy-key`\n  \
-    \ Done when: Key pair deploy-key.\n2. a leaked key pair is still registered:\n   `openstack keypair delete old-ci-key`\n\
-    \   Done when: old-ci-key gone, lab-key kept.\n3. a forgotten test server burns quota:\n   `openstack server\
-    \ delete loadtest-old`\n   Done when: loadtest-old gone, loadtest-runner kept."
+  content: "Full walkthrough:\n1. the billing server is shut off:\n   `openstack server start billing-01`\n   Done\
+    \ when: billing-01 is ACTIVE.\n2. a host due for repair still runs a server:\n   `openstack compute service\
+    \ set --disable --disable-reason \"failing DIMM\" compute-03 nova-compute`\n   `openstack server migrate --live-migration\
+    \ render-01`\n   Done when: compute-03 disabled; render-01 ACTIVE on another host.\n3. the deploy key pair is\
+    \ missing:\n   `openstack keypair create deploy-key`\n   Done when: Key pair deploy-key."
 solution:
-  summary: 'The deploy key pair is missing: openstack keypair create deploy-key. A leaked key pair is still registered:
-    openstack keypair delete old-ci-key. A forgotten test server burns quota: openstack server delete loadtest-old.'
+  summary: 'The billing server is shut off: openstack server start billing-01. A host due for repair still runs
+    a server: openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute; openstack
+    server migrate --live-migration render-01. The deploy key pair is missing: openstack keypair create deploy-key.'
   files_changed: []
   commands_run:
+  - start_instance(instance_id='billing-01')
+  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
+  - live_migrate(instance_id='render-01')
   - create_keypair(name='deploy-key')
-  - delete_keypair(name='old-ci-key')
-  - delete_instance(instance_id='loadtest-old')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No key pair named deploy-key.
+solution_explanation: '1. billing-01 is SHUTOFF.
+
+  ```
+
+  openstack server start billing-01
+
+  ```
+
+  Done when: billing-01 is ACTIVE.
+
+  2. compute-03 is still schedulable and hosts render-01.
+
+  ```
+
+  openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute
+
+  openstack server migrate --live-migration render-01
+
+  ```
+
+  Done when: compute-03 disabled; render-01 ACTIVE on another host.
+
+  3. No key pair named deploy-key.
 
   ```
 
@@ -78,33 +104,13 @@ solution_explanation: '1. No key pair named deploy-key.
 
   ```
 
-  Done when: Key pair deploy-key.
-
-  2. old-ci-key is still registered.
-
-  ```
-
-  openstack keypair delete old-ci-key
-
-  ```
-
-  Done when: old-ci-key gone, lab-key kept.
-
-  3. loadtest-old is no longer used.
-
-  ```
-
-  openstack server delete loadtest-old
-
-  ```
-
-  Done when: loadtest-old gone, loadtest-runner kept.'
+  Done when: Key pair deploy-key.'
 what_you_will_learn:
+- billing-01 is SHUTOFF.
+- compute-03 is still schedulable and hosts render-01.
 - No key pair named deploy-key.
-- old-ci-key is still registered.
-- loadtest-old is no longer used.
-summary: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a forgotten test
-  server burns quota.'
+summary: 'Fix 3 problems: the billing server is shut off; a host due for repair still runs a server; the deploy
+  key pair is missing.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -112,6 +118,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: server_start
+    command: '# task:server_start'
+    next_on: task_check
+    title: Start billing-01.
+    instruction: Use `openstack server start`. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Start billing-01.
+  - step: 2
+    task: host_drain
+    command: '# task:host_drain'
+    next_on: task_check
+    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    instruction: Disable the compute service, then openstack server migrate --live-migration. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+  - step: 3
     task: keypair_add
     command: '# task:keypair_add'
     next_on: task_check
@@ -119,30 +141,14 @@ guided_mode:
     instruction: Use `openstack keypair create`. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Register the key pair deploy-key.
-  - step: 2
-    task: keypair_revoke
-    command: '# task:keypair_revoke'
-    next_on: task_check
-    title: Delete the key pair old-ci-key and keep lab-key.
-    instruction: Use `openstack keypair delete`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Delete the key pair old-ci-key and keep lab-key.
-  - step: 3
-    task: server_stray
-    command: '# task:server_stray'
-    next_on: task_check
-    title: Delete the server loadtest-old and keep loadtest-runner.
-    instruction: Use `openstack server delete`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Delete the server loadtest-old and keep loadtest-runner.
 tasks:
 - id: task_1
-  title: 'Nova: the deploy key pair is missing, a leaked key pair is still registered and a forgotten test server
-    burns quota'
-  description: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a forgotten
-    test server burns quota.'
-  background: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-    in a public repository. An old load-test server, loadtest-old, was never removed.'
+  title: 'Nova: the billing server is shut off, a host due for repair still runs a server and the deploy key pair
+    is missing'
+  description: 'Fix 3 problems: the billing server is shut off; a host due for repair still runs a server; the deploy
+    key pair is missing.'
+  background: 'Invoices are not generated: billing-01 is SHUTOFF. compute-03 has a failing DIMM and render-01 still
+    runs on it. Deployments fail: the key pair deploy-key does not exist.'
   validation:
     type: custom_script
     script: check.sh

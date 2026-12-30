@@ -1,5 +1,5 @@
-title: AP users without query access to vouchers, an inactive routing for voucher publishing and a paused FIN_Q
-  queue
+title: A user with no process profile, directory sign-on pointing at the plaintext port and an inactive routing
+  for voucher publishing
 slug: academy-peoplesoft-003-operate-roles
 technology: peoplesoft
 category: Fix
@@ -11,9 +11,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) AP users get ''not authorized''
-  when they run AP_OPEN_VOUCHERS. (2) The voucher publishing service operation is published but no transaction is
-  created. (3) Voucher data messages pile up: nothing leaves queue FIN_Q. Fix all of them without breaking or loosening
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The new AP clerk APCLERK7 cannot
+  run any process. (2) Single sign-on fails for everyone: the directory refuses the connection. (3) The voucher
+  publishing service operation is published but no transaction is created. Fix all of them without breaking or loosening
   anything that works today.
 
 
@@ -21,12 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  SYMPTOM: AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS. The voucher publishing service operation
-  is published but no transaction is created. Voucher data messages pile up: nothing leaves queue FIN_Q.
+  SYMPTOM: The new AP clerk APCLERK7 cannot run any process. Single sign-on fails for everyone: the directory refuses
+  the connection. The voucher publishing service operation is published but no transaction is created.
 
 
-  OBJECTIVE: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES. Routing VOUCHER_PUB_EP_HR is active.
-  Queue FIN_Q is running.
+  OBJECTIVE: APCLERK7 has the process profile FNPRCS1. Directory authentication uses TLS on port 636. Routing VOUCHER_PUB_EP_HR
+  is active.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,37 +37,36 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   security), not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and
   the SQL console exposes simplified tables.'
 objectives:
-- FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES.
+- APCLERK7 has the process profile FNPRCS1.
+- Directory authentication uses TLS on port 636.
 - Routing VOUCHER_PUB_EP_HR is active.
-- Queue FIN_Q is running.
 - Leave everything that already works exactly as it was.
-initial_state: 'AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS. The voucher publishing service operation
-  is published but no transaction is created. Voucher data messages pile up: nothing leaves queue FIN_Q.'
+initial_state: 'The new AP clerk APCLERK7 cannot run any process. Single sign-on fails for everyone: the directory
+  refuses the connection. The voucher publishing service operation is published but no transaction is created.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Check the query access groups of the AP permission
-    list. (2) Check the routings of the service operation. (3) Look at the queue status in the Service Operations
-    Monitor.'
+  content: 'Several separate faults are present. Start here: (1) Compare APCLERK7''s user profile with a working
+    AP clerk. (2) Test the directory connection. (3) Check the routings of the service operation.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) AP users without query access to vouchers: `Query Manager security`. (2) an
-    inactive routing for voucher publishing: `Integration Broker > Routings`. (3) a paused FIN_Q queue: `Integration
-    Broker > Queues`.'
+  content: 'What shows each one: (1) a user with no process profile: `PeopleTools > Security > User Profiles`. (2)
+    directory sign-on pointing at the plaintext port: `Authentication > Test connection`. (3) an inactive routing
+    for voucher publishing: `Integration Broker > Routings`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: FNPRCS1 has no access to the voucher records. Still to find after that: an inactive
-    routing for voucher publishing, a paused FIN_Q queue.'
+  content: 'Cause of fault 1: No process profile permission list is assigned. Still to find after that: directory
+    sign-on pointing at the plaintext port, an inactive routing for voucher publishing.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) FNPRCS1 has no access to the voucher records. (2) Routing VOUCHER_PUB_EP_HR is inactive.
-    (3) FIN_Q is paused.'
+  content: 'All the causes: (1) No process profile permission list is assigned. (2) It is configured for port 389
+    without SSL. (3) Routing VOUCHER_PUB_EP_HR is inactive.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Add the query access group AP_TABLES to FNPRCS1. (2) Activate routing VOUCHER_PUB_EP_HR.
-    (3) Set queue FIN_Q to Run.'
-summary: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES. Routing VOUCHER_PUB_EP_HR is active. Queue
-  FIN_Q is running.
+  content: 'Full fix: (1) Set APCLERK7''s process profile to FNPRCS1. (2) Set the directory port to 636 with SSL
+    and test it. (3) Activate routing VOUCHER_PUB_EP_HR.'
+summary: APCLERK7 has the process profile FNPRCS1. Directory authentication uses TLS on port 636. Routing VOUCHER_PUB_EP_HR
+  is active.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -76,52 +75,63 @@ tags:
 - api
 - broker
 - integration
-- messaging
+- ldap
 - peoplesoft
-- queries
-- query
-- queue
-- record
+- permission
+- process
+- role
 - security
 - service
+- sign
+- sso
 linked_tutorial: peoplesoft-zero-hero
 what_you_will_learn:
-- PS Query only shows records that are in the user's access groups.
+- The process profile decides which process groups a user may run.
+- Credentials must never cross the network in clear text.
 - Without an active routing a service operation has nowhere to go.
-- A paused queue accepts messages and sends none.
 environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: Add the query access group AP_TABLES to FNPRCS1. Activate routing VOUCHER_PUB_EP_HR. Set queue FIN_Q
-    to Run.
+  summary: Set APCLERK7's process profile to FNPRCS1. Set the directory port to 636 with SSL and test it. Activate
+    routing VOUCHER_PUB_EP_HR.
   files_changed: []
   commands_run:
-  - set_query_group permission_list=FNPRCS1, group=AP_TABLES
+  - set_user_permlist oprid=APCLERK7, field=process_profile, permlist=FNPRCS1
+  - ldap_set port=636, ssl=True
+  - 'ldap_test '
   - ib_set_routing routing=VOUCHER_PUB_EP_HR, active=True
-  - ib_set_queue queue=FIN_Q, status=run
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
-solution_explanation: '1. AP users without query access to vouchers: PS Query only shows records that are in the
-  user''s access groups. Add the query access group AP_TABLES to FNPRCS1.
+solution_explanation: '1. A user with no process profile: The process profile decides which process groups a user
+  may run. Set APCLERK7''s process profile to FNPRCS1.
 
-  2. An inactive routing for voucher publishing: Without an active routing a service operation has nowhere to go.
-  Activate routing VOUCHER_PUB_EP_HR.
+  2. Directory sign-on pointing at the plaintext port: Credentials must never cross the network in clear text. Set
+  the directory port to 636 with SSL and test it.
 
-  3. A paused FIN_Q queue: A paused queue accepts messages and sends none. Set queue FIN_Q to Run.'
+  3. An inactive routing for voucher publishing: Without an active routing a service operation has nowhere to go.
+  Activate routing VOUCHER_PUB_EP_HR.'
 graded_family: peoplesoft_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: query-group
-    command: '# task:query-group'
+    task: profile-empty
+    command: '# task:profile-empty'
     next_on: task_check
-    title: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES
-    instruction: Check the query access groups of the AP permission list. Press Check this task when you are done;
+    title: APCLERK7 has the process profile FNPRCS1
+    instruction: Compare APCLERK7's user profile with a working AP clerk. Press Check this task when you are done;
       the check reads the live state.
-    expected_output: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES
+    expected_output: APCLERK7 has the process profile FNPRCS1
   - step: 2
+    task: ldap
+    command: '# task:ldap'
+    next_on: task_check
+    title: Directory authentication uses TLS on port 636
+    instruction: Test the directory connection. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Directory authentication uses TLS on port 636
+  - step: 3
     task: route-voucher
     command: '# task:route-voucher'
     next_on: task_check
@@ -129,28 +139,20 @@ guided_mode:
     instruction: Check the routings of the service operation. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Routing VOUCHER_PUB_EP_HR is active
-  - step: 3
-    task: queue-fin
-    command: '# task:queue-fin'
-    next_on: task_check
-    title: Queue FIN_Q is running
-    instruction: Look at the queue status in the Service Operations Monitor. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Queue FIN_Q is running
 tasks:
 - id: task_1
-  title: AP users without query access to vouchers, an inactive routing for voucher publishing and a paused FIN_Q
-    queue
-  description: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES. Routing VOUCHER_PUB_EP_HR is active.
-    Queue FIN_Q is running.
-  background: '3 problems have been reported. (1) AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS.
-    (2) The voucher publishing service operation is published but no transaction is created. (3) Voucher data messages
-    pile up: nothing leaves queue FIN_Q. Fix all of them without breaking or loosening anything that works today.'
+  title: A user with no process profile, directory sign-on pointing at the plaintext port and an inactive routing
+    for voucher publishing
+  description: APCLERK7 has the process profile FNPRCS1. Directory authentication uses TLS on port 636. Routing
+    VOUCHER_PUB_EP_HR is active.
+  background: '3 problems have been reported. (1) The new AP clerk APCLERK7 cannot run any process. (2) Single sign-on
+    fails for everyone: the directory refuses the connection. (3) The voucher publishing service operation is published
+    but no transaction is created. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: AP users without query access to vouchers; an inactive routing for voucher publishing;
-      a paused FIN_Q queue.'
+    error_message: 'Not fixed yet: a user with no process profile; directory sign-on pointing at the plaintext port;
+      an inactive routing for voucher publishing.'
 limitations:
 - 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
   not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console

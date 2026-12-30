@@ -1,5 +1,5 @@
-title: 'Identity: the pipeline cannot read its secret, an application secret is missing and account keys are still
-  accepted'
+title: 'Identity: the analyst cannot read blobs, the pipeline cannot read its secret and an application secret is
+  missing'
 slug: academy-azure-096-security-identity-10
 technology: azure
 category: Security
@@ -19,12 +19,13 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The release pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound
-  for smtp-password in kv-mailer. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  SYMPTOM: The analyst gets 403 reading the reports account although they can see it in the portal. The release
+  pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password
+  in kv-mailer.
 
 
-  OBJECTIVE: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more. Create the secret smtp-password
-  in kv-mailer. Disable shared key access on stfixitvault.
+  OBJECTIVE: Grant the analyst Storage Blob Data Reader on stfixitreports only. Allow sp-release-pipeline to get
+  and list secrets in kv-release, nothing more. Create the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,61 +35,67 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
+- Grant the analyst Storage Blob Data Reader on stfixitreports only.
 - Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
 - Create the secret smtp-password in kv-mailer.
-- Disable shared key access on stfixitvault.
-initial_state: The release pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound
-  for smtp-password in kv-mailer. Security policy requires Microsoft Entra authentication only on stfixitvault.
+initial_state: The analyst gets 403 reading the reports account although they can see it in the portal. The release
+  pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password
+  in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Key vaults > kv-release > Access policies. (2) Key vaults > kv-mailer > Secrets. (3)
-    Storage account stfixitvault > Configuration.
+  content: Where to look. (1) Storage account stfixitreports > Access control (IAM). (2) Key vaults > kv-release
+    > Access policies. (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) kv-release uses vault access policies and none exists for sp-release-pipeline. (2)
-    kv-mailer has no secret smtp-password. (3) Allow storage account key access is enabled.
+  content: What is wrong. (1) analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
+    (2) kv-release uses vault access policies and none exists for sp-release-pipeline. (3) kv-mailer has no secret
+    smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Set an access policy (az keyvault set-policy). (2) Create the secret (az
-    keyvault secret set). (3) Update the account.
+  content: Which control changes it. (1) Add a role assignment scoped to the storage account. (2) Set an access
+    policy (az keyvault set-policy). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) Secret permissions get and list only. (2) An enabled secret named smtp-password. (3)
-    allow-shared-key-access false.
+  content: Target state. (1) Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
+    (2) Secret permissions get and list only. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
+    1. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
+    Reader, scope the stfixitreports account (not the subscription).
+
+    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
     and list only.
 
-    2. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.
-
-    3. account keys are still accepted: Update the account. allow-shared-key-access false.'
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'The pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions
-    get and list only. An application secret is missing: Create the secret (az keyvault secret set). An enabled
-    secret named smtp-password. Account keys are still accepted: Update the account. allow-shared-key-access false.'
+  summary: 'The analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob
+    Data Reader, scope the stfixitreports account (not the subscription). The pipeline cannot read its secret: Set
+    an access policy (az keyvault set-policy). Secret permissions get and list only. An application secret is missing:
+    Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
+  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
   - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
   - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
-  - update_storage(account='stfixitvault', allow_shared_key_access=False)
   reference_docs: azure-fundamentals
-solution_explanation: '1. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an
-  access policy (az keyvault set-policy). Secret permissions get and list only.
+solution_explanation: '1. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
+  Add a role assignment scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account
+  (not the subscription).
 
-  2. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
-  smtp-password.
+  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
+  set-policy). Secret permissions get and list only.
 
-  3. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
 what_you_will_learn:
+- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
 - kv-release uses vault access policies and none exists for sp-release-pipeline.
 - kv-mailer has no secret smtp-password.
-- Allow storage account key access is enabled.
-summary: 'Fix 3 problems: the pipeline cannot read its secret; an application secret is missing; account keys are
-  still accepted.'
+summary: 'Fix 3 problems: the analyst cannot read blobs; the pipeline cannot read its secret; an application secret
+  is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -96,6 +103,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: role_blob
+    command: '# task:role_blob'
+    next_on: task_check
+    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+  - step: 2
     task: kv_policy
     command: '# task:kv_policy'
     next_on: task_check
@@ -103,7 +118,7 @@ guided_mode:
     instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
       reads the live state.
     expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
-  - step: 2
+  - step: 3
     task: kv_secret
     command: '# task:kv_secret'
     next_on: task_check
@@ -111,21 +126,15 @@ guided_mode:
     instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
       reads the live state.
     expected_output: Create the secret smtp-password in kv-mailer.
-  - step: 3
-    task: sa_sharedkey
-    command: '# task:sa_sharedkey'
-    next_on: task_check
-    title: Disable shared key access on stfixitvault.
-    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
-    expected_output: Disable shared key access on stfixitvault.
 tasks:
 - id: task_1
-  title: 'Identity: the pipeline cannot read its secret, an application secret is missing and account keys are still
-    accepted'
-  description: 'Fix 3 problems: the pipeline cannot read its secret; an application secret is missing; account keys
-    are still accepted.'
-  background: The release pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound
-    for smtp-password in kv-mailer. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  title: 'Identity: the analyst cannot read blobs, the pipeline cannot read its secret and an application secret
+    is missing'
+  description: 'Fix 3 problems: the analyst cannot read blobs; the pipeline cannot read its secret; an application
+    secret is missing.'
+  background: The analyst gets 403 reading the reports account although they can see it in the portal. The release
+    pipeline fails with Forbidden when it reads from kv-release. The mailer logs SecretNotFound for smtp-password
+    in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

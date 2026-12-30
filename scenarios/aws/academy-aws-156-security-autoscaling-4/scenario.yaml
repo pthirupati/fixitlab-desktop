@@ -1,9 +1,9 @@
-title: 'Autoscaling: the API scaling group cannot scale out, the order workflow is disabled and the session table
-  is missing'
+title: 'Autoscaling: the worker group is capped too low, the batch tier has no scaling group and the order workflow
+  is disabled'
 slug: academy-aws-156-security-autoscaling-4
 technology: aws
 category: Harden
-difficulty: easy
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: api-asg is capped at one instance and the API queues requests at peak. Orders are accepted but never
-  fulfilled. The web tier errors with ResourceNotFoundException for session-store.
+  SYMPTOM: The queue backs up every evening: worker-asg cannot grow past 2. The batch jobs run on a hand-started
+  server that nobody replaces when it fails. Orders are accepted but never fulfilled.
 
 
-  OBJECTIVE: Give api-asg a minimum of 2, desired 2 and maximum 6. Enable the Step Functions state machine order-fulfilment.
-  Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
+  OBJECTIVE: Raise the maximum of worker-asg to 8, keeping desired at 2. Create Auto Scaling group batch-asg with
+  minimum 1, desired 1 and maximum 3. Enable the Step Functions state machine order-fulfilment.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +34,39 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Give api-asg a minimum of 2, desired 2 and maximum 6.
+- Raise the maximum of worker-asg to 8, keeping desired at 2.
+- Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
 - Enable the Step Functions state machine order-fulfilment.
-- Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
-initial_state: api-asg is capped at one instance and the API queues requests at peak. Orders are accepted but never
-  fulfilled. The web tier errors with ResourceNotFoundException for session-store.
+initial_state: 'The queue backs up every evening: worker-asg cannot grow past 2. The batch jobs run on a hand-started
+  server that nobody replaces when it fails. Orders are accepted but never fulfilled.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Auto Scaling Groups > api-asg. (2) Step Functions > State machines, Status column.
-    (3) DynamoDB > Tables.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > worker-asg. (2) EC2 > Auto Scaling Groups. (3) Step Functions
+    > State machines, Status column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) api-asg has min, desired and max all set to 1. (2) The state machine order-fulfilment
-    is Disabled. (3) The table session-store does not exist.
+  content: What is wrong. (1) Maximum capacity is 2. (2) There is no group batch-asg. (3) The state machine order-fulfilment
+    is Disabled.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the group size of api-asg. (2) Open order-fulfilment and use Enable.
-    (3) Create it from DynamoDB > Tables.
+  content: Which control changes it. (1) Edit the group size. (2) Create Auto Scaling group. (3) Open order-fulfilment
+    and use Enable.
 - order: 4
   cost: 40
-  content: Target state. (1) Minimum 2, desired capacity 2, maximum 6. (2) order-fulfilment shows the status Active.
-    (3) Partition key session_id, billing mode On-demand.
+  content: 'Target state. (1) Maximum 8, desired 2. (2) batch-asg: min 1, desired 1, max 3. (3) order-fulfilment
+    shows the status Active.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity 2, maximum
-    6.
+    1. the worker group is capped too low: Edit the group size. Maximum 8, desired 2.
 
-    2. the order workflow is disabled: Open order-fulfilment and use Enable. order-fulfilment shows the status Active.
+    2. the batch tier has no scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
-    3. the session table is missing: Create it from DynamoDB > Tables. Partition key session_id, billing mode On-demand.'
-summary: 'Fix 3 problems: the API scaling group cannot scale out; the order workflow is disabled; the session table
-  is missing.'
+    3. the order workflow is disabled: Open order-fulfilment and use Enable. order-fulfilment shows the status Active.'
+summary: 'Fix 3 problems: the worker group is capped too low; the batch tier has no scaling group; the order workflow
+  is disabled.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +77,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- api-asg has min, desired and max all set to 1.
+- Maximum capacity is 2.
+- There is no group batch-asg.
 - The state machine order-fulfilment is Disabled.
-- The table session-store does not exist.
 environment:
   nodes:
   - role: primary
@@ -98,40 +97,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity
-    2, maximum 6. The order workflow is disabled: Open order-fulfilment and use Enable. order-fulfilment shows the
-    status Active. The session table is missing: Create it from DynamoDB > Tables. Partition key session_id, billing
-    mode On-demand.'
+  summary: 'The worker group is capped too low: Edit the group size. Maximum 8, desired 2. The batch tier has no
+    scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max 3. The order workflow is disabled:
+    Open order-fulfilment and use Enable. order-fulfilment shows the status Active.'
   files_changed: []
   commands_run:
-  - scale_asg(name='api-asg', id='asg-0a11api', min=2, desired=2, max=6)
+  - scale_asg(name='worker-asg', id='asg-worker-asg', min=1, desired=2, max=8)
+  - create_asg(name='batch-asg', min=1, desired=1, max=3, launchTemplate='batch-lt')
   - 'update_generic_resource(service=''states'', resource=''state-machines'', id=''states-order-fulfilment'', patch={''status'':
     ''Active''})'
-  - create_dynamodb_table(service='dynamodb', resource='tables', name='session-store', partitionKey='session_id',
-    billingMode='On-demand')
   reference_docs: aws-fundamentals
-solution_explanation: '1. api-asg has min, desired and max all set to 1. Edit the group size of api-asg. Minimum
-  2, desired capacity 2, maximum 6.
+solution_explanation: '1. Maximum capacity is 2. Edit the group size. Maximum 8, desired 2.
 
-  2. The state machine order-fulfilment is Disabled. Open order-fulfilment and use Enable. order-fulfilment shows
-  the status Active.
+  2. There is no group batch-asg. Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
-  3. The table session-store does not exist. Create it from DynamoDB > Tables. Partition key session_id, billing
-  mode On-demand.'
+  3. The state machine order-fulfilment is Disabled. Open order-fulfilment and use Enable. order-fulfilment shows
+  the status Active.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: asg_capacity
-    command: '# task:asg_capacity'
+    task: asg_ceiling
+    command: '# task:asg_ceiling'
     next_on: task_check
-    title: Give api-asg a minimum of 2, desired 2 and maximum 6.
-    instruction: Edit the group size of api-asg. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Give api-asg a minimum of 2, desired 2 and maximum 6.
+    title: Raise the maximum of worker-asg to 8, keeping desired at 2.
+    instruction: Edit the group size. Press Check this task when you are done; the check reads the live state.
+    expected_output: Raise the maximum of worker-asg to 8, keeping desired at 2.
   - step: 2
+    task: asg_create
+    command: '# task:asg_create'
+    next_on: task_check
+    title: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
+    instruction: Create Auto Scaling group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
+  - step: 3
     task: sm_off
     command: '# task:sm_off'
     next_on: task_check
@@ -139,22 +140,14 @@ guided_mode:
     instruction: Open order-fulfilment and use Enable. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Enable the Step Functions state machine order-fulfilment.
-  - step: 3
-    task: ddb_table
-    command: '# task:ddb_table'
-    next_on: task_check
-    title: Create the DynamoDB table session-store with partition key session_id and on-de…
-    instruction: Create it from DynamoDB > Tables. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Create the DynamoDB table session-store with partition key session_id and on-demand capacity.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the API scaling group cannot scale out, the order workflow is disabled and the session table
-    is missing'
-  description: 'Fix 3 problems: the API scaling group cannot scale out; the order workflow is disabled; the session
-    table is missing.'
-  background: api-asg is capped at one instance and the API queues requests at peak. Orders are accepted but never
-    fulfilled. The web tier errors with ResourceNotFoundException for session-store.
+  title: 'Autoscaling: the worker group is capped too low, the batch tier has no scaling group and the order workflow
+    is disabled'
+  description: 'Fix 3 problems: the worker group is capped too low; the batch tier has no scaling group; the order
+    workflow is disabled.'
+  background: 'The queue backs up every evening: worker-asg cannot grow past 2. The batch jobs run on a hand-started
+    server that nobody replaces when it fails. Orders are accepted but never fulfilled.'
   validation:
     type: custom_script
     script: check.sh

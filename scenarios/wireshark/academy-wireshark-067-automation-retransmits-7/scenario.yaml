@@ -1,5 +1,5 @@
-title: A transfer that keeps retransmitting, a password sent without encryption and a port scan against a database
-  server
+title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and a download cut off
+  by a reset
 slug: academy-wireshark-067-automation-retransmits-7
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
-  stall for seconds. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised
-  an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
+  stall for seconds. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) Exports from export-srv
+  (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Audit asks whether the timesheet system on 10.0.12.10
-  protects logins. The IDS raised an alert about hr-db (10.0.17.10).
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. Exports from export-srv (10.0.6.10) end half-finished.
 
 
-  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login
-  request and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record
-  the scanning host.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the reset that kills the export and record which
+  host sent it.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,40 +41,42 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the probes against 10.0.17.10 and record the scanning host.
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the reset that kills the export and record which host sent it.
 - Leave everything that already works exactly as it was.
-initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Audit asks whether the timesheet system
-  on 10.0.12.10 protects logins. The IDS raised an alert about hr-db (10.0.17.10).
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. Exports from export-srv (10.0.6.10) end half-finished.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
-    view to 10.0.1.10. (2) Find the POST to 10.0.12.10 and follow its stream. (3) Many SYNs from one source to many
-    ports in a fraction of a second.'
+    view to 10.0.1.10. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
+    (3) Follow the export conversation to its last frame.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
-    password sent without encryption: `http.request.method == "POST"`. (3) a port scan against a database server:
-    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`.'
+    receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) a download cut off by a reset:
+    `tcp.flags.reset == 1`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. Still to find after that: a password sent without encryption, a port scan against a database
-    server.'
+    timer is firing. Still to find after that: a receiver sending duplicate acknowledgements, a download cut off
+    by a reset.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. (2) The login form is submitted over plain HTTP. (3) One host walks the common ports of hr-db.'
+    timer is firing. (2) A segment from the server was lost, so the receiver keeps asking for it. (3) The server
+    aborted an established connection with a reset in the middle of the transfer.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
-    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `http.request.method ==
-    "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display
-    filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
-summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login request
-  and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record the scanning
-  host.
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.duplicate_ack
+    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
+    the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent
+    the reset'' = 10.0.6.10.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the reset that kills the export and record which
+  host sent it.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -83,19 +85,16 @@ tags:
 - capture
 - export
 - filters
-- follow
-- http
 - latency
 - retransmits
-- security
 - tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
   to reveal it.
-- Anyone on the path can read credentials sent over HTTP.
-- 'One source, many destination ports, no data: reconnaissance.'
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
 environment:
   nodes:
   - role: primary
@@ -108,28 +107,30 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
-    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `http.request.method == "POST" && ip.addr
-    == 10.0.12.10` and record 'User name visible in the capture' = r.sato. Apply the display filter `tcp.flags.syn
-    == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr
+    == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display
+    filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host that sent the reset' =
+    10.0.6.10.
   files_changed: []
   commands_run:
   - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
   - record finding tcp-rto = 3
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
-  - record finding port-scan = 10.0.0.99
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
   mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
   && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
-  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
-  = r.sato.
+  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
+  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
+  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
-  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -144,36 +145,36 @@ guided_mode:
       are done; the check reads the live state.
     expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 2
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
   - step: 3
-    task: port-scan
-    command: '# task:port-scan'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Isolate the probes against 10.0.17.10 and record the scanning host
-    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
 tasks:
 - id: task_1
-  title: A transfer that keeps retransmitting, a password sent without encryption and a port scan against a database
-    server
-  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login
-    request and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record
-    the scanning host.
-  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Audit
-    asks whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised an alert about hr-db (10.0.17.10).
+  title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and a download cut
+    off by a reset
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+    ACKs of that transfer and record which host sends them. Isolate the reset that kills the export and record which
+    host sent it.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Video
+    served by media-srv (10.0.2.10) freezes now and then. (3) Exports from export-srv (10.0.6.10) end half-finished.
     Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a password sent without encryption; a port
-      scan against a database server.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver sending duplicate acknowledgements;
+      a download cut off by a reset.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

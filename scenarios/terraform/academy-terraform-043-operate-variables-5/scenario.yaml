@@ -1,4 +1,4 @@
-title: 'Variables: a consumer needs an output, an output prints a secret in the clear and HTTPS is not allowed in'
+title: 'Variables: a variable accepts any instance size, a server size is hard-coded and a consumer needs an output'
 slug: academy-terraform-043-operate-variables-5
 technology: terraform
 category: Build
@@ -18,12 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the output
-  api_token. Clients time out on 443: edge-sg only allows port 80.
+  SYMPTOM: Someone applied the renderer with a 96 vCPU instance type. Each environment needs its own runner size
+  but it is typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
 
 
-  OBJECTIVE: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply. Mark the output api_token
-  as sensitive and apply. Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
+  OBJECTIVE: Make variable renderer_type reject anything outside the t3 family with a validation block. Declare
+  variable runner_type (default "t3.medium") and use it for aws_instance.runner. Add an output uploads_arn with
+  the ARN of aws_sqs_queue.uploads and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,39 +34,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Make variable renderer_type reject anything outside the t3 family with a validation block.
+- Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
 - Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-- Mark the output api_token as sensitive and apply.
-- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-initial_state: 'The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-  output api_token. Clients time out on 443: edge-sg only allows port 80.'
+initial_state: Someone applied the renderer with a 96 vCPU instance type. Each environment needs its own runner
+  size but it is typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) output_add.tf. (2) output_secret.tf. (3) sg_https.tf.
+  content: Where to look. (1) var_validation.tf. (2) var_extract.tf. (3) output_add.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No output is declared. (2) The output is not marked sensitive. (3) There is no 443
-    ingress block.
+  content: What is wrong. (1) The variable has no validation block. (2) instance_type is a literal. (3) No output
+    is declared.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an output block, apply. (2) Add sensitive = true to the output. (3)
-    Add a second ingress block.
+  content: Which control changes it. (1) Add validation { condition, error_message } using startswith or regex.
+    (2) Add a variable block and set instance_type = var.runner_type. (3) Add an output block, apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Output uploads_arn equals the queue ARN. (2) Output api_token is sensitive and keeps
-    its value. (3) Ingress 443 from anywhere, port 80 kept.
+  content: Target state. (1) A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean. (2)
+    The plan is clean by default and -var runner_type=t3.large resizes only the runner. (3) Output uploads_arn equals
+    the queue ARN.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.
+    1. a variable accepts any instance size: Add validation { condition, error_message } using startswith or regex.
+    A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean.
 
-    2. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
-    and keeps its value.
+    2. a server size is hard-coded: Add a variable block and set instance_type = var.runner_type. The plan is clean
+    by default and -var runner_type=t3.large resizes only the runner.
 
-    3. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.'
-summary: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; HTTPS is not allowed
-  in.'
+    3. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.'
+summary: 'Fix 3 problems: a variable accepts any instance size; a server size is hard-coded; a consumer needs an
+  output.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +79,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The variable has no validation block.
+- instance_type is a literal.
 - No output is declared.
-- The output is not marked sensitive.
-- There is no 443 ingress block.
 environment:
   nodes:
   - role: primary
@@ -94,63 +97,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN. An
-    output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps
-    its value. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.'
+  summary: 'A variable accepts any instance size: Add validation { condition, error_message } using startswith or
+    regex. A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean. A server size is hard-coded:
+    Add a variable block and set instance_type = var.runner_type. The plan is clean by default and -var runner_type=t3.large
+    resizes only the runner. A consumer needs an output: Add an output block, apply. Output uploads_arn equals the
+    queue ARN.'
   files_changed: []
   commands_run:
+  - "In var_validation.tf, replace `  default = \"t3.small\"\n` with `  default = \"t3.small\"\n\n  validation {\n\
+    \    condition     = startswith(var.renderer_type, \"t3.\")\n    error_message = \"Only t3 instance types are\
+    \ allowed.\"\n  }\n`"
+  - In var_extract.tf, replace `instance_type = "t3.medium"` with `instance_type = var.runner_type`
+  - "Add to var_extract.tf:\nvariable \"runner_type\" {\n  type    = string\n  default = \"t3.medium\"\n}"
+  - terraform apply -auto-approve
   - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
   - terraform apply -auto-approve
-  - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
-    `"
-  - terraform apply -auto-approve
-  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
-    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
-    \  }\n`"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No output is declared. Add an output block, apply. Output uploads_arn equals the queue
-  ARN.
+solution_explanation: '1. The variable has no validation block. Add validation { condition, error_message } using
+  startswith or regex. A plan with -var renderer_type=m5.24xlarge fails; the normal plan stays clean.
 
-  2. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
-  its value.
+  2. instance_type is a literal. Add a variable block and set instance_type = var.runner_type. The plan is clean
+  by default and -var runner_type=t3.large resizes only the runner.
 
-  3. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.'
+  3. No output is declared. Add an output block, apply. Output uploads_arn equals the queue ARN.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: var_validation
+    command: '# task:var_validation'
+    next_on: task_check
+    title: Make variable renderer_type reject anything outside the t3 family with a valida…
+    instruction: Add validation { condition, error_message } using startswith or regex. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Make variable renderer_type reject anything outside the t3 family with a validation block.
+  - step: 2
+    task: var_extract
+    command: '# task:var_extract'
+    next_on: task_check
+    title: Declare variable runner_type (default "t3.medium") and use it for aws_instance.…
+    instruction: Add a variable block and set instance_type = var.runner_type. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Declare variable runner_type (default "t3.medium") and use it for aws_instance.runner.
+  - step: 3
     task: output_add
     command: '# task:output_add'
     next_on: task_check
     title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
     instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
     expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-  - step: 2
-    task: output_secret
-    command: '# task:output_secret'
-    next_on: task_check
-    title: Mark the output api_token as sensitive and apply.
-    instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Mark the output api_token as sensitive and apply.
-  - step: 3
-    task: sg_https
-    command: '# task:sg_https'
-    next_on: task_check
-    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
-    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
 tasks:
 - id: task_1
-  title: 'Variables: a consumer needs an output, an output prints a secret in the clear and HTTPS is not allowed
-    in'
-  description: 'Fix 3 problems: a consumer needs an output; an output prints a secret in the clear; HTTPS is not
-    allowed in.'
-  background: 'The deploy job reads the output uploads_arn, which does not exist. CI logs show the value of the
-    output api_token. Clients time out on 443: edge-sg only allows port 80.'
+  title: 'Variables: a variable accepts any instance size, a server size is hard-coded and a consumer needs an output'
+  description: 'Fix 3 problems: a variable accepts any instance size; a server size is hard-coded; a consumer needs
+    an output.'
+  background: Someone applied the renderer with a 96 vCPU instance type. Each environment needs its own runner size
+    but it is typed into the resource. The deploy job reads the output uploads_arn, which does not exist.
   validation:
     type: custom_script
     script: check.sh

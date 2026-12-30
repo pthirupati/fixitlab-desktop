@@ -1,4 +1,4 @@
-title: Release jobs that skip the tests, a build job that can hang for hours and an unprotected main branch
+title: A build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party action
 slug: academy-devops-080-integration-incident-response-8
 technology: devops
 category: Project
@@ -11,74 +11,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Release jobs that skip the tests, a build job that can hang for hours and an unprotected
-  main branch.
+description: 'CONTEXT: A build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party
+  action.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A broken build reached the package repository while
-  its tests were still running. (2) Hung builds occupy runners all afternoon and lost runners fail the pipeline
-  for good. (3) History on main was rewritten and a red build was merged.
+  TICKET: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) The error counter
+  has alerted constantly since last week, so on-call muted it. (3) The deploy action follows a moving branch owned
+  by an outside vendor.
 
 
-  OBJECTIVE: Repair release jobs that skip the tests, a build job that can hang for hours and an unprotected main
-  branch in the project files.
+  OBJECTIVE: Repair a build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party
+  action in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The publish job only runs after the unit job succeeds
-- The build job times out within 30 minutes and retries only runner failures
-- main needs a review and a green ci check, and cannot be force pushed
-initial_state: Three problems were reported on this project. (1) A broken build reached the package repository while
-  its tests were still running. (2) Hung builds occupy runners all afternoon and lost runners fail the pipeline
-  for good. (3) History on main was rewritten and a red build was merged.
+- The build pod has memory requested and limited above the Java heap
+- The error-rate alert uses a rate, waits before firing and pages
+- Every third-party action is pinned to a full commit SHA
+initial_state: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) The error
+  counter has alerted constantly since last week, so on-call muted it. (3) The deploy action follows a moving branch
+  owned by an outside vendor.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A broken build reached
-    the package repository while its tests were still running. Hung builds occupy runners all afternoon and lost
-    runners fail the pipeline for good. History on main was rewritten and a red build was merged.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The Maven job dies
+    with OOMKilled. The error counter has alerted constantly since last week, so on-call muted it. The deploy action
+    follows a moving branch owned by an outside vendor.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/release.yml, check how the publish job is ordered relative to unit.
-    In ci/build.yml, check the timeout and retry keys of the build job. In repo/branch-protection.json, check the
-    protection settings for main.
+  content: 'Where to look. In ci/agent-pod.yml, check heap size versus container memory. In monitoring/alerts.yml,
+    check the alert expression, duration and severity. In .github/workflows/deploy.yml, check the uses: line of
+    the outside action.'
 - order: 3
   cost: 20
-  content: Background. Jobs in a workflow run in parallel unless one declares needs. Retry should cover infrastructure
-    faults, never hide failing code. Branch protection is what makes review and CI mandatory.
+  content: 'Background. The JVM heap is only part of the process memory. Counters need rate(); for: suppresses blips.
+    A branch or tag can be re-pointed by its owner; a commit SHA cannot.'
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/release.yml: add needs: [unit] to the publish job. Then ci/build.yml: set
-    timeout: 20m and retry: {max: 2, when: runner_system_failure}. For repo/branch-protection.json, apply the same
-    thinking to the protection settings for main.'
+  content: 'Start with ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Then monitoring/alerts.yml:
+    use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. For .github/workflows/deploy.yml, apply
+    the same thinking to the uses: line of the outside action.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/release.yml: add needs: [unit] to the publish job. ci/build.yml: set
-    timeout: 20m and retry: {max: 2, when: runner_system_failure}. repo/branch-protection.json: set required_approvals:
-    1, allow_force_push: false and required_status_checks: [ci]. Run `pipeline` until all three pass, then press
-    Check.'
-summary: Repair release jobs that skip the tests, a build job that can hang for hours and an unprotected main branch
-  in the project files.
+  content: 'Full solution. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. monitoring/alerts.yml:
+    use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. .github/workflows/deploy.yml: replace
+    @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c. Run `pipeline` until all three pass,
+    then press Check.'
+summary: Repair a build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party
+  action in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- needs
-- timeout
-- protect
+- oom
+- alerts
+- sha
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Jobs in a workflow run in parallel unless one declares needs.
-- Retry should cover infrastructure faults, never hide failing code.
-- Branch protection is what makes review and CI mandatory.
+- The JVM heap is only part of the process memory.
+- 'Counters need rate(); for: suppresses blips.'
+- A branch or tag can be re-pointed by its owner; a commit SHA cannot.
 environment:
   nodes:
   - role: primary
@@ -89,24 +89,24 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/release.yml: add needs: [unit] to the publish job. ci/build.yml: set timeout: 20m
-    and retry: {max: 2, when: runner_system_failure}. repo/branch-protection.json: set required_approvals: 1, allow_force_push:
-    false and required_status_checks: [ci].'
+  summary: 'ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. monitoring/alerts.yml:
+    use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. .github/workflows/deploy.yml: replace
+    @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.'
   files_changed:
-  - .github/workflows/release.yml
-  - ci/build.yml
-  - repo/branch-protection.json
+  - ci/agent-pod.yml
+  - monitoring/alerts.yml
+  - .github/workflows/deploy.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/release.yml: add needs: [unit] to the publish job. Why: Jobs in a workflow
-  run in parallel unless one declares needs.
+solution_explanation: '1. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why:
+  The JVM heap is only part of the process memory.
 
-  2. ci/build.yml: set timeout: 20m and retry: {max: 2, when: runner_system_failure}. Why: Retry should cover infrastructure
-  faults, never hide failing code.
+  2. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. Why: Counters
+  need rate(); for: suppresses blips.
 
-  3. repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-  [ci]. Why: Branch protection is what makes review and CI mandatory.'
+  3. .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
+  Why: A branch or tag can be re-pointed by its owner; a commit SHA cannot.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -119,34 +119,33 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The publish job only runs after the unit job succeeds
-    instruction: 'Edit .github/workflows/release.yml: how the publish job is ordered relative to unit. Press Check
-      this task when you are done.'
-    expected_output: The publish job only runs after the unit job succeeds
+    title: The build pod has memory requested and limited above the Java heap
+    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
+    expected_output: The build pod has memory requested and limited above the Java heap
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The build job times out within 30 minutes and retries only runner failures
-    instruction: 'Edit ci/build.yml: the timeout and retry keys of the build job. Press Check this task when you
-      are done.'
-    expected_output: The build job times out within 30 minutes and retries only runner failures
+    title: The error-rate alert uses a rate, waits before firing and pages
+    instruction: 'Edit monitoring/alerts.yml: the alert expression, duration and severity. Press Check this task
+      when you are done.'
+    expected_output: The error-rate alert uses a rate, waits before firing and pages
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: main needs a review and a green ci check, and cannot be force pushed
-    instruction: 'Edit repo/branch-protection.json: the protection settings for main. Press Check this task when
-      you are done.'
-    expected_output: main needs a review and a green ci check, and cannot be force pushed
+    title: Every third-party action is pinned to a full commit SHA
+    instruction: 'Edit .github/workflows/deploy.yml: the uses: line of the outside action. Press Check this task
+      when you are done.'
+    expected_output: Every third-party action is pinned to a full commit SHA
 tasks:
 - id: task_1
-  title: Release jobs that skip the tests, a build job that can hang for hours and an unprotected main branch
-  description: Repair release jobs that skip the tests, a build job that can hang for hours and an unprotected main
-    branch in the project files.
-  background: Three problems were reported on this project. (1) A broken build reached the package repository while
-    its tests were still running. (2) Hung builds occupy runners all afternoon and lost runners fail the pipeline
-    for good. (3) History on main was rewritten and a red build was merged.
+  title: A build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party action
+  description: Repair a build agent killed for memory, a failing deploy that alerts nobody and an unpinned third-party
+    action in the project files.
+  background: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) The error
+    counter has alerted constantly since last week, so on-call muted it. (3) The deploy action follows a moving
+    branch owned by an outside vendor.
   validation:
     type: custom_script
     script: check.sh

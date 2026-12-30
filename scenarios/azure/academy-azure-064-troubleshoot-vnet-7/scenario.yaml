@@ -1,8 +1,8 @@
-title: 'Vnet: the portal refuses HTTPS, the backup account accepts any network and account keys are still accepted'
+title: 'Vnet: hub and spoke cannot talk, a route black-holes outbound traffic and a web app serves plain HTTP'
 slug: academy-azure-064-troubleshoot-vnet-7
 technology: azure
 category: Troubleshooting
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Users get connection timeouts on the public portal. The backup storage account is reachable from every
-  network. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
+  all internet access after a change. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Allow inbound TCP 443 from the internet on nsg-portal. Set stfixitbackup to deny by default and allow
-  only the office range 198.51.100.0/24. Disable shared key access on stfixitvault.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
+  in rt-app. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,64 +33,61 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow inbound TCP 443 from the internet on nsg-portal.
-- Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
-- Disable shared key access on stfixitvault.
-initial_state: Users get connection timeouts on the public portal. The backup storage account is reachable from
-  every network. Security policy requires Microsoft Entra authentication only on stfixitvault.
+- Complete the peering between vnet-hub and vnet-spoke.
+- Remove the route that drops internet traffic in rt-app.
+- Turn on HTTPS only for app-booking.
+initial_state: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+  lost all internet access after a change. The booking app accepts unencrypted requests.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network security groups > nsg-portal, Inbound rules. (2) Storage account stfixitbackup
-    > Networking. (3) Storage account stfixitvault > Configuration.
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
+    Routes. (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nsg-portal has no rule for 443, so DenyAllInBound drops it. (2) The default network
-    action of stfixitbackup is Allow. (3) Allow storage account key access is enabled.
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
+    sends 0.0.0.0/0 to next hop None. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an inbound rule (az network nsg rule create). (2) Change the firewall
-    default action and add an IP rule. (3) Update the account.
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
+    (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) Allow TCP 443 from any source, priority free below 4096; do not open other ports. (2)
-    Default action Deny with IP rule 198.51.100.0/24. (3) allow-shared-key-access false.
+  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports.
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. the backup account accepts any network: Change the firewall default action and add an IP rule. Default action
-    Deny with IP rule 198.51.100.0/24.
+    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
+    on-premises route.
 
-    3. account keys are still accepted: Update the account. allow-shared-key-access false.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'The portal refuses HTTPS: Add an inbound rule (az network nsg rule create). Allow TCP 443 from any source,
-    priority free below 4096; do not open other ports. The backup account accepts any network: Change the firewall
-    default action and add an IP rule. Default action Deny with IP rule 198.51.100.0/24. Account keys are still
-    accepted: Update the account. allow-shared-key-access false.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
+    route. A web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - add_nsg_rule(nsg_name='nsg-portal', name='allow-https', priority=200, destination_port='443', protocol='TCP')
-  - storage_network_rule(account='stfixitbackup', ip='198.51.100.0/24')
-  - update_storage(account='stfixitbackup', network_default_action='Deny')
-  - update_storage(account='stfixitvault', allow_shared_key_access=False)
+  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
+  - delete_route(route_table='rt-app', name='drop-internet')
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. nsg-portal has no rule for 443, so DenyAllInBound drops it. Add an inbound rule (az network
-  nsg rule create). Allow TCP 443 from any source, priority free below 4096; do not open other ports.
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  2. The default network action of stfixitbackup is Allow. Change the firewall default action and add an IP rule.
-  Default action Deny with IP rule 198.51.100.0/24.
+  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
+  to None; keep the on-premises route.
 
-  3. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- nsg-portal has no rule for 443, so DenyAllInBound drops it.
-- The default network action of stfixitbackup is Allow.
-- Allow storage account key access is enabled.
-summary: 'Fix 3 problems: the portal refuses HTTPS; the backup account accepts any network; account keys are still
-  accepted.'
+- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
+- The route drop-internet sends 0.0.0.0/0 to next hop None.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; a web app serves plain
+  HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -98,35 +95,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_https
-    command: '# task:nsg_https'
+    task: peering
+    command: '# task:peering'
     next_on: task_check
-    title: Allow inbound TCP 443 from the internet on nsg-portal.
-    instruction: Add an inbound rule (az network nsg rule create). Press Check this task when you are done; the
+    title: Complete the peering between vnet-hub and vnet-spoke.
+    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: Allow inbound TCP 443 from the internet on nsg-portal.
+    expected_output: Complete the peering between vnet-hub and vnet-spoke.
   - step: 2
-    task: sa_firewall
-    command: '# task:sa_firewall'
+    task: route_blackhole
+    command: '# task:route_blackhole'
     next_on: task_check
-    title: Set stfixitbackup to deny by default and allow only the office range 198.51.100…
-    instruction: Change the firewall default action and add an IP rule. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
+    title: Remove the route that drops internet traffic in rt-app.
+    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Remove the route that drops internet traffic in rt-app.
   - step: 3
-    task: sa_sharedkey
-    command: '# task:sa_sharedkey'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Disable shared key access on stfixitvault.
-    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
-    expected_output: Disable shared key access on stfixitvault.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Vnet: the portal refuses HTTPS, the backup account accepts any network and account keys are still accepted'
-  description: 'Fix 3 problems: the portal refuses HTTPS; the backup account accepts any network; account keys are
-    still accepted.'
-  background: Users get connection timeouts on the public portal. The backup storage account is reachable from every
-    network. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  title: 'Vnet: hub and spoke cannot talk, a route black-holes outbound traffic and a web app serves plain HTTP'
+  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; a web app serves
+    plain HTTP.'
+  background: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
+    lost all internet access after a change. The booking app accepts unencrypted requests.
   validation:
     type: custom_script
     script: check.sh

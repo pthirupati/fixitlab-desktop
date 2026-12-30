@@ -1,5 +1,5 @@
-title: 'Docker: the exporter release is not in the registry, the wiki volume has no backup and the worker image
-  defaults to root'
+title: 'Docker: the exporter release is not in the registry, checkout is broken by release 2.1 and the wiki volume
+  has no backup'
 slug: academy-docker-019-backup-registry-2
 technology: docker
 category: Build
@@ -24,15 +24,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
   Credentials are in registry-credentials.txt.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
-  3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.
+  3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
 
 
   OBJECTIVE: Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; acme/worker:1.1 declares a non-root default user.
+  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; /srv/wiki-backups/wiki.tgz holds the
+  files of volume wiki-data.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -43,36 +44,37 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Publish a versioned image to a private registry
+- Roll a service back to a known good image tag
 - Back up a named volume from a helper container
-- Set a safe default user in the image
 initial_state: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
   registry.local:5000. Credentials are in registry-credentials.txt.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
-  3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-  --user.'
+  3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker images acme/exporter;
-    cat registry-credentials.txt (2) docker volume ls; docker run --rm -v wiki-data:/data alpine ls /data (3) docker
-    inspect -f '{{.Config.User}}' acme/worker:1.0
+    cat registry-credentials.txt (2) docker ps -a; docker logs checkout; docker images acme/checkout (3) docker
+    volume ls; docker run --rm -v wiki-data:/data alpine ls /data
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) The image was never tagged for and pushed to the private registry. (2)
-    No archive of the volume exists. (3) The Dockerfile has no USER instruction.'
+    Image 2.1 requires a setting that was never provisioned. (3) No archive of the volume exists.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-    and docker push it. (2) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz
-    -C /data . (3) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.'
+    and docker push it. (2) docker rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy.
+    (3) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
-    (2) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. (3) acme/worker:1.1 declares a non-root
-    default user.'
+    (2) `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. (3) /srv/wiki-backups/wiki.tgz
+    holds the files of volume wiki-data.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -83,24 +85,15 @@ hints:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
     docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
-
-    Edit Dockerfile so that it reads:
-
-    FROM python:3.12-slim
-
-    WORKDIR /srv
-
-    COPY worker.py ./
-
-    USER 10001
-
-    CMD ["python", "worker.py"]
-
-    docker build -t acme/worker:1.1 .'
+    .'
 summary: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; acme/worker:1.1 declares a non-root default user.'
+  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; /srv/wiki-backups/wiki.tgz holds the
+  files of volume wiki-data.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -112,8 +105,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - Registry references, login, tag and push
+- Why immutable version tags matter
 - Archiving volumes with tar
-- The USER instruction
 environment:
   nodes:
   - role: primary
@@ -136,31 +129,21 @@ solution:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
+    docker rm -f checkout
+
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+
     docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
-
-    Edit Dockerfile so that it reads:
-
-    FROM python:3.12-slim
-
-    WORKDIR /srv
-
-    COPY worker.py ./
-
-    USER 10001
-
-    CMD ["python", "worker.py"]
-
-    docker build -t acme/worker:1.1 .'
-  files_changed:
-  - Dockerfile
+    .'
+  files_changed: []
   commands_run:
   - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
   - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
   - docker push registry.local:5000/acme/exporter:1.4.0
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
   - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
     .
-  - docker build -t acme/worker:1.1 .
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
   Cause: The image was never tagged for and pushed to the private registry.
@@ -172,44 +155,35 @@ solution_explanation: '1. The local image acme/exporter:1.0 is published as regi
   docker push registry.local:5000/acme/exporter:1.4.0
 
 
-  2. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
+  2. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
 
-  3. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
+  3. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
 
-  Edit Dockerfile so that it reads:
-
-  FROM python:3.12-slim
-
-  WORKDIR /srv
-
-  COPY worker.py ./
-
-  USER 10001
-
-  CMD ["python", "worker.py"]
-
-  docker build -t acme/worker:1.1 .'
+  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the exporter release is not in the registry, the wiki volume has no backup and the worker image
-    defaults to root'
+  title: 'Docker: the exporter release is not in the registry, checkout is broken by release 2.1 and the wiki volume
+    has no backup'
   description: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-    /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; acme/worker:1.1 declares a non-root default
-    user.'
+    `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; /srv/wiki-backups/wiki.tgz holds the
+    files of volume wiki-data.'
   background: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
     registry.local:5000. Credentials are in registry-credentials.txt.
 
-    2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
-    on the host.
+    2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.
 
-    3. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
-    --user.'
+    3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.'
   validation:
     type: custom_script
     script: check.sh

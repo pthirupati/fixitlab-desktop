@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: the metrics pipeline never exposes metrics, traces are sent to the wrong Tempo port and checkout
-  breaks the trace context'
+title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and traces are sent to the
+  wrong Tempo port'
 slug: academy-opentelemetry-085-production-sampling-9
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Prometheus has no application metrics.
+  1. Traces often stop before `payment`.
 
-  2. Tempo shows no traces at all, although the Collector pod is up.
+  2. Only about one request in ten has a trace.
 
-  3. One request shows up in Tempo as several unconnected traces.
+  3. Tempo shows no traces at all, although the Collector pod is up.
 
 
-  OBJECTIVE: Resolve every reported problem: Metrics are exposed to Prometheus; Traces reach Tempo through the otlp/tempo
-  exporter; Each request is one complete trace across the services.
+  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; Traces reach Tempo through the otlp/tempo exporter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Expose metrics for scraping
+- Use consistent sampling decisions
+- Find where traces are being dropped
 - Read an exporter error and correct the backend address
-- Keep context propagation consistent
-initial_state: '1. Prometheus has no application metrics.
+initial_state: '1. Traces often stop before `payment`.
 
-  2. Tempo shows no traces at all, although the Collector pod is up.
+  2. Only about one request in ten has a trace.
 
-  3. One request shows up in Tempo as several unconnected traces.'
+  3. Tempo shows no traces at all, although the Collector pod is up.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) service.pipelines.metrics in
-    collector.yaml (2) `kubectl logs` of the Collector (export errors) and environment.txt (3) OTEL_PROPAGATORS
-    in services.yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
+    (2) the traces pipeline (3) `kubectl logs` of the Collector (export errors) and environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The metrics pipeline exports only to `debug`. (2) The gRPC exporter points
-    at Tempo''s HTTP port. (3) checkout propagates B3 while the others use W3C tracecontext.'
+  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
+    probabilistic_sampler keeps 10%. (3) The gRPC exporter points at Tempo''s HTTP port.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use the prometheus exporter in the metrics pipeline. (2) Tempo''s OTLP
-    gRPC port is 4317 (see environment.txt). (3) All services must use the same propagation format, tracecontext.'
+  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) A leftover
+    probabilistic_sampler limits traces to 10%. (3) Tempo''s OTLP gRPC port is 4317 (see environment.txt).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Metrics are exposed to Prometheus. (2) Traces reach Tempo through
-    the otlp/tempo exporter. (3) Each request is one complete trace across the services.'
+  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) At least
+    95% of requests are traced in Tempo. (3) Traces reach Tempo through the otlp/tempo exporter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
+  ignores the caller''s decision.
 
-  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  2. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. Traces reach Tempo through the otlp/tempo exporter. Cause: The gRPC exporter points at Tempo''s HTTP port.
 
   In collector.yaml set exporters.otlp/tempo.endpoint to tempo:4317.
-
-
-  3. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
-  W3C tracecontext.
-
-  In services.yaml remove OTEL_PROPAGATORS from checkout.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. Metrics are exposed to Prometheus. Cause: The metrics 
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- The prometheus exporter
+- parentbased samplers
+- Head sampling in the Collector
 - OTLP gRPC and HTTP ports
-- OTEL_PROPAGATORS
-summary: 'Resolve every reported problem: Metrics are exposed to Prometheus; Traces reach Tempo through the otlp/tempo
-  exporter; Each request is one complete trace across the services.'
+summary: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; Traces reach Tempo through the otlp/tempo exporter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: the metrics pipeline never exposes metrics, traces are sent to the wrong Tempo port and
-    checkout breaks the trace context'
-  description: 'Resolve every reported problem: Metrics are exposed to Prometheus; Traces reach Tempo through the
-    otlp/tempo exporter; Each request is one complete trace across the services.'
-  background: '1. Prometheus has no application metrics.
+  title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and traces are sent to the
+    wrong Tempo port'
+  description: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of
+    requests are traced in Tempo; Traces reach Tempo through the otlp/tempo exporter.'
+  background: '1. Traces often stop before `payment`.
 
-    2. Tempo shows no traces at all, although the Collector pod is up.
+    2. Only about one request in ten has a trace.
 
-    3. One request shows up in Tempo as several unconnected traces.'
+    3. Tempo shows no traces at all, although the Collector pod is up.'
   validation:
     type: custom_script
     script: check.sh

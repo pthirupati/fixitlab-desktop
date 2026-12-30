@@ -9,6 +9,7 @@ from apps.vmware_sim.openstack_practice_faults import BY_KEY
 from apps.vmware_sim.openstack_practice_map import MAP
 
 RULE_ID = "<ID of the 0.0.0.0/0 rule>"
+NEW_FIP = "<the address the previous command printed>"
 
 
 class WalkthroughCommandTests(TestCase):
@@ -27,6 +28,8 @@ class WalkthroughCommandTests(TestCase):
                         group = next(g for g in oe._load(sid)["state"]["security_groups"] if g["name"] == "jump-sg")
                         rule = next(r for r in group["rules"] if r["direction"] == "ingress" and r["port_min"] == 22)
                         line = line.replace(RULE_ID, rule["id"])
+                    if NEW_FIP in line:
+                        line = line.replace(NEW_FIP, oe._load(sid)["state"]["floating_ips"][-1]["address"])
                     result = oe.run_command(sid, line)
                     self.assertTrue(result["ok"], f"{line}: {result.get('stderr') or result.get('error')}")
                     practice.settle(sid)

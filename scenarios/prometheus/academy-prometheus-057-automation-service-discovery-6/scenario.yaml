@@ -1,4 +1,4 @@
-title: 'Prometheus: critical route shadowed, kubelet rejected by sample_limit and database exporters not scraped'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and payments route never matching'
 slug: academy-prometheus-057-automation-service-discovery-6
 technology: prometheus
 category: Optimize
@@ -20,16 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Critical platform alerts only reach chat.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. The kubelet target is DOWN with ''sample limit exceeded''.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  3. The payments team never receives its warnings.
 
 
-  OBJECTIVE: Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in
-  team-slack; kubelet is scraped and still has a sample limit; Both MySQL exporters are scraped by a job named mysql
-  with env=prod.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; team=payments alerts are delivered to payments-pager.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +38,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Order a routing tree
-- Keep a sample limit that fits the target
 - Add a scrape job
-initial_state: '1. Critical platform alerts only reach chat.
+- Debug dropped targets
+- Test routing with real labels
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. The kubelet target is DOWN with ''sample limit exceeded''.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+  3. The payments team never receives its warnings.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the order of the platform routes
-    (2) sample_limit of job kubelet (3) the list of scrape jobs
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the matchers of the payments route'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) a broad route stands before the specific one. (2) the limit is far below
-    what the exporter returns. (3) nobody added a job for them.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the matcher value is misspelled.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The first matching route wins: put the more specific one first. (2)
-    Raise the limit to fit the exporter (under 1000); do not remove it. (3) Add a scrape_configs entry with static_configs
-    and labels.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Use the routing test with team=payments.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Critical platform alerts page platform-pager while warnings
-    stay in team-slack. (2) kubelet is scraped and still has a sample limit. (3) Both MySQL exporters are scraped
-    by a job named mysql with env=prod.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) team=payments alerts are delivered to payments-pager.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-summary: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay in team-slack;
-  kubelet is scraped and still has a sample limit; Both MySQL exporters are scraped by a job named mysql with env=prod.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; team=payments alerts are delivered to payments-pager.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- first match wins
-- sample_limit
 - static_configs and target labels
+- relabel_configs keep
+- matchers
 environment:
   nodes:
   - role: primary
@@ -107,44 +105,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload
-    Alertmanager.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Set `sample_limit: 500` on job kubelet, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+    Correct the matcher to team="payments" and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-  - 'Set `sample_limit: 500` on job kubelet, then reload.'
   - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - Correct the matcher to team="payments" and reload Alertmanager.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause:
-  a broad route stands before the specific one.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
-
-
-  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
-
-  Set `sample_limit: 500` on job kubelet, then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added a job for them.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+
+  Correct the matcher to team="payments" and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: critical route shadowed, kubelet rejected by sample_limit and database exporters not scraped'
-  description: 'Resolve every reported problem: Critical platform alerts page platform-pager while warnings stay
-    in team-slack; kubelet is scraped and still has a sample limit; Both MySQL exporters are scraped by a job named
-    mysql with env=prod.'
-  background: '1. Critical platform alerts only reach chat.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and payments route never
+    matching'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; team=payments alerts are delivered to payments-pager.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. The kubelet target is DOWN with ''sample limit exceeded''.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.'
+    3. The payments team never receives its warnings.'
   validation:
     type: custom_script
     script: check.sh

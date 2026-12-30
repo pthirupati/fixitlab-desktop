@@ -1,4 +1,4 @@
-title: 'Import: a hand-made bucket is unmanaged, a database can be destroyed by a plan and a server is undersized'
+title: 'Import: a hand-made bucket is unmanaged, a hand-made queue is unmanaged and a server is undersized'
 slug: academy-terraform-038-observability-import-4
 technology: terraform
 category: Optimize
@@ -18,12 +18,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. A colleague nearly ran destroy against the ledger
-  database. The batch server runs out of memory on a t3.micro.
+  SYMPTOM: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the console.
+  The batch server runs out of memory on a t3.micro.
 
 
   OBJECTIVE: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating
-  it. Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy). Change aws_instance.batch
+  it. Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it. Change aws_instance.batch
   to t3.large in place and apply.
 
 
@@ -35,26 +35,27 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
 - Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without recreating it.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+- Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
 - Change aws_instance.batch to t3.large in place and apply.
-initial_state: The bucket fixitlab-legacy-media was created by hand. A colleague nearly ran destroy against the
-  ledger database. The batch server runs out of memory on a t3.micro.
+initial_state: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the
+  console. The batch server runs out of memory on a t3.micro.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) db_protect.tf. (3) vm_size.tf.
+  content: Where to look. (1) s3_import.tf is a placeholder for it. (2) sqs_import.tf is a placeholder for it. (3)
+    vm_size.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) The resource
-    has no lifecycle protection. (3) instance_type is "t3.micro".
+  content: What is wrong. (1) The bucket exists in the account but not in state or configuration. (2) The queue
+    is in the account but not in state. (3) instance_type is "t3.micro".
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Add a lifecycle block.
-    (3) Change instance_type, read the plan, apply.
+  content: Which control changes it. (1) Write the resource block, then terraform import. (2) Write the resource
+    block, then terraform import. (3) Change instance_type, read the plan, apply.
 - order: 4
   cost: 40
-  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) A destroy plan
-    for the ledger database fails. (3) t3.large on the same instance.
+  content: Target state. (1) aws_s3_bucket.media in state for that bucket and no planned change. (2) aws_sqs_queue.billing
+    in state for billing-events, nothing planned. (3) t3.large on the same instance.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
@@ -62,10 +63,11 @@ hints:
     1. a hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media in
     state for that bucket and no planned change.
 
-    2. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.
+    2. a hand-made queue is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in
+    state for billing-events, nothing planned.
 
     3. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
-summary: 'Fix 3 problems: a hand-made bucket is unmanaged; a database can be destroyed by a plan; a server is undersized.'
+summary: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made queue is unmanaged; a server is undersized.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,7 +79,7 @@ tags:
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
 - The bucket exists in the account but not in state or configuration.
-- The resource has no lifecycle protection.
+- The queue is in the account but not in state.
 - instance_type is "t3.micro".
 environment:
   nodes:
@@ -95,22 +97,23 @@ environment:
     password: lab123
 solution:
   summary: 'A hand-made bucket is unmanaged: Write the resource block, then terraform import. aws_s3_bucket.media
-    in state for that bucket and no planned change. A database can be destroyed by a plan: Add a lifecycle block.
-    A destroy plan for the ledger database fails. A server is undersized: Change instance_type, read the plan, apply.
-    t3.large on the same instance.'
+    in state for that bucket and no planned change. A hand-made queue is unmanaged: Write the resource block, then
+    terraform import. aws_sqs_queue.billing in state for billing-events, nothing planned. A server is undersized:
+    Change instance_type, read the plan, apply. t3.large on the same instance.'
   files_changed: []
   commands_run:
   - "Add to s3_import.tf:\nresource \"aws_s3_bucket\" \"media\" {\n  bucket = \"fixitlab-legacy-media\"\n}"
   - terraform import aws_s3_bucket.media fixitlab-legacy-media
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
+  - "Add to sqs_import.tf:\nresource \"aws_sqs_queue\" \"billing\" {\n  name = \"billing-events\"\n}"
+  - terraform import aws_sqs_queue.billing billing-events
   - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
   - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
 solution_explanation: '1. The bucket exists in the account but not in state or configuration. Write the resource
   block, then terraform import. aws_s3_bucket.media in state for that bucket and no planned change.
 
-  2. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.
+  2. The queue is in the account but not in state. Write the resource block, then terraform import. aws_sqs_queue.billing
+  in state for billing-events, nothing planned.
 
   3. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.'
 graded_family: terraform_practice
@@ -128,12 +131,13 @@ guided_mode:
     expected_output: Bring fixitlab-legacy-media under management as aws_s3_bucket.media with a clean plan, without
       recreating it.
   - step: 2
-    task: db_protect
-    command: '# task:db_protect'
+    task: sqs_import
+    command: '# task:sqs_import'
     next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
+    title: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recre…
+    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
   - step: 3
     task: vm_size
     command: '# task:vm_size'
@@ -144,11 +148,10 @@ guided_mode:
     expected_output: Change aws_instance.batch to t3.large in place and apply.
 tasks:
 - id: task_1
-  title: 'Import: a hand-made bucket is unmanaged, a database can be destroyed by a plan and a server is undersized'
-  description: 'Fix 3 problems: a hand-made bucket is unmanaged; a database can be destroyed by a plan; a server
-    is undersized.'
-  background: The bucket fixitlab-legacy-media was created by hand. A colleague nearly ran destroy against the ledger
-    database. The batch server runs out of memory on a t3.micro.
+  title: 'Import: a hand-made bucket is unmanaged, a hand-made queue is unmanaged and a server is undersized'
+  description: 'Fix 3 problems: a hand-made bucket is unmanaged; a hand-made queue is unmanaged; a server is undersized.'
+  background: The bucket fixitlab-legacy-media was created by hand. The queue billing-events was created in the
+    console. The batch server runs out of memory on a t3.micro.
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,4 @@
-title: 'OpenTelemetry: payment reports no service name, inventory exports to a closed port and a duration without
+title: 'OpenTelemetry: almost every trace is sampled away, health checks flood the traces and a duration without
   a unit crashes the Collector'
 slug: academy-opentelemetry-005-production-sampling
 technology: opentelemetry
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Tempo lists a service called unknown_service:java and none called payment.
+  1. Only about one request in ten has a trace.
 
-  2. Nothing from `inventory` appears in Tempo.
+  2. Most traces in Tempo are /healthz probes.
 
   3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from inventory
-  reaches the Collector; The Collector configuration validates and the pod stays Running.
+  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; Spans for /healthz are
+  dropped while real requests are still traced; The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,38 +39,41 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Name every service
-- Point an SDK at the Collector
+- Find where traces are being dropped
+- Drop noise before it is stored
 - Validate a configuration before applying it
-initial_state: '1. Tempo lists a service called unknown_service:java and none called payment.
+initial_state: '1. Only about one request in ten has a trace.
 
-  2. Nothing from `inventory` appears in Tempo.
+  2. Most traces in Tempo are /healthz probes.
 
   3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) services.yaml, the payment environment
-    (2) the inventory SDK log and its endpoint (3) `otelcol validate --config collector.yaml`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) `backend
+    traces` (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_SERVICE_NAME is missing. (2) The endpoint uses port 4319. (3) batch.timeout
-    is a bare number.'
+  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) Nothing filters health check spans.
+    (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set OTEL_SERVICE_NAME for payment. (2) The Service exposes 4317 (gRPC)
-    and 4318 (HTTP). (3) Run otelcol validate --config collector.yaml: durations need a unit.'
+  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) Add a filter
+    processor with the condition attributes["http.route"] == "/healthz" to the traces pipeline. (3) Run otelcol
+    validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment telemetry arrives as service.name=payment. (2) Telemetry
-    from inventory reaches the Collector. (3) The Collector configuration validates and the pod stays Running.'
+  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) Spans for
+    /healthz are dropped while real requests are still traced. (3) The Collector configuration validates and the
+    pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml add OTEL_SERVICE_NAME: "payment".
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
 
     In collector.yaml set processors.batch.timeout to 2s.
 
@@ -78,9 +81,10 @@ hints:
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml add OTEL_SERVICE_NAME: "payment".
+  summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+    pipeline.
 
     In collector.yaml set processors.batch.timeout to 2s.
 
@@ -94,14 +98,15 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
+solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In services.yaml add OTEL_SERVICE_NAME: "payment".
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
 
-  2. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+  2. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters health check spans.
 
-  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
+  pipeline.
 
 
   3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
@@ -115,23 +120,23 @@ solution_explanation: '1. payment telemetry arrives as service.name=payment. Cau
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTEL_SERVICE_NAME
-- OTEL_EXPORTER_OTLP_ENDPOINT
+- Head sampling in the Collector
+- The filter processor
 - otelcol validate
-summary: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from inventory
-  reaches the Collector; The Collector configuration validates and the pod stays Running.'
+summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Spans for /healthz are dropped
+  while real requests are still traced; The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment reports no service name, inventory exports to a closed port and a duration without
+  title: 'OpenTelemetry: almost every trace is sampled away, health checks flood the traces and a duration without
     a unit crashes the Collector'
-  description: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; Telemetry from
-    inventory reaches the Collector; The Collector configuration validates and the pod stays Running.'
-  background: '1. Tempo lists a service called unknown_service:java and none called payment.
+  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; Spans for /healthz
+    are dropped while real requests are still traced; The Collector configuration validates and the pod stays Running.'
+  background: '1. Only about one request in ten has a trace.
 
-    2. Nothing from `inventory` appears in Tempo.
+    2. Most traces in Tempo are /healthz probes.
 
     3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:

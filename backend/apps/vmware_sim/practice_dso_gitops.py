@@ -22,6 +22,16 @@ def _still_app(d):
     return req((d["kind"] == "Application" and d["spec"]["destination"]["namespace"] == "shop", "the Application no longer deploys to the shop namespace"))
 
 
+def _canary(d):
+    steps = d["spec"]["strategy"]["canary"]["steps"]
+    kinds = [next(iter(x)) for x in steps]
+    weights = [x["setWeight"] for x in steps if "setWeight" in x]
+    return req((weights == [10, 50], "shift 10 percent first, then 50"),
+               (lambda: "pause" in kinds[:3] and all((x["pause"] or {}).get("duration") for x in steps if "pause" in x), "pause for a set time so there is something to observe"),
+               (lambda: "analysis" in kinds and kinds.index("analysis") < [i for i, k in enumerate(kinds) if k == "setWeight"][1]
+                and "error-rate" in str(steps[kinds.index("analysis")]), "run the error-rate analysis before widening"))
+
+
 MODS = [
     Mod("selfheal", "manual cluster edits that stick", "apps/shop-sync.yml",
         _app("shop", "  syncPolicy:\n    automated: {}\n"), _app("shop", "  syncPolicy:\n    automated:\n      selfHeal: true\n"), _still_app,
@@ -190,4 +200,26 @@ MODS = [
         "One uniquely named application is generated per production cluster", "The fleet ApplicationSet produces no applications.",
         "the generator selector and the template fields", "Generator parameters fill the template.",
         "select env: prod, name apps shop-{{name}} and deploy to {{server}}", ("multi-cluster", "cluster", "applicationset", "token")),
+    Mod("canary", "a canary that sends everyone the new version at once", "rollouts/web.yml",
+        "apiVersion: argoproj.io/v1alpha1\nkind: Rollout\nmetadata:\n  name: web\nspec:\n  replicas: 10\n  strategy:\n    canary:\n      steps:\n        - setWeight: 100\n",
+        "apiVersion: argoproj.io/v1alpha1\nkind: Rollout\nmetadata:\n  name: web\nspec:\n  replicas: 10\n  strategy:\n    canary:\n      steps:\n        - setWeight: 10\n        - pause: {duration: 5m}\n        - analysis:\n            templates:\n              - templateName: error-rate\n        - setWeight: 50\n        - pause: {duration: 5m}\n",
+        lambda d: req((d["kind"] == "Rollout" and d["spec"]["replicas"] == 10, "the Rollout or its replica count changed")),
+        lambda d: _canary(d),
+        "The new version gets 10 percent, is measured, then 50 percent", "A bad release reached every user in one step.",
+        "the canary steps", "Progressive delivery limits the blast radius and measures before widening it.",
+        "steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m", ("canary", "progressive")),
 ]
+
+# academy series -> the modules that teach the topic in its name
+TOPICS = {
+    'repo-structure': ('kustomize', 'appset'),
+    'sync': ('retry', 'wave', 'window', 'ignore'),
+    'drift': ('selfheal', 'ignore', 'prune'),
+    'rollback': ('revision', 'helmrel'),
+    'secrets': ('sops', 'repocred'),
+    'progressive-delivery': ('canary', 'wave'),
+    'multi-cluster': ('appset', 'project'),
+    'policy': ('project', 'window'),
+    'notifications': ('notify', 'health'),
+    'bootstrapping': ('fluxkust', 'finalizer', 'appset'),
+}

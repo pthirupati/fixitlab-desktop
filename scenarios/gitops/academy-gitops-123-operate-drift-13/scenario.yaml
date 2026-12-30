@@ -1,5 +1,5 @@
-title: Manual cluster edits that stick, production tracking a moving branch and an overlay that does not include
-  its base
+title: Manual cluster edits that stick, an application that is always out of sync and image automation that ignores
+  release tags
 slug: academy-gitops-123-operate-drift-13
 technology: gitops
 category: Operations
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Manual cluster edits that stick, production tracking a moving branch and an overlay that
-  does not include its base.
+description: 'CONTEXT: Manual cluster edits that stick, an application that is always out of sync and image automation
+  that ignores release tags.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
@@ -21,81 +21,90 @@ description: 'CONTEXT: Manual cluster edits that stick, production tracking a mo
 
 
   TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) Unreleased staging settings appeared in production. (3) The production overlay fails to build and
-  would run one replica of latest.
+  a week. (2) Argo CD and the autoscaler keep resetting each other''s replica count. (3) The image updater keeps
+  choosing an old build and once picked a feature branch tag.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, production tracking a moving branch and an overlay that does
-  not include its base in the project files.
+  OBJECTIVE: Repair manual cluster edits that stick, an application that is always out of sync and image automation
+  that ignores release tags in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The shop application reverts manual changes made in the cluster
-- Production is pinned to release v3.2.1 and renders the production overlay
-- The production overlay builds on the base with the release tag and three replicas
+- The autoscaler owns the replica count without disabling self-healing
+- Only released 2.x tags are promoted automatically
 initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) Unreleased staging settings appeared in production. (3) The production overlay fails to build
-  and would run one replica of latest.
+  for a week. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) The image updater keeps
+  choosing an old build and once picked a feature branch tag.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. Unreleased staging settings appeared in production. The production
-    overlay fails to build and would run one replica of latest.'
+    the shop deployment has survived for a week. Argo CD and the autoscaler keep resetting each other''s replica
+    count. The image updater keeps choosing an old build and once picked a feature branch tag.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/prod.yml, check targetRevision
-    and path of the prod application. In overlays/production/kustomization.yaml, check resources, images and replicas
-    in the overlay.
+  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/hpa.yml, check ignoreDifferences
+    and sync options. In flux/image-policy.yml, check the tag filter and ordering policy.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. HEAD follows every merge.
-    Overlays patch a shared base.
+  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. Two controllers must
+    not own the same field. Alphabetical order is not version order.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. For overlays/production/kustomization.yaml, apply the same thinking to
-    resources, images and replicas in the overlay.'
+  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/hpa.yml: ignore /spec/replicas
+    on Deployment and add RespectIgnoreDifferences=true. For flux/image-policy.yml, apply the same thinking to the
+    tag filter and ordering policy.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. overlays/production/kustomization.yaml: point resources at ../../base,
-    set newTag v3.2.1 and count 3. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/hpa.yml: ignore /spec/replicas
+    on Deployment and add RespectIgnoreDifferences=true. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$
+    and use semver range >=2.0.0 <3.0.0. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision: v3.2.1
-    and path: overlays/production. overlays/production/kustomization.yaml: point resources at ../../base, set newTag
-    v3.2.1 and count 3.'
+  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/hpa.yml: ignore /spec/replicas on
+    Deployment and add RespectIgnoreDifferences=true. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and
+    use semver range >=2.0.0 <3.0.0.'
   files_changed:
   - apps/shop-sync.yml
-  - apps/prod.yml
-  - overlays/production/kustomization.yaml
+  - apps/hpa.yml
+  - flux/image-policy.yml
   commands_run:
   - reconcile
   reference_docs: gitops
 solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
   reacts to Git changes, not to cluster changes.
 
-  2. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows every merge.
+  2. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. Why: Two controllers
+  must not own the same field.
 
-  3. overlays/production/kustomization.yaml: point resources at ../../base, set newTag v3.2.1 and count 3. Why:
-  Overlays patch a shared base.'
+  3. flux/image-policy.yml: filter tags with ^v\d+\.\d+\.\d+$ and use semver range >=2.0.0 <3.0.0. Why: Alphabetical
+  order is not version order.'
 what_you_will_learn:
 - Automated sync alone reacts to Git changes, not to cluster changes.
-- HEAD follows every merge.
-- Overlays patch a shared base.
-summary: Repair manual cluster edits that stick, production tracking a moving branch and an overlay that does not
-  include its base in the project files.
-consoles:
-- secops
+- Two controllers must not own the same field.
+- Alphabetical order is not version order.
+summary: Repair manual cluster edits that stick, an application that is always out of sync and image automation
+  that ignores release tags in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - selfheal
-- revision
-- kustomize
+- ignore
+- image
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -111,27 +120,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The production overlay builds on the base with the release tag and three replicas
-    instruction: 'Edit overlays/production/kustomization.yaml: resources, images and replicas in the overlay. Press
-      Check this task when you are done.'
-    expected_output: The production overlay builds on the base with the release tag and three replicas
+    title: Only released 2.x tags are promoted automatically
+    instruction: 'Edit flux/image-policy.yml: the tag filter and ordering policy. Press Check this task when you
+      are done.'
+    expected_output: Only released 2.x tags are promoted automatically
 tasks:
 - id: task_1
-  title: Manual cluster edits that stick, production tracking a moving branch and an overlay that does not include
-    its base
-  description: Repair manual cluster edits that stick, production tracking a moving branch and an overlay that does
-    not include its base in the project files.
+  title: Manual cluster edits that stick, an application that is always out of sync and image automation that ignores
+    release tags
+  description: Repair manual cluster edits that stick, an application that is always out of sync and image automation
+    that ignores release tags in the project files.
   background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) Unreleased staging settings appeared in production. (3) The production overlay fails to build
-    and would run one replica of latest.
+    for a week. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) The image updater
+    keeps choosing an old build and once picked a feature branch tag.
   validation:
     type: custom_script
     script: check.sh
@@ -140,12 +148,3 @@ limitations:
 - The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
   your files; nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

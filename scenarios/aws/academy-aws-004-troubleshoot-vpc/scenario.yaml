@@ -1,9 +1,9 @@
-title: 'Vpc: storefront refuses HTTPS, jump host SSH is open to the world and ledger database accepts the whole
-  internet'
+title: 'Vpc: a network ACL drops the intranet portal, the batch subnet has no way out and the payments host can
+  be terminated by accident'
 slug: academy-aws-004-troubleshoot-vpc
 technology: aws
 category: Fix
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Customers cannot open the storefront: connections to port 443 time out. A scanner reports SSH on the
-  jump host reachable from any address. Audit finding: the ledger database port is reachable from any address.
+  SYMPTOM: The office cannot load the intranet portal although its security group looks right. Batch hosts in the
+  private subnet cannot download anything from the internet. A runbook typo nearly terminated the production payments
+  host.
 
 
-  OBJECTIVE: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else. Restrict SSH
-  on jumphost-sg to the office range only. Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+  OBJECTIVE: Make intranet-acl stop denying HTTPS from the office while keeping its other rules. Give batch-private-rtb
+  a default route through the existing NAT gateway. Turn on termination protection for payments-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,43 +35,46 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
-- Restrict SSH on jumphost-sg to the office range only.
-- Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
-initial_state: 'Customers cannot open the storefront: connections to port 443 time out. A scanner reports SSH on
-  the jump host reachable from any address. Audit finding: the ledger database port is reachable from any address.'
+- Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
+- Give batch-private-rtb a default route through the existing NAT gateway.
+- Turn on termination protection for payments-01.
+initial_state: The office cannot load the intranet portal although its security group looks right. Batch hosts in
+  the private subnet cannot download anything from the internet. A runbook typo nearly terminated the production
+  payments host.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > storefront-sg, Inbound rules. (2) EC2 > Security Groups >
-    jumphost-sg, Inbound rules. (3) EC2 > Security Groups > ledger-db-sg, Inbound rules.
+  content: Where to look. (1) VPC > Network ACLs > intranet-acl, Inbound rules (lowest rule number wins). (2) VPC
+    > Route Tables > batch-private-rtb, Routes; VPC > NAT Gateways. (3) EC2 > Instances > payments-01, Actions >
+    Instance settings.
 - order: 2
   cost: 10
-  content: What is wrong. (1) storefront-sg only has a port 80 rule, so port 443 is dropped. (2) jumphost-sg allows
-    TCP 22 from 0.0.0.0/0. (3) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
+  content: What is wrong. (1) Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100
+    can allow it. (2) batch-private-rtb has only the local route. (3) payments-01 has disableApiTermination set
+    to false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit inbound rules on storefront-sg. (2) Delete the world rule on jumphost-sg
-    and add a scoped one. (3) Replace the rule on ledger-db-sg.
+  content: Which control changes it. (1) Delete the deny entry from intranet-acl. (2) Add a route to batch-private-rtb.
+    (3) Change termination protection on payments-01.
 - order: 4
   cost: 40
-  content: Target state. (1) Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
-    (2) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (3) 5432 is allowed from the security group
-    ledger-api-sg and from no CIDR.
+  content: Target state. (1) Inbound rule 80 is gone; rule 100 and the default deny stay. (2) Destination 0.0.0.0/0,
+    target the NAT gateway nat-0a11egress0000007 (not the internet gateway). (3) Termination protection is enabled
+    and the instance keeps running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source 0.0.0.0/0
-    and leave SSH closed to the internet.
+    1. a network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is gone;
+    rule 100 and the default deny stay.
 
-    2. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.
+    2. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
+    gateway nat-0a11egress0000007 (not the internet gateway).
 
-    3. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
-    group ledger-api-sg and from no CIDR.'
-summary: 'Fix 3 problems: storefront refuses HTTPS; jump host SSH is open to the world; ledger database accepts
-  the whole internet.'
+    3. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
+    protection is enabled and the instance keeps running.'
+summary: 'Fix 3 problems: a network ACL drops the intranet portal; the batch subnet has no way out; the payments
+  host can be terminated by accident.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,9 +87,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- storefront-sg only has a port 80 rule, so port 443 is dropped.
-- jumphost-sg allows TCP 22 from 0.0.0.0/0.
-- ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
+- Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can allow it.
+- batch-private-rtb has only the local route.
+- payments-01 has disableApiTermination set to false.
 environment:
   nodes:
   - role: primary
@@ -103,68 +107,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Storefront refuses HTTPS: Edit inbound rules on storefront-sg. Add an HTTPS (TCP 443) rule with source
-    0.0.0.0/0 and leave SSH closed to the internet. Jump host SSH is open to the world: Delete the world rule on
-    jumphost-sg and add a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. Ledger database
-    accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg
-    and from no CIDR.'
+  summary: 'A network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is
+    gone; rule 100 and the default deny stay. The batch subnet has no way out: Add a route to batch-private-rtb.
+    Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway). The payments
+    host can be terminated by accident: Change termination protection on payments-01. Termination protection is
+    enabled and the instance keeps running.'
   files_changed: []
   commands_run:
-  - add_sg_rule(group_id='sg-0a11storefront001', direction='inbound', type='Custom TCP', protocol='TCP', from_port=443,
-    to_port=443, source='0.0.0.0/0')
-  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
-  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
-    to_port=22, source='198.51.100.0/24')
-  - remove_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', port=5432, source='0.0.0.0/0')
-  - add_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
-    to_port=5432, source='sg-0a11ledgerapi0004')
+  - delete_nacl_entry(acl_id='acl-0a11intranet00005', rule=80)
+  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
+  - set_termination_protection(instance_id='i-0a11payments000008', value=True)
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. storefront-sg only has a port 80 rule, so port 443 is dropped. Edit inbound rules on storefront-sg.
-  Add an HTTPS (TCP 443) rule with source 0.0.0.0/0 and leave SSH closed to the internet.
+solution_explanation: '1. Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can
+  allow it. Delete the deny entry from intranet-acl. Inbound rule 80 is gone; rule 100 and the default deny stay.
 
-  2. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-  is allowed from 198.51.100.0/24 and from nowhere wider.
+  2. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination 0.0.0.0/0, target
+  the NAT gateway nat-0a11egress0000007 (not the internet gateway).
 
-  3. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule on ledger-db-sg. 5432
-  is allowed from the security group ledger-api-sg and from no CIDR.'
+  3. payments-01 has disableApiTermination set to false. Change termination protection on payments-01. Termination
+  protection is enabled and the instance keeps running.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: web_https
-    command: '# task:web_https'
+    task: nacl_deny
+    command: '# task:nacl_deny'
     next_on: task_check
-    title: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anythi…
-    instruction: Edit inbound rules on storefront-sg. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Allow HTTPS (TCP 443) from the internet on storefront-sg without opening anything else.
+    title: Make intranet-acl stop denying HTTPS from the office while keeping its other ru…
+    instruction: Delete the deny entry from intranet-acl. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
   - step: 2
-    task: ssh_open
-    command: '# task:ssh_open'
+    task: nat_route
+    command: '# task:nat_route'
     next_on: task_check
-    title: Restrict SSH on jumphost-sg to the office range only.
-    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Restrict SSH on jumphost-sg to the office range only.
-  - step: 3
-    task: db_open
-    command: '# task:db_open'
-    next_on: task_check
-    title: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
-    instruction: Replace the rule on ledger-db-sg. Press Check this task when you are done; the check reads the
+    title: Give batch-private-rtb a default route through the existing NAT gateway.
+    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
       live state.
-    expected_output: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
+  - step: 3
+    task: term_protection
+    command: '# task:term_protection'
+    next_on: task_check
+    title: Turn on termination protection for payments-01.
+    instruction: Change termination protection on payments-01. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Turn on termination protection for payments-01.
 tasks:
 - id: task_1
-  title: 'Vpc: storefront refuses HTTPS, jump host SSH is open to the world and ledger database accepts the whole
-    internet'
-  description: 'Fix 3 problems: storefront refuses HTTPS; jump host SSH is open to the world; ledger database accepts
-    the whole internet.'
-  background: 'Customers cannot open the storefront: connections to port 443 time out. A scanner reports SSH on
-    the jump host reachable from any address. Audit finding: the ledger database port is reachable from any address.'
+  title: 'Vpc: a network ACL drops the intranet portal, the batch subnet has no way out and the payments host can
+    be terminated by accident'
+  description: 'Fix 3 problems: a network ACL drops the intranet portal; the batch subnet has no way out; the payments
+    host can be terminated by accident.'
+  background: The office cannot load the intranet portal although its security group looks right. Batch hosts in
+    the private subnet cannot download anything from the internet. A runbook typo nearly terminated the production
+    payments host.
   validation:
     type: custom_script
     script: check.sh

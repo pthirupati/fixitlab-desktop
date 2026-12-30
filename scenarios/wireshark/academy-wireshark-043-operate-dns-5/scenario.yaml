@@ -1,5 +1,4 @@
-title: DNS queries nobody answers, one page that takes seconds to answer and a second machine claiming the gateway
-  address
+title: DNS queries nobody answers, data leaving inside DNS queries and a second machine claiming the gateway address
 slug: academy-wireshark-043-operate-dns-5
 technology: wireshark
 category: Fix
@@ -12,7 +11,7 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
-  ages to open file shares by name. (2) Users of 10.0.11.10 say ''the site is slow''. (3) Traffic from the 10.0.15.0/24
+  ages to open file shares by name. (2) Security flags unusual DNS volume from 10.0.0.30. (3) Traffic from the 10.0.15.0/24
   segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
@@ -20,13 +19,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Users of 10.0.11.10 say ''the site is slow''.
-  Traffic from the 10.0.15.0/24 segment is being intercepted.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Security flags unusual DNS volume from
+  10.0.0.30. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the slow
-  response and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware
-  address of the impostor.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the suspicious
+  lookups and record the registered domain that receives them. Isolate the conflicting ARP replies and record the
+  hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,39 +40,39 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the slow response and record the request path that is slow.
+- Isolate the suspicious lookups and record the registered domain that receives them.
 - Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Users of 10.0.11.10 say 'the site is
-  slow'. Traffic from the 10.0.15.0/24 segment is being intercepted.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Security flags unusual DNS volume from
+  10.0.0.30. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
-    Wireshark measures the time from each request to its response (http.time). (3) Wireshark detects two MAC addresses
-    claiming one IP.'
+    Compare the query names from 10.0.0.30: long random-looking labels under one domain. (3) Wireshark detects two
+    MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) one page that takes
-    seconds to answer: `http.time > 1`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) data leaving inside
+    DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
-    after that: one page that takes seconds to answer, a second machine claiming the gateway address.'
+    after that: data leaving inside DNS queries, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) Only one
-    request is slow; the network and the other pages are fine. (3) A host answers ARP for 10.0.15.1 with its own
-    MAC.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The host
+    encodes data in subdomain labels of one domain: DNS tunnelling. (3) A host answers ARP for 10.0.15.1 with its
+    own MAC.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-    server that never answers'' = 10.0.8.53. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
-    and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `arp.duplicate-address-detected
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `dns.qry.name contains "badcdn.example"`
+    and record ''Domain that receives the encoded queries'' = badcdn.example. (3) Apply the display filter `arp.duplicate-address-detected
     && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
-summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the slow response
-  and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware address
-  of the impostor.
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the suspicious
+  lookups and record the registered domain that receives them. Isolate the conflicting ARP replies and record the
+  hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -82,7 +81,7 @@ tags:
 - capture
 - dhcp
 - dns
-- http
+- export
 - latency
 - observability
 - security
@@ -90,7 +89,7 @@ tags:
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - Every lookup waits for the dead resolver to time out before the next one is tried.
-- http.time separates a slow application from a slow network.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
 - ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
@@ -104,15 +103,15 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
-    path with the slow response' = /reports/yearly. Apply the display filter `arp.duplicate-address-detected &&
+    answers' = 10.0.8.53. Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that
+    receives the encoded queries' = badcdn.example. Apply the display filter `arp.duplicate-address-detected &&
     arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
   - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
   - record finding dns-noreply = 10.0.8.53
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
   - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
   - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
@@ -120,8 +119,9 @@ solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the
   the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
   server that never answers'' = 10.0.8.53.
 
-  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
+  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.
 
   3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
   is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
@@ -140,13 +140,13 @@ guided_mode:
       reads the live state.
     expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 2
-    task: http-slow
-    command: '# task:http-slow'
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
     next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
   - step: 3
     task: arp-spoof
     command: '# task:arp-spoof'
@@ -157,18 +157,17 @@ guided_mode:
     expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: DNS queries nobody answers, one page that takes seconds to answer and a second machine claiming the gateway
-    address
+  title: DNS queries nobody answers, data leaving inside DNS queries and a second machine claiming the gateway address
   description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
-    slow response and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware
-    address of the impostor.
+    suspicious lookups and record the registered domain that receives them. Isolate the conflicting ARP replies
+    and record the hardware address of the impostor.
   background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
-    Users of 10.0.11.10 say 'the site is slow'. (3) Traffic from the 10.0.15.0/24 segment is being intercepted.
+    Security flags unusual DNS volume from 10.0.0.30. (3) Traffic from the 10.0.15.0/24 segment is being intercepted.
     Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DNS queries nobody answers; one page that takes seconds to answer; a second machine
+    error_message: 'Not fixed yet: DNS queries nobody answers; data leaving inside DNS queries; a second machine
       claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.

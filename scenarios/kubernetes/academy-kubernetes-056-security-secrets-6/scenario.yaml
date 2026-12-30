@@ -1,5 +1,5 @@
-title: 'Kubernetes: display pods carry an API token they never use, cruncher cannot use its dedicated node and edge
-  has no autoscaler'
+title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and encoder matches
+  no node'
 slug: academy-kubernetes-056-security-secrets-6
 technology: kubernetes
 category: Harden
@@ -21,18 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API, yet its pods
-  mount a token.
+  1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
-  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-  CPU.
+  3. `encoder` pods in namespace `media` are Pending.
 
 
-  OBJECTIVE: Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher runs
-  on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge between
-  2 and 6 replicas at 70% CPU.
+  OBJECTIVE: Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media runs 2 ready
+  replicas.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,49 +41,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Remove unused API credentials from pods
-- Tolerate a taint instead of removing it
-- Add horizontal autoscaling
-initial_state: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
-  yet its pods mount a token.
+- Move a credential into a Secret
+- Create the Secret a workload depends on
+- Fix a node selector
+initial_state: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+  2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+  do in this lab.
 
-  3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-  CPU.'
+  3. `encoder` pods in namespace `media` are Pending.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy display -n
-    kiosk -o yaml (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl get hpa -n front
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy charger -n
+    pay -o yaml (2) kubectl describe pod -n auth (3) kubectl describe pod -n media; kubectl get nodes --show-labels
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Token automounting is left at its default. (2) The node is tainted dedicated=batch
-    and the pods do not tolerate it. (3) No HorizontalPodAutoscaler was created.'
+  content: 'What is wrong underneath: (1) API_KEY is set with `value:` instead of a Secret reference. (2) Secret
+    token-keys was never created. (3) The pods require the label accel=fast, which no node has.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set spec.template.spec.automountServiceAccountToken to false. (2) Add
-    a toleration for dedicated=batch:NoSchedule to the pod template. (3) kubectl autoscale deployment edge -n front
-    --min=2 --max=6 --cpu-percent=70'
+  content: 'How to approach each repair: (1) Create a Secret, then replace the literal env value with valueFrom.secretKeyRef.
+    (2) kubectl create secret generic token-keys -n auth --from-literal=signing-key=<value> (3) No node is labelled
+    accel=fast. Remove the nodeSelector (or label a worker).'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) display pods run without a mounted ServiceAccount token. (2)
-    cruncher runs on the dedicated node batch-1, which keeps its taint. (3) A HorizontalPodAutoscaler scales deployment
-    edge between 2 and 6 replicas at 70% CPU.'
+  content: 'What has to be true when you finish: (1) charger reads API_KEY from a Secret and runs 2 ready replicas.
+    (2) Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. (3) encoder in namespace media
+    runs 2 ready replicas.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}''
+    kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
-summary: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher runs
-  on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge between
-  2 and 6 replicas at 70% CPU.'
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
+summary: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+  token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media runs 2 ready
+  replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -95,9 +94,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- automountServiceAccountToken
-- Taints and tolerations
-- HorizontalPodAutoscaler
+- Secrets versus literal env values
+- secretKeyRef
+- nodeSelector and labels
 environment:
   nodes:
   - role: primary
@@ -115,54 +114,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}''
+  summary: 'kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+    kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
-    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+    kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+    kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   files_changed: []
   commands_run:
-  - 'kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-    false}}}}'''
-  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
-  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
+  - 'kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+    "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]'''
+  - kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+  - 'kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. display pods run without a mounted ServiceAccount token. Cause: Token automounting is
-  left at its default.
+solution_explanation: '1. charger reads API_KEY from a Secret and runs 2 ready replicas. Cause: API_KEY is set with
+  `value:` instead of a Secret reference.
 
-  kubectl patch deployment display -n kiosk --type=merge -p ''{"spec": {"template": {"spec": {"automountServiceAccountToken":
-  false}}}}''
+  kubectl create secret generic charger-keys -n pay --from-literal=api-key=lab-key-8c1
 
-
-  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
-  and the pods do not tolerate it.
-
-  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+  kubectl patch deployment charger -n pay --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/env/0",
+  "value": {"name": "API_KEY", "valueFrom": {"secretKeyRef": {"name": "charger-keys", "key": "api-key"}}}}]''
 
 
-  3. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU. Cause: No HorizontalPodAutoscaler
-  was created.
+  2. Secret token-keys (key signing-key) exists and tokens runs 2 ready replicas. Cause: Secret token-keys was never
+  created.
 
-  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70'
+  kubectl create secret generic token-keys -n auth --from-literal=signing-key=lab-only-signing-key
+
+
+  3. encoder in namespace media runs 2 ready replicas. Cause: The pods require the label accel=fast, which no node
+  has.
+
+  kubectl patch deployment encoder -n media --type=json -p=''[{"op": "remove", "path": "/spec/template/spec/nodeSelector"}]'''
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: display pods carry an API token they never use, cruncher cannot use its dedicated node and
-    edge has no autoscaler'
-  description: 'Resolve every reported problem: display pods run without a mounted ServiceAccount token; cruncher
-    runs on the dedicated node batch-1, which keeps its taint; A HorizontalPodAutoscaler scales deployment edge
-    between 2 and 6 replicas at 70% CPU.'
-  background: '1. Security review: the public `display` app (namespace `kiosk`) never calls the Kubernetes API,
-    yet its pods mount a token.
+  title: 'Kubernetes: charger carries its API key in clear text, tokens is missing its Secret and encoder matches
+    no node'
+  description: 'Resolve every reported problem: charger reads API_KEY from a Secret and runs 2 ready replicas; Secret
+    token-keys (key signing-key) exists and tokens runs 2 ready replicas; encoder in namespace media runs 2 ready
+    replicas.'
+  background: '1. An audit found the API key of `charger` (namespace `pay`) written literally in the Deployment.
 
-    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+    2. `tokens` in namespace `auth` cannot start: it expects a signing key from a Secret. Any non-empty value will
+    do in this lab.
 
-    3. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
-    CPU.'
+    3. `encoder` pods in namespace `media` are Pending.'
   validation:
     type: custom_script
     script: check.sh

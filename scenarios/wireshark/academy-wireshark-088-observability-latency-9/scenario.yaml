@@ -1,5 +1,4 @@
-title: A receiver that advertises a zero window, a receiver sending duplicate acknowledgements and an endpoint returning
-  server errors
+title: DNS queries nobody answers, a host calling home on a timer and a second machine claiming the gateway address
 slug: academy-wireshark-088-observability-latency-9
 technology: wireshark
 category: Fix
@@ -11,22 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
-  pause for seconds with no packet loss. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) Customers
-  cannot pay; the shop API is 10.0.9.10. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) Endpoint protection suspects malware on 10.0.0.39. (3) Traffic from the
+  10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Video served by media-srv (10.0.2.10)
-  freezes now and then. Customers cannot pay; the shop API is 10.0.9.10.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Endpoint protection suspects malware on
+  10.0.0.39. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-  the duplicate ACKs of that transfer and record which host sends them. Isolate the server errors from 10.0.9.10
-  and record the failing request path.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the repeating
+  connections and record the interval between them in seconds. Isolate the conflicting ARP replies and record the
+  hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the zero-window frames of that upload and record which host is not reading its data.
-- Isolate the duplicate ACKs of that transfer and record which host sends them.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the repeating connections and record the interval between them in seconds.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Video served by media-srv (10.0.2.10)
-  freezes now and then. Customers cannot pay; the shop API is 10.0.9.10.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Endpoint protection suspects malware
+  on 10.0.0.39. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
-    Expert analysis flags it. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source
-    column. (3) Filter on the HTTP status code range.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    Plot the conversations of 10.0.0.39 over time in the I/O graph. (3) Wireshark detects two MAC addresses claiming
+    one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) a
-    receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) an endpoint returning server
-    errors: `http.response.code >= 500`.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a host calling home
+    on a timer: `ip.src == 10.0.0.39`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
-    to find after that: a receiver sending duplicate acknowledgements, an endpoint returning server errors.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: a host calling home on a timer, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
-    (2) A segment from the server was lost, so the receiver keeps asking for it. (3) One endpoint answers 503 while
-    the rest of the site works.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The host
+    opens the same short connection to 203.0.113.19 at a fixed interval. (3) A host answers ARP for 10.0.15.1 with
+    its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
-    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `tcp.analysis.duplicate_ack
-    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
-    the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails''
-    = /api/pay.'
-summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
-  duplicate ACKs of that transfer and record which host sends them. Isolate the server errors from 10.0.9.10 and
-  record the failing request path.
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds
+    between two connections'' = 5. (3) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the repeating
+  connections and record the interval between them in seconds. Isolate the conflicting ARP replies and record the
+  hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- filters
-- http
+- automation
+- capture
+- dhcp
+- dns
 - latency
 - observability
-- production
-- retransmits
-- tcp
-- troubleshoot
+- security
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- A zero window is flow control from the receiver, not a network fault.
-- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- Machine-regular timing separates a beacon from human traffic.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -106,74 +102,72 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
-    host advertising the zero window' = 10.0.3.10. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr
-    == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display
-    filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request path that fails' = /api/pay.
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections'
+    = 5. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
+    'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
-  - record finding tcp-zerowin = 10.0.3.10
-  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
-  - record finding tcp-dupack = 10.0.0.22
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: ip.addr == 203.0.113.19'
+  - record finding beacon = 5
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
-  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
-  of the host advertising the zero window'' = 10.0.3.10.
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
-  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
-  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
+  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
+  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
 
-  3. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: tcp-zerowin
-    command: '# task:tcp-zerowin'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the zero-window frames of that upload and record which host is not read…
-    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 2
-    task: tcp-dupack
-    command: '# task:tcp-dupack'
+    task: beacon
+    command: '# task:beacon'
     next_on: task_check
-    title: Isolate the duplicate ACKs of that transfer and record which host sends them
-    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+    title: Isolate the repeating connections and record the interval between them in secon…
+    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the repeating connections and record the interval between them in seconds
   - step: 3
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: A receiver that advertises a zero window, a receiver sending duplicate acknowledgements and an endpoint
-    returning server errors
-  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-    the duplicate ACKs of that transfer and record which host sends them. Isolate the server errors from 10.0.9.10
-    and record the failing request path.
-  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
-    loss. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) Customers cannot pay; the shop API
-    is 10.0.9.10. Fix all of them without breaking or loosening anything that works today.
+  title: DNS queries nobody answers, a host calling home on a timer and a second machine claiming the gateway address
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    repeating connections and record the interval between them in seconds. Isolate the conflicting ARP replies and
+    record the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    Endpoint protection suspects malware on 10.0.0.39. (3) Traffic from the 10.0.15.0/24 segment is being intercepted.
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a receiver that advertises a zero window; a receiver sending duplicate acknowledgements;
-      an endpoint returning server errors.'
+    error_message: 'Not fixed yet: DNS queries nobody answers; a host calling home on a timer; a second machine
+      claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

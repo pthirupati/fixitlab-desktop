@@ -1,5 +1,5 @@
-title: Filter that drops time synchronisation, access switch acting as spanning-tree root and VLAN missing from
-  a trunk's allowed list
+title: Firewall rules in the wrong order, filter that drops time synchronisation and access switch acting as spanning-tree
+  root
 slug: academy-networking-043-operate-firewall-5
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
-  clock with 10.0.0.10 although ping works. (2) Monitoring shows the access switch EDGE-S is the spanning-tree root
-  for VLAN 100. (3) PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works.
-  Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) EDGE-TM never synchronises its clock with 10.0.0.10
+  although ping works. (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,13 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. Monitoring shows the access
-  switch EDGE-S is the spanning-tree root for VLAN 100. PC-TR behind switch ACC-T cannot reach its gateway although
-  management on the same uplink works.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. EDGE-TM
+  never synchronises its clock with 10.0.0.10 although ping works. Monitoring shows the access switch EDGE-S is
+  the spanning-tree root for VLAN 100.
 
 
-  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. CORE-S is the spanning-tree
-  root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,40 +39,41 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
 - EDGE-TM is synchronised while the filter keeps blocking web access from it.
 - CORE-S is the spanning-tree root bridge for VLAN 100.
-- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. Monitoring shows the access
-  switch EDGE-S is the spanning-tree root for VLAN 100. PC-TR behind switch ACC-T cannot reach its gateway although
-  management on the same uplink works.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. EDGE-TM
+  never synchronises its clock with 10.0.0.10 although ping works. Monitoring shows the access switch EDGE-S is
+  the spanning-tree root for VLAN 100.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
-    on R1. (2) `show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority. (3)
-    Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) `show ntp status` on EDGE-TM, then `show access-lists` on R1. (3) `show spanning-tree
+    vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) access switch
-    acting as spanning-tree root: `show spanning-tree vlan 100`. (3) VLAN missing from a trunk''s allowed list:
-    `show interfaces trunk`.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) filter that drops
+    time synchronisation: `show access-lists`. (3) access switch acting as spanning-tree root: `show spanning-tree
+    vlan 100`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: access
-    switch acting as spanning-tree root, VLAN missing from a trunk''s allowed list.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: filter that drops time synchronisation, access switch acting as spanning-tree root.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) EDGE-S was given priority
-    4096; CORE-S needs a better (lower) priority for VLAN 100. (3) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60
-    has to be added without removing VLAN 10.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (3) EDGE-S was given priority 4096; CORE-S needs a
+    better (lower) priority for VLAN 100.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
-    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.
-    (3) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
-summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. CORE-S is the spanning-tree
-  root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+    udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end. (3) On CORE-S: configure terminal; spanning-tree vlan 100
+    priority 0; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while the
+  filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -81,17 +82,19 @@ tags:
 - capture
 - firewall
 - harden
+- load
 - networking
 - ntp
 - observability
+- security
 - switching
-- trunk
+- tls
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
 - Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
 - The lowest bridge ID wins the election, so the core should be configured to win on purpose.
-- A trunk silently drops any VLAN that is not on its allowed list at either end.
 environment:
   nodes:
   - role: primary
@@ -106,11 +109,16 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
-    eq 123; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. On DIST-T: configure terminal;
-    interface gi0/2; switchport trunk allowed vlan add 60; end.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
   files_changed: []
   commands_run:
+  - R1 | configure terminal
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | end
   - R1 | configure terminal
   - R1 | ip access-list extended EDGE-IN
   - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
@@ -118,38 +126,35 @@ solution:
   - CORE-S | configure terminal
   - CORE-S | spanning-tree vlan 100 priority 0
   - CORE-S | end
-  - DIST-T | configure terminal
-  - DIST-T | interface gi0/2
-  - DIST-T | switchport trunk allowed vlan add 60
-  - DIST-T | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
-  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
-  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  2. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
-  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.
+  2. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services; each protocol and
+  port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+  0.0.0.3 host 10.0.0.10 eq 123; end.
 
-  3. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not on its allowed list
-  at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end.'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Filter that drops time synchronisation, access switch acting as spanning-tree root and VLAN missing from
-    a trunk's allowed list
-  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. CORE-S is the spanning-tree
-    root bridge for VLAN 100. The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
-  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
-    works. (2) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. (3) PC-TR behind
-    switch ACC-T cannot reach its gateway although management on the same uplink works. Fix all of them without
+  title: Firewall rules in the wrong order, filter that drops time synchronisation and access switch acting as spanning-tree
+    root
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while
+    the filter keeps blocking web access from it. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works.
+    (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without
     breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: filter that drops time synchronisation; access switch acting as spanning-tree
-      root; VLAN missing from a trunk''s allowed list.'
+    error_message: 'Not fixed yet: firewall rules in the wrong order; filter that drops time synchronisation; access
+      switch acting as spanning-tree root.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -159,6 +164,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: acl-order
+    command: '# task:acl-order'
+    next_on: task_check
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+  - step: 2
     task: ntp-filter
     command: '# task:ntp-filter'
     next_on: task_check
@@ -166,7 +179,7 @@ guided_mode:
     instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
       done; the check reads the live state.'
     expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
-  - step: 2
+  - step: 3
     task: stp-root
     command: '# task:stp-root'
     next_on: task_check
@@ -174,11 +187,3 @@ guided_mode:
     instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
       Press Check this task when you are done; the check reads the live state.'
     expected_output: CORE-S is the spanning-tree root bridge for VLAN 100
-  - step: 3
-    task: trunk-allowed
-    command: '# task:trunk-allowed'
-    next_on: task_check
-    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
-    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1

@@ -1,8 +1,9 @@
-title: 'Data sources: a server is undersized, a server has basic monitoring only and a server has no cost tag'
+title: 'Data sources: a bucket name carries a placeholder account ID, an output hard-codes another team''s queue
+  ARN and a server is undersized'
 slug: academy-terraform-055-production-data-sources-6
 technology: terraform
 category: Project
-difficulty: easy
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The batch server runs out of memory on a t3.micro. The gateway server has 5 minute metrics. Finance cannot
-  allocate the cost of the mailer server.
+  SYMPTOM: The access log bucket is named after account 000000000000. Publishers get AccessDenied: the events ARN
+  output names the wrong account. The batch server runs out of memory on a t3.micro.
 
 
-  OBJECTIVE: Change aws_instance.batch to t3.large in place and apply. Enable detailed monitoring on aws_instance.gateway
-  and apply. Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
+  OBJECTIVE: Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account id>.
+  Make output events_queue_arn read the ARN of the existing queue platform-events through a data source (do not
+  manage the queue). Change aws_instance.batch to t3.large in place and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,36 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account id>.
+- Make output events_queue_arn read the ARN of the existing queue platform-events through a data source (do not
+  manage the queue).
 - Change aws_instance.batch to t3.large in place and apply.
-- Enable detailed monitoring on aws_instance.gateway and apply.
-- Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-initial_state: The batch server runs out of memory on a t3.micro. The gateway server has 5 minute metrics. Finance
-  cannot allocate the cost of the mailer server.
+initial_state: 'The access log bucket is named after account 000000000000. Publishers get AccessDenied: the events
+  ARN output names the wrong account. The batch server runs out of memory on a t3.micro.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) vm_size.tf. (2) vm_monitoring.tf. (3) vm_tags.tf, the tags map.
+  content: Where to look. (1) ds_identity.tf. (2) ds_queue.tf. (3) vm_size.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) instance_type is "t3.micro". (2) monitoring is false. (3) There is no CostCenter tag.
+  content: What is wrong. (1) The account ID is typed in by hand and wrong. (2) The ARN is a typed string. (3) instance_type
+    is "t3.micro".
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change instance_type, read the plan, apply. (2) Set monitoring = true.
-    (3) Add the key to tags and apply.
+  content: Which control changes it. (1) Add data "aws_caller_identity" and interpolate its account_id. (2) Add
+    data "aws_sqs_queue" by name and use its arn. (3) Change instance_type, read the plan, apply.
 - order: 4
   cost: 40
-  content: Target state. (1) t3.large on the same instance. (2) monitoring true on the same instance. (3) CostCenter
-    "platform" and Name "mailer".
+  content: Target state. (1) The bucket name ends in this account's ID. (2) Output events_queue_arn is the real
+    queue's ARN and the queue is not in this state. (3) t3.large on the same instance.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.
+    1. a bucket name carries a placeholder account ID: Add data "aws_caller_identity" and interpolate its account_id.
+    The bucket name ends in this account''s ID.
 
-    2. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.
+    2. an output hard-codes another team''s queue ARN: Add data "aws_sqs_queue" by name and use its arn. Output
+    events_queue_arn is the real queue''s ARN and the queue is not in this state.
 
-    3. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
-summary: 'Fix 3 problems: a server is undersized; a server has basic monitoring only; a server has no cost tag.'
+    3. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
+summary: 'Fix 3 problems: a bucket name carries a placeholder account ID; an output hard-codes another team''s queue
+  ARN; a server is undersized.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -73,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The account ID is typed in by hand and wrong.
+- The ARN is a typed string.
 - instance_type is "t3.micro".
-- monitoring is false.
-- There is no CostCenter tag.
 environment:
   nodes:
   - role: primary
@@ -91,30 +98,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance. A
-    server has basic monitoring only: Set monitoring = true. monitoring true on the same instance. A server has
-    no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  summary: 'A bucket name carries a placeholder account ID: Add data "aws_caller_identity" and interpolate its account_id.
+    The bucket name ends in this account''s ID. An output hard-codes another team''s queue ARN: Add data "aws_sqs_queue"
+    by name and use its arn. Output events_queue_arn is the real queue''s ARN and the queue is not in this state.
+    A server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.'
   files_changed: []
   commands_run:
+  - In ds_identity.tf, replace `000000000000` with `${data.aws_caller_identity.current.account_id}`
+  - 'Add to ds_identity.tf:
+
+    data "aws_caller_identity" "current" {}'
+  - terraform apply -auto-approve
+  - In ds_queue.tf, replace `"arn:aws:sqs:us-east-1:000000000000:platform-events"` with `data.aws_sqs_queue.events.arn`
+  - "Add to ds_queue.tf:\ndata \"aws_sqs_queue\" \"events\" {\n  name = \"platform-events\"\n}"
+  - terraform apply -auto-approve
   - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
   - terraform apply -auto-approve
-  - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
-  - terraform apply -auto-approve
-  - "In vm_tags.tf, replace `Name = \"mailer\"` with `Name = \"mailer\"\n    CostCenter = \"platform\"`"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the
-  same instance.
+solution_explanation: '1. The account ID is typed in by hand and wrong. Add data "aws_caller_identity" and interpolate
+  its account_id. The bucket name ends in this account''s ID.
 
-  2. monitoring is false. Set monitoring = true. monitoring true on the same instance.
+  2. The ARN is a typed string. Add data "aws_sqs_queue" by name and use its arn. Output events_queue_arn is the
+  real queue''s ARN and the queue is not in this state.
 
-  3. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  3. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ds_identity
+    command: '# task:ds_identity'
+    next_on: task_check
+    title: Read the account ID with data aws_caller_identity and name the bucket fixitlab-…
+    instruction: Add data "aws_caller_identity" and interpolate its account_id. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Read the account ID with data aws_caller_identity and name the bucket fixitlab-access-<account
+      id>.
+  - step: 2
+    task: ds_queue
+    command: '# task:ds_queue'
+    next_on: task_check
+    title: Make output events_queue_arn read the ARN of the existing queue platform-events…
+    instruction: Add data "aws_sqs_queue" by name and use its arn. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Make output events_queue_arn read the ARN of the existing queue platform-events through a data
+      source (do not manage the queue).
+  - step: 3
     task: vm_size
     command: '# task:vm_size'
     next_on: task_check
@@ -122,28 +153,14 @@ guided_mode:
     instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
       reads the live state.
     expected_output: Change aws_instance.batch to t3.large in place and apply.
-  - step: 2
-    task: vm_monitoring
-    command: '# task:vm_monitoring'
-    next_on: task_check
-    title: Enable detailed monitoring on aws_instance.gateway and apply.
-    instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
-  - step: 3
-    task: vm_tags
-    command: '# task:vm_tags'
-    next_on: task_check
-    title: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and appl…
-    instruction: Add the key to tags and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
 tasks:
 - id: task_1
-  title: 'Data sources: a server is undersized, a server has basic monitoring only and a server has no cost tag'
-  description: 'Fix 3 problems: a server is undersized; a server has basic monitoring only; a server has no cost
-    tag.'
-  background: The batch server runs out of memory on a t3.micro. The gateway server has 5 minute metrics. Finance
-    cannot allocate the cost of the mailer server.
+  title: 'Data sources: a bucket name carries a placeholder account ID, an output hard-codes another team''s queue
+    ARN and a server is undersized'
+  description: 'Fix 3 problems: a bucket name carries a placeholder account ID; an output hard-codes another team''s
+    queue ARN; a server is undersized.'
+  background: 'The access log bucket is named after account 000000000000. Publishers get AccessDenied: the events
+    ARN output names the wrong account. The batch server runs out of memory on a t3.micro.'
   validation:
     type: custom_script
     script: check.sh

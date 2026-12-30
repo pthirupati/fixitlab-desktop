@@ -1,5 +1,5 @@
-title: Deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets the controller
-  cannot open
+title: Failed syncs that nobody hears about, a custom resource reported healthy while broken and a migration that
+  runs after the application
 slug: academy-gitops-119-backup-notifications-12
 technology: gitops
 category: Backup & Recovery
@@ -12,133 +12,89 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets
-  the controller cannot open.
+description: 'CONTEXT: Failed syncs that nobody hears about, a custom resource reported healthy while broken and
+  a migration that runs after the application.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs every
-  night. (2) A sync failed overnight and no message arrived. (3) Secrets arrive in the cluster still encrypted.
+  TICKET: Three problems were reported on this project. (1) A sync failed overnight and no message arrived. (2)
+  A failed database shows a green heart in Argo CD. (3) The new pods start against the old database schema.
 
 
-  OBJECTIVE: Repair deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets
-  the controller cannot open in the project files.
+  OBJECTIVE: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and a
+  migration that runs after the application in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Objects removed from Git are pruned, after the replacements are healthy
 - A failed or errored sync sends the sync-failed message to the ops channel
-- Flux decrypts the SOPS files with the cluster's age key
-initial_state: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
-  every night. (2) A sync failed overnight and no message arrived. (3) Secrets arrive in the cluster still encrypted.
+- The Database health check reflects its phase
+- The schema migration runs before the rollout and can run again next release
+initial_state: Three problems were reported on this project. (1) A sync failed overnight and no message arrived.
+  (2) A failed database shows a green heart in Argo CD. (3) The new pods start against the old database schema.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A CronJob deleted
-    from the repository still runs every night. A sync failed overnight and no message arrived. Secrets arrive in
-    the cluster still encrypted.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A sync failed overnight
+    and no message arrived. A failed database shows a green heart in Argo CD. The new pods start against the old
+    database schema.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/jobs.yml, check prune and the sync options of the jobs application. In argocd/notifications.yml,
-    check the trigger condition, template name and subscriptions. In flux/secrets-kustomization.yml, check the decryption
-    block of the secrets Kustomization.
+  content: Where to look. In argocd/notifications.yml, check the trigger condition, template name and subscriptions.
+    In argocd/argocd-cm.yml, check the Lua health script for db.local/Database. In hooks/migrate.yml, check the
+    hook annotations of the migration job.
 - order: 3
   cost: 20
-  content: Background. Argo CD keeps orphans unless pruning is enabled. A notification needs a trigger, a template
-    and a subscriber. Decryption is configured per Kustomization.
+  content: Background. A notification needs a trigger, a template and a subscriber. A health script decides what
+    Healthy means for a custom resource. Hooks and waves control ordering within a sync.
 - order: 4
   cost: 35
-  content: 'Start with apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Then argocd/notifications.yml:
-    fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops to on-sync-failed. For flux/secrets-kustomization.yml,
-    apply the same thinking to the decryption block of the secrets Kustomization.'
+  content: 'Start with argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe
+    slack:ops to on-sync-failed. Then argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed''
+    and Progressing otherwise. For hooks/migrate.yml, apply the same thinking to the hook annotations of the migration
+    job.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. argocd/notifications.yml:
-    fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops to on-sync-failed. flux/secrets-kustomization.yml:
-    add decryption provider sops with secretRef sops-age. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
+    subscribe slack:ops to on-sync-failed. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for
+    ''Failed'' and Progressing otherwise. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy
+    BeforeHookCreation. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. argocd/notifications.yml:
-    fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops to on-sync-failed. flux/secrets-kustomization.yml:
-    add decryption provider sops with secretRef sops-age.'
+  summary: 'argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
+    to on-sync-failed. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing
+    otherwise. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation.'
   files_changed:
-  - apps/jobs.yml
   - argocd/notifications.yml
-  - flux/secrets-kustomization.yml
+  - argocd/argocd-cm.yml
+  - hooks/migrate.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Why:
-  Argo CD keeps orphans unless pruning is enabled.
+solution_explanation: '1. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and
+  subscribe slack:ops to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.
 
-  2. argocd/notifications.yml: fire on phases [''Error'', ''Failed''], send sync-failed and subscribe slack:ops
-  to on-sync-failed. Why: A notification needs a trigger, a template and a subscriber.
+  2. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
+  Why: A health script decides what Healthy means for a custom resource.
 
-  3. flux/secrets-kustomization.yml: add decryption provider sops with secretRef sops-age. Why: Decryption is configured
-  per Kustomization.'
+  3. hooks/migrate.yml: set hook PreSync, sync-wave ''-1'' and hook-delete-policy BeforeHookCreation. Why: Hooks
+  and waves control ordering within a sync.'
 what_you_will_learn:
-- Argo CD keeps orphans unless pruning is enabled.
 - A notification needs a trigger, a template and a subscriber.
-- Decryption is configured per Kustomization.
-summary: Repair deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets
-  the controller cannot open in the project files.
-consoles:
-- secops
+- A health script decides what Healthy means for a custom resource.
+- Hooks and waves control ordering within a sync.
+summary: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and a migration
+  that runs after the application in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- prune
 - notify
-- sops
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Objects removed from Git are pruned, after the replacements are healthy
-    instruction: 'Edit apps/jobs.yml: prune and the sync options of the jobs application. Press Check this task
-      when you are done.'
-    expected_output: Objects removed from Git are pruned, after the replacements are healthy
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: A failed or errored sync sends the sync-failed message to the ops channel
-    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
-      this task when you are done.'
-    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: Flux decrypts the SOPS files with the cluster's age key
-    instruction: 'Edit flux/secrets-kustomization.yml: the decryption block of the secrets Kustomization. Press
-      Check this task when you are done.'
-    expected_output: Flux decrypts the SOPS files with the cluster's age key
-tasks:
-- id: task_1
-  title: Deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets the controller
-    cannot open
-  description: Repair deleted manifests that stay running, failed syncs that nobody hears about and encrypted secrets
-    the controller cannot open in the project files.
-  background: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
-    every night. (2) A sync failed overnight and no message arrived. (3) Secrets arrive in the cluster still encrypted.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- health
+- wave
 environment:
   nodes:
   - role: primary
@@ -148,3 +104,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: A failed or errored sync sends the sync-failed message to the ops channel
+    instruction: 'Edit argocd/notifications.yml: the trigger condition, template name and subscriptions. Press Check
+      this task when you are done.'
+    expected_output: A failed or errored sync sends the sync-failed message to the ops channel
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The Database health check reflects its phase
+    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
+      when you are done.'
+    expected_output: The Database health check reflects its phase
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The schema migration runs before the rollout and can run again next release
+    instruction: 'Edit hooks/migrate.yml: the hook annotations of the migration job. Press Check this task when
+      you are done.'
+    expected_output: The schema migration runs before the rollout and can run again next release
+tasks:
+- id: task_1
+  title: Failed syncs that nobody hears about, a custom resource reported healthy while broken and a migration that
+    runs after the application
+  description: Repair failed syncs that nobody hears about, a custom resource reported healthy while broken and
+    a migration that runs after the application in the project files.
+  background: Three problems were reported on this project. (1) A sync failed overnight and no message arrived.
+    (2) A failed database shows a green heart in Argo CD. (3) The new pods start against the old database schema.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

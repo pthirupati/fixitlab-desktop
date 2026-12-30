@@ -1,9 +1,8 @@
-title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and a health check probes
-  the wrong port'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the media disk is not attached'
 slug: academy-gcp-068-observability-load-balancing-7
 technology: gcp
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-  has the Owner role. All backends of the API are unhealthy although they serve on 8080.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. vm-media was rebuilt and its media disk is still detached.
 
 
-  OBJECTIVE: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance). Leave contractor@fixitlab.io
-  with roles/viewer only. Point the health check hc-api at port 8080, path /healthz.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Attach disk-media to vm-media.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +33,60 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-- Leave contractor@fixitlab.io with roles/viewer only.
 - Point the health check hc-api at port 8080, path /healthz.
-initial_state: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the
-  contractor has the Owner role. All backends of the API are unhealthy although they serve on 8080.'
+- Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+- Attach disk-media to vm-media.
+initial_state: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. vm-media was rebuilt and its media disk is still detached.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-nightly, Availability policies. (2) IAM & Admin > IAM. (3) Compute
-    Engine > Health checks > hc-api.
+  content: Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing > Frontends.
+    (3) Compute Engine > Disks > disk-media, In use by.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vm-nightly uses the STANDARD provisioning model. (2) contractor@fixitlab.io holds
-    roles/owner. (3) hc-api probes port 80 path /.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) disk-media
+    is not attached to any instance.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Stop the instance, then change its scheduling. (2) Remove the Owner binding
-    and grant Viewer. (3) Edit the health check.
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Edit the
+    VM and attach the existing disk.
 - order: 4
   cost: 40
-  content: Target state. (1) Provisioning model SPOT, automatic restart off, host maintenance TERMINATE. (2) roles/viewer
-    and neither roles/owner nor roles/editor. (3) Port 8080 and request path /healthz.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) disk-media attached to vm-media; no new disk.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.'
+    3. the media disk is not attached: Edit the VM and attach the existing disk. disk-media attached to vm-media;
+    no new disk.'
 solution:
-  summary: 'A batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT,
-    automatic restart off, host maintenance TERMINATE. A contractor is project Owner: Remove the Owner binding and
-    grant Viewer. roles/viewer and neither roles/owner nor roles/editor. A health check probes the wrong port: Edit
-    the health check. Port 8080 and request path /healthz.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. The
+    media disk is not attached: Edit the VM and attach the existing disk. disk-media attached to vm-media; no new
+    disk.'
   files_changed: []
   commands_run:
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
   - update_health_check(name='hc-api', port=8080, path='/healthz')
+  - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
+  - attach_disk(instance_name='vm-media', disk_name='disk-media')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling.
-  Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.'
+  3. disk-media is not attached to any instance. Edit the VM and attach the existing disk. disk-media attached to
+  vm-media; no new disk.'
 what_you_will_learn:
-- vm-nightly uses the STANDARD provisioning model.
-- contractor@fixitlab.io holds roles/owner.
 - hc-api probes port 80 path /.
-summary: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; a health check probes the
-  wrong port.'
+- No forwarding rule listens on 443.
+- disk-media is not attached to any instance.
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the media disk is not attached.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -99,36 +94,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vm_spot
-    command: '# task:vm_spot'
-    next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-  - step: 2
-    task: iam_excess
-    command: '# task:iam_excess'
-    next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
-  - step: 3
     task: health_check
     command: '# task:health_check'
     next_on: task_check
     title: Point the health check hc-api at port 8080, path /healthz.
     instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
     expected_output: Point the health check hc-api at port 8080, path /healthz.
+  - step: 2
+    task: forwarding
+    command: '# task:forwarding'
+    next_on: task_check
+    title: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+    instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+  - step: 3
+    task: disk_attach
+    command: '# task:disk_attach'
+    next_on: task_check
+    title: Attach disk-media to vm-media.
+    instruction: Edit the VM and attach the existing disk. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Attach disk-media to vm-media.
 tasks:
 - id: task_1
-  title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and a health check probes
-    the wrong port'
-  description: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; a health check probes
-    the wrong port.'
-  background: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-    has the Owner role. All backends of the API are unhealthy although they serve on 8080.'
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the media disk is not
+    attached'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the media disk is not
+    attached.'
+  background: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. vm-media was rebuilt and its media disk is still detached.
   validation:
     type: custom_script
     script: check.sh

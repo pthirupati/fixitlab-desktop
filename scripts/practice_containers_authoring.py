@@ -90,15 +90,19 @@ def load(tech):
 
 
 def write_plan(tech, labs, mod):
-    from apps.vmware_sim.practice_ctr_combo import plan
+    from apps.vmware_sim.practice_ctr_combo import plan, retopic
     path = APP / f"practice_{tech.replace('-', '_')}_plan.py"
     name = f"apps.vmware_sim.{path.stem}"
     current = importlib.import_module(name).PLAN
     known = {f.key for f in mod.FAULTS}
-    if set(current) == set(labs) and all(set(v) <= known for v in current.values()):
-        return current
     cfg = TECHS[tech]
-    new = plan([(s, cfg["topic"](s, d), d.get("difficulty", "medium")) for s, (_, d) in labs.items()], mod.FAULTS)
+    if set(current) == set(labs) and all(set(v) <= known for v in current.values()):
+        new = retopic(current, mod.FAULTS, mod.TOPICS)
+        if new == current:
+            return current
+    else:
+        new = retopic(plan([(s, cfg["topic"](s, d), d.get("difficulty", "medium")) for s, (_, d) in labs.items()], mod.FAULTS),
+                      mod.FAULTS, mod.TOPICS)
     path.write_text("# Written by scripts/practice_containers_authoring.py: which faults each lab plants.\n"
                     "PLAN: dict[str, list[str]] = " + pprint.pformat(dict(sorted(new.items())), width=140) + "\n", encoding="utf-8")
     return new

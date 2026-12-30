@@ -1,5 +1,5 @@
-title: 'Kubernetes: loader asks for more CPU than any node has, the nightly dump stopped running and relay is restarted
-  by its liveness probe'
+title: 'Kubernetes: the journal volume claim stays Pending, relay is restarted by its liveness probe and the nightly
+  dump stopped running'
 slug: academy-kubernetes-017-automation-storage-2
 technology: kubernetes
 category: Optimize
@@ -21,16 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `loader` pods in namespace `etl` stay Pending.
+  1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
+
+  3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
   still exists.
 
-  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-
-  OBJECTIVE: Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
-  CronJob nightly-dump runs again on its original schedule; relay runs 2 ready replicas and keeps a liveness probe.
+  OBJECTIVE: Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; relay
+  runs 2 ready replicas and keeps a liveness probe; CronJob nightly-dump runs again on its original schedule.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,46 +40,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Make a workload schedulable
-- Resume a suspended CronJob
+- Bind a volume claim
 - Repair a liveness probe
-initial_state: '1. `loader` pods in namespace `etl` stay Pending.
+- Resume a suspended CronJob
+initial_state: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-  2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
-  still exists.
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-  3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
+  3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+  still exists.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n etl
-    (2) kubectl get cronjob -n archive (3) kubectl describe pod -n stream
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pvc journal
+    -n books; kubectl get storageclass (2) kubectl describe pod -n stream (3) kubectl get cronjob -n archive
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Each pod requests 16 CPUs; the nodes have 4. (2) The CronJob is suspended.
-    (3) The liveness probe checks port 9999, where nothing listens.'
+  content: 'What is wrong underneath: (1) It asks for StorageClass gold, which does not exist. (2) The liveness
+    probe checks port 9999, where nothing listens. (3) The CronJob is suspended.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-    (2) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false. (3) The application listens on 8080:
-    point the liveness probe there.'
+  content: 'How to approach each repair: (1) The class of a claim cannot be edited: delete it and create it again
+    with an existing StorageClass such as fast-ssd. (2) The application listens on 8080: point the liveness probe
+    there. (3) kubectl patch cronjob nightly-dump -n archive with spec.suspend=false.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) loader runs 2 ready replicas with a CPU request of 1 core or
-    less. (2) CronJob nightly-dump runs again on its original schedule. (3) relay runs 2 ready replicas and keeps
-    a liveness probe.'
+  content: 'What has to be true when you finish: (1) PersistentVolumeClaim journal (5Gi) in namespace books is Bound.
+    (2) relay runs 2 ready replicas and keeps a liveness probe. (3) CronJob nightly-dump runs again on its original
+    schedule.'
 - order: 5
   cost: 60
-  content: 'Full solution:
-
-    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-    "value": 8080}]'''
-summary: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less; CronJob
-  nightly-dump runs again on its original schedule; relay runs 2 ready replicas and keeps a liveness probe.'
+  content: "Full solution:\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind:\
+    \ PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+    \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch deployment\
+    \ relay -n stream --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+    , \"value\": 8080}]'\nkubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\"\
+    : false}}'"
+summary: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound; relay
+  runs 2 ready replicas and keeps a liveness probe; CronJob nightly-dump runs again on its original schedule.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,9 +88,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- Requests drive scheduling
-- spec.suspend
+- StorageClasses
 - Liveness failures restart containers
+- spec.suspend
 environment:
   nodes:
   - role: primary
@@ -110,48 +108,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-    kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-    "value": 8080}]'''
+  summary: "kubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\n\
+    metadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName:\
+    \ fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\nkubectl patch deployment relay -n stream --type=json\
+    \ -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\", \"value\"\
+    : 8080}]'\nkubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\": false}}'"
   files_changed: []
   commands_run:
-  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
+  - kubectl delete pvc journal -n books
+  - "kubectl apply -f - <<EOF\napiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace:\
+    \ books\nspec:\n  accessModes:\n  - ReadWriteOnce\n  storageClassName: fast-ssd\n  resources:\n    requests:\n\
+    \      storage: 5Gi\nEOF"
   - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
     "value": 8080}]'''
+  - 'kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}'''
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests
-  16 CPUs; the nodes have 4.
-
-  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
-
-
-  2. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.
-
-  kubectl patch cronjob nightly-dump -n archive --type=merge -p ''{"spec": {"suspend": false}}''
-
-
-  3. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
-  listens.
-
-  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
-  "value": 8080}]'''
+solution_explanation: "1. PersistentVolumeClaim journal (5Gi) in namespace books is Bound. Cause: It asks for StorageClass\
+  \ gold, which does not exist.\nkubectl delete pvc journal -n books\nkubectl apply -f - <<EOF\napiVersion: v1\n\
+  kind: PersistentVolumeClaim\nmetadata:\n  name: journal\n  namespace: books\nspec:\n  accessModes:\n  - ReadWriteOnce\n\
+  \  storageClassName: fast-ssd\n  resources:\n    requests:\n      storage: 5Gi\nEOF\n\n2. relay runs 2 ready replicas\
+  \ and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing listens.\nkubectl patch\
+  \ deployment relay -n stream --type=json -p='[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/livenessProbe/httpGet/port\"\
+  , \"value\": 8080}]'\n\n3. CronJob nightly-dump runs again on its original schedule. Cause: The CronJob is suspended.\n\
+  kubectl patch cronjob nightly-dump -n archive --type=merge -p '{\"spec\": {\"suspend\": false}}'"
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: loader asks for more CPU than any node has, the nightly dump stopped running and relay is
-    restarted by its liveness probe'
-  description: 'Resolve every reported problem: loader runs 2 ready replicas with a CPU request of 1 core or less;
-    CronJob nightly-dump runs again on its original schedule; relay runs 2 ready replicas and keeps a liveness probe.'
-  background: '1. `loader` pods in namespace `etl` stay Pending.
+  title: 'Kubernetes: the journal volume claim stays Pending, relay is restarted by its liveness probe and the nightly
+    dump stopped running'
+  description: 'Resolve every reported problem: PersistentVolumeClaim journal (5Gi) in namespace books is Bound;
+    relay runs 2 ready replicas and keeps a liveness probe; CronJob nightly-dump runs again on its original schedule.'
+  background: '1. The claim `journal` in namespace `books` has been Pending since it was created.
 
-    2. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
-    still exists.
+    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-    3. `relay` in namespace `stream` is restarted again and again although it logs a normal start.'
+    3. No database dump has been taken for a week, although CronJob `nightly-dump` (namespace `archive`, 02:00 daily)
+    still exists.'
   validation:
     type: custom_script
     script: check.sh

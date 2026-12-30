@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment logs are switched off, checkout logs cannot be joined to traces and checkout breaks
-  the trace context'
+title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and the Collector never becomes
+  ready'
 slug: academy-opentelemetry-045-production-sampling-5
 technology: opentelemetry
 category: Production
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  1. Traces often stop before `payment`.
 
-  2. From a failed checkout trace there is no way to find the matching log lines.
+  2. Only about one request in ten has a trace.
 
-  3. One request shows up in Tempo as several unconnected traces.
+  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
 
 
-  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; checkout log records carry the trace
-  id; Each request is one complete trace across the services.
+  OBJECTIVE: Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; The Collector passes its readiness probe on port 13133.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Enable the logs signal
-- Correlate logs with traces
-- Keep context propagation consistent
-initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+- Use consistent sampling decisions
+- Find where traces are being dropped
+- Enable a Collector extension
+initial_state: '1. Traces often stop before `payment`.
 
-  2. From a failed checkout trace there is no way to find the matching log lines.
+  2. Only about one request in ten has a trace.
 
-  3. One request shows up in Tempo as several unconnected traces.'
+  3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
-    `backend logs` for checkout: the trace_id column (3) OTEL_PROPAGATORS in services.yaml'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_TRACES_SAMPLER in services.yaml
+    (2) the traces pipeline (3) `kubectl describe` of the Collector pod; the extensions section
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) OTEL_PYTHON_LOG_CORRELATION is
-    not set. (3) checkout propagates B3 while the others use W3C tracecontext.'
+  content: 'What is wrong underneath: (1) payment uses traceidratio 0.2 and ignores the caller''s decision. (2)
+    probabilistic_sampler keeps 10%. (3) health_check is defined but not enabled in service.extensions.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Python services
-    add trace ids to logs only when log correlation is enabled. (3) All services must use the same propagation format,
-    tracecontext.'
+  content: 'How to approach each repair: (1) Use a parent based sampler, or remove the override. (2) A leftover
+    probabilistic_sampler limits traces to 10%. (3) An extension only runs when it is listed under service.extensions.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) checkout log records carry
-    the trace id. (3) Each request is one complete trace across the services.'
+  content: 'What has to be true when you finish: (1) payment records spans whenever its caller does. (2) At least
+    95% of requests are traced in Tempo. (3) The Collector passes its readiness probe on port 13133.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
+    In collector.yaml add `extensions: [health_check]` under service.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  summary: 'In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
+    In collector.yaml add `extensions: [health_check]` under service.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+solution_explanation: '1. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and
+  ignores the caller''s decision.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
-
-
-  2. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
-
-  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
 
-  3. Each request is one complete trace across the services. Cause: checkout propagates B3 while the others use
-  W3C tracecontext.
+  2. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
 
-  In services.yaml remove OTEL_PROPAGATORS from checkout.
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
+
+
+  3. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
+
+  In collector.yaml add `extensions: [health_check]` under service.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Per-signal exporters
-- Log correlation
-- OTEL_PROPAGATORS
-summary: 'Resolve every reported problem: payment log records reach Loki; checkout log records carry the trace id;
-  Each request is one complete trace across the services.'
+- parentbased samplers
+- Head sampling in the Collector
+- service.extensions
+summary: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of requests
+  are traced in Tempo; The Collector passes its readiness probe on port 13133.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment logs are switched off, checkout logs cannot be joined to traces and checkout breaks
-    the trace context'
-  description: 'Resolve every reported problem: payment log records reach Loki; checkout log records carry the trace
-    id; Each request is one complete trace across the services.'
-  background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  title: 'OpenTelemetry: payment samples on its own, almost every trace is sampled away and the Collector never
+    becomes ready'
+  description: 'Resolve every reported problem: payment records spans whenever its caller does; At least 95% of
+    requests are traced in Tempo; The Collector passes its readiness probe on port 13133.'
+  background: '1. Traces often stop before `payment`.
 
-    2. From a failed checkout trace there is no way to find the matching log lines.
+    2. Only about one request in ten has a trace.
 
-    3. One request shows up in Tempo as several unconnected traces.'
+    3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
   validation:
     type: custom_script
     script: check.sh

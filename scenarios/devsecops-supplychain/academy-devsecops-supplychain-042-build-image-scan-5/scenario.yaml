@@ -1,5 +1,5 @@
-title: An end-of-life unpinned base image, images published without a verifiable signature and a build cache that
-  untrusted builds can poison
+title: An end-of-life unpinned base image, an ignore file that silences the scanner and a registry anyone can write
+  to
 slug: academy-devsecops-supplychain-042-build-image-scan-5
 technology: devsecops-supplychain
 category: Build Lab
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: An end-of-life unpinned base image, images published without a verifiable signature and a
-  build cache that untrusted builds can poison.
+description: 'CONTEXT: An end-of-life unpinned base image, an ignore file that silences the scanner and a registry
+  anyone can write to.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
@@ -21,84 +21,92 @@ description: 'CONTEXT: An end-of-life unpinned base image, images published with
 
 
   TICKET: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root container.
-  (2) Signature verification cannot prove which build produced :latest. (3) A pull request planted a wheel that
-  later release builds installed.
+  (2) The image scan has been green for months despite known critical CVEs. (3) A released tag now points to an
+  image nobody built.
 
 
-  OBJECTIVE: Repair an end-of-life unpinned base image, images published without a verifiable signature and a build
-  cache that untrusted builds can poison in the project files.
+  OBJECTIVE: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and a registry
+  anyone can write to in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The image builds on a supported digest-pinned base and runs unprivileged
-- Images are pushed under a unique tag and signed keyless by digest with a log entry
-- Only trusted pushes write the cache and it is restored by exact lock-file hash
+- HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+- The registry requires authentication, keeps tags immutable and scans pushes
 initial_state: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
-  container. (2) Signature verification cannot prove which build produced :latest. (3) A pull request planted a
-  wheel that later release builds installed.
+  container. (2) The image scan has been green for months despite known critical CVEs. (3) A released tag now points
+  to an image nobody built.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: The scanner reports an end-of-life
-    base and a root container. Signature verification cannot prove which build produced :latest. A pull request
-    planted a wheel that later release builds installed.'
+    base and a root container. The image scan has been green for months despite known critical CVEs. A released
+    tag now points to an image nobody built.'
 - order: 2
   cost: 10
-  content: Where to look. In Dockerfile, check the FROM line and the runtime user. In ci/sign.sh, check tags, signing
-    target and signing flags. In ci/cache.yaml, check cache key, fallbacks and who may save.
+  content: Where to look. In Dockerfile, check the FROM line and the runtime user. In security/trivy.yaml, check
+    severity, exit code and the ignore list. In registry/policy.json, check access, mutability and scanning.
 - order: 3
   cost: 20
-  content: Background. A digest names exactly one image; a tag can move. Signing a tag signs whatever it pointed
-    to at that instant. A shared cache is an input to your build.
+  content: Background. A digest names exactly one image; a tag can move. A wildcard exception disables the control.
+    Mutable tags turn a registry into an update channel for attackers.
 - order: 4
   cost: 35
   content: 'Start with Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. Then ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. For ci/cache.yaml, apply the same thinking to cache key, fallbacks and who
-    may save.'
+    and add USER 10001. Then security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. For registry/policy.json, apply the same thinking to access, mutability and scanning.'
 - order: 5
   cost: 50
   content: 'Full solution. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys
-    and save only on push. Run `ci` until all three pass, then press Check.'
+    and add USER 10001. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. registry/policy.json: disable anonymous pull and push, enable immutableTags and
+    scanOnPush. Run `ci` until all three pass, then press Check.'
 solution:
   summary: 'Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
-    and add USER 10001. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys
-    and save only on push.'
+    and add USER 10001. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated,
+    explained single CVE entries. registry/policy.json: disable anonymous pull and push, enable immutableTags and
+    scanOnPush.'
   files_changed:
   - Dockerfile
-  - ci/sign.sh
-  - ci/cache.yaml
+  - security/trivy.yaml
+  - registry/policy.json
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
 solution_explanation: '1. Dockerfile: use FROM python:3.12-slim@sha256:4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f4f
   and add USER 10001. Why: A digest names exactly one image; a tag can move.
 
-  2. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key file
-  or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
+  2. security/trivy.yaml: gate HIGH and CRITICAL with exit-code 1 and replace CVE-* by dated, explained single CVE
+  entries. Why: A wildcard exception disables the control.
 
-  3. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. Why: A shared
-  cache is an input to your build.'
+  3. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush. Why: Mutable tags
+  turn a registry into an update channel for attackers.'
 what_you_will_learn:
 - A digest names exactly one image; a tag can move.
-- Signing a tag signs whatever it pointed to at that instant.
-- A shared cache is an input to your build.
-summary: Repair an end-of-life unpinned base image, images published without a verifiable signature and a build
-  cache that untrusted builds can poison in the project files.
-consoles:
-- secops
+- A wildcard exception disables the control.
+- Mutable tags turn a registry into an update channel for attackers.
+summary: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and a registry anyone
+  can write to in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
 - base
-- sign
-- cache
+- trivy
+- registry
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -114,26 +122,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
-    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
-    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
+    title: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
+    instruction: 'Edit security/trivy.yaml: severity, exit code and the ignore list. Press Check this task when
+      you are done.'
+    expected_output: HIGH and CRITICAL findings fail the build and exceptions are specific and expire
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
-    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
+    title: The registry requires authentication, keeps tags immutable and scans pushes
+    instruction: 'Edit registry/policy.json: access, mutability and scanning. Press Check this task when you are
       done.'
-    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    expected_output: The registry requires authentication, keeps tags immutable and scans pushes
 tasks:
 - id: task_1
-  title: An end-of-life unpinned base image, images published without a verifiable signature and a build cache that
-    untrusted builds can poison
-  description: Repair an end-of-life unpinned base image, images published without a verifiable signature and a
-    build cache that untrusted builds can poison in the project files.
+  title: An end-of-life unpinned base image, an ignore file that silences the scanner and a registry anyone can
+    write to
+  description: Repair an end-of-life unpinned base image, an ignore file that silences the scanner and a registry
+    anyone can write to in the project files.
   background: Three problems were reported on this project. (1) The scanner reports an end-of-life base and a root
-    container. (2) Signature verification cannot prove which build produced :latest. (3) A pull request planted
-    a wheel that later release builds installed.
+    container. (2) The image scan has been green for months despite known critical CVEs. (3) A released tag now
+    points to an image nobody built.
   validation:
     type: custom_script
     script: check.sh
@@ -142,12 +151,3 @@ limitations:
 - The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
   nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

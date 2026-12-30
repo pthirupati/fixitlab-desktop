@@ -1,9 +1,9 @@
-title: 'Vnet: a deny rule shadows the API allow rule, the database subnet is unfiltered and a route black-holes
-  outbound traffic'
+title: 'Vnet: egress bypasses the firewall appliance, the storage service endpoint is missing and a web app serves
+  plain HTTP'
 slug: academy-azure-114-troubleshoot-vnet-12
 technology: azure
 category: Troubleshooting
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +19,13 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The partner cannot call the API although an allow rule for it exists. Audit: the database subnet has
-  no network security group. Hosts in the app subnet lost all internet access after a change.
+  SYMPTOM: Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet must
+  reach storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted
+  requests.
 
 
-  OBJECTIVE: Make the partner allow rule on nsg-api take effect without deleting the deny rule. Associate nsg-data
-  with subnet snet-main of vnet-data. Remove the route that drops internet traffic in rt-app.
+  OBJECTIVE: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4. Enable the Microsoft.Storage service
+  endpoint on snet-main of vnet-etl. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +35,64 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
-- Associate nsg-data with subnet snet-main of vnet-data.
-- Remove the route that drops internet traffic in rt-app.
-initial_state: 'The partner cannot call the API although an allow rule for it exists. Audit: the database subnet
-  has no network security group. Hosts in the app subnet lost all internet access after a change.'
+- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+- Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+- Turn on HTTPS only for app-booking.
+initial_state: Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet
+  must reach storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted
+  requests.
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) Network security groups > nsg-api: compare priorities. (2) Virtual networks > vnet-data
-    > Subnets. (3) Route tables > rt-app, Routes.'
+  content: Where to look. (1) Route tables > rt-workload, Routes. (2) Virtual networks > vnet-etl > Subnets. (3)
+    App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) deny-all-web (priority 150) is evaluated before allow-partner (priority 300). (2)
-    nsg-data exists but is not associated with the database subnet. (3) The route drop-internet sends 0.0.0.0/0
-    to next hop None.
+  content: What is wrong. (1) rt-workload has no default route, so traffic goes straight to the internet. (2) The
+    subnet has no service endpoints. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the priority of allow-partner. (2) Associate the NSG with the subnet.
-    (3) Delete that route.
+  content: Which control changes it. (1) Add a route with next hop type VirtualAppliance. (2) Update the subnet's
+    service endpoints. (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) allow-partner priority lower than 150 (for example 110); deny-all-web stays. (2) snet-main
-    of vnet-data uses nsg-data. (3) rt-app has no 0.0.0.0/0 route to None; keep the on-premises route.
+  content: Target state. (1) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. (2) Service endpoints
+    include Microsoft.Storage. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
-    than 150 (for example 110); deny-all-web stays.
+    1. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4.
 
-    2. the database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.
+    2. the storage service endpoint is missing: Update the subnet''s service endpoints. Service endpoints include
+    Microsoft.Storage.
 
-    3. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'A deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority
-    lower than 150 (for example 110); deny-all-web stays. The database subnet is unfiltered: Associate the NSG with
-    the subnet. snet-main of vnet-data uses nsg-data. A route black-holes outbound traffic: Delete that route. rt-app
-    has no 0.0.0.0/0 route to None; keep the on-premises route.'
+  summary: 'Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix
+    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4. The storage service endpoint is missing: Update the subnet''s
+    service endpoints. Service endpoints include Microsoft.Storage. A web app serves plain HTTP: Update the web
+    app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
-  - associate_nsg(nsg_name='nsg-data', vnet='vnet-data', subnet='snet-main')
-  - delete_route(route_table='rt-app', name='drop-internet')
+  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
+    next_hop_ip='10.50.0.4')
+  - update_subnet(vnet='vnet-etl', subnet='snet-main', service_endpoints=['Microsoft.Storage'])
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the
-  priority of allow-partner. allow-partner priority lower than 150 (for example 110); deny-all-web stays.
+solution_explanation: '1. rt-workload has no default route, so traffic goes straight to the internet. Add a route
+  with next hop type VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
 
-  2. nsg-data exists but is not associated with the database subnet. Associate the NSG with the subnet. snet-main
-  of vnet-data uses nsg-data.
+  2. The subnet has no service endpoints. Update the subnet''s service endpoints. Service endpoints include Microsoft.Storage.
 
-  3. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
-- nsg-data exists but is not associated with the database subnet.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-summary: 'Fix 3 problems: a deny rule shadows the API allow rule; the database subnet is unfiltered; a route black-holes
-  outbound traffic.'
+- rt-workload has no default route, so traffic goes straight to the internet.
+- The subnet has no service endpoints.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: egress bypasses the firewall appliance; the storage service endpoint is missing; a web
+  app serves plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -100,36 +100,38 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_priority
-    command: '# task:nsg_priority'
+    task: route_nva
+    command: '# task:route_nva'
     next_on: task_check
-    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
+    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
   - step: 2
-    task: nsg_assoc
-    command: '# task:nsg_assoc'
+    task: service_endpoint
+    command: '# task:service_endpoint'
     next_on: task_check
-    title: Associate nsg-data with subnet snet-main of vnet-data.
-    instruction: Associate the NSG with the subnet. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Associate nsg-data with subnet snet-main of vnet-data.
+    title: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
+    instruction: Update the subnet's service endpoints. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Enable the Microsoft.Storage service endpoint on snet-main of vnet-etl.
   - step: 3
-    task: route_blackhole
-    command: '# task:route_blackhole'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Vnet: a deny rule shadows the API allow rule, the database subnet is unfiltered and a route black-holes
-    outbound traffic'
-  description: 'Fix 3 problems: a deny rule shadows the API allow rule; the database subnet is unfiltered; a route
-    black-holes outbound traffic.'
-  background: 'The partner cannot call the API although an allow rule for it exists. Audit: the database subnet
-    has no network security group. Hosts in the app subnet lost all internet access after a change.'
+  title: 'Vnet: egress bypasses the firewall appliance, the storage service endpoint is missing and a web app serves
+    plain HTTP'
+  description: 'Fix 3 problems: egress bypasses the firewall appliance; the storage service endpoint is missing;
+    a web app serves plain HTTP.'
+  background: Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4. The ETL subnet
+    must reach storage over the Azure backbone before the firewall can be locked down. The booking app accepts unencrypted
+    requests.
   validation:
     type: custom_script
     script: check.sh

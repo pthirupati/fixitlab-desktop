@@ -96,6 +96,11 @@ export const OPS = [
     { key: 'instance', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'security_group', label: 'Security group', opts: (st) => names(st.security_groups) }] },
   { action: 'remove_server_sg', group: 'Compute', label: 'Remove security group from instance', fields: [
     { key: 'instance', label: 'Instance', opts: (st) => names(st.instances) }, { key: 'security_group', label: 'Security group', opts: (st) => names(st.security_groups) }] },
+  { action: 'create_flavor', group: 'Compute', label: 'Create flavor', fields: [
+    { key: 'name', label: 'Flavor name' }, { key: 'vcpus', label: 'vCPUs', type: 'number' }, { key: 'ram_gb', label: 'RAM (GiB)', type: 'number' }, { key: 'disk_gb', label: 'Disk (GiB)', type: 'number' }] },
+  { action: 'set_flavor', group: 'Compute', label: 'Set flavor property', fields: [
+    { key: 'name', label: 'Flavor', opts: (st) => names(st.flavors) }, { key: 'property', label: 'Property (key=value)', ph: 'hw:cpu_policy=dedicated' }] },
+  { action: 'delete_flavor', group: 'Compute', label: 'Delete flavor', fields: [{ key: 'name', label: 'Flavor', opts: (st) => names(st.flavors) }] },
   { action: 'create_keypair', group: 'Compute', label: 'Create key pair', fields: [{ key: 'name', label: 'Key pair name' }] },
   { action: 'delete_keypair', group: 'Compute', label: 'Delete key pair', fields: [{ key: 'name', label: 'Key pair', opts: (st) => names(st.keypairs) }] },
   { action: 'create_network', group: 'Network', label: 'Create network', fields: [{ key: 'name', label: 'Network name' }] },

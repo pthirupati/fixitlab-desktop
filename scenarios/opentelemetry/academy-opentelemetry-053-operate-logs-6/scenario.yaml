@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: a filter throws away failed spans, payment samples on its own and log export targets the
-  wrong Loki port'
+title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the logs pipeline only writes to the console
+  and a pipeline names a processor that is not defined'
 slug: academy-opentelemetry-053-operate-logs-6
 technology: opentelemetry
 category: Operations
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Users report failed checkouts, but Tempo never shows an error span.
+  1. Log records in Loki contain customer e-mail addresses.
 
-  2. Traces often stop before `payment`.
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  3. No application logs have appeared in Loki.
+  3. The Collector will not start since someone edited the traces pipeline.
 
 
-  OBJECTIVE: Resolve every reported problem: Spans of failed requests reach Tempo; payment records spans whenever
-  its caller does; Logs reach Loki.
+  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; The logs
+  pipeline delivers to Loki; Every component used by a pipeline is defined and the Collector runs.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,50 +39,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Check what a filter discards
-- Use consistent sampling decisions
-- Repair a log exporter
-initial_state: '1. Users report failed checkouts, but Tempo never shows an error span.
+- Apply redaction to every signal that carries the data
+- Wire a pipeline to its backend
+- Fix a component reference
+initial_state: '1. Log records in Loki contain customer e-mail addresses.
 
-  2. Traces often stop before `payment`.
+  2. The Collector receives logs (they show in its output) but Loki stays empty.
 
-  3. No application logs have appeared in Loki.'
+  3. The Collector will not start since someone edited the traces pipeline.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the filter processors in the
-    traces pipeline (2) OTEL_TRACES_SAMPLER in services.yaml (3) the Collector log (connection refused)
+  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) service.pipelines.logs
+    in collector.yaml (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) filter/noise drops every span with error status. (2) payment uses traceidratio
-    0.2 and ignores the caller''s decision. (3) The Loki exporter uses port 3200.'
+  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) The logs pipeline exports
+    only to `debug`. (3) The traces pipeline references attributes/cleanup, which does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Look at what filter/noise matches. (2) Use a parent based sampler,
-    or remove the override. (3) Loki ingests OTLP on port 3100.'
+  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
+    (2) The otlphttp/loki exporter is defined but no pipeline uses it. (3) Remove the reference to the missing processor,
+    or define it.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Spans of failed requests reach Tempo. (2) payment records spans
-    whenever its caller does. (3) Logs reach Loki.'
+  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
+    (2) The logs pipeline delivers to Loki. (3) Every component used by a pipeline is defined and the Collector
+    runs.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml remove filter/noise from the traces pipeline.
+    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml remove filter/noise from the traces pipeline.
+  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
-    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
 
-    In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+    In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
     kubectl apply -f collector.yaml
 
@@ -94,21 +96,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/noise drops every span with error
-  status.
+solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
+  attribute from logs.
 
-  In collector.yaml remove filter/noise from the traces pipeline.
-
-
-  2. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
-  decision.
-
-  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
 
-  3. Logs reach Loki. Cause: The Loki exporter uses port 3200.
+  2. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
 
-  In collector.yaml set exporters.otlphttp/loki.endpoint to http://loki:3100/otlp.
+  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+
+
+  3. Every component used by a pipeline is defined and the Collector runs. Cause: The traces pipeline references
+  attributes/cleanup, which does not exist.
+
+  In collector.yaml remove attributes/cleanup from service.pipelines.traces.processors.
 
 
   Then:
@@ -117,25 +119,25 @@ solution_explanation: '1. Spans of failed requests reach Tempo. Cause: filter/no
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- filter processor conditions
-- parentbased samplers
-- The otlphttp exporter
-summary: 'Resolve every reported problem: Spans of failed requests reach Tempo; payment records spans whenever its
-  caller does; Logs reach Loki.'
+- Processors are per pipeline
+- Defined components do nothing until a pipeline uses them
+- Pipelines refer to defined component ids
+summary: 'Resolve every reported problem: user.email is removed from every log record before export; The logs pipeline
+  delivers to Loki; Every component used by a pipeline is defined and the Collector runs.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: a filter throws away failed spans, payment samples on its own and log export targets the
-    wrong Loki port'
-  description: 'Resolve every reported problem: Spans of failed requests reach Tempo; payment records spans whenever
-    its caller does; Logs reach Loki.'
-  background: '1. Users report failed checkouts, but Tempo never shows an error span.
+  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, the logs pipeline only writes to the console
+    and a pipeline names a processor that is not defined'
+  description: 'Resolve every reported problem: user.email is removed from every log record before export; The logs
+    pipeline delivers to Loki; Every component used by a pipeline is defined and the Collector runs.'
+  background: '1. Log records in Loki contain customer e-mail addresses.
 
-    2. Traces often stop before `payment`.
+    2. The Collector receives logs (they show in its output) but Loki stays empty.
 
-    3. No application logs have appeared in Loki.'
+    3. The Collector will not start since someone edited the traces pipeline.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,4 @@
-title: A run control with an invalid ledger group, a wrong report distribution port and publish/subscribe services
-  switched off
+title: A run control with an invalid ledger group, a full tablespace and too few application server processes
 slug: academy-peoplesoft-036-security-app-engine-4
 technology: peoplesoft
 category: Fix
@@ -12,21 +11,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The nightly journal post with
-  run control gl_nightly ends in Error. (2) Reports run but show Not Posted: the report node points at the wrong
-  port. (3) No integration message is processed at all. Fix all of them without breaking or loosening anything that
-  works today.
+  run control gl_nightly ends in Error. (2) Voucher posting fails with ORA-01653 on tablespace APLARGE. (3) Users
+  queue at peak: only 2 PSAPPSRV instances may start for 60 users. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  SYMPTOM: The nightly journal post with run control gl_nightly ends in Error. Reports run but show Not Posted:
-  the report node points at the wrong port. No integration message is processed at all.
+  SYMPTOM: The nightly journal post with run control gl_nightly ends in Error. Voucher posting fails with ORA-01653
+  on tablespace APLARGE. Users queue at peak: only 2 PSAPPSRV instances may start for 60 users.
 
 
-  OBJECTIVE: Run control gl_nightly uses the ledger group ACTUALS. Report node PSFT_RPT points at psweb01 port 8000.
-  The application server runs with publish/subscribe servers enabled.
+  OBJECTIVE: Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space or
+  autoextend on. The running application server allows at least 5 PSAPPSRV instances.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,34 +37,35 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   the SQL console exposes simplified tables.'
 objectives:
 - Run control gl_nightly uses the ledger group ACTUALS.
-- Report node PSFT_RPT points at psweb01 port 8000.
-- The application server runs with publish/subscribe servers enabled.
+- 'APLARGE can grow again: it has free space or autoextend on.'
+- The running application server allows at least 5 PSAPPSRV instances.
 - Leave everything that already works exactly as it was.
-initial_state: 'The nightly journal post with run control gl_nightly ends in Error. Reports run but show Not Posted:
-  the report node points at the wrong port. No integration message is processed at all.'
+initial_state: 'The nightly journal post with run control gl_nightly ends in Error. Voucher posting fails with ORA-01653
+  on tablespace APLARGE. Users queue at peak: only 2 PSAPPSRV instances may start for 60 users.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Read the parameters of run control gl_nightly.
-    (2) Compare the report node with the web server''s HTTP port. (3) Look at the application server domain settings.'
+    (2) Check size, used space and autoextend of APLARGE. (3) Compare the user load with PSAPPSRV max instances.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a run control with an invalid ledger group: `Process Monitor > Run Control`. (2) a wrong report distribution port: `Data Setup > Report Nodes`. (3) publish/subscribe services
-    switched off: `PSADMIN > HCM92 configuration`.'
+  content: 'What shows each one: (1) a run control with an invalid ledger group: `Process Monitor > Run Control`.
+    (2) a full tablespace: `Database > Tablespaces`. (3) too few application server processes: `PSADMIN > HCM92
+    configuration`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: Its ledger group is ''ACTUAL'', which does not exist. Still to find after that: a
-    wrong report distribution port, publish/subscribe services switched off.'
+    full tablespace, too few application server processes.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Its ledger group is ''ACTUAL'', which does not exist. (2) PSFT_RPT uses port 8080
-    while the web server listens on 8000. (3) PUBSUB is set to No.'
+  content: 'All the causes: (1) Its ledger group is ''ACTUAL'', which does not exist. (2) APLARGE is full and autoextend
+    is off. (3) PSAPPSRV_MAX is 2.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Save run control gl_nightly with LEDGER_GROUP = ACTUALS. (2) Save report node PSFT_RPT
-    with psweb01 port 8000. (3) Set PUBSUB=Yes for the application server domain and restart it.'
-summary: Run control gl_nightly uses the ledger group ACTUALS. Report node PSFT_RPT points at psweb01 port 8000.
-  The application server runs with publish/subscribe servers enabled.
+  content: 'Full fix: (1) Save run control gl_nightly with LEDGER_GROUP = ACTUALS. (2) Turn autoextend on for APLARGE
+    and add a datafile (size_mb=2048). (3) Set PSAPPSRV_MAX=10 and restart the application server domain.'
+summary: 'Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space or autoextend
+  on. The running application server allows at least 5 PSAPPSRV instances.'
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -73,43 +73,42 @@ prerequisites:
 tags:
 - app
 - application
-- distribution
+- database
 - engine
 - financials
-- integration
 - peoplesoft
+- performance
 - process
-- publisher
-- report
-- reports
 - server
-- xml
+- table
+- tuxedo
 linked_tutorial: peoplesoft-zero-hero
 what_you_will_learn:
 - An Error request is fixed at its input, then submitted again.
-- Distribution is an HTTP post to the web server, so the node must match it.
-- Integration Broker's dispatchers and handlers are pub/sub server processes; configuration applies at restart.
+- Add space; never delete business rows to free it.
+- Requests wait in the APPQ queue when every server is busy.
 environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: Save run control gl_nightly with LEDGER_GROUP = ACTUALS. Save report node PSFT_RPT with psweb01 port
-    8000. Set PUBSUB=Yes for the application server domain and restart it.
+  summary: Save run control gl_nightly with LEDGER_GROUP = ACTUALS. Turn autoextend on for APLARGE and add a datafile
+    (size_mb=2048). Set PSAPPSRV_MAX=10 and restart the application server domain.
   files_changed: []
   commands_run:
   - 'save_run_control id=gl_nightly, params={''LEDGER_GROUP'': ''ACTUALS''}'
-  - set_report_node name=PSFT_RPT, host=psweb01, port=8000
-  - domain_configure domain=APPSRV, key=PUBSUB, value=Yes
+  - ts_autoextend tablespace=APLARGE, enabled=True
+  - ts_add_datafile tablespace=APLARGE, size_mb=2048
+  - domain_configure domain=APPSRV, key=PSAPPSRV_MAX, value=10
   - domain_admin domain=APPSRV, op=restart
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
 solution_explanation: '1. A run control with an invalid ledger group: An Error request is fixed at its input, then
   submitted again. Save run control gl_nightly with LEDGER_GROUP = ACTUALS.
 
-  2. A wrong report distribution port: Distribution is an HTTP post to the web server, so the node must match it.
-  Save report node PSFT_RPT with psweb01 port 8000.
+  2. A full tablespace: Add space; never delete business rows to free it. Turn autoextend on for APLARGE and add
+  a datafile (size_mb=2048).
 
-  3. Publish/subscribe services switched off: Integration Broker''s dispatchers and handlers are pub/sub server
-  processes; configuration applies at restart. Set PUBSUB=Yes for the application server domain and restart it.'
+  3. Too few application server processes: Requests wait in the APPQ queue when every server is busy. Set PSAPPSRV_MAX=10
+  and restart the application server domain.'
 graded_family: peoplesoft_practice
 guided_mode:
   authored: true
@@ -124,35 +123,34 @@ guided_mode:
       reads the live state.
     expected_output: Run control gl_nightly uses the ledger group ACTUALS
   - step: 2
-    task: report-node
-    command: '# task:report-node'
+    task: tablespace
+    command: '# task:tablespace'
     next_on: task_check
-    title: Report node PSFT_RPT points at psweb01 port 8000
-    instruction: Compare the report node with the web server's HTTP port. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Report node PSFT_RPT points at psweb01 port 8000
+    title: 'APLARGE can grow again: it has free space or autoextend on'
+    instruction: Check size, used space and autoextend of APLARGE. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: 'APLARGE can grow again: it has free space or autoextend on'
   - step: 3
-    task: pubsub
-    command: '# task:pubsub'
+    task: psappsrv
+    command: '# task:psappsrv'
     next_on: task_check
-    title: The application server runs with publish/subscribe servers enabled
-    instruction: Look at the application server domain settings. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: The application server runs with publish/subscribe servers enabled
+    title: The running application server allows at least 5 PSAPPSRV instances
+    instruction: Compare the user load with PSAPPSRV max instances. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: The running application server allows at least 5 PSAPPSRV instances
 tasks:
 - id: task_1
-  title: A run control with an invalid ledger group, a wrong report distribution port and publish/subscribe services
-    switched off
-  description: Run control gl_nightly uses the ledger group ACTUALS. Report node PSFT_RPT points at psweb01 port
-    8000. The application server runs with publish/subscribe servers enabled.
+  title: A run control with an invalid ledger group, a full tablespace and too few application server processes
+  description: 'Run control gl_nightly uses the ledger group ACTUALS. APLARGE can grow again: it has free space
+    or autoextend on. The running application server allows at least 5 PSAPPSRV instances.'
   background: '3 problems have been reported. (1) The nightly journal post with run control gl_nightly ends in Error.
-    (2) Reports run but show Not Posted: the report node points at the wrong port. (3) No integration message is
-    processed at all. Fix all of them without breaking or loosening anything that works today.'
+    (2) Voucher posting fails with ORA-01653 on tablespace APLARGE. (3) Users queue at peak: only 2 PSAPPSRV instances
+    may start for 60 users. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a run control with an invalid ledger group; a wrong report distribution port;
-      publish/subscribe services switched off.'
+    error_message: 'Not fixed yet: a run control with an invalid ledger group; a full tablespace; too few application
+      server processes.'
 limitations:
 - 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
   not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console

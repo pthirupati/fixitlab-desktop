@@ -1,4 +1,4 @@
-title: 'Docker: reporting is frozen, the wiki volume has no backup and proxy runs a floating tag'
+title: 'Docker: the site image ships a secret file, proxy runs a floating tag and reporting is frozen'
 slug: academy-docker-091-learn-images-layers-10
 technology: docker
 category: Learn
@@ -20,17 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `reporting` (port 9470) shows as up, yet every request hangs.
+  1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
-
-  3. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
   is 1.25.
 
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
-  OBJECTIVE: Resolve every reported problem: `reporting` answers on port 9470 again; /srv/wiki-backups/wiki.tgz
-  holds the files of volume wiki-data; `proxy` runs the pinned image nginx:1.25 on port 9460.
+
+  OBJECTIVE: Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `reporting` answers on port 9470 again.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,51 +39,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Tell a paused container from a running one
-- Back up a named volume from a helper container
+- Keep secrets out of the build context
 - Pin a deployment to a specific tag
-initial_state: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+- Tell a paused container from a running one
+initial_state: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
-  3. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
-  is 1.25.'
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps (read the STATUS column)
-    (2) docker volume ls; docker run --rm -v wiki-data:/data alpine ls /data (3) docker ps --format '{{.Names}}
-    {{.Image}}'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker history acme/site:1.0;
+    docker run --rm acme/site:1.0 ls -a /app (2) docker ps --format '{{.Names}} {{.Image}}' (3) docker ps (read
+    the STATUS column)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The container was left paused after a maintenance window. (2) No archive
-    of the volume exists. (3) The container uses the mutable `latest` tag.'
+  content: 'What is wrong underneath: (1) COPY . . copies the whole build context and there is no .dockerignore.
+    (2) The container uses the mutable `latest` tag. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker unpause reporting (2) docker run --rm -v wiki-data:/data:ro
-    -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data . (3) docker pull nginx:1.25, then recreate
-    proxy from it.'
+  content: 'How to approach each repair: (1) Create .dockerignore containing .env (Files tab), then docker build
+    -t acme/site:1.1 . (2) docker pull nginx:1.25, then recreate proxy from it. (3) docker unpause reporting'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `reporting` answers on port 9470 again. (2) /srv/wiki-backups/wiki.tgz
-    holds the files of volume wiki-data. (3) `proxy` runs the pinned image nginx:1.25 on port 9460.'
+  content: 'What has to be true when you finish: (1) acme/site:1.1 is built from the project without the .env file.
+    (2) `proxy` runs the pinned image nginx:1.25 on port 9460. (3) `reporting` answers on port 9470 again.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker unpause reporting
+    Edit .dockerignore so that it reads:
 
-    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
+    .env
+
+    docker build -t acme/site:1.1 .
 
     docker pull nginx:1.25
 
     docker rm -f proxy
 
-    docker run -d --name proxy -p 9460:80 nginx:1.25'
-summary: 'Resolve every reported problem: `reporting` answers on port 9470 again; /srv/wiki-backups/wiki.tgz holds
-  the files of volume wiki-data; `proxy` runs the pinned image nginx:1.25 on port 9460.'
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker unpause reporting'
+summary: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `reporting` answers on port 9470 again.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -95,9 +95,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- pause and unpause
-- Archiving volumes with tar
+- .dockerignore
 - latest is only a default tag name
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -114,58 +114,64 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker unpause reporting
+  summary: 'Edit .dockerignore so that it reads:
 
-    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
+    .env
+
+    docker build -t acme/site:1.1 .
 
     docker pull nginx:1.25
 
     docker rm -f proxy
 
-    docker run -d --name proxy -p 9460:80 nginx:1.25'
-  files_changed: []
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
+    docker unpause reporting'
+  files_changed:
+  - .dockerignore
   commands_run:
-  - docker unpause reporting
-  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
+  - docker build -t acme/site:1.1 .
   - docker pull nginx:1.25
   - docker rm -f proxy
   - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker unpause reporting
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance
-  window.
+solution_explanation: '1. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies
+  the whole build context and there is no .dockerignore.
 
-  docker unpause reporting
+  Edit .dockerignore so that it reads:
+
+  .env
+
+  docker build -t acme/site:1.1 .
 
 
-  2. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
-
-  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
-
-
-  3. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
 
   docker pull nginx:1.25
 
   docker rm -f proxy
 
-  docker run -d --name proxy -p 9460:80 nginx:1.25'
+  docker run -d --name proxy -p 9460:80 nginx:1.25
+
+
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
+
+  docker unpause reporting'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: reporting is frozen, the wiki volume has no backup and proxy runs a floating tag'
-  description: 'Resolve every reported problem: `reporting` answers on port 9470 again; /srv/wiki-backups/wiki.tgz
-    holds the files of volume wiki-data; `proxy` runs the pinned image nginx:1.25 on port 9460.'
-  background: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+  title: 'Docker: the site image ships a secret file, proxy runs a floating tag and reporting is frozen'
+  description: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+    runs the pinned image nginx:1.25 on port 9460; `reporting` answers on port 9470 again.'
+  background: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-    2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
-    on the host.
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
 
-    3. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
-    is 1.25.'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
   validation:
     type: custom_script
     script: check.sh

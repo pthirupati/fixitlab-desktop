@@ -1,8 +1,9 @@
-title: 'Policy: a queue moves to another team, logs are kept forever and a database can be destroyed by a plan'
+title: 'Policy: nothing stops a public warehouse database, the records bucket can be destroyed and logs are kept
+  forever'
 slug: academy-terraform-070-integration-policy-7
 technology: terraform
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The partner team now owns the queue partner-feed. The API log group never expires and the bill grows.
-  A colleague nearly ran destroy against the ledger database.
+  SYMPTOM: Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+  the records bucket must survive any terraform run. The API log group never expires and the bill grows.
 
 
-  OBJECTIVE: Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.
-  Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Make Terraform refuse to destroy aws_db_instance.ledger
-  (lifecycle prevent_destroy).
+  OBJECTIVE: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+  Protect aws_s3_bucket.records with lifecycle prevent_destroy. Set a 90 day retention on aws_cloudwatch_log_group.api
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,41 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from the configuration.'
+- Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+- Protect aws_s3_bucket.records with lifecycle prevent_destroy.
 - Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-initial_state: The partner team now owns the queue partner-feed. The API log group never expires and the bill grows.
-  A colleague nearly ran destroy against the ledger database.
+initial_state: 'Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+  the records bucket must survive any terraform run. The API log group never expires and the bill grows.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sqs_handover.tf and terraform state list. (2) log_retention.tf. (3) db_protect.tf.
+  content: Where to look. (1) pol_precondition.tf. (2) pol_destroy.tf. (3) log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) This workspace still manages the queue. (2) retention_in_days is 0 (never expire).
-    (3) The resource has no lifecycle protection.
+  content: What is wrong. (1) The variable is passed straight to publicly_accessible. (2) Nothing blocks a destroy.
+    (3) retention_in_days is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) terraform state rm, then delete the block. (2) Change retention_in_days
-    and apply. (3) Add a lifecycle block.
+  content: Which control changes it. (1) Add lifecycle { precondition { condition, error_message } }. (2) Add lifecycle
+    { prevent_destroy = true }. (3) Change retention_in_days and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Not in state, not in code, queue still in the account. (2) retention_in_days 90. (3)
-    A destroy plan for the ledger database fails.
+  content: Target state. (1) A plan with -var warehouse_public=true fails. (2) A destroy plan for the bucket fails.
+    (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a queue moves to another team: terraform state rm, then delete the block. Not in state, not in code, queue
-    still in the account.
+    1. nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message } }. A
+    plan with -var warehouse_public=true fails.
 
-    2. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
+    2. the records bucket can be destroyed: Add lifecycle { prevent_destroy = true }. A destroy plan for the bucket
+    fails.
 
-    3. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
+    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
 cross_technology: true
 vmware_link: true
-summary: 'Fix 3 problems: a queue moves to another team; logs are kept forever; a database can be destroyed by a
-  plan.'
+summary: 'Fix 3 problems: nothing stops a public warehouse database; the records bucket can be destroyed; logs are
+  kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- This workspace still manages the queue.
+- The variable is passed straight to publicly_accessible.
+- Nothing blocks a destroy.
 - retention_in_days is 0 (never expire).
-- The resource has no lifecycle protection.
 environment:
   nodes:
   - role: primary
@@ -97,41 +99,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A queue moves to another team: terraform state rm, then delete the block. Not in state, not in code,
-    queue still in the account. Logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
-    A database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
+  summary: 'Nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message }
+    }. A plan with -var warehouse_public=true fails. The records bucket can be destroyed: Add lifecycle { prevent_destroy
+    = true }. A destroy plan for the bucket fails. Logs are kept forever: Change retention_in_days and apply. retention_in_days
+    90.'
   files_changed: []
   commands_run:
-  - terraform state rm aws_sqs_queue.partner
-  - "In sqs_handover.tf, replace `resource \"aws_sqs_queue\" \"partner\" {\n  name = \"partner-feed\"\n}\n` with\
-    \ `# partner-feed is now owned by the partner team.\n`"
+  - "In pol_precondition.tf, replace `publicly_accessible = var.warehouse_public\n` with `publicly_accessible =\
+    \ var.warehouse_public\n\n  lifecycle {\n    precondition {\n      condition     = !var.warehouse_public\n \
+    \     error_message = \"The warehouse must stay private.\"\n    }\n  }\n`"
+  - "In pol_destroy.tf, replace `bucket = \"fixitlab-records-prod\"\n` with `bucket = \"fixitlab-records-prod\"\n\
+    \n  lifecycle {\n    prevent_destroy = true\n  }\n`"
   - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-solution_explanation: '1. This workspace still manages the queue. terraform state rm, then delete the block. Not
-  in state, not in code, queue still in the account.
+solution_explanation: '1. The variable is passed straight to publicly_accessible. Add lifecycle { precondition {
+  condition, error_message } }. A plan with -var warehouse_public=true fails.
 
-  2. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.
+  2. Nothing blocks a destroy. Add lifecycle { prevent_destroy = true }. A destroy plan for the bucket fails.
 
-  3. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.'
+  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: sqs_handover
-    command: '# task:sqs_handover'
+    task: pol_precondition
+    command: '# task:pol_precondition'
     next_on: task_check
-    title: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from …'
-    instruction: terraform state rm, then delete the block. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: 'Stop managing aws_sqs_queue.partner without deleting the queue: remove it from state and from
-      the configuration.'
+    title: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.ware…
+    instruction: Add lifecycle { precondition { condition, error_message } }. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public
+      = true.
   - step: 2
+    task: pol_destroy
+    command: '# task:pol_destroy'
+    next_on: task_check
+    title: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+    instruction: Add lifecycle { prevent_destroy = true }. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+  - step: 3
     task: log_retention
     command: '# task:log_retention'
     next_on: task_check
@@ -139,20 +150,14 @@ guided_mode:
     instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-  - step: 3
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
 tasks:
 - id: task_1
-  title: 'Policy: a queue moves to another team, logs are kept forever and a database can be destroyed by a plan'
-  description: 'Fix 3 problems: a queue moves to another team; logs are kept forever; a database can be destroyed
-    by a plan.'
-  background: The partner team now owns the queue partner-feed. The API log group never expires and the bill grows.
-    A colleague nearly ran destroy against the ledger database.
+  title: 'Policy: nothing stops a public warehouse database, the records bucket can be destroyed and logs are kept
+    forever'
+  description: 'Fix 3 problems: nothing stops a public warehouse database; the records bucket can be destroyed;
+    logs are kept forever.'
+  background: 'Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+    the records bucket must survive any terraform run. The API log group never expires and the bill grows.'
   validation:
     type: custom_script
     script: check.sh

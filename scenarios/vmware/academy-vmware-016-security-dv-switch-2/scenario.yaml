@@ -1,4 +1,4 @@
-title: A missing backup port group, a stopped NTP daemon and an unnecessary full memory reservation
+title: A missing backup port group, a VM attached to the wrong port group and a stopped NTP daemon
 slug: academy-vmware-016-security-dv-switch-2
 technology: vmware
 category: Fix
@@ -11,8 +11,8 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The new backup VMs need a port
-  group named Backup-VLAN-130 (VLAN 130); it does not exist. (2) esxi-02 shows a growing clock offset although its
-  NTP server is correct. (3) cache-node-01 reserves all of its 16 GB and starves HA admission control. Fix all of
+  group named Backup-VLAN-130 (VLAN 130); it does not exist. (2) billing-app-02 has its address in VLAN 120 but
+  cannot reach anything. (3) esxi-02 shows a growing clock offset although its NTP server is correct. Fix all of
   them without breaking or loosening anything that works today.
 
 
@@ -20,13 +20,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   their virtual machines, datastores, networks, users, permissions and alarms.
 
 
-  SYMPTOM: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. esxi-02 shows
-  a growing clock offset although its NTP server is correct. cache-node-01 reserves all of its 16 GB and starves
-  HA admission control.
+  SYMPTOM: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. billing-app-02
+  has its address in VLAN 120 but cannot reach anything. esxi-02 shows a growing clock offset although its NTP server
+  is correct.
 
 
-  OBJECTIVE: A port group Backup-VLAN-130 with VLAN 130 exists. The NTP daemon on esxi-02 runs and starts with the
-  host. cache-node-01 has no memory reservation.
+  OBJECTIVE: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network.
+  The NTP daemon on esxi-02 runs and starts with the host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,80 +38,77 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   inside these virtual machines; what is graded is the vSphere inventory.'
 objectives:
 - A port group Backup-VLAN-130 with VLAN 130 exists.
+- billing-app-02 is on the Prod-VLAN-120 network.
 - The NTP daemon on esxi-02 runs and starts with the host.
-- cache-node-01 has no memory reservation.
 - Leave everything that already works exactly as it was.
-initial_state: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. esxi-02
-  shows a growing clock offset although its NTP server is correct. cache-node-01 reserves all of its 16 GB and starves
-  HA admission control.
+initial_state: The new backup VMs need a port group named Backup-VLAN-130 (VLAN 130); it does not exist. billing-app-02
+  has its address in VLAN 120 but cannot reach anything. esxi-02 shows a growing clock offset although its NTP server
+  is correct.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the networks of the datacenter. (2) Check
-    the NTP service of esxi-02. (3) Check the resource settings of cache-node-01.'
+  content: 'Several separate faults are present. Start here: (1) List the networks of the datacenter. (2) Compare
+    the VM''s port group with its IP addressing. (3) Check the NTP service of esxi-02.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a missing backup port group: `the Networking view`. (2) a stopped NTP daemon:
-    `Host > Configure > Services on esxi-02`. (3) an unnecessary full memory reservation: `the resource settings
-    of cache-node-01`.'
+  content: 'What shows each one: (1) a missing backup port group: `the Networking view`. (2) a VM attached to the
+    wrong port group: `Edit Settings on billing-app-02`. (3) a stopped NTP daemon: `Host > Configure > Services
+    on esxi-02`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The port group was never created. Still to find after that: a stopped NTP daemon,
-    an unnecessary full memory reservation.'
+  content: 'Cause of fault 1: The port group was never created. Still to find after that: a VM attached to the wrong
+    port group, a stopped NTP daemon.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The port group was never created. (2) ntpd is stopped and its start policy is off.
-    (3) 16384 MB are reserved for it.'
+  content: 'All the causes: (1) The port group was never created. (2) The adapter is on ''VM Network'' (VLAN 0)
+    instead of Prod-VLAN-120. (3) ntpd is stopped and its start policy is off.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Create the port group Backup-VLAN-130 with VLAN ID 130. (2) Start the NTP daemon on esxi-02
-    and set it to start with the host. (3) Set the memory reservation of cache-node-01 to 0.'
+  content: 'Full fix: (1) Create the port group Backup-VLAN-130 with VLAN ID 130. (2) Edit billing-app-02 and move
+    network adapter 1 to Prod-VLAN-120. (3) Start the NTP daemon on esxi-02 and set it to start with the host.'
 vmware_link: true
-summary: A port group Backup-VLAN-130 with VLAN 130 exists. The NTP daemon on esxi-02 runs and starts with the host.
-  cache-node-01 has no memory reservation.
+summary: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network. The
+  NTP daemon on esxi-02 runs and starts with the host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic vmware literacy
 tags:
 - build
-- drs
 - dv
 - esxi
-- ha
 - network
 - observability
 - operate
-- pools
-- production
-- resource
+- security
 - switch
+- vmotion
 - vmware
 linked_tutorial: vmware-vsphere-zero-hero
 what_you_will_learn:
 - VMs can only be attached to port groups that exist.
+- The port group decides the VLAN a virtual machine is on.
 - A correct server list does nothing while the daemon is stopped.
-- Reserved memory is held back from every other VM and from failover capacity.
 environment: 'FixitLab''s vSphere console for datacenter DC-Prod, cluster Cluster-01: the hosts esxi-01 and esxi-02,
   their virtual machines, datastores, networks, users, permissions and alarms.'
 solution:
-  summary: Create the port group Backup-VLAN-130 with VLAN ID 130. Start the NTP daemon on esxi-02 and set it to
-    start with the host. Set the memory reservation of cache-node-01 to 0.
+  summary: Create the port group Backup-VLAN-130 with VLAN ID 130. Edit billing-app-02 and move network adapter
+    1 to Prod-VLAN-120. Start the NTP daemon on esxi-02 and set it to start with the host.
   files_changed: []
   commands_run:
   - create_portgroup name=Backup-VLAN-130, vlan=130
+  - edit_nic vm_name=billing-app-02, nic_id=nic-billing-app-02, network_id=net-02
   - host_service host_name=esxi-02.fixitlab.local, service=ntpd, service_action=start, service_policy=on
-  - set_vm_reservation vm_name=cache-node-01, memory_reservation_mb=0
   reference_docs: vmware-fundamentals
 hosted_as: vmware
 solution_explanation: '1. A missing backup port group: VMs can only be attached to port groups that exist. Create
   the port group Backup-VLAN-130 with VLAN ID 130.
 
-  2. A stopped NTP daemon: A correct server list does nothing while the daemon is stopped. Start the NTP daemon
-  on esxi-02 and set it to start with the host.
+  2. A VM attached to the wrong port group: The port group decides the VLAN a virtual machine is on. Edit billing-app-02
+  and move network adapter 1 to Prod-VLAN-120.
 
-  3. An unnecessary full memory reservation: Reserved memory is held back from every other VM and from failover
-  capacity. Set the memory reservation of cache-node-01 to 0.'
+  3. A stopped NTP daemon: A correct server list does nothing while the daemon is stopped. Start the NTP daemon
+  on esxi-02 and set it to start with the host.'
 graded_family: vmware_practice
 guided_mode:
   authored: true
@@ -126,6 +123,14 @@ guided_mode:
       live state.
     expected_output: A port group Backup-VLAN-130 with VLAN 130 exists
   - step: 2
+    task: nic-net
+    command: '# task:nic-net'
+    next_on: task_check
+    title: billing-app-02 is on the Prod-VLAN-120 network
+    instruction: Compare the VM's port group with its IP addressing. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: billing-app-02 is on the Prod-VLAN-120 network
+  - step: 3
     task: ntpd-stopped
     command: '# task:ntpd-stopped'
     next_on: task_check
@@ -133,28 +138,20 @@ guided_mode:
     instruction: Check the NTP service of esxi-02. Press Check this task when you are done; the check reads the
       live state.
     expected_output: The NTP daemon on esxi-02 runs and starts with the host
-  - step: 3
-    task: mem-reservation
-    command: '# task:mem-reservation'
-    next_on: task_check
-    title: cache-node-01 has no memory reservation
-    instruction: Check the resource settings of cache-node-01. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: cache-node-01 has no memory reservation
 tasks:
 - id: task_1
-  title: A missing backup port group, a stopped NTP daemon and an unnecessary full memory reservation
-  description: A port group Backup-VLAN-130 with VLAN 130 exists. The NTP daemon on esxi-02 runs and starts with
-    the host. cache-node-01 has no memory reservation.
+  title: A missing backup port group, a VM attached to the wrong port group and a stopped NTP daemon
+  description: A port group Backup-VLAN-130 with VLAN 130 exists. billing-app-02 is on the Prod-VLAN-120 network.
+    The NTP daemon on esxi-02 runs and starts with the host.
   background: 3 problems have been reported. (1) The new backup VMs need a port group named Backup-VLAN-130 (VLAN
-    130); it does not exist. (2) esxi-02 shows a growing clock offset although its NTP server is correct. (3) cache-node-01
-    reserves all of its 16 GB and starves HA admission control. Fix all of them without breaking or loosening anything
-    that works today.
+    130); it does not exist. (2) billing-app-02 has its address in VLAN 120 but cannot reach anything. (3) esxi-02
+    shows a growing clock offset although its NTP server is correct. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a missing backup port group; a stopped NTP daemon; an unnecessary full memory
-      reservation.'
+    error_message: 'Not fixed yet: a missing backup port group; a VM attached to the wrong port group; a stopped
+      NTP daemon.'
 limitations:
 - 'A training model of vSphere, not a real vCenter or ESXi host: only the operations of this console exist, a task
   completes at once and nothing was measured on real hardware.'

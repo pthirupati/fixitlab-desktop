@@ -1,4 +1,4 @@
-title: Permissive SSH logins, changes to critical files left unrecorded and kernel protections turned off
+title: Permissive SSH logins, a ban tool that bans the administrators and database credentials readable by everyone
 slug: academy-security-041-learn-ssh-hardening-5
 technology: security
 category: Fix
@@ -11,8 +11,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Permissive SSH logins, changes to critical files left unrecorded and kernel protections turned
-  off.
+description: 'CONTEXT: Permissive SSH logins, a ban tool that bans the administrators and database credentials readable
+  by everyone.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -20,53 +20,52 @@ description: 'CONTEXT: Permissive SSH logins, changes to critical files left unr
 
 
   TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
-  root. (2) An account was added and nobody can say when or by whom. (3) A memory-corruption exploit worked reliably
-  on this server.
+  root. (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user can read
+  the production database password.
 
 
-  OBJECTIVE: Repair permissive SSH logins, changes to critical files left unrecorded and kernel protections turned
-  off in the project files.
+  OBJECTIVE: Repair permissive SSH logins, a ban tool that bans the administrators and database credentials readable
+  by everyone in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - SSH allows key logins only, for members of sshusers, never as root
-- Identity, privilege and kernel-module changes are audited and the rules are locked
-- Exploit mitigations and network protections are enabled
+- Attackers are banned temporarily while the admin network is exempt
+- The service reads its database password from a secret file and never logs it
 initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-  against root. (2) An account was added and nobody can say when or by whom. (3) A memory-corruption exploit worked
-  reliably on this server.
+  against root. (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user can
+  read the production database password.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
-    of password guesses against root. An account was added and nobody can say when or by whom. A memory-corruption
-    exploit worked reliably on this server.'
+    of password guesses against root. fail2ban is inactive for SSH and once banned the operators permanently. Any
+    local user can read the production database password.'
 - order: 2
   cost: 10
   content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
-    wins). In etc/audit/rules.d/hardening.rules, check watch rules, syscall rules and the final enable flag. In
-    etc/sysctl.d/99-hardening.conf, check the sysctl values.
+    wins). In etc/fail2ban/jail.local, check the jail switch, thresholds and ignore list. In app/service.yml, check
+    where the password is, the file mode and what gets logged.
 - order: 3
   cost: 20
-  content: Background. Keys cannot be guessed the way passwords can. -e 2 makes the rules immutable until reboot.
-    ASLR makes memory exploits unreliable.
+  content: Background. Keys cannot be guessed the way passwords can. Permanent bans turn typos into outages. Secrets
+    belong in a secret store, not in config or logs.
 - order: 4
   cost: 35
   content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/audit/rules.d/hardening.rules: watch passwd, shadow and
-    sudoers with -p wa and a key, audit init_module and delete_module, end with -e 2. For etc/sysctl.d/99-hardening.conf,
-    apply the same thinking to the sysctl values.'
+    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime
+    1h and ignoreip 127.0.0.1/8 10.0.0.0/24. For app/service.yml, apply the same thinking to where the password
+    is, the file mode and what gets logged.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers
-    with -p wa and a key, audit init_module and delete_module, end with -e 2. etc/sysctl.d/99-hardening.conf: set
-    randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. Run `audit`
-    until all three pass, then press Check.'
-summary: Repair permissive SSH logins, changes to critical files left unrecorded and kernel protections turned off
-  in the project files.
+    no, MaxAuthTries 4 and AllowGroups sshusers. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h
+    and ignoreip 127.0.0.1/8 10.0.0.0/24. app/service.yml: replace password with password_file /run/secrets/db_password,
+    set file_mode ''0600'' and log_env false. Run `audit` until all three pass, then press Check.'
+summary: Repair permissive SSH logins, a ban tool that bans the administrators and database credentials readable
+  by everyone in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -74,13 +73,13 @@ prerequisites:
 tags:
 - security
 - sshd
-- auditd
-- sysctl
+- fail2ban
+- envsecret
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - Keys cannot be guessed the way passwords can.
-- -e 2 makes the rules immutable until reboot.
-- ASLR makes memory exploits unreliable.
+- Permanent bans turn typos into outages.
+- Secrets belong in a secret store, not in config or logs.
 environment:
   nodes:
   - role: primary
@@ -92,28 +91,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
-    4 and AllowGroups sshusers. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers with -p wa and
-    a key, audit init_module and delete_module, end with -e 2. etc/sysctl.d/99-hardening.conf: set randomize_va_space
-    2, kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0.'
+    4 and AllowGroups sshusers. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8
+    10.0.0.0/24. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false.'
   files_changed:
   - etc/ssh/sshd_config
-  - etc/audit/rules.d/hardening.rules
-  - etc/sysctl.d/99-hardening.conf
+  - etc/fail2ban/jail.local
+  - app/service.yml
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
   no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
 
-  2. etc/audit/rules.d/hardening.rules: watch passwd, shadow and sudoers with -p wa and a key, audit init_module
-  and delete_module, end with -e 2. Why: -e 2 makes the rules immutable until reboot.
+  2. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. Why:
+  Permanent bans turn typos into outages.
 
-  3. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects
-  0 and suid_dumpable 0. Why: ASLR makes memory exploits unreliable.'
-consoles:
-- secops
+  3. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -130,25 +129,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Identity, privilege and kernel-module changes are audited and the rules are locked
-    instruction: 'Edit etc/audit/rules.d/hardening.rules: watch rules, syscall rules and the final enable flag.
-      Press Check this task when you are done.'
-    expected_output: Identity, privilege and kernel-module changes are audited and the rules are locked
+    title: Attackers are banned temporarily while the admin network is exempt
+    instruction: 'Edit etc/fail2ban/jail.local: the jail switch, thresholds and ignore list. Press Check this task
+      when you are done.'
+    expected_output: Attackers are banned temporarily while the admin network is exempt
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Exploit mitigations and network protections are enabled
-    instruction: 'Edit etc/sysctl.d/99-hardening.conf: the sysctl values. Press Check this task when you are done.'
-    expected_output: Exploit mitigations and network protections are enabled
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
 tasks:
 - id: task_1
-  title: Permissive SSH logins, changes to critical files left unrecorded and kernel protections turned off
-  description: Repair permissive SSH logins, changes to critical files left unrecorded and kernel protections turned
-    off in the project files.
+  title: Permissive SSH logins, a ban tool that bans the administrators and database credentials readable by everyone
+  description: Repair permissive SSH logins, a ban tool that bans the administrators and database credentials readable
+    by everyone in the project files.
   background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-    against root. (2) An account was added and nobody can say when or by whom. (3) A memory-corruption exploit worked
-    reliably on this server.
+    against root. (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user
+    can read the production database password.
   validation:
     type: custom_script
     script: check.sh

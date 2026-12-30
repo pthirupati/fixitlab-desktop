@@ -1,4 +1,4 @@
-title: 'Prometheus: overload alert waiting for hours, etcd certificate name and alert summary without a host'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and etcd certificate name'
 slug: academy-prometheus-017-automation-service-discovery-2
 technology: prometheus
 category: Optimize
@@ -20,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. worker-1 has been overloaded all afternoon and the alert is still only pending.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  3. The etcd target reports that its certificate is valid for a different name.
 
 
-  OBJECTIVE: Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; etcd-1 is scraped
-  with its certificate name verified; The BrokerBusy summary names the broken instance.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; etcd-1 is scraped with its certificate name verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,42 +38,44 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Tune the pending period
+- Add a scrape job
+- Debug dropped targets
 - Verify a certificate under its real name
-- Write useful alert annotations
-initial_state: '1. worker-1 has been overloaded all afternoon and the alert is still only pending.
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. The etcd target reports that its certificate is valid for a different name.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
+  3. The etcd target reports that its certificate is valid for a different name.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the Alerts page: WorkerOverloaded
-    (2) the error text of job etcd (3) the annotations of BrokerBusy'
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the error text of job etcd'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) for: is six hours. (2) the certificate is for etcd.internal but the target
-    is addressed as etcd-1. (3) the template refers to a label that does not exist.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Look at the for: duration of the rule. (2) The certificate is issued
-    to etcd.internal: tell Prometheus to verify that name. (3) Template with a label the series really has.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) The certificate is issued to etcd.internal:
+    tell Prometheus to verify that name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) WorkerOverloaded fires after between 1 and 15 minutes. (2)
-    etcd-1 is scraped with its certificate name verified. (3) The BrokerBusy summary names the broken instance.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) etcd-1 is scraped with its certificate name verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set `for: 5m` on WorkerOverloaded, then reload.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
-summary: 'Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; etcd-1 is scraped
-  with its certificate name verified; The BrokerBusy summary names the broken instance.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; etcd-1 is scraped with its certificate name verified.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- 'for:'
+- static_configs and target labels
+- relabel_configs keep
 - server_name
-- templating $labels
 environment:
   nodes:
   - role: primary
@@ -104,42 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set `for: 5m` on WorkerOverloaded, then reload.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
   files_changed: []
   commands_run:
-  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
   - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Set `for: 5m` on WorkerOverloaded, then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  2. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
+
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
   is addressed as etcd-1.
 
-  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.
-
-
-  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
-
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
+  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: overload alert waiting for hours, etcd certificate name and alert summary without a host'
-  description: 'Resolve every reported problem: WorkerOverloaded fires after between 1 and 15 minutes; etcd-1 is
-    scraped with its certificate name verified; The BrokerBusy summary names the broken instance.'
-  background: '1. worker-1 has been overloaded all afternoon and the alert is still only pending.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and etcd certificate name'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; etcd-1 is scraped with its certificate name verified.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. The etcd target reports that its certificate is valid for a different name.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
+    3. The etcd target reports that its certificate is valid for a different name.'
   validation:
     type: custom_script
     script: check.sh

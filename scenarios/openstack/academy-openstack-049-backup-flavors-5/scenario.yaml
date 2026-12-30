@@ -1,9 +1,9 @@
-title: 'Flavors: the CRM volume has no snapshot, a deleted volume must be restored and the public address still
-  points at the old server'
+title: 'Flavors: an oversized flavor is still offered, a latency flavor does not pin CPUs and the CRM volume has
+  no snapshot'
 slug: academy-openstack-049-backup-flavors-5
 technology: openstack
 category: Backup & Recovery
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-  remains. DNS resolves to 172.24.4.160, which is still on portal-old.
+  SYMPTOM: Tenants keep launching the retired 64 GB flavor legacy.huge. The packet processor jitters: flavor c1.pinned
+  shares host CPUs. An upgrade starts at 18:00 and vol-crm has no restore point.
 
 
-  OBJECTIVE: Create the snapshot snap-crm-preupgrade of vol-crm. Create the volume vol-wiki-restored from snap-wiki-nightly.
-  Move floating IP 172.24.4.160 from portal-old to portal-new.
+  OBJECTIVE: Delete flavor legacy.huge and keep the m1 flavors. Set hw:cpu_policy=dedicated on flavor c1.pinned.
+  Create the snapshot snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,49 +34,66 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Delete flavor legacy.huge and keep the m1 flavors.
+- Set hw:cpu_policy=dedicated on flavor c1.pinned.
 - Create the snapshot snap-crm-preupgrade of vol-crm.
-- Create the volume vol-wiki-restored from snap-wiki-nightly.
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-initial_state: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-  remains. DNS resolves to 172.24.4.160, which is still on portal-old.
+initial_state: 'Tenants keep launching the retired 64 GB flavor legacy.huge. The packet processor jitters: flavor
+  c1.pinned shares host CPUs. An upgrade starts at 18:00 and vol-crm has no restore point.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Volume snapshots. (2) Volume snapshots > snap-wiki-nightly. (3) Network > Floating
-    IPs.
+  content: Where to look. (1) Admin > Flavors. (2) Admin > Flavors > c1.pinned, metadata (openstack flavor show
+    c1.pinned). (3) Volume snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of vol-crm exists. (2) The wiki data exists only as a snapshot. (3) 172.24.4.160
-    is associated with portal-old.
+  content: What is wrong. (1) legacy.huge is still published. (2) The flavor has no hw:cpu_policy extra spec. (3)
+    No snapshot of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack volume snapshot create`. (2) Use `openstack volume create
-    --snapshot`. (3) Disassociate it, then associate it with the new server.
+  content: Which control changes it. (1) Use `openstack flavor delete`. (2) Use `openstack flavor set --property
+    hw:cpu_policy=dedicated c1.pinned`. (3) Use `openstack volume snapshot create`.
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot snap-crm-preupgrade of vol-crm. (2) vol-wiki-restored created from snap-wiki-nightly;
-    keep the snapshot. (3) 172.24.4.160 on portal-new.
+  content: Target state. (1) legacy.huge gone. (2) c1.pinned has property hw:cpu_policy='dedicated'. (3) Snapshot
+    snap-crm-preupgrade of vol-crm.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the CRM volume has no snapshot:\n   `openstack volume snapshot create --volume\
-    \ vol-crm snap-crm-preupgrade`\n   Done when: Snapshot snap-crm-preupgrade of vol-crm.\n2. a deleted volume\
-    \ must be restored:\n   `openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored`\n   Done when:\
-    \ vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.\n3. the public address still points at\
-    \ the old server:\n   `openstack server remove floating ip portal-old 172.24.4.160`\n   `openstack server add\
-    \ floating ip portal-new 172.24.4.160`\n   Done when: 172.24.4.160 on portal-new."
+  content: "Full walkthrough:\n1. an oversized flavor is still offered:\n   `openstack flavor delete legacy.huge`\n\
+    \   Done when: legacy.huge gone.\n2. a latency flavor does not pin CPUs:\n   `openstack flavor set --property\
+    \ hw:cpu_policy=dedicated c1.pinned`\n   Done when: c1.pinned has property hw:cpu_policy='dedicated'.\n3. the\
+    \ CRM volume has no snapshot:\n   `openstack volume snapshot create --volume vol-crm snap-crm-preupgrade`\n\
+    \   Done when: Snapshot snap-crm-preupgrade of vol-crm."
 solution:
-  summary: 'The CRM volume has no snapshot: openstack volume snapshot create --volume vol-crm snap-crm-preupgrade.
-    A deleted volume must be restored: openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored. The
-    public address still points at the old server: openstack server remove floating ip portal-old 172.24.4.160;
-    openstack server add floating ip portal-new 172.24.4.160.'
+  summary: 'An oversized flavor is still offered: openstack flavor delete legacy.huge. A latency flavor does not
+    pin CPUs: openstack flavor set --property hw:cpu_policy=dedicated c1.pinned. The CRM volume has no snapshot:
+    openstack volume snapshot create --volume vol-crm snap-crm-preupgrade.'
   files_changed: []
   commands_run:
+  - delete_flavor(name='legacy.huge')
+  - set_flavor(name='c1.pinned', property='hw:cpu_policy=dedicated')
   - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
-  - create_volume(name='vol-wiki-restored', snapshot='snap-wiki-nightly')
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No snapshot of vol-crm exists.
+solution_explanation: '1. legacy.huge is still published.
+
+  ```
+
+  openstack flavor delete legacy.huge
+
+  ```
+
+  Done when: legacy.huge gone.
+
+  2. The flavor has no hw:cpu_policy extra spec.
+
+  ```
+
+  openstack flavor set --property hw:cpu_policy=dedicated c1.pinned
+
+  ```
+
+  Done when: c1.pinned has property hw:cpu_policy=''dedicated''.
+
+  3. No snapshot of vol-crm exists.
 
   ```
 
@@ -84,35 +101,13 @@ solution_explanation: '1. No snapshot of vol-crm exists.
 
   ```
 
-  Done when: Snapshot snap-crm-preupgrade of vol-crm.
-
-  2. The wiki data exists only as a snapshot.
-
-  ```
-
-  openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored
-
-  ```
-
-  Done when: vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.
-
-  3. 172.24.4.160 is associated with portal-old.
-
-  ```
-
-  openstack server remove floating ip portal-old 172.24.4.160
-
-  openstack server add floating ip portal-new 172.24.4.160
-
-  ```
-
-  Done when: 172.24.4.160 on portal-new.'
+  Done when: Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
+- legacy.huge is still published.
+- The flavor has no hw:cpu_policy extra spec.
 - No snapshot of vol-crm exists.
-- The wiki data exists only as a snapshot.
-- 172.24.4.160 is associated with portal-old.
-summary: 'Fix 3 problems: the CRM volume has no snapshot; a deleted volume must be restored; the public address
-  still points at the old server.'
+summary: 'Fix 3 problems: an oversized flavor is still offered; a latency flavor does not pin CPUs; the CRM volume
+  has no snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -120,6 +115,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: flavor_retire
+    command: '# task:flavor_retire'
+    next_on: task_check
+    title: Delete flavor legacy.huge and keep the m1 flavors.
+    instruction: Use `openstack flavor delete`. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Delete flavor legacy.huge and keep the m1 flavors.
+  - step: 2
+    task: flavor_pinning
+    command: '# task:flavor_pinning'
+    next_on: task_check
+    title: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+    instruction: Use `openstack flavor set --property hw:cpu_policy=dedicated c1.pinned`. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+  - step: 3
     task: vol_snapshot
     command: '# task:vol_snapshot'
     next_on: task_check
@@ -127,30 +138,14 @@ guided_mode:
     instruction: Use `openstack volume snapshot create`. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
-  - step: 2
-    task: vol_restore
-    command: '# task:vol_restore'
-    next_on: task_check
-    title: Create the volume vol-wiki-restored from snap-wiki-nightly.
-    instruction: Use `openstack volume create --snapshot`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the volume vol-wiki-restored from snap-wiki-nightly.
-  - step: 3
-    task: fip_move
-    command: '# task:fip_move'
-    next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
 tasks:
 - id: task_1
-  title: 'Flavors: the CRM volume has no snapshot, a deleted volume must be restored and the public address still
-    points at the old server'
-  description: 'Fix 3 problems: the CRM volume has no snapshot; a deleted volume must be restored; the public address
-    still points at the old server.'
-  background: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-    remains. DNS resolves to 172.24.4.160, which is still on portal-old.
+  title: 'Flavors: an oversized flavor is still offered, a latency flavor does not pin CPUs and the CRM volume has
+    no snapshot'
+  description: 'Fix 3 problems: an oversized flavor is still offered; a latency flavor does not pin CPUs; the CRM
+    volume has no snapshot.'
+  background: 'Tenants keep launching the retired 64 GB flavor legacy.huge. The packet processor jitters: flavor
+    c1.pinned shares host CPUs. An upgrade starts at 18:00 and vol-crm has no restore point.'
   validation:
     type: custom_script
     script: check.sh

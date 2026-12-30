@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: checkout exports to localhost, checkout logs cannot be joined to traces and the logs pipeline
-  only writes to the console'
+title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, payment reports no service name and the memory limiter
+  refuses everything'
 slug: academy-opentelemetry-008-observability-instrumentation
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  1. `frontend` exports fail with a protocol error.
 
-  2. From a failed checkout trace there is no way to find the matching log lines.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. The Collector receives logs (they show in its output) but Loki stays empty.
+  3. The Collector is up but logs that data is refused due to high memory usage.
 
 
-  OBJECTIVE: Resolve every reported problem: Telemetry from checkout reaches the Collector; checkout log records
-  carry the trace id; The logs pipeline delivers to Loki.
+  OBJECTIVE: Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry arrives
+  as service.name=payment; The Collector accepts data again while keeping a memory limiter.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,51 +39,52 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Use the Collector Service address
-- Correlate logs with traces
-- Wire a pipeline to its backend
-initial_state: '1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+- Match protocol and port
+- Name every service
+- Size the memory limiter
+initial_state: '1. `frontend` exports fail with a protocol error.
 
-  2. From a failed checkout trace there is no way to find the matching log lines.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. The Collector receives logs (they show in its output) but Loki stays empty.'
+  3. The Collector is up but logs that data is refused due to high memory usage.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the checkout endpoint in services.yaml
-    (2) `backend logs` for checkout: the trace_id column (3) service.pipelines.logs in collector.yaml'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the frontend environment in
+    services.yaml (2) services.yaml, the payment environment (3) processors.memory_limiter and the container limit
+    in environment.txt
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The endpoint is localhost, where nothing listens. (2) OTEL_PYTHON_LOG_CORRELATION
-    is not set. (3) The logs pipeline exports only to `debug`.'
+  content: 'What is wrong underneath: (1) OTLP/gRPC is sent to the HTTP port 4318. (2) OTEL_SERVICE_NAME is missing.
+    (3) limit_mib is below what the Collector uses when idle.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The Collector runs in its own pod: use the Service name otel-collector.
-    (2) Python services add trace ids to logs only when log correlation is enabled. (3) The otlphttp/loki exporter
-    is defined but no pipeline uses it.'
+  content: 'How to approach each repair: (1) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
+    (2) Set OTEL_SERVICE_NAME for payment. (3) The limit must leave headroom above the baseline: 400 MiB with a
+    100 MiB spike suits a 512 MiB container.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Telemetry from checkout reaches the Collector. (2) checkout
-    log records carry the trace id. (3) The logs pipeline delivers to Loki.'
+  content: 'What has to be true when you finish: (1) Telemetry from frontend reaches the Collector. (2) payment
+    telemetry arrives as service.name=payment. (3) The Collector accepts data again while keeping a memory limiter.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  summary: 'In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+    In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
     kubectl apply -f collector.yaml
 
@@ -95,20 +96,21 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Telemetry from checkout reaches the Collector. Cause: The endpoint is localhost, where
-  nothing listens.
+solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port
+  4318.
 
-  In services.yaml set checkout OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
-
-
-  2. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
-
-  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
 
-  3. The logs pipeline delivers to Loki. Cause: The logs pipeline exports only to `debug`.
+  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In collector.yaml set service.pipelines.logs.exporters to [otlphttp/loki].
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+
+  3. The Collector accepts data again while keeping a memory limiter. Cause: limit_mib is below what the Collector
+  uses when idle.
+
+  In collector.yaml set memory_limiter limit_mib to 400 and spike_limit_mib to 100.
 
 
   Then:
@@ -117,25 +119,25 @@ solution_explanation: '1. Telemetry from checkout reaches the Collector. Cause: 
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- In-cluster endpoints
-- Log correlation
-- Defined components do nothing until a pipeline uses them
-summary: 'Resolve every reported problem: Telemetry from checkout reaches the Collector; checkout log records carry
-  the trace id; The logs pipeline delivers to Loki.'
+- OTLP transports
+- OTEL_SERVICE_NAME
+- limit_mib and spike_limit_mib
+summary: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry arrives
+  as service.name=payment; The Collector accepts data again while keeping a memory limiter.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: checkout exports to localhost, checkout logs cannot be joined to traces and the logs pipeline
-    only writes to the console'
-  description: 'Resolve every reported problem: Telemetry from checkout reaches the Collector; checkout log records
-    carry the trace id; The logs pipeline delivers to Loki.'
-  background: '1. `checkout` sends nothing; its SDK logs ''connection refused'' on 127.0.0.1.
+  title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, payment reports no service name and the memory limiter
+    refuses everything'
+  description: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry
+    arrives as service.name=payment; The Collector accepts data again while keeping a memory limiter.'
+  background: '1. `frontend` exports fail with a protocol error.
 
-    2. From a failed checkout trace there is no way to find the matching log lines.
+    2. Tempo lists a service called unknown_service:java and none called payment.
 
-    3. The Collector receives logs (they show in its output) but Loki stays empty.'
+    3. The Collector is up but logs that data is refused due to high memory usage.'
   validation:
     type: custom_script
     script: check.sh

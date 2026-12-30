@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter is not first and customer e-mail addresses
-  are stored in logs'
+title: 'OpenTelemetry: almost every trace is sampled away, payment samples on its own and the memory limiter is
+  not first'
 slug: academy-opentelemetry-065-production-sampling-7
 technology: opentelemetry
 category: Production
@@ -23,13 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. Only about one request in ten has a trace.
 
-  2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  2. Traces often stop before `payment`.
 
-  3. Log records in Loki contain customer e-mail addresses.
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; memory_limiter is the
-  first processor of every pipeline; user.email is removed from every log record before export.
+  OBJECTIVE: Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans
+  whenever its caller does; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,39 +40,39 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   synthetic stream.'
 objectives:
 - Find where traces are being dropped
+- Use consistent sampling decisions
 - Order processors correctly
-- Apply redaction to every signal that carries the data
 initial_state: '1. Only about one request in ten has a trace.
 
-  2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+  2. Traces often stop before `payment`.
 
-  3. Log records in Loki contain customer e-mail addresses.'
+  3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) the
-    processors order in each pipeline (3) `backend logs`
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the traces pipeline (2) OTEL_TRACES_SAMPLER
+    in services.yaml (3) the processors order in each pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) memory_limiter comes after batching.
-    (3) Nothing removes the attribute from logs.'
+  content: 'What is wrong underneath: (1) probabilistic_sampler keeps 10%. (2) payment uses traceidratio 0.2 and
+    ignores the caller''s decision. (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) Put memory_limiter
-    at the start of each processors list. (3) Add an attributes processor deleting user.email to the logs pipeline.'
+  content: 'How to approach each repair: (1) A leftover probabilistic_sampler limits traces to 10%. (2) Use a parent
+    based sampler, or remove the override. (3) Put memory_limiter at the start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) memory_limiter
-    is the first processor of every pipeline. (3) user.email is removed from every log record before export.'
+  content: 'What has to be true when you finish: (1) At least 95% of requests are traced in Tempo. (2) payment records
+    spans whenever its caller does. (3) memory_limiter is the first processor of every pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
     In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -80,9 +80,9 @@ hints:
 solution:
   summary: 'In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
-    In collector.yaml list memory_limiter first in all three pipelines.
+    In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In collector.yaml list memory_limiter first in all three pipelines.
 
     kubectl apply -f collector.yaml
 
@@ -99,14 +99,15 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
   In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
 
-  2. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
+  2. payment records spans whenever its caller does. Cause: payment uses traceidratio 0.2 and ignores the caller''s
+  decision.
+
+  In services.yaml remove OTEL_TRACES_SAMPLER and OTEL_TRACES_SAMPLER_ARG from payment.
+
+
+  3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
 
   In collector.yaml list memory_limiter first in all three pipelines.
-
-
-  3. user.email is removed from every log record before export. Cause: Nothing removes the attribute from logs.
-
-  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
 
 
   Then:
@@ -116,24 +117,24 @@ solution_explanation: '1. At least 95% of requests are traced in Tempo. Cause: p
   kubectl apply -f services.yaml'
 what_you_will_learn:
 - Head sampling in the Collector
+- parentbased samplers
 - Why memory_limiter goes first
-- Processors are per pipeline
-summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; memory_limiter is the first
-  processor of every pipeline; user.email is removed from every log record before export.'
+summary: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans whenever
+  its caller does; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: almost every trace is sampled away, the memory limiter is not first and customer e-mail
-    addresses are stored in logs'
-  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; memory_limiter is
-    the first processor of every pipeline; user.email is removed from every log record before export.'
+  title: 'OpenTelemetry: almost every trace is sampled away, payment samples on its own and the memory limiter is
+    not first'
+  description: 'Resolve every reported problem: At least 95% of requests are traced in Tempo; payment records spans
+    whenever its caller does; memory_limiter is the first processor of every pipeline.'
   background: '1. Only about one request in ten has a trace.
 
-    2. Review finding: the Collector can run out of memory because back-pressure is applied too late.
+    2. Traces often stop before `payment`.
 
-    3. Log records in Loki contain customer e-mail addresses.'
+    3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:
     type: custom_script
     script: check.sh

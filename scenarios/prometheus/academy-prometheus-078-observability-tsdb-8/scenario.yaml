@@ -1,4 +1,5 @@
-title: 'Prometheus: database alerts going to chat, alert summary without a host and etcd certificate name'
+title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and overload alert waiting
+  for hours'
 slug: academy-prometheus-078-observability-tsdb-8
 technology: prometheus
 category: Optimize
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. A critical database alert showed up in chat instead of paging the database on-call.
+  1. Series count jumped: the search service exports one series per user id.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The etcd target reports that its certificate is valid for a different name.
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.
 
 
-  OBJECTIVE: Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary names
-  the broken instance; etcd-1 is scraped with its certificate name verified.
+  OBJECTIVE: Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+  metrics stay; kubelet is scraped and still has a sample limit; WorkerOverloaded fires after between 1 and 15 minutes.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,42 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Route alerts to the owning team
-- Write useful alert annotations
-- Verify a certificate under its real name
-initial_state: '1. A critical database alert showed up in chat instead of paging the database on-call.
+- Control label cardinality
+- Keep a sample limit that fits the target
+- Tune the pending period
+initial_state: '1. Series count jumped: the search service exports one series per user id.
 
-  2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. The etcd target reports that its certificate is valid for a different name.'
+  3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the team="db" route in alertmanager.yml
-    (2) the annotations of BrokerBusy (3) the error text of job etcd
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) count by (__name__) ({job="search"})
+    (2) sample_limit of job kubelet (3) the Alerts page: WorkerOverloaded'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the route names the wrong receiver. (2) the template refers to a label
-    that does not exist. (3) the certificate is for etcd.internal but the target is addressed as etcd-1.'
+  content: 'What is wrong underneath: (1) http_requests_by_user_total has a user_id label. (2) the limit is far
+    below what the exporter returns. (3) for: is six hours.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the receiver of the team="db" route. (2) Template with a label
-    the series really has. (3) The certificate is issued to etcd.internal: tell Prometheus to verify that name.'
+  content: 'How to approach each repair: (1) Drop http_requests_by_user_total with metric_relabel_configs. (2) Raise
+    the limit to fit the exporter (under 1000); do not remove it. (3) Look at the for: duration of the rule.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=db alerts are delivered to db-pager. (2) The BrokerBusy
-    summary names the broken instance. (3) etcd-1 is scraped with its certificate name verified.'
+  content: 'What has to be true when you finish: (1) The per-user series of search are dropped at scrape time, the
+    other metrics stay. (2) kubelet is scraped and still has a sample limit. (3) WorkerOverloaded fires after between
+    1 and 15 minutes.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+    Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
-summary: 'Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary names
-  the broken instance; etcd-1 is scraped with its certificate name verified.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
+summary: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other metrics
+  stay; kubelet is scraped and still has a sample limit; WorkerOverloaded fires after between 1 and 15 minutes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- routes and receivers
-- templating $labels
-- server_name
+- dropping series at ingestion
+- sample_limit
+- 'for:'
 environment:
   nodes:
   - role: primary
@@ -104,42 +106,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  summary: 'Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
-    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+    Set `for: 5m` on WorkerOverloaded, then reload.'
   files_changed: []
   commands_run:
-  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
-  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
-  - 'Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  - Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
+solution_explanation: '1. The per-user series of search are dropped at scrape time, the other metrics stay. Cause:
+  http_requests_by_user_total has a user_id label.
 
-  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
-
-
-  2. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
-
-  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
+  Add a metric_relabel_configs drop rule for http_requests_by_user_total to job search, then reload.
 
 
-  3. etcd-1 is scraped with its certificate name verified. Cause: the certificate is for etcd.internal but the target
-  is addressed as etcd-1.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Add `server_name: etcd.internal` to the tls_config of job etcd, then reload.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
+
+  Set `for: 5m` on WorkerOverloaded, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database alerts going to chat, alert summary without a host and etcd certificate name'
-  description: 'Resolve every reported problem: team=db alerts are delivered to db-pager; The BrokerBusy summary
-    names the broken instance; etcd-1 is scraped with its certificate name verified.'
-  background: '1. A critical database alert showed up in chat instead of paging the database on-call.
+  title: 'Prometheus: per-user series flooding storage, kubelet rejected by sample_limit and overload alert waiting
+    for hours'
+  description: 'Resolve every reported problem: The per-user series of search are dropped at scrape time, the other
+    metrics stay; kubelet is scraped and still has a sample limit; WorkerOverloaded fires after between 1 and 15
+    minutes.'
+  background: '1. Series count jumped: the search service exports one series per user id.
 
-    2. The BrokerBusy page reads '' is overloaded'' without saying which broker.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. The etcd target reports that its certificate is valid for a different name.'
+    3. worker-1 has been overloaded all afternoon and the alert is still only pending.'
   validation:
     type: custom_script
     script: check.sh

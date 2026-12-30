@@ -1,9 +1,9 @@
-title: 'Variables: a consumer needs an output, instances get no DNS names and a public route table has no default
-  route'
+title: 'Variables: a tfvars value overrides the log retention, a password variable is not sensitive and instances
+  get no DNS names'
 slug: academy-terraform-073-operate-variables-8
 technology: terraform
 category: Build
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -19,12 +19,12 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The deploy job reads the output uploads_arn, which does not exist. Service discovery fails in the data
-  VPC. The web VPC has a gateway but nothing is routed to it.
+  SYMPTOM: The worker log group only keeps one day of logs. The database password variable is printed by terraform
+  console and outputs. Service discovery fails in the data VPC.
 
 
-  OBJECTIVE: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply. Enable DNS hostnames on
-  aws_vpc.data and apply. Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
+  OBJECTIVE: Keep /prod/worker logs for 30 days by correcting the variable value, and apply. Mark variable billing_password
+  as sensitive. Enable DNS hostnames on aws_vpc.data and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,37 +34,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
-- Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+- Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+- Mark variable billing_password as sensitive.
 - Enable DNS hostnames on aws_vpc.data and apply.
-- Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
-initial_state: The deploy job reads the output uploads_arn, which does not exist. Service discovery fails in the
-  data VPC. The web VPC has a gateway but nothing is routed to it.
+initial_state: The worker log group only keeps one day of logs. The database password variable is printed by terraform
+  console and outputs. Service discovery fails in the data VPC.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) output_add.tf. (2) vpc_dns.tf. (3) route_default.tf.
+  content: Where to look. (1) var_value.tf and var_value.auto.tfvars. (2) var_sensitive.tf. (3) vpc_dns.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No output is declared. (2) enable_dns_hostnames is false. (3) No aws_route exists.
+  content: What is wrong. (1) An auto.tfvars file sets worker_log_days to 1, which overrides the default. (2) The
+    variable has no sensitive argument. (3) enable_dns_hostnames is false.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add an output block, apply. (2) Set it to true. (3) Add aws_route.
+  content: Which control changes it. (1) Change the value in the tfvars file, plan, apply. (2) Add sensitive = true
+    to the variable block. (3) Set it to true.
 - order: 4
   cost: 40
-  content: Target state. (1) Output uploads_arn equals the queue ARN. (2) enable_dns_hostnames true on the same
-    VPC. (3) Default route in the public route table through the internet gateway.
+  content: Target state. (1) retention_in_days 30, still set through var.worker_log_days. (2) variable billing_password
+    is sensitive and the database is unchanged. (3) enable_dns_hostnames true on the same VPC.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN.
+    1. a tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days.
 
-    2. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.
+    2. a password variable is not sensitive: Add sensitive = true to the variable block. variable billing_password
+    is sensitive and the database is unchanged.
 
-    3. a public route table has no default route: Add aws_route. Default route in the public route table through
-    the internet gateway.'
-summary: 'Fix 3 problems: a consumer needs an output; instances get no DNS names; a public route table has no default
-  route.'
+    3. instances get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC.'
+summary: 'Fix 3 problems: a tfvars value overrides the log retention; a password variable is not sensitive; instances
+  get no DNS names.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
-- No output is declared.
+- An auto.tfvars file sets worker_log_days to 1, which overrides the default.
+- The variable has no sensitive argument.
 - enable_dns_hostnames is false.
-- No aws_route exists.
 environment:
   nodes:
   - role: primary
@@ -93,59 +96,65 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A consumer needs an output: Add an output block, apply. Output uploads_arn equals the queue ARN. Instances
-    get no DNS names: Set it to true. enable_dns_hostnames true on the same VPC. A public route table has no default
-    route: Add aws_route. Default route in the public route table through the internet gateway.'
+  summary: 'A tfvars value overrides the log retention: Change the value in the tfvars file, plan, apply. retention_in_days
+    30, still set through var.worker_log_days. A password variable is not sensitive: Add sensitive = true to the
+    variable block. variable billing_password is sensitive and the database is unchanged. Instances get no DNS names:
+    Set it to true. enable_dns_hostnames true on the same VPC.'
   files_changed: []
   commands_run:
-  - "Add to output_add.tf:\noutput \"uploads_arn\" {\n  value = aws_sqs_queue.uploads.arn\n}"
+  - 'In var_value.auto.tfvars, replace `= 1
+
+    ` with `= 30
+
+    `'
   - terraform apply -auto-approve
+  - "In var_sensitive.tf, replace `type    = string\n` with `type    = string\n  sensitive = true\n`"
   - In vpc_dns.tf, replace `enable_dns_hostnames = false` with `enable_dns_hostnames = true`
   - terraform apply -auto-approve
-  - "Add to route_default.tf:\nresource \"aws_route\" \"default\" {\n  route_table_id         = aws_route_table.public.id\n\
-    \  destination_cidr_block = \"0.0.0.0/0\"\n  gateway_id             = aws_internet_gateway.web.id\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No output is declared. Add an output block, apply. Output uploads_arn equals the queue
-  ARN.
+solution_explanation: '1. An auto.tfvars file sets worker_log_days to 1, which overrides the default. Change the
+  value in the tfvars file, plan, apply. retention_in_days 30, still set through var.worker_log_days.
 
-  2. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.
+  2. The variable has no sensitive argument. Add sensitive = true to the variable block. variable billing_password
+  is sensitive and the database is unchanged.
 
-  3. No aws_route exists. Add aws_route. Default route in the public route table through the internet gateway.'
+  3. enable_dns_hostnames is false. Set it to true. enable_dns_hostnames true on the same VPC.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: output_add
-    command: '# task:output_add'
+    task: var_value
+    command: '# task:var_value'
     next_on: task_check
-    title: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
-    instruction: Add an output block, apply. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an output uploads_arn with the ARN of aws_sqs_queue.uploads and apply.
+    title: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
+    instruction: Change the value in the tfvars file, plan, apply. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Keep /prod/worker logs for 30 days by correcting the variable value, and apply.
   - step: 2
+    task: var_sensitive
+    command: '# task:var_sensitive'
+    next_on: task_check
+    title: Mark variable billing_password as sensitive.
+    instruction: Add sensitive = true to the variable block. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Mark variable billing_password as sensitive.
+  - step: 3
     task: vpc_dns
     command: '# task:vpc_dns'
     next_on: task_check
     title: Enable DNS hostnames on aws_vpc.data and apply.
     instruction: Set it to true. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable DNS hostnames on aws_vpc.data and apply.
-  - step: 3
-    task: route_default
-    command: '# task:route_default'
-    next_on: task_check
-    title: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public an…
-    instruction: Add aws_route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add a 0.0.0.0/0 route via aws_internet_gateway.web to aws_route_table.public and apply.
 tasks:
 - id: task_1
-  title: 'Variables: a consumer needs an output, instances get no DNS names and a public route table has no default
-    route'
-  description: 'Fix 3 problems: a consumer needs an output; instances get no DNS names; a public route table has
-    no default route.'
-  background: The deploy job reads the output uploads_arn, which does not exist. Service discovery fails in the
-    data VPC. The web VPC has a gateway but nothing is routed to it.
+  title: 'Variables: a tfvars value overrides the log retention, a password variable is not sensitive and instances
+    get no DNS names'
+  description: 'Fix 3 problems: a tfvars value overrides the log retention; a password variable is not sensitive;
+    instances get no DNS names.'
+  background: The worker log group only keeps one day of logs. The database password variable is printed by terraform
+    console and outputs. Service discovery fails in the data VPC.
   validation:
     type: custom_script
     script: check.sh

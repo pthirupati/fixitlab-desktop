@@ -1,8 +1,9 @@
-title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and an auditor holds Owner'
+title: 'Load balancer: the load balancer does not forward HTTPS, the new project has no resource group and an application
+  secret is missing'
 slug: academy-azure-058-observability-load-balancer-6
 technology: azure
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
-  all internet access after a change. Access review: the external auditor has Owner on the production resource group.
+  SYMPTOM: lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy: their
+  resource group does not exist. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
-  in rt-app. Leave the auditor with Reader only on rg-fixitlab-prod.
+  OBJECTIVE: Add a load balancing rule on lb-shop from port 443 to backend port 8443. Create the resource group
+  rg-dataplatform-dev in westeurope. Create the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,65 +34,64 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Complete the peering between vnet-hub and vnet-spoke.
-- Remove the route that drops internet traffic in rt-app.
-- Leave the auditor with Reader only on rg-fixitlab-prod.
-initial_state: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-  lost all internet access after a change. Access review: the external auditor has Owner on the production resource
-  group.'
+- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+- Create the resource group rg-dataplatform-dev in westeurope.
+- Create the secret smtp-password in kv-mailer.
+initial_state: 'lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy:
+  their resource group does not exist. The mailer logs SecretNotFound for smtp-password in kv-mailer.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
-    Routes. (3) Resource group > Access control (IAM).
+  content: Where to look. (1) Load balancers > lb-shop > Load balancing rules. (2) Resource groups. (3) Key vaults
+    > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
-    sends 0.0.0.0/0 to next hop None. (3) auditor@fixitlab.onmicrosoft.com has the Owner role.
+  content: What is wrong. (1) lb-shop only has a rule for port 80. (2) rg-dataplatform-dev is missing. (3) kv-mailer
+    has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
-    (3) Remove the Owner assignment and add Reader.
+  content: Which control changes it. (1) Create a load balancing rule (az network lb rule create). (2) Create a
+    resource group (az group create). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. (3) auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
+  content: Target state. (1) Frontend port 443, backend port 8443, protocol Tcp. (2) Name rg-dataplatform-dev, location
+    westeurope. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    1. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
+    port 443, backend port 8443, protocol Tcp.
 
-    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.
+    2. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
+    location westeurope.
 
-    3. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
-    Reader on the resource group and no Owner or Contributor.'
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
-    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. An auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
-    has Reader on the resource group and no Owner or Contributor.'
+  summary: 'The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
+    Frontend port 443, backend port 8443, protocol Tcp. The new project has no resource group: Create a resource
+    group (az group create). Name rg-dataplatform-dev, location westeurope. An application secret is missing: Create
+    the secret (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - delete_route(route_table='rt-app', name='drop-internet')
-  - remove_role_assignment(id='ra-auditor')
-  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
+  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
+  - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
+  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
-  vnet-spoke back to vnet-hub. Both peerings Connected.
+solution_explanation: '1. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule
+  create). Frontend port 443, backend port 8443, protocol Tcp.
 
-  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.
+  2. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
+  westeurope.
 
-  3. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
-  has Reader on the resource group and no Owner or Contributor.'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
 what_you_will_learn:
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-- auditor@fixitlab.onmicrosoft.com has the Owner role.
-summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; an auditor holds Owner.'
+- lb-shop only has a rule for port 80.
+- rg-dataplatform-dev is missing.
+- kv-mailer has no secret smtp-password.
+summary: 'Fix 3 problems: the load balancer does not forward HTTPS; the new project has no resource group; an application
+  secret is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,36 +99,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: peering
-    command: '# task:peering'
+    task: lb_rule
+    command: '# task:lb_rule'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
   - step: 2
-    task: route_blackhole
-    command: '# task:route_blackhole'
+    task: rg_new
+    command: '# task:rg_new'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
+    title: Create the resource group rg-dataplatform-dev in westeurope.
+    instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the resource group rg-dataplatform-dev in westeurope.
   - step: 3
-    task: role_excess
-    command: '# task:role_excess'
+    task: kv_secret
+    command: '# task:kv_secret'
     next_on: task_check
-    title: Leave the auditor with Reader only on rg-fixitlab-prod.
-    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
+    title: Create the secret smtp-password in kv-mailer.
+    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
+    expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and an auditor holds Owner'
-  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; an auditor holds
-    Owner.'
-  background: 'Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-    lost all internet access after a change. Access review: the external auditor has Owner on the production resource
-    group.'
+  title: 'Load balancer: the load balancer does not forward HTTPS, the new project has no resource group and an
+    application secret is missing'
+  description: 'Fix 3 problems: the load balancer does not forward HTTPS; the new project has no resource group;
+    an application secret is missing.'
+  background: 'lb-shop answers on port 80 but HTTPS connections are refused. The data platform team cannot deploy:
+    their resource group does not exist. The mailer logs SecretNotFound for smtp-password in kv-mailer.'
   validation:
     type: custom_script
     script: check.sh

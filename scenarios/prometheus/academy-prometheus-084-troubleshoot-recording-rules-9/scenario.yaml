@@ -1,5 +1,5 @@
-title: 'Prometheus: database exporters not scraped, database alerts going to chat and database-down alert watching
-  no job'
+title: 'Prometheus: alert reading a misnamed recording, latency percentile without buckets and database-down alert
+  watching no job'
 slug: academy-prometheus-084-troubleshoot-recording-rules-9
 technology: prometheus
 category: Fix
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  2. A critical database alert showed up in chat instead of paging the database on-call.
+  2. The recorded p95 latency of catalog returns nothing.
 
   3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-  team=db alerts are delivered to db-pager; DatabaseDown would fire if pg-1 stopped answering.
+  OBJECTIVE: Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; job:request_seconds:p95
+  returns a real percentile; DatabaseDown would fire if pg-1 stopped answering.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Add a scrape job
-- Route alerts to the owning team
+- Chain an alert onto a recording rule
+- Query percentiles from histograms
 - Test that an alert can actually fire
-initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
-  all.
+initial_state: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-  2. A critical database alert showed up in chat instead of paging the database on-call.
+  2. The recorded p95 latency of catalog returns nothing.
 
   3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
-    the team="db" route in alertmanager.yml (3) the matcher in DatabaseDown
+  content: Treat the 3 reports separately and inspect before changing anything. (1) recording.yml next to the LedgerSLOBurn
+    expression (2) the job:request_seconds:p95 rule (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) nobody added a job for them. (2) the route names the wrong receiver. (3)
-    the rule selects a job name that does not exist.'
+  content: 'What is wrong underneath: (1) the alert queries a series name that is never recorded. (2) the aggregation
+    drops le. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Check
-    the receiver of the team="db" route. (3) Compare the job matcher of the rule with the job name on the Targets
-    page.'
+  content: 'How to approach each repair: (1) Compare the name the alert queries with the name the recording rule
+    writes. (2) histogram_quantile needs the le label. (3) Compare the job matcher of the rule with the job name
+    on the Targets page.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
-    env=prod. (2) team=db alerts are delivered to db-pager. (3) DatabaseDown would fire if pg-1 stopped answering.'
+  content: 'What has to be true when you finish: (1) LedgerSLOBurn fires from the recorded error ratio. (2) job:request_seconds:p95
+    returns a real percentile. (3) DatabaseDown would fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+    Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
     Match job="payments-db" in DatabaseDown, then reload.'
-summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; team=db
-  alerts are delivered to db-pager; DatabaseDown would fire if pg-1 stopped answering.'
+summary: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; job:request_seconds:p95
+  returns a real percentile; DatabaseDown would fire if pg-1 stopped answering.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,8 +86,8 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- static_configs and target labels
-- routes and receivers
+- recorded series names
+- histogram_quantile and le
 - label matchers
 environment:
   nodes:
@@ -107,26 +106,26 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+  summary: 'Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
-    Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
     Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
-  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
-  - Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  - Make LedgerSLOBurn query job:http_errors:ratio, then reload.
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   - Match job="payments-db" in DatabaseDown, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
-  a job for them.
+solution_explanation: '1. LedgerSLOBurn fires from the recorded error ratio. Cause: the alert queries a series name
+  that is never recorded.
 
-  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
+  Make LedgerSLOBurn query job:http_errors:ratio, then reload.
 
 
-  2. team=db alerts are delivered to db-pager. Cause: the route names the wrong receiver.
+  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Set the receiver of the team="db" route to db-pager and reload Alertmanager.
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
 
   3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
@@ -135,13 +134,13 @@ solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql 
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: database exporters not scraped, database alerts going to chat and database-down alert watching
-    no job'
-  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
-    team=db alerts are delivered to db-pager; DatabaseDown would fire if pg-1 stopped answering.'
-  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
+  title: 'Prometheus: alert reading a misnamed recording, latency percentile without buckets and database-down alert
+    watching no job'
+  description: 'Resolve every reported problem: LedgerSLOBurn fires from the recorded error ratio; job:request_seconds:p95
+    returns a real percentile; DatabaseDown would fire if pg-1 stopped answering.'
+  background: '1. The ledger error budget burned down and LedgerSLOBurn never fired.
 
-    2. A critical database alert showed up in chat instead of paging the database on-call.
+    2. The recorded p95 latency of catalog returns nothing.
 
     3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
   validation:

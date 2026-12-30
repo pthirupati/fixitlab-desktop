@@ -1,5 +1,5 @@
-title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and a stray route black-holes
-  payments traffic'
+title: 'Firewall rules: the shop refuses HTTPS, SSH to the admin host is open to everyone and the database has no
+  automated backups'
 slug: academy-gcp-064-troubleshoot-firewall-rules-7
 technology: gcp
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-  its own subnet, which does not exist. Calls to the payment provider fail since a custom route was added.
+  SYMPTOM: Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any address.
+  sql-prod cannot be restored to a point in time.
 
 
-  OBJECTIVE: Give vm-blog the network tag blog-web. Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-  Delete the custom route route-payments-old and keep route-onprem.
+  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Restrict SSH to vm-admin to the office
+  range. Enable automated backups and point-in-time recovery on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,59 +34,65 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Give vm-blog the network tag blog-web.
-- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-- Delete the custom route route-payments-old and keep route-onprem.
-initial_state: vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-  its own subnet, which does not exist. Calls to the payment provider fail since a custom route was added.
+- Allow TCP 443 from the internet to instances tagged vm-shop.
+- Restrict SSH to vm-admin to the office range.
+- Enable automated backups and point-in-time recovery on sql-prod.
+initial_state: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from
+  any address. sql-prod cannot be restored to a point in time.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-blog, Network tags; rule allow-blog-http. (2) VPC network > vpc-prod
-    > Subnets. (3) VPC network > Routes.
+  content: Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall > allow-admin-ssh. (3) SQL > sql-prod
+    > Backups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) allow-blog-http targets the tag blog-web and vm-blog does not have it. (2) subnet-data
-    is missing. (3) route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
+  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) allow-admin-ssh has source 0.0.0.0/0. (3)
+    Automated backups and PITR are off.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the VM's network tags. (2) Add subnet. (3) Delete the route.
+  content: Which control changes it. (1) Create a firewall rule. (2) Edit the source ranges of the rule. (3) Edit
+    the backup settings.
 - order: 4
   cost: 40
-  content: Target state. (1) vm-blog carries the tag blog-web. (2) Name subnet-data, region us-central1, range 10.130.0.0/24.
-    (3) route-payments-old is gone; route-onprem stays.
+  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
+    Source range 198.51.100.0/24 only. (3) Automated backups on and point-in-time recovery on.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
+    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
+    network vpc-prod.
 
-    2. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    2. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
+    only.
 
-    3. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.'
+    3. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
+    on.'
 solution:
-  summary: 'A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
-    The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24. A stray
-    route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.'
+  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
+    vm-shop, network vpc-prod. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source
+    range 198.51.100.0/24 only. The database has no automated backups: Edit the backup settings. Automated backups
+    on and point-in-time recovery on.'
   files_changed: []
   commands_run:
-  - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
-  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
-  - delete_route(name='route-payments-old')
+  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
+    target_tags=['vm-shop'])
+  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
+  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
   reference_docs: gcp-fundamentals
-solution_explanation: '1. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s
-  network tags. vm-blog carries the tag blog-web.
+solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
+  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
 
-  2. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+  2. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range 198.51.100.0/24 only.
 
-  3. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
-  is gone; route-onprem stays.'
+  3. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
+  on.'
 what_you_will_learn:
-- allow-blog-http targets the tag blog-web and vm-blog does not have it.
-- subnet-data is missing.
-- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
-summary: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; a stray route black-holes
-  payments traffic.'
+- No ingress rule allows 443 to vm-shop.
+- allow-admin-ssh has source 0.0.0.0/0.
+- Automated backups and PITR are off.
+summary: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; the database has no
+  automated backups.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -94,34 +100,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_tag
-    command: '# task:fw_tag'
+    task: fw_web
+    command: '# task:fw_web'
     next_on: task_check
-    title: Give vm-blog the network tag blog-web.
-    instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give vm-blog the network tag blog-web.
+    title: Allow TCP 443 from the internet to instances tagged vm-shop.
+    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
+    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
   - step: 2
-    task: subnet_new
-    command: '# task:subnet_new'
+    task: fw_ssh
+    command: '# task:fw_ssh'
     next_on: task_check
-    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+    title: Restrict SSH to vm-admin to the office range.
+    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Restrict SSH to vm-admin to the office range.
   - step: 3
-    task: bad_route
-    command: '# task:bad_route'
+    task: sql_backup
+    command: '# task:sql_backup'
     next_on: task_check
-    title: Delete the custom route route-payments-old and keep route-onprem.
-    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the custom route route-payments-old and keep route-onprem.
+    title: Enable automated backups and point-in-time recovery on sql-prod.
+    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
+    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
 tasks:
 - id: task_1
-  title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and a stray route
-    black-holes payments traffic'
-  description: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; a stray route
-    black-holes payments traffic.'
-  background: vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-    its own subnet, which does not exist. Calls to the payment provider fail since a custom route was added.
+  title: 'Firewall rules: the shop refuses HTTPS, SSH to the admin host is open to everyone and the database has
+    no automated backups'
+  description: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; the database
+    has no automated backups.'
+  background: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any
+    address. sql-prod cannot be restored to a point in time.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,4 @@
-title: 'Prometheus: payments route never matching, request metrics thrown away and network alerts merged into one
-  page'
+title: 'Prometheus: vault scraped in plain HTTP, load balancer metrics path and alert summary without a host'
 slug: academy-prometheus-040-integration-exporters-4
 technology: prometheus
 category: Project
@@ -21,15 +20,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The payments team never receives its warnings.
+  1. The vault target returns HTTP 400 on every scrape.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The haproxy target answers 404 to every scrape.
 
-  3. Unrelated network problems on different devices arrive as one unreadable notification.
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.
 
 
-  OBJECTIVE: Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-  counters are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.
+  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; lb-1 is scraped successfully;
+  The BrokerBusy summary names the broken instance.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,44 +38,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Test routing with real labels
-- Drop only the unwanted series
-- Group notifications sensibly
-initial_state: '1. The payments team never receives its warnings.
+- Scrape a TLS-only exporter
+- Fix a metrics_path
+- Write useful alert annotations
+initial_state: '1. The vault target returns HTTP 400 on every scrape.
 
-  2. nginx is up but it has no request metrics at all.
+  2. The haproxy target answers 404 to every scrape.
 
-  3. Unrelated network problems on different devices arrive as one unreadable notification.'
+  3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the matchers of the payments
-    route (2) metric_relabel_configs of job nginx (3) group_by of the team="net" route
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
+    the scrape URL of job haproxy (3) the annotations of BrokerBusy
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the matcher value is misspelled. (2) the drop regex also matches http_requests_total.
-    (3) everything with the same env is grouped together.'
+  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) metrics_path
+    is misspelled. (3) the template refers to a label that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Use the routing test with team=payments. (2) Only the go_ runtime metrics
-    were meant to be dropped. (3) group_by decides which alerts share a notification.'
+  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
+    The load balancer serves the default /metrics path. (3) Template with a label the series really has.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) team=payments alerts are delivered to payments-pager. (2) nginx
-    request counters are stored while its go_ series stay dropped. (3) The net route groups notifications by alertname
-    and instance.'
+  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) lb-1 is scraped
+    successfully. (3) The BrokerBusy summary names the broken instance.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Correct the matcher to team="payments" and reload Alertmanager.
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
 cross_technology: true
-summary: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request counters
-  are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.'
+summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; lb-1 is scraped successfully;
+  The BrokerBusy summary names the broken instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -87,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- matchers
-- metric_relabel_configs
-- group_by
+- scheme and tls_config
+- metrics_path
+- templating $labels
 environment:
   nodes:
   - role: primary
@@ -107,43 +105,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Correct the matcher to team="payments" and reload Alertmanager.
+  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
+    reload.
 
-    Make the drop regex of job nginx `go_.*`, then reload.
+    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+    Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
   files_changed: []
   commands_run:
-  - Correct the matcher to team="payments" and reload Alertmanager.
-  - Make the drop regex of job nginx `go_.*`, then reload.
-  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
+  - Use {{ $labels.instance }} in the BrokerBusy summary, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. team=payments alerts are delivered to payments-pager. Cause: the matcher value is misspelled.
+solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
+  plain HTTP.
 
-  Correct the matcher to team="payments" and reload Alertmanager.
-
-
-  2. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex also matches http_requests_total.
-
-  Make the drop regex of job nginx `go_.*`, then reload.
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
 
 
-  3. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
-  together.
+  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
 
-  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+
+
+  3. The BrokerBusy summary names the broken instance. Cause: the template refers to a label that does not exist.
+
+  Use {{ $labels.instance }} in the BrokerBusy summary, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: payments route never matching, request metrics thrown away and network alerts merged into
-    one page'
-  description: 'Resolve every reported problem: team=payments alerts are delivered to payments-pager; nginx request
-    counters are stored while its go_ series stay dropped; The net route groups notifications by alertname and instance.'
-  background: '1. The payments team never receives its warnings.
+  title: 'Prometheus: vault scraped in plain HTTP, load balancer metrics path and alert summary without a host'
+  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; lb-1 is scraped successfully;
+    The BrokerBusy summary names the broken instance.'
+  background: '1. The vault target returns HTTP 400 on every scrape.
 
-    2. nginx is up but it has no request metrics at all.
+    2. The haproxy target answers 404 to every scrape.
 
-    3. Unrelated network problems on different devices arrive as one unreadable notification.'
+    3. The BrokerBusy page reads '' is overloaded'' without saying which broker.'
   validation:
     type: custom_script
     script: check.sh

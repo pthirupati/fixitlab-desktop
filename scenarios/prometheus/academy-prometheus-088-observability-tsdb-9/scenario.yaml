@@ -1,4 +1,5 @@
-title: 'Prometheus: vault scraped in plain HTTP, gateway alert without severity and critical route shadowed'
+title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and database-down alert watching
+  no job'
 slug: academy-prometheus-088-observability-tsdb-9
 technology: prometheus
 category: Optimize
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The vault target returns HTTP 400 on every scrape.
+  1. nginx is up but it has no request metrics at all.
 
-  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. Critical platform alerts only reach chat.
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.
 
 
-  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; GatewaySaturated is labelled
-  severity=critical; Critical platform alerts page platform-pager while warnings stay in team-slack.
+  OBJECTIVE: Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+  kubelet is scraped and still has a sample limit; DatabaseDown would fire if pg-1 stopped answering.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,43 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Scrape a TLS-only exporter
-- Label alerts for routing
-- Order a routing tree
-initial_state: '1. The vault target returns HTTP 400 on every scrape.
+- Drop only the unwanted series
+- Keep a sample limit that fits the target
+- Test that an alert can actually fire
+initial_state: '1. nginx is up but it has no request metrics at all.
 
-  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+  2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-  3. Critical platform alerts only reach chat.'
+  3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
-    the labels of GatewaySaturated (3) the order of the platform routes
+  content: Treat the 3 reports separately and inspect before changing anything. (1) metric_relabel_configs of job
+    nginx (2) sample_limit of job kubelet (3) the matcher in DatabaseDown
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) the rule has
-    no severity label, so no route matches it. (3) a broad route stands before the specific one.'
+  content: 'What is wrong underneath: (1) the drop regex also matches http_requests_total. (2) the limit is far
+    below what the exporter returns. (3) the rule selects a job name that does not exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
-    Routing decides by labels; give the rule a severity label. (3) The first matching route wins: put the more specific
-    one first.'
+  content: 'How to approach each repair: (1) Only the go_ runtime metrics were meant to be dropped. (2) Raise the
+    limit to fit the exporter (under 1000); do not remove it. (3) Compare the job matcher of the rule with the job
+    name on the Targets page.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) GatewaySaturated
-    is labelled severity=critical. (3) Critical platform alerts page platform-pager while warnings stay in team-slack.'
+  content: 'What has to be true when you finish: (1) nginx request counters are stored while its go_ series stay
+    dropped. (2) kubelet is scraped and still has a sample limit. (3) DatabaseDown would fire if pg-1 stopped answering.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+    Make the drop regex of job nginx `go_.*`, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; GatewaySaturated is labelled severity=critical;
-  Critical platform alerts page platform-pager while warnings stay in team-slack.'
+    Match job="payments-db" in DatabaseDown, then reload.'
+summary: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped; kubelet
+  is scraped and still has a sample limit; DatabaseDown would fire if pg-1 stopped answering.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- scheme and tls_config
-- alert labels
-- first match wins
+- metric_relabel_configs
+- sample_limit
+- label matchers
 environment:
   nodes:
   - role: primary
@@ -105,45 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
-    reload.
+  summary: 'Make the drop regex of job nginx `go_.*`, then reload.
 
-    Add `severity: critical` to the labels of GatewaySaturated, then reload.
+    Set `sample_limit: 500` on job kubelet, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+    Match job="payments-db" in DatabaseDown, then reload.'
   files_changed: []
   commands_run:
-  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
-  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  - Make the drop regex of job nginx `go_.*`, then reload.
+  - 'Set `sample_limit: 500` on job kubelet, then reload.'
+  - Match job="payments-db" in DatabaseDown, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
-  plain HTTP.
+solution_explanation: '1. nginx request counters are stored while its go_ series stay dropped. Cause: the drop regex
+  also matches http_requests_total.
 
-  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
-
-
-  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
-  it.
-
-  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+  Make the drop regex of job nginx `go_.*`, then reload.
 
 
-  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
-  before the specific one.
+  2. kubelet is scraped and still has a sample limit. Cause: the limit is far below what the exporter returns.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+  Set `sample_limit: 500` on job kubelet, then reload.
+
+
+  3. DatabaseDown would fire if pg-1 stopped answering. Cause: the rule selects a job name that does not exist.
+
+  Match job="payments-db" in DatabaseDown, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: vault scraped in plain HTTP, gateway alert without severity and critical route shadowed'
-  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; GatewaySaturated is labelled
-    severity=critical; Critical platform alerts page platform-pager while warnings stay in team-slack.'
-  background: '1. The vault target returns HTTP 400 on every scrape.
+  title: 'Prometheus: request metrics thrown away, kubelet rejected by sample_limit and database-down alert watching
+    no job'
+  description: 'Resolve every reported problem: nginx request counters are stored while its go_ series stay dropped;
+    kubelet is scraped and still has a sample limit; DatabaseDown would fire if pg-1 stopped answering.'
+  background: '1. nginx is up but it has no request metrics at all.
 
-    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
+    2. The kubelet target is DOWN with ''sample limit exceeded''.
 
-    3. Critical platform alerts only reach chat.'
+    3. A failover drill stopped the database exporter and DatabaseDown stayed silent.'
   validation:
     type: custom_script
     script: check.sh

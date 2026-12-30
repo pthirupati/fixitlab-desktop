@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: checkout logs cannot be joined to traces, the Collector never becomes ready and the metrics
-  pipeline never exposes metrics'
+title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, payment reports no service name and a duration without
+  a unit crashes the Collector'
 slug: academy-opentelemetry-018-observability-instrumentation-2
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. From a failed checkout trace there is no way to find the matching log lines.
+  1. `frontend` exports fail with a protocol error.
 
-  2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. Prometheus has no application metrics.
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
 
 
-  OBJECTIVE: Resolve every reported problem: checkout log records carry the trace id; The Collector passes its readiness
-  probe on port 13133; Metrics are exposed to Prometheus.
+  OBJECTIVE: Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry arrives
+  as service.name=payment; The Collector configuration validates and the pod stays Running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Correlate logs with traces
-- Enable a Collector extension
-- Expose metrics for scraping
-initial_state: '1. From a failed checkout trace there is no way to find the matching log lines.
+- Match protocol and port
+- Name every service
+- Validate a configuration before applying it
+initial_state: '1. `frontend` exports fail with a protocol error.
 
-  2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+  2. Tempo lists a service called unknown_service:java and none called payment.
 
-  3. Prometheus has no application metrics.'
+  3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` for checkout:
-    the trace_id column (2) `kubectl describe` of the Collector pod; the extensions section (3) service.pipelines.metrics
-    in collector.yaml'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the frontend environment in
+    services.yaml (2) services.yaml, the payment environment (3) `otelcol validate --config collector.yaml`
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_PYTHON_LOG_CORRELATION is not set. (2) health_check is defined but
-    not enabled in service.extensions. (3) The metrics pipeline exports only to `debug`.'
+  content: 'What is wrong underneath: (1) OTLP/gRPC is sent to the HTTP port 4318. (2) OTEL_SERVICE_NAME is missing.
+    (3) batch.timeout is a bare number.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Python services add trace ids to logs only when log correlation is
-    enabled. (2) An extension only runs when it is listed under service.extensions. (3) Use the prometheus exporter
-    in the metrics pipeline.'
+  content: 'How to approach each repair: (1) Protocol and port must agree: gRPC uses 4317, http/protobuf uses 4318.
+    (2) Set OTEL_SERVICE_NAME for payment. (3) Run otelcol validate --config collector.yaml: durations need a unit.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) checkout log records carry the trace id. (2) The Collector
-    passes its readiness probe on port 13133. (3) Metrics are exposed to Prometheus.'
+  content: 'What has to be true when you finish: (1) Telemetry from frontend reaches the Collector. (2) payment
+    telemetry arrives as service.name=payment. (3) The Collector configuration validates and the pod stays Running.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
+  summary: 'In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
-    In collector.yaml add `extensions: [health_check]` under service.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+    In collector.yaml set processors.batch.timeout to 2s.
 
     kubectl apply -f collector.yaml
 
@@ -96,19 +94,20 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_PYTHON_LOG_CORRELATION is not set.
+solution_explanation: '1. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port
+  4318.
 
-  In services.yaml add OTEL_PYTHON_LOG_CORRELATION: "true" to checkout.
-
-
-  2. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
-
-  In collector.yaml add `extensions: [health_check]` under service.
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
 
-  3. Metrics are exposed to Prometheus. Cause: The metrics pipeline exports only to `debug`.
+  2. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In collector.yaml set service.pipelines.metrics.exporters to [prometheus].
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
+
+
+  3. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
+
+  In collector.yaml set processors.batch.timeout to 2s.
 
 
   Then:
@@ -117,25 +116,25 @@ solution_explanation: '1. checkout log records carry the trace id. Cause: OTEL_P
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Log correlation
-- service.extensions
-- The prometheus exporter
-summary: 'Resolve every reported problem: checkout log records carry the trace id; The Collector passes its readiness
-  probe on port 13133; Metrics are exposed to Prometheus.'
+- OTLP transports
+- OTEL_SERVICE_NAME
+- otelcol validate
+summary: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry arrives
+  as service.name=payment; The Collector configuration validates and the pod stays Running.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: checkout logs cannot be joined to traces, the Collector never becomes ready and the metrics
-    pipeline never exposes metrics'
-  description: 'Resolve every reported problem: checkout log records carry the trace id; The Collector passes its
-    readiness probe on port 13133; Metrics are exposed to Prometheus.'
-  background: '1. From a failed checkout trace there is no way to find the matching log lines.
+  title: 'OpenTelemetry: frontend speaks gRPC to the HTTP port, payment reports no service name and a duration without
+    a unit crashes the Collector'
+  description: 'Resolve every reported problem: Telemetry from frontend reaches the Collector; payment telemetry
+    arrives as service.name=payment; The Collector configuration validates and the pod stays Running.'
+  background: '1. `frontend` exports fail with a protocol error.
 
-    2. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
+    2. Tempo lists a service called unknown_service:java and none called payment.
 
-    3. Prometheus has no application metrics.'
+    3. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.'
   validation:
     type: custom_script
     script: check.sh

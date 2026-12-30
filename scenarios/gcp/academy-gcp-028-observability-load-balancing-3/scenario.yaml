@@ -1,8 +1,8 @@
-title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and HTTPS has no frontend'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the report VM is stopped'
 slug: academy-gcp-028-observability-load-balancing-3
 technology: gcp
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-  has the Owner role. The load balancer has no HTTPS frontend, so port 443 is refused.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. The daily report is missing: vm-reports is terminated.
 
 
-  OBJECTIVE: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance). Leave contractor@fixitlab.io
-  with roles/viewer only. Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Start vm-reports.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,63 +33,57 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-- Leave contractor@fixitlab.io with roles/viewer only.
+- Point the health check hc-api at port 8080, path /healthz.
 - Create the forwarding rule fr-web-https on port 443 to target-pool-web.
-initial_state: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the
-  contractor has the Owner role. The load balancer has no HTTPS frontend, so port 443 is refused.'
+- Start vm-reports.
+initial_state: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. The daily report is missing: vm-reports is terminated.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-nightly, Availability policies. (2) IAM & Admin > IAM. (3) Network
-    services > Load balancing > Frontends.
+  content: Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing > Frontends.
+    (3) Compute Engine > VM instances, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vm-nightly uses the STANDARD provisioning model. (2) contractor@fixitlab.io holds
-    roles/owner. (3) No forwarding rule listens on 443.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) vm-reports
+    is TERMINATED.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Stop the instance, then change its scheduling. (2) Remove the Owner binding
-    and grant Viewer. (3) Add a frontend (forwarding rule).
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Start
+    / Resume the instance.
 - order: 4
   cost: 40
-  content: Target state. (1) Provisioning model SPOT, automatic restart off, host maintenance TERMINATE. (2) roles/viewer
-    and neither roles/owner nor roles/editor. (3) Name fr-web-https, port 443, target target-pool-web.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) vm-reports is RUNNING.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.'
+    3. the report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
 solution:
-  summary: 'A batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT,
-    automatic restart off, host maintenance TERMINATE. A contractor is project Owner: Remove the Owner binding and
-    grant Viewer. roles/viewer and neither roles/owner nor roles/editor. HTTPS has no frontend: Add a frontend (forwarding
-    rule). Name fr-web-https, port 443, target target-pool-web.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. The
+    report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
   files_changed: []
   commands_run:
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
+  - update_health_check(name='hc-api', port=8080, path='/healthz')
   - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
+  - instance_action(instance_name='vm-reports', op='start')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling.
-  Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.'
+  3. vm-reports is TERMINATED. Start / Resume the instance. vm-reports is RUNNING.'
 what_you_will_learn:
-- vm-nightly uses the STANDARD provisioning model.
-- contractor@fixitlab.io holds roles/owner.
+- hc-api probes port 80 path /.
 - No forwarding rule listens on 443.
-summary: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; HTTPS has no frontend.'
+- vm-reports is TERMINATED.
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the report VM is stopped.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -97,22 +91,13 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vm_spot
-    command: '# task:vm_spot'
+    task: health_check
+    command: '# task:health_check'
     next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+    title: Point the health check hc-api at port 8080, path /healthz.
+    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the health check hc-api at port 8080, path /healthz.
   - step: 2
-    task: iam_excess
-    command: '# task:iam_excess'
-    next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
-  - step: 3
     task: forwarding
     command: '# task:forwarding'
     next_on: task_check
@@ -120,12 +105,20 @@ guided_mode:
     instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
       live state.
     expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+  - step: 3
+    task: vm_start
+    command: '# task:vm_start'
+    next_on: task_check
+    title: Start vm-reports.
+    instruction: Start / Resume the instance. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Start vm-reports.
 tasks:
 - id: task_1
-  title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and HTTPS has no frontend'
-  description: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; HTTPS has no frontend.'
-  background: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-    has the Owner role. The load balancer has no HTTPS frontend, so port 443 is refused.'
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the report VM is stopped'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the report VM is stopped.'
+  background: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. The daily report is missing: vm-reports is terminated.'
   validation:
     type: custom_script
     script: check.sh

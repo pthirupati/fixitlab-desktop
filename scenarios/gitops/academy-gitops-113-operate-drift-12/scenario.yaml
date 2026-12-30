@@ -1,4 +1,4 @@
-title: Manual cluster edits that stick, production tracking a moving branch and syncs that give up on the first
+title: Manual cluster edits that stick, deleted manifests that stay running and syncs that give up on the first
   error
 slug: academy-gitops-113-operate-drift-12
 technology: gitops
@@ -12,7 +12,7 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Manual cluster edits that stick, production tracking a moving branch and syncs that give
+description: 'CONTEXT: Manual cluster edits that stick, deleted manifests that stay running and syncs that give
   up on the first error.
 
 
@@ -21,11 +21,11 @@ description: 'CONTEXT: Manual cluster edits that stick, production tracking a mo
 
 
   TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) Unreleased staging settings appeared in production. (3) Bootstrap of a new cluster needs someone to
-  press Sync repeatedly.
+  a week. (2) A CronJob deleted from the repository still runs every night. (3) Bootstrap of a new cluster needs
+  someone to press Sync repeatedly.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, production tracking a moving branch and syncs that give up
+  OBJECTIVE: Repair manual cluster edits that stick, deleted manifests that stay running and syncs that give up
   on the first error in the project files.
 
 
@@ -33,41 +33,42 @@ description: 'CONTEXT: Manual cluster edits that stick, production tracking a mo
   still work.'
 objectives:
 - The shop application reverts manual changes made in the cluster
-- Production is pinned to release v3.2.1 and renders the production overlay
+- Objects removed from Git are pruned, after the replacements are healthy
 - The database application creates its namespace and retries with a capped backoff
 initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) Unreleased staging settings appeared in production. (3) Bootstrap of a new cluster needs someone
-  to press Sync repeatedly.
+  for a week. (2) A CronJob deleted from the repository still runs every night. (3) Bootstrap of a new cluster needs
+  someone to press Sync repeatedly.
 hints:
 - order: 1
   cost: 0
   content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. Unreleased staging settings appeared in production. Bootstrap of
-    a new cluster needs someone to press Sync repeatedly.'
+    the shop deployment has survived for a week. A CronJob deleted from the repository still runs every night. Bootstrap
+    of a new cluster needs someone to press Sync repeatedly.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/prod.yml, check targetRevision
-    and path of the prod application. In apps/db.yml, check sync options and retry policy.
+  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/jobs.yml, check prune
+    and the sync options of the jobs application. In apps/db.yml, check sync options and retry policy.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. HEAD follows every merge.
-    Ordering problems during bootstrap clear on retry.
+  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. Argo CD keeps orphans
+    unless pruning is enabled. Ordering problems during bootstrap clear on retry.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. For apps/db.yml, apply the same thinking to sync options and retry policy.'
+  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/jobs.yml: set automated.prune:
+    true and add the sync option PruneLast=true. For apps/db.yml, apply the same thinking to sync options and retry
+    policy.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff
+  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/jobs.yml: set automated.prune:
+    true and add the sync option PruneLast=true. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff
     duration 10s factor 2 maxDuration 3m. Run `reconcile` until all three pass, then press Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision: v3.2.1
-    and path: overlays/production. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration
-    10s factor 2 maxDuration 3m.'
+  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/jobs.yml: set automated.prune: true
+    and add the sync option PruneLast=true. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff
+    duration 10s factor 2 maxDuration 3m.'
   files_changed:
   - apps/shop-sync.yml
-  - apps/prod.yml
+  - apps/jobs.yml
   - apps/db.yml
   commands_run:
   - reconcile
@@ -75,25 +76,35 @@ solution:
 solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
   reacts to Git changes, not to cluster changes.
 
-  2. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows every merge.
+  2. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Why: Argo CD keeps orphans
+  unless pruning is enabled.
 
   3. apps/db.yml: add CreateNamespace=true and retry with limit 5, backoff duration 10s factor 2 maxDuration 3m.
   Why: Ordering problems during bootstrap clear on retry.'
 what_you_will_learn:
 - Automated sync alone reacts to Git changes, not to cluster changes.
-- HEAD follows every merge.
+- Argo CD keeps orphans unless pruning is enabled.
 - Ordering problems during bootstrap clear on retry.
-summary: Repair manual cluster edits that stick, production tracking a moving branch and syncs that give up on the
+summary: Repair manual cluster edits that stick, deleted manifests that stay running and syncs that give up on the
   first error in the project files.
-consoles:
-- secops
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
 - selfheal
-- revision
+- prune
 - retry
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -109,10 +120,10 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
+    title: Objects removed from Git are pruned, after the replacements are healthy
+    instruction: 'Edit apps/jobs.yml: prune and the sync options of the jobs application. Press Check this task
+      when you are done.'
+    expected_output: Objects removed from Git are pruned, after the replacements are healthy
   - step: 3
     task: t3
     command: '# task:t3'
@@ -122,13 +133,13 @@ guided_mode:
     expected_output: The database application creates its namespace and retries with a capped backoff
 tasks:
 - id: task_1
-  title: Manual cluster edits that stick, production tracking a moving branch and syncs that give up on the first
+  title: Manual cluster edits that stick, deleted manifests that stay running and syncs that give up on the first
     error
-  description: Repair manual cluster edits that stick, production tracking a moving branch and syncs that give up
+  description: Repair manual cluster edits that stick, deleted manifests that stay running and syncs that give up
     on the first error in the project files.
   background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) Unreleased staging settings appeared in production. (3) Bootstrap of a new cluster needs someone
-    to press Sync repeatedly.
+    for a week. (2) A CronJob deleted from the repository still runs every night. (3) Bootstrap of a new cluster
+    needs someone to press Sync repeatedly.
   validation:
     type: custom_script
     script: check.sh
@@ -137,12 +148,3 @@ limitations:
 - The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
   your files; nothing is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

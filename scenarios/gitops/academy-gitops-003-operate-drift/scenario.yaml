@@ -1,5 +1,5 @@
-title: Manual cluster edits that stick, production tracking a moving branch and a custom resource reported healthy
-  while broken
+title: Deleted manifests that stay running, an application that is always out of sync and a canary that sends everyone
+  the new version at once
 slug: academy-gitops-003-operate-drift
 technology: gitops
 category: Operations
@@ -12,133 +12,89 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Manual cluster edits that stick, production tracking a moving branch and a custom resource
-  reported healthy while broken.
+description: 'CONTEXT: Deleted manifests that stay running, an application that is always out of sync and a canary
+  that sends everyone the new version at once.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `reconcile` runs a controller reconcile and
   policy pass over the repository. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived for
-  a week. (2) Unreleased staging settings appeared in production. (3) A failed database shows a green heart in Argo
-  CD.
+  TICKET: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs every
+  night. (2) Argo CD and the autoscaler keep resetting each other''s replica count. (3) A bad release reached every
+  user in one step.
 
 
-  OBJECTIVE: Repair manual cluster edits that stick, production tracking a moving branch and a custom resource reported
-  healthy while broken in the project files.
+  OBJECTIVE: Repair deleted manifests that stay running, an application that is always out of sync and a canary
+  that sends everyone the new version at once in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The shop application reverts manual changes made in the cluster
-- Production is pinned to release v3.2.1 and renders the production overlay
-- The Database health check reflects its phase
-initial_state: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-  for a week. (2) Unreleased staging settings appeared in production. (3) A failed database shows a green heart
-  in Argo CD.
+- Objects removed from Git are pruned, after the replacements are healthy
+- The autoscaler owns the replica count without disabling self-healing
+- The new version gets 10 percent, is measured, then 50 percent
+initial_state: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
+  every night. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) A bad release reached
+  every user in one step.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A kubectl edit to
-    the shop deployment has survived for a week. Unreleased staging settings appeared in production. A failed database
-    shows a green heart in Argo CD.'
+  content: 'Run `reconcile` in the workbench console; it names what is wrong. The reports are: A CronJob deleted
+    from the repository still runs every night. Argo CD and the autoscaler keep resetting each other''s replica
+    count. A bad release reached every user in one step.'
 - order: 2
   cost: 10
-  content: Where to look. In apps/shop-sync.yml, check the automated sync settings. In apps/prod.yml, check targetRevision
-    and path of the prod application. In argocd/argocd-cm.yml, check the Lua health script for db.local/Database.
+  content: Where to look. In apps/jobs.yml, check prune and the sync options of the jobs application. In apps/hpa.yml,
+    check ignoreDifferences and sync options. In rollouts/web.yml, check the canary steps.
 - order: 3
   cost: 20
-  content: Background. Automated sync alone reacts to Git changes, not to cluster changes. HEAD follows every merge.
-    A health script decides what Healthy means for a custom resource.
+  content: Background. Argo CD keeps orphans unless pruning is enabled. Two controllers must not own the same field.
+    Progressive delivery limits the blast radius and measures before widening it.
 - order: 4
   cost: 35
-  content: 'Start with apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Then apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. For argocd/argocd-cm.yml, apply the same thinking to the Lua health script
-    for db.local/Database.'
+  content: 'Start with apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Then apps/hpa.yml:
+    ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. For rollouts/web.yml, apply the same
+    thinking to the canary steps.'
 - order: 5
   cost: 50
-  content: 'Full solution. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision:
-    v3.2.1 and path: overlays/production. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for
-    ''Failed'' and Progressing otherwise. Run `reconcile` until all three pass, then press Check.'
+  content: 'Full solution. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. apps/hpa.yml:
+    ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. rollouts/web.yml: steps: setWeight
+    10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. Run `reconcile` until all three pass, then
+    press Check.'
 solution:
-  summary: 'apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. apps/prod.yml: set targetRevision: v3.2.1
-    and path: overlays/production. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed''
-    and Progressing otherwise.'
+  summary: 'apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. apps/hpa.yml: ignore
+    /spec/replicas on Deployment and add RespectIgnoreDifferences=true. rollouts/web.yml: steps: setWeight 10, pause
+    5m, analysis template error-rate, setWeight 50, pause 5m.'
   files_changed:
-  - apps/shop-sync.yml
-  - apps/prod.yml
-  - argocd/argocd-cm.yml
+  - apps/jobs.yml
+  - apps/hpa.yml
+  - rollouts/web.yml
   commands_run:
   - reconcile
   reference_docs: gitops
-solution_explanation: '1. apps/shop-sync.yml: set syncPolicy.automated.selfHeal: true. Why: Automated sync alone
-  reacts to Git changes, not to cluster changes.
+solution_explanation: '1. apps/jobs.yml: set automated.prune: true and add the sync option PruneLast=true. Why:
+  Argo CD keeps orphans unless pruning is enabled.
 
-  2. apps/prod.yml: set targetRevision: v3.2.1 and path: overlays/production. Why: HEAD follows every merge.
+  2. apps/hpa.yml: ignore /spec/replicas on Deployment and add RespectIgnoreDifferences=true. Why: Two controllers
+  must not own the same field.
 
-  3. argocd/argocd-cm.yml: return Healthy for phase ''Ready'', Degraded for ''Failed'' and Progressing otherwise.
-  Why: A health script decides what Healthy means for a custom resource.'
+  3. rollouts/web.yml: steps: setWeight 10, pause 5m, analysis template error-rate, setWeight 50, pause 5m. Why:
+  Progressive delivery limits the blast radius and measures before widening it.'
 what_you_will_learn:
-- Automated sync alone reacts to Git changes, not to cluster changes.
-- HEAD follows every merge.
-- A health script decides what Healthy means for a custom resource.
-summary: Repair manual cluster edits that stick, production tracking a moving branch and a custom resource reported
-  healthy while broken in the project files.
-consoles:
-- secops
+- Argo CD keeps orphans unless pruning is enabled.
+- Two controllers must not own the same field.
+- Progressive delivery limits the blast radius and measures before widening it.
+summary: Repair deleted manifests that stay running, an application that is always out of sync and a canary that
+  sends everyone the new version at once in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - gitops
-- selfheal
-- revision
-- health
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The shop application reverts manual changes made in the cluster
-    instruction: 'Edit apps/shop-sync.yml: the automated sync settings. Press Check this task when you are done.'
-    expected_output: The shop application reverts manual changes made in the cluster
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Production is pinned to release v3.2.1 and renders the production overlay
-    instruction: 'Edit apps/prod.yml: targetRevision and path of the prod application. Press Check this task when
-      you are done.'
-    expected_output: Production is pinned to release v3.2.1 and renders the production overlay
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The Database health check reflects its phase
-    instruction: 'Edit argocd/argocd-cm.yml: the Lua health script for db.local/Database. Press Check this task
-      when you are done.'
-    expected_output: The Database health check reflects its phase
-tasks:
-- id: task_1
-  title: Manual cluster edits that stick, production tracking a moving branch and a custom resource reported healthy
-    while broken
-  description: Repair manual cluster edits that stick, production tracking a moving branch and a custom resource
-    reported healthy while broken in the project files.
-  background: Three problems were reported on this project. (1) A kubectl edit to the shop deployment has survived
-    for a week. (2) Unreleased staging settings appeared in production. (3) A failed database shows a green heart
-    in Argo CD.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
-  your files; nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- prune
+- ignore
+- canary
 environment:
   nodes:
   - role: primary
@@ -148,3 +104,48 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Objects removed from Git are pruned, after the replacements are healthy
+    instruction: 'Edit apps/jobs.yml: prune and the sync options of the jobs application. Press Check this task
+      when you are done.'
+    expected_output: Objects removed from Git are pruned, after the replacements are healthy
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The autoscaler owns the replica count without disabling self-healing
+    instruction: 'Edit apps/hpa.yml: ignoreDifferences and sync options. Press Check this task when you are done.'
+    expected_output: The autoscaler owns the replica count without disabling self-healing
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The new version gets 10 percent, is measured, then 50 percent
+    instruction: 'Edit rollouts/web.yml: the canary steps. Press Check this task when you are done.'
+    expected_output: The new version gets 10 percent, is measured, then 50 percent
+tasks:
+- id: task_1
+  title: Deleted manifests that stay running, an application that is always out of sync and a canary that sends
+    everyone the new version at once
+  description: Repair deleted manifests that stay running, an application that is always out of sync and a canary
+    that sends everyone the new version at once in the project files.
+  background: Three problems were reported on this project. (1) A CronJob deleted from the repository still runs
+    every night. (2) Argo CD and the autoscaler keep resetting each other's replica count. (3) A bad release reached
+    every user in one step.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs a controller reconcile and policy pass over the repository with a deterministic model that reads
+  your files; nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

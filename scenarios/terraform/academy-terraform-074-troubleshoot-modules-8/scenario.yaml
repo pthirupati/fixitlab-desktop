@@ -1,4 +1,5 @@
-title: 'Modules: SSH is open to the internet, HTTPS is not allowed in and a database can be destroyed by a plan'
+title: 'Modules: a module is called with the wrong input, a second queue was never created from the module and SSH
+  is open to the internet'
 slug: academy-terraform-074-troubleshoot-modules-8
 technology: terraform
 category: Fix
@@ -18,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only allows
-  port 80. A colleague nearly ran destroy against the ledger database.
+  SYMPTOM: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. The scanner
+  reports port 22 of bastion-sg open to 0.0.0.0/0.
 
 
-  OBJECTIVE: Restrict SSH in aws_security_group.bastion to the office range and apply. Add an ingress rule for TCP
-  443 from 0.0.0.0/0 to aws_security_group.edge and apply. Make Terraform refuse to destroy aws_db_instance.ledger
-  (lifecycle prevent_destroy).
+  OBJECTIVE: Pass a visibility of 120 seconds to module reports and apply. Call the module in modules/export_queue
+  a second time, as module exports_dlq with name "exports-dlq", and apply. Restrict SSH in aws_security_group.bastion
+  to the office range and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,38 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Pass a visibility of 120 seconds to module reports and apply.
+- Call the module in modules/export_queue a second time, as module exports_dlq with name "exports-dlq", and apply.
 - Restrict SSH in aws_security_group.bastion to the office range and apply.
-- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-initial_state: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-  allows port 80. A colleague nearly ran destroy against the ledger database.'
+initial_state: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. The
+  scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sg_ssh.tf, the ingress block. (2) sg_https.tf. (3) db_protect.tf.
+  content: Where to look. (1) mod_input.tf and modules/report_queue/. (2) mod_reuse.tf. (3) sg_ssh.tf, the ingress
+    block.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The ingress rule for 22 uses 0.0.0.0/0. (2) There is no 443 ingress block. (3) The
-    resource has no lifecycle protection.
+  content: What is wrong. (1) module reports passes visibility = 30. (2) The module is only called once. (3) The
+    ingress rule for 22 uses 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit cidr_blocks, then plan and apply. (2) Add a second ingress block.
-    (3) Add a lifecycle block.
+  content: Which control changes it. (1) Change the module argument, not the module, then apply. (2) Add a second
+    module block with the same source, run terraform init, apply. (3) Edit cidr_blocks, then plan and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Port 22 only from 198.51.100.0/24. (2) Ingress 443 from anywhere, port 80 kept. (3)
-    A destroy plan for the ledger database fails.
+  content: Target state. (1) module.reports.aws_sqs_queue.this has a 120 second visibility timeout. (2) module.exports_dlq
+    manages a queue named exports-dlq; module.exports is unchanged. (3) Port 22 only from 198.51.100.0/24.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
+    1. a module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout.
 
-    2. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+    2. a second queue was never created from the module: Add a second module block with the same source, run terraform
+    init, apply. module.exports_dlq manages a queue named exports-dlq; module.exports is unchanged.
 
-    3. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
-summary: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a database can be destroyed by a
-  plan.'
+    3. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
+summary: 'Fix 3 problems: a module is called with the wrong input; a second queue was never created from the module;
+  SSH is open to the internet.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -76,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- module reports passes visibility = 30.
+- The module is only called once.
 - The ingress rule for 22 uses 0.0.0.0/0.
-- There is no 443 ingress block.
-- The resource has no lifecycle protection.
 environment:
   nodes:
   - role: primary
@@ -94,32 +98,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
-    HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept. A database can
-    be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.'
+  summary: 'A module is called with the wrong input: Change the module argument, not the module, then apply. module.reports.aws_sqs_queue.this
+    has a 120 second visibility timeout. A second queue was never created from the module: Add a second module block
+    with the same source, run terraform init, apply. module.exports_dlq manages a queue named exports-dlq; module.exports
+    is unchanged. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
   files_changed: []
   commands_run:
+  - In mod_input.tf, replace `visibility = 30` with `visibility = 120`
+  - terraform apply -auto-approve
+  - "Add to mod_reuse.tf:\nmodule \"exports_dlq\" {\n  source = \"./modules/export_queue\"\n  name   = \"exports-dlq\"\
+    \n}"
+  - terraform init
+  - terraform apply -auto-approve
   - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
   - terraform apply -auto-approve
-  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
-    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
-    \  }\n`"
-  - terraform apply -auto-approve
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
   reference_docs: terraform-fundamentals
-solution_explanation: '1. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22
-  only from 198.51.100.0/24.
+solution_explanation: '1. module reports passes visibility = 30. Change the module argument, not the module, then
+  apply. module.reports.aws_sqs_queue.this has a 120 second visibility timeout.
 
-  2. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+  2. The module is only called once. Add a second module block with the same source, run terraform init, apply.
+  module.exports_dlq manages a queue named exports-dlq; module.exports is unchanged.
 
-  3. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.'
+  3. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: mod_input
+    command: '# task:mod_input'
+    next_on: task_check
+    title: Pass a visibility of 120 seconds to module reports and apply.
+    instruction: Change the module argument, not the module, then apply. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Pass a visibility of 120 seconds to module reports and apply.
+  - step: 2
+    task: mod_reuse
+    command: '# task:mod_reuse'
+    next_on: task_check
+    title: Call the module in modules/export_queue a second time, as module exports_dlq wi…
+    instruction: Add a second module block with the same source, run terraform init, apply. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Call the module in modules/export_queue a second time, as module exports_dlq with name "exports-dlq",
+      and apply.
+  - step: 3
     task: sg_ssh
     command: '# task:sg_ssh'
     next_on: task_check
@@ -127,27 +150,14 @@ guided_mode:
     instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
-  - step: 2
-    task: sg_https
-    command: '# task:sg_https'
-    next_on: task_check
-    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
-    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-  - step: 3
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
 tasks:
 - id: task_1
-  title: 'Modules: SSH is open to the internet, HTTPS is not allowed in and a database can be destroyed by a plan'
-  description: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a database can be destroyed
-    by a plan.'
-  background: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-    allows port 80. A colleague nearly ran destroy against the ledger database.'
+  title: 'Modules: a module is called with the wrong input, a second queue was never created from the module and
+    SSH is open to the internet'
+  description: 'Fix 3 problems: a module is called with the wrong input; a second queue was never created from the
+    module; SSH is open to the internet.'
+  background: Report jobs are redelivered while they still run. The exports worker has no dead letter queue. The
+    scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
   validation:
     type: custom_script
     script: check.sh

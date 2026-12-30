@@ -1,5 +1,5 @@
-title: A password printed in the job log, an edit that appends a duplicate every run and role dependencies with
-  no fixed version
+title: A password printed in the job log, vaulted files the run cannot decrypt and an AWX job template that runs
+  the wrong thing
 slug: academy-ansible-006-security-vault
 technology: ansible
 category: Harden
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A password printed in the job log, an edit that appends a duplicate every run and role dependencies
-  with no fixed version.
+description: 'CONTEXT: A password printed in the job log, vaulted files the run cannot decrypt and an AWX job template
+  that runs the wrong thing.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
@@ -21,51 +21,53 @@ description: 'CONTEXT: A password printed in the job log, an edit that appends a
 
 
   TICKET: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) A new controller built a different
-  result and could not resolve ansible.posix.
+  text. (2) Production runs stop with ''no vault secrets were found that could decrypt''. (3) The job is green but
+  production never changes, and launching on staging fails to authenticate.
 
 
-  OBJECTIVE: Repair a password printed in the job log, an edit that appends a duplicate every run and role dependencies
-  with no fixed version in the project files.
+  OBJECTIVE: Repair a password printed in the job log, vaulted files the run cannot decrypt and an AWX job template
+  that runs the wrong thing in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The database password comes from the vault and never appears in logs or the process list
-- PermitRootLogin is replaced in place, validated and activated
-- All roles and collections are declared with fixed versions
+- Files of both vault ids decrypt from password files, with no password in the repository
+- The Deploy web template runs against production with both credentials, one job at a time
 initial_state: Three problems were reported on this project. (1) The job output shows the database password in clear
-  text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) A new controller built a different
-  result and could not resolve ansible.posix.
+  text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The job is green but
+  production never changes, and launching on staging fails to authenticate.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The job output
-    shows the database password in clear text. sshd_config has two PermitRootLogin lines and root can still log
-    in. A new controller built a different result and could not resolve ansible.posix.'
+    shows the database password in clear text. Production runs stop with ''no vault secrets were found that could
+    decrypt''. The job is green but production never changes, and launching on staging fails to authenticate.'
 - order: 2
   cost: 10
   content: Where to look. In playbooks/dbuser.yml, check where the password is defined and how it reaches the command.
-    In playbooks/sshd.yml, check regexp, validation and the reload. In requirements.yml, check the declared roles
-    and collections.
+    In config/vault.cfg, check the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+    In awx/job_template.yml, check job type, inventory, credentials and launch options.
 - order: 3
   cost: 20
-  content: Background. no_log hides module arguments; Vault encrypts them at rest. sshd honours the first occurrence
-    of a setting. Unpinned content changes under you.
+  content: Background. no_log hides module arguments; Vault encrypts them at rest. A vault id label selects which
+    password decrypts a file. A job template binds project, inventory and credentials; check mode changes nothing.
 - order: 4
   cost: 35
   content: 'Start with playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
-    no_log: true. Then playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify
-    a reload sshd handler. For requirements.yml, apply the same thinking to the declared roles and collections.'
+    no_log: true. Then config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. For awx/job_template.yml, apply the same thinking to job type, inventory, credentials
+    and launch options.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and
-    set no_log: true. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify
-    a reload sshd handler. requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix
-    1.5.4. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a password printed in the job log, an edit that appends a duplicate every run and role dependencies
-  with no fixed version in the project files.
+    set no_log: true. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password
+    and set vault_id_match = True. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh
+    and prod-vault, ask_limit_on_launch true and allow_simultaneous false. Run `ansible-lint` until all three pass,
+    then press Check.'
+summary: Repair a password printed in the job log, vaulted files the run cannot decrypt and an AWX job template
+  that runs the wrong thing in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,13 +75,13 @@ prerequisites:
 tags:
 - ansible
 - secretlog
-- lineinfile
-- galaxy
+- vaultid
+- awx
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - no_log hides module arguments; Vault encrypts them at rest.
-- sshd honours the first occurrence of a setting.
-- Unpinned content changes under you.
+- A vault id label selects which password decrypts a file.
+- A job template binds project, inventory and credentials; check mode changes nothing.
 environment:
   nodes:
   - role: primary
@@ -91,23 +93,25 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set no_log: true.
-    playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
-    requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix 1.5.4.'
+    config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+    = True. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+    true and allow_simultaneous false.'
   files_changed:
   - playbooks/dbuser.yml
-  - playbooks/sshd.yml
-  - requirements.yml
+  - config/vault.cfg
+  - awx/job_template.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/dbuser.yml: load vault.yml, pass {{ vault_db_password }} as args.stdin and set
   no_log: true. Why: no_log hides module arguments; Vault encrypts them at rest.
 
-  2. playbooks/sshd.yml: add regexp ''^#?PermitRootLogin'', validate: sshd -t -f %s and notify a reload sshd handler.
-  Why: sshd honours the first occurrence of a setting.
+  2. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.
 
-  3. requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix 1.5.4. Why:
-  Unpinned content changes under you.'
+  3. awx/job_template.yml: set job_type run, inventory production, credentials web-ssh and prod-vault, ask_limit_on_launch
+  true and allow_simultaneous false. Why: A job template binds project, inventory and credentials; check mode changes
+  nothing.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -128,27 +132,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: PermitRootLogin is replaced in place, validated and activated
-    instruction: 'Edit playbooks/sshd.yml: regexp, validation and the reload. Press Check this task when you are
-      done.'
-    expected_output: PermitRootLogin is replaced in place, validated and activated
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: All roles and collections are declared with fixed versions
-    instruction: 'Edit requirements.yml: the declared roles and collections. Press Check this task when you are
-      done.'
-    expected_output: All roles and collections are declared with fixed versions
+    title: The Deploy web template runs against production with both credentials, one job at a time
+    instruction: 'Edit awx/job_template.yml: job type, inventory, credentials and launch options. Press Check this
+      task when you are done.'
+    expected_output: The Deploy web template runs against production with both credentials, one job at a time
 tasks:
 - id: task_1
-  title: A password printed in the job log, an edit that appends a duplicate every run and role dependencies with
-    no fixed version
-  description: Repair a password printed in the job log, an edit that appends a duplicate every run and role dependencies
-    with no fixed version in the project files.
+  title: A password printed in the job log, vaulted files the run cannot decrypt and an AWX job template that runs
+    the wrong thing
+  description: Repair a password printed in the job log, vaulted files the run cannot decrypt and an AWX job template
+    that runs the wrong thing in the project files.
   background: Three problems were reported on this project. (1) The job output shows the database password in clear
-    text. (2) sshd_config has two PermitRootLogin lines and root can still log in. (3) A new controller built a
-    different result and could not resolve ansible.posix.
+    text. (2) Production runs stop with 'no vault secrets were found that could decrypt'. (3) The job is green but
+    production never changes, and launching on staging fails to authenticate.
   validation:
     type: custom_script
     script: check.sh

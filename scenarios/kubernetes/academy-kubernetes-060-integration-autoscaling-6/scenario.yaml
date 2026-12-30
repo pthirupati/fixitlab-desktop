@@ -1,4 +1,4 @@
-title: 'Kubernetes: invoicer scaled to zero, painter is OOMKilled and the doorman rollout is paused'
+title: 'Kubernetes: edge has no autoscaler, painter is OOMKilled and products cannot pull its image'
 slug: academy-kubernetes-060-integration-autoscaling-6
 technology: kubernetes
 category: Project
@@ -20,16 +20,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+  1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
   2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
   512Mi.
 
-  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
 
 
-  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; painter
-  runs 2 ready replicas with a memory limit of 200Mi to 512Mi; doorman has rolled out release 1.1 on all replicas.
+  OBJECTIVE: Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment products in namespace
+  catalog runs 2 ready replicas from an image tag that exists.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,48 +41,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Restore the replica count of a Deployment
+- Add horizontal autoscaling
 - Size memory requests and limits
-- Resume a paused rollout
-initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
-  2 replicas.
+- Diagnose an image pull failure
+initial_state: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+  targeting 70% CPU.
 
   2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
   512Mi.
 
-  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
-    (2) kubectl describe pod -n render (Last State) (3) kubectl rollout status deployment/doorman -n gate
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get hpa -n front (2)
+    kubectl describe pod -n render (Last State) (3) kubectl describe pod -n catalog (Events section)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) The
-    memory limit of 96Mi is below the working set. (3) The Deployment rollout is paused.'
+  content: 'What is wrong underneath: (1) No HorizontalPodAutoscaler was created. (2) The memory limit of 96Mi is
+    below the working set. (3) The Deployment names tag 1.9, which was never pushed.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) kubectl
-    set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi (3) kubectl rollout
-    resume deployment/doorman -n gate'
+  content: 'How to approach each repair: (1) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+    (2) kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi (3) The
+    released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
-    (2) painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. (3) doorman has rolled out release
-    1.1 on all replicas.'
+  content: 'What has to be true when you finish: (1) A HorizontalPodAutoscaler scales deployment edge between 2
+    and 6 replicas at 70% CPU. (2) painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. (3) Deployment
+    products in namespace catalog runs 2 ready replicas from an image tag that exists.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl scale deployment invoicer -n billing --replicas=2
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
     kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-    kubectl rollout resume deployment/doorman -n gate'
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
 cross_technology: true
 vmware_link: true
-summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; painter
-  runs 2 ready replicas with a memory limit of 200Mi to 512Mi; doorman has rolled out release 1.1 on all replicas.'
+summary: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment products in namespace
+  catalog runs 2 ready replicas from an image tag that exists.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,9 +94,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- Desired state and replicas
+- HorizontalPodAutoscaler
 - OOMKilled
-- rollout pause and resume
+- ImagePullBackOff and set image
 environment:
   nodes:
   - role: primary
@@ -111,22 +114,22 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+  summary: 'kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
     kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
-    kubectl rollout resume deployment/doorman -n gate'
+    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
   files_changed: []
   commands_run:
-  - kubectl scale deployment invoicer -n billing --replicas=2
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
   - kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
-  - kubectl rollout resume deployment/doorman -n gate
+  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
   reference_docs: kubernetes-platform-zero-hero
 hosted_as: vmware
-solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
-  was scaled to 0 and never scaled back.
+solution_explanation: '1. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU.
+  Cause: No HorizontalPodAutoscaler was created.
 
-  kubectl scale deployment invoicer -n billing --replicas=2
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
 
   2. painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi. Cause: The memory limit of 96Mi is below
@@ -135,23 +138,24 @@ solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready 
   kubectl set resources deployment painter -n render --requests=memory=256Mi --limits=memory=384Mi
 
 
-  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+  3. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
+  names tag 1.9, which was never pushed.
 
-  kubectl rollout resume deployment/doorman -n gate'
+  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: invoicer scaled to zero, painter is OOMKilled and the doorman rollout is paused'
-  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
-    painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; doorman has rolled out release 1.1 on all
-    replicas.'
-  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
-    2 replicas.
+  title: 'Kubernetes: edge has no autoscaler, painter is OOMKilled and products cannot pull its image'
+  description: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6
+    replicas at 70% CPU; painter runs 2 ready replicas with a memory limit of 200Mi to 512Mi; Deployment products
+    in namespace catalog runs 2 ready replicas from an image tag that exists.'
+  background: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+    targeting 70% CPU.
 
     2. `painter` in namespace `render` is repeatedly killed; it needs about 200Mi and must not be allowed more than
     512Mi.
 
-    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+    3. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.'
   validation:
     type: custom_script
     script: check.sh

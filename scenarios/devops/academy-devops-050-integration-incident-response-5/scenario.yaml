@@ -1,4 +1,4 @@
-title: Release jobs that skip the tests, an unprotected main branch and a load balancer that keeps dead servers
+title: A build agent killed for memory, a load balancer that keeps dead servers and a backup job that is never verified
 slug: academy-devops-050-integration-incident-response-5
 technology: devops
 category: Project
@@ -11,74 +11,70 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Release jobs that skip the tests, an unprotected main branch and a load balancer that keeps
-  dead servers.
+description: 'CONTEXT: A build agent killed for memory, a load balancer that keeps dead servers and a backup job
+  that is never verified.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) A broken build reached the package repository while
-  its tests were still running. (2) History on main was rewritten and a red build was merged. (3) Half of all requests
-  fail while one server is down.
+  TICKET: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Half of all requests
+  fail while one server is down. (3) The only dump was a week old and unreadable.
 
 
-  OBJECTIVE: Repair release jobs that skip the tests, an unprotected main branch and a load balancer that keeps
-  dead servers in the project files.
+  OBJECTIVE: Repair a build agent killed for memory, a load balancer that keeps dead servers and a backup job that
+  is never verified in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The publish job only runs after the unit job succeeds
-- main needs a review and a green ci check, and cannot be force pushed
+- The build pod has memory requested and limited above the Java heap
 - The load balancer health-checks every backend server
-initial_state: Three problems were reported on this project. (1) A broken build reached the package repository while
-  its tests were still running. (2) History on main was rewritten and a red build was merged. (3) Half of all requests
-  fail while one server is down.
+- The database is dumped daily to the backup volume and the dump is checked
+initial_state: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Half of
+  all requests fail while one server is down. (3) The only dump was a week old and unreadable.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A broken build reached
-    the package repository while its tests were still running. History on main was rewritten and a red build was
-    merged. Half of all requests fail while one server is down.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The Maven job dies
+    with OOMKilled. Half of all requests fail while one server is down. The only dump was a week old and unreadable.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/release.yml, check how the publish job is ordered relative to unit.
-    In repo/branch-protection.json, check the protection settings for main. In edge/haproxy.cfg, check the health
-    check options in the api backend.
+  content: Where to look. In ci/agent-pod.yml, check heap size versus container memory. In edge/haproxy.cfg, check
+    the health check options in the api backend. In ops/backup.cron, check the schedule, destination and follow-up
+    command.
 - order: 3
   cost: 20
-  content: Background. Jobs in a workflow run in parallel unless one declares needs. Branch protection is what makes
-    review and CI mandatory. HAProxy only removes a server it has been told to check.
+  content: Background. The JVM heap is only part of the process memory. HAProxy only removes a server it has been
+    told to check. An untested backup is a hope, not a backup.
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/release.yml: add needs: [unit] to the publish job. Then repo/branch-protection.json:
-    set required_approvals: 1, allow_force_push: false and required_status_checks: [ci]. For edge/haproxy.cfg, apply
-    the same thinking to the health check options in the api backend.'
+  content: 'Start with ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Then edge/haproxy.cfg:
+    add option httpchk GET /healthz and the check keyword on both servers. For ops/backup.cron, apply the same thinking
+    to the schedule, destination and follow-up command.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/release.yml: add needs: [unit] to the publish job. repo/branch-protection.json:
-    set required_approvals: 1, allow_force_push: false and required_status_checks: [ci]. edge/haproxy.cfg: add option
-    httpchk GET /healthz and the check keyword on both servers. Run `pipeline` until all three pass, then press
-    Check.'
-summary: Repair release jobs that skip the tests, an unprotected main branch and a load balancer that keeps dead
-  servers in the project files.
+  content: 'Full solution. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. edge/haproxy.cfg:
+    add option httpchk GET /healthz and the check keyword on both servers. ops/backup.cron: run daily, dump with
+    -Fc to /backup/shop.dump and chain && pg_restore --list. Run `pipeline` until all three pass, then press Check.'
+summary: Repair a build agent killed for memory, a load balancer that keeps dead servers and a backup job that is
+  never verified in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- needs
-- protect
+- oom
 - upstream
+- backup
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Jobs in a workflow run in parallel unless one declares needs.
-- Branch protection is what makes review and CI mandatory.
+- The JVM heap is only part of the process memory.
 - HAProxy only removes a server it has been told to check.
+- An untested backup is a hope, not a backup.
 environment:
   nodes:
   - role: primary
@@ -89,24 +85,24 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/release.yml: add needs: [unit] to the publish job. repo/branch-protection.json: set
-    required_approvals: 1, allow_force_push: false and required_status_checks: [ci]. edge/haproxy.cfg: add option
-    httpchk GET /healthz and the check keyword on both servers.'
+  summary: 'ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. edge/haproxy.cfg:
+    add option httpchk GET /healthz and the check keyword on both servers. ops/backup.cron: run daily, dump with
+    -Fc to /backup/shop.dump and chain && pg_restore --list.'
   files_changed:
-  - .github/workflows/release.yml
-  - repo/branch-protection.json
+  - ci/agent-pod.yml
   - edge/haproxy.cfg
+  - ops/backup.cron
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/release.yml: add needs: [unit] to the publish job. Why: Jobs in a workflow
-  run in parallel unless one declares needs.
+solution_explanation: '1. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why:
+  The JVM heap is only part of the process memory.
 
-  2. repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-  [ci]. Why: Branch protection is what makes review and CI mandatory.
+  2. edge/haproxy.cfg: add option httpchk GET /healthz and the check keyword on both servers. Why: HAProxy only
+  removes a server it has been told to check.
 
-  3. edge/haproxy.cfg: add option httpchk GET /healthz and the check keyword on both servers. Why: HAProxy only
-  removes a server it has been told to check.'
+  3. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. Why: An untested
+  backup is a hope, not a backup.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -119,34 +115,33 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The publish job only runs after the unit job succeeds
-    instruction: 'Edit .github/workflows/release.yml: how the publish job is ordered relative to unit. Press Check
-      this task when you are done.'
-    expected_output: The publish job only runs after the unit job succeeds
+    title: The build pod has memory requested and limited above the Java heap
+    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
+    expected_output: The build pod has memory requested and limited above the Java heap
   - step: 2
     task: t2
     command: '# task:t2'
-    next_on: task_check
-    title: main needs a review and a green ci check, and cannot be force pushed
-    instruction: 'Edit repo/branch-protection.json: the protection settings for main. Press Check this task when
-      you are done.'
-    expected_output: main needs a review and a green ci check, and cannot be force pushed
-  - step: 3
-    task: t3
-    command: '# task:t3'
     next_on: task_check
     title: The load balancer health-checks every backend server
     instruction: 'Edit edge/haproxy.cfg: the health check options in the api backend. Press Check this task when
       you are done.'
     expected_output: The load balancer health-checks every backend server
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The database is dumped daily to the backup volume and the dump is checked
+    instruction: 'Edit ops/backup.cron: the schedule, destination and follow-up command. Press Check this task when
+      you are done.'
+    expected_output: The database is dumped daily to the backup volume and the dump is checked
 tasks:
 - id: task_1
-  title: Release jobs that skip the tests, an unprotected main branch and a load balancer that keeps dead servers
-  description: Repair release jobs that skip the tests, an unprotected main branch and a load balancer that keeps
-    dead servers in the project files.
-  background: Three problems were reported on this project. (1) A broken build reached the package repository while
-    its tests were still running. (2) History on main was rewritten and a red build was merged. (3) Half of all
-    requests fail while one server is down.
+  title: A build agent killed for memory, a load balancer that keeps dead servers and a backup job that is never
+    verified
+  description: Repair a build agent killed for memory, a load balancer that keeps dead servers and a backup job
+    that is never verified in the project files.
+  background: Three problems were reported on this project. (1) The Maven job dies with OOMKilled. (2) Half of all
+    requests fail while one server is down. (3) The only dump was a week old and unreadable.
   validation:
     type: custom_script
     script: check.sh

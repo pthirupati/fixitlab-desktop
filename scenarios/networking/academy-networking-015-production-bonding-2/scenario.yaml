@@ -1,4 +1,4 @@
-title: Native VLAN mismatch on a trunk, OSPF authentication key mismatch and PC that cannot resolve intranet names
+title: Link bundle that never forms, native VLAN mismatch on a trunk and OSPF authentication key mismatch
 slug: academy-networking-015-production-bonding-2
 technology: networking
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach
-  the server and the switches report a native VLAN mismatch. (2) R1 rejects the OSPF packets of BR-AU since the
-  key rotation (the new key is R1''s). (3) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. Fix all of
-  them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The two uplinks between AGG1
+  and AGG2 should be one LACP bundle but act as separate links. (2) PC-NV behind ACC-N cannot reach the server and
+  the switches report a native VLAN mismatch. (3) R1 rejects the OSPF packets of BR-AU since the key rotation (the
+  new key is R1''s). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,14 +21,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. R1 rejects
-  the OSPF packets of BR-AU since the key rotation (the new key is R1''s). PC-DNS can ping 10.0.0.10 but `ping intranet`
-  fails there.
+  SYMPTOM: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. PC-NV behind
+  ACC-N cannot reach the server and the switches report a native VLAN mismatch. R1 rejects the OSPF packets of BR-AU
+  since the key rotation (the new key is R1''s).
 
 
-  OBJECTIVE: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are
-  FULL with MD5 authentication still enabled, and PC-AU reaches SRV1. PC-DNS resolves the short name `intranet`
-  through the company DNS server.
+  OBJECTIVE: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both ends of the DIST-N to
+  ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled,
+  and PC-AU reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,51 +39,50 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
+- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
 - Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
 - R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1.
-- PC-DNS resolves the short name `intranet` through the company DNS server.
 - Leave everything that already works exactly as it was.
-initial_state: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. R1 rejects
-  the OSPF packets of BR-AU since the key rotation (the new key is R1's). PC-DNS can ping 10.0.0.10 but `ping intranet`
-  fails there.
+initial_state: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. PC-NV
+  behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. R1 rejects the OSPF packets
+  of BR-AU since the key rotation (the new key is R1's).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show interfaces trunk` on both switches prints
-    the native VLAN of each end. (2) Compare `show running-config` for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0.
-    (3) On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`.'
+  content: 'Several separate faults are present. Start here: (1) `show etherchannel summary` on AGG1 and AGG2 shows
+    the port flags and protocol. (2) `show interfaces trunk` on both switches prints the native VLAN of each end.
+    (3) Compare `show running-config` for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) native VLAN mismatch on a trunk: `show interfaces trunk`. (2) OSPF authentication
-    key mismatch: `show running-config`. (3) PC that cannot resolve intranet names: `cat /etc/resolv.conf`.'
+  content: 'What shows each one: (1) link bundle that never forms: `show etherchannel summary`. (2) native VLAN
+    mismatch on a trunk: `show interfaces trunk`. (3) OSPF authentication key mismatch: `show running-config`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN
-    99. Still to find after that: OSPF authentication key mismatch, PC that cannot resolve intranet names.'
+  content: 'Cause of fault 1: Both sides use LACP `passive`, so neither one starts negotiating; one side must be
+    `active`. Still to find after that: native VLAN mismatch on a trunk, OSPF authentication key mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as
-    VLAN 99. (2) BR-AU uses key `Br4nchKey`; R1 expects `Br4nchK3y`. (3) The nameserver line points at a server
-    that does not exist and there is no search domain; DNS runs on 10.0.0.10 for corp.local.'
+  content: 'All the causes: (1) Both sides use LACP `passive`, so neither one starts negotiating; one side must
+    be `active`. (2) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN 99. (3)
+    BR-AU uses key `Br4nchKey`; R1 expects `Br4nchK3y`.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
-    (2) On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end. (3) On PC-DNS:
-    echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
-summary: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are FULL
-  with MD5 authentication still enabled, and PC-AU reaches SRV1. PC-DNS resolves the short name `intranet` through
-  the company DNS server.
+  content: 'Full fix: (1) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
+    (2) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. (3) On BR-AU: configure
+    terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end.'
+summary: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both ends of the DIST-N to ACC-N
+  trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled,
+  and PC-AU reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
+- bandwidth
 - bonding
-- dns
 - harden
 - networking
 - ospf
-- resolution
 - routing
 - security
 - switching
@@ -91,9 +90,9 @@ tags:
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
+- LACP needs at least one active end; passive against passive never bundles.
 - Untagged frames are put into whatever each end calls native, so the two ends must agree.
 - With MD5 authentication every packet is signed; a different key makes the neighbour invisible.
-- The resolver asks the configured nameservers in order and appends the search domain to short names.
 environment:
   nodes:
   - role: primary
@@ -108,11 +107,15 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On BR-AU: configure
-    terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end. On PC-DNS: echo ''nameserver 10.0.0.10''
-    > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf.'
+  summary: 'On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On DIST-N:
+    configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On BR-AU: configure terminal; interface
+    gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y; end.'
   files_changed: []
   commands_run:
+  - AGG1 | configure terminal
+  - AGG1 | interface range gi0/1 - 2
+  - AGG1 | channel-group 1 mode active
+  - AGG1 | end
   - DIST-N | configure terminal
   - DIST-N | interface gi0/2
   - DIST-N | switchport trunk native vlan 99
@@ -121,38 +124,34 @@ solution:
   - BR-AU | interface gi0/0
   - BR-AU | ip ospf message-digest-key 1 md5 Br4nchK3y
   - BR-AU | end
-  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
-  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
   reference_docs: networking-fundamentals
-solution_explanation: '1. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls
-  native, so the two ends must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan
-  99; end.
+solution_explanation: '1. Link bundle that never forms: LACP needs at least one active end; passive against passive
+  never bundles. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
 
-  2. OSPF authentication key mismatch: With MD5 authentication every packet is signed; a different key makes the
+  2. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls native, so the two ends
+  must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
+
+  3. OSPF authentication key mismatch: With MD5 authentication every packet is signed; a different key makes the
   neighbour invisible. On BR-AU: configure terminal; interface gi0/0; ip ospf message-digest-key 1 md5 Br4nchK3y;
-  end.
-
-  3. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
-  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-  >> /etc/resolv.conf.'
+  end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Native VLAN mismatch on a trunk, OSPF authentication key mismatch and PC that cannot resolve intranet names
-  description: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are
-    FULL with MD5 authentication still enabled, and PC-AU reaches SRV1. PC-DNS resolves the short name `intranet`
-    through the company DNS server.
-  background: 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach the server and the switches report
-    a native VLAN mismatch. (2) R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is R1's).
-    (3) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. Fix all of them without breaking or loosening
-    anything that works today.
+  title: Link bundle that never forms, native VLAN mismatch on a trunk and OSPF authentication key mismatch
+  description: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both ends of the DIST-N to
+    ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-AU are FULL with MD5 authentication still enabled,
+    and PC-AU reaches SRV1.
+  background: 3 problems have been reported. (1) The two uplinks between AGG1 and AGG2 should be one LACP bundle
+    but act as separate links. (2) PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN
+    mismatch. (3) R1 rejects the OSPF packets of BR-AU since the key rotation (the new key is R1's). Fix all of
+    them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: native VLAN mismatch on a trunk; OSPF authentication key mismatch; PC that cannot
-      resolve intranet names.'
+    error_message: 'Not fixed yet: link bundle that never forms; native VLAN mismatch on a trunk; OSPF authentication
+      key mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -162,6 +161,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: etherchannel
+    command: '# task:etherchannel'
+    next_on: task_check
+    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+  - step: 2
     task: trunk-native
     command: '# task:trunk-native'
     next_on: task_check
@@ -169,7 +176,7 @@ guided_mode:
     instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
       task when you are done; the check reads the live state.'
     expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
-  - step: 2
+  - step: 3
     task: ospf-md5
     command: '# task:ospf-md5'
     next_on: task_check
@@ -177,11 +184,3 @@ guided_mode:
     instruction: Compare `show running-config` for the OSPF lines on R1 Gi0/21 and BR-AU Gi0/0. Press Check this
       task when you are done; the check reads the live state.
     expected_output: R1 and BR-AU are FULL with MD5 authentication still enabled, and PC-AU reaches SRV1
-  - step: 3
-    task: resolver
-    command: '# task:resolver'
-    next_on: task_check
-    title: PC-DNS resolves the short name `intranet` through the company DNS server
-    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server

@@ -1,5 +1,5 @@
-title: A receiver that advertises a zero window, an endpoint returning server errors and lookups for a name that
-  does not exist
+title: A receiver sending duplicate acknowledgements, a receiver that advertises a zero window and a port scan against
+  a database server
 slug: academy-wireshark-052-build-tcp-6
 technology: wireshark
 category: Fix
@@ -11,22 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
-  pause for seconds with no packet loss. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A licensing agent
-  on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
+  freezes now and then. (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) The IDS raised
+  an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Customers cannot pay; the shop API
-  is 10.0.9.10. A licensing agent on 10.0.0.27 cannot find its server.
+  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Uploads to nas-03 (10.0.3.10) pause for seconds
+  with no packet loss. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-  the server errors from 10.0.9.10 and record the failing request path. Isolate the ''no such name'' answers and
-  record the name the client is asking for.
+  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and
+  record the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +40,60 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
 - Isolate the zero-window frames of that upload and record which host is not reading its data.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Customers cannot pay; the shop
-  API is 10.0.9.10. A licensing agent on 10.0.0.27 cannot find its server.
+initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Uploads to nas-03 (10.0.3.10) pause for
+  seconds with no packet loss. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
-    Expert analysis flags it. (2) Filter on the HTTP status code range. (3) DNS response codes are filterable; 3
-    means the name does not exist.'
+  content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
+    10.0.2.10 and read the source column. (2) A sender must stop when the receive window is zero. Expert analysis
+    flags it. (3) Many SYNs from one source to many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) an
-    endpoint returning server errors: `http.response.code >= 500`. (3) lookups for a name that does not exist: `dns.flags.rcode
-    == 3`.'
+  content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
+    (2) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (3) a port scan against a database
+    server: `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
-    to find after that: an endpoint returning server errors, lookups for a name that does not exist.'
+  content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
+    find after that: a receiver that advertises a zero window, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
-    (2) One endpoint answers 503 while the rest of the site works. (3) The client is configured with a misspelled
-    host name.'
+  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) The
+    application on the receiving side stopped reading, so its buffer filled up. (3) One host walks the common ports
+    of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
-    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `http.response.code
-    >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails'' = /api/pay. (3) Apply the display filter
-    `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' =
-    licence.crop.example.'
-summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
-  server errors from 10.0.9.10 and record the failing request path. Isolate the 'no such name' answers and record
-  the name the client is asking for.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
+    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `tcp.analysis.zero_window
+    && ip.addr == 10.0.3.10` and record ''Address of the host advertising the zero window'' = 10.0.3.10. (3) Apply
+    the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host''
+    = 10.0.0.99.'
+summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the zero-window frames
+  of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dns
+- capture
 - filters
-- http
 - latency
 - observability
-- production
+- retransmits
+- security
 - tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
 - A zero window is flow control from the receiver, not a network fault.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -106,36 +105,43 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
-    host advertising the zero window' = 10.0.3.10. Apply the display filter `http.response.code >= 500 && ip.addr
-    == 10.0.9.10` and record 'Request path that fails' = /api/pay. Apply the display filter `dns.flags.rcode ==
-    3 && dns.qry.name == "licence.crop.example"` and record 'Name that does not resolve' = licence.crop.example.
+  summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
+    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `tcp.analysis.zero_window && ip.addr
+    == 10.0.3.10` and record 'Address of the host advertising the zero window' = 10.0.3.10. Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
   - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
   - record finding tcp-zerowin = 10.0.3.10
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
-  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
-  of the host advertising the zero window'' = 10.0.3.10.
+solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
+  is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
+  && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.
+  2. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
+  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
+  the zero window'' = 10.0.3.10.
 
-  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
-  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-  and record ''Name that does not resolve'' = licence.crop.example.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
+    next_on: task_check
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+  - step: 2
     task: tcp-zerowin
     command: '# task:tcp-zerowin'
     next_on: task_check
@@ -143,37 +149,29 @@ guided_mode:
     instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
       task when you are done; the check reads the live state.
     expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
-  - step: 2
-    task: http-5xx
-    command: '# task:http-5xx'
-    next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
   - step: 3
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A receiver that advertises a zero window, an endpoint returning server errors and lookups for a name that
-    does not exist
-  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-    the server errors from 10.0.9.10 and record the failing request path. Isolate the 'no such name' answers and
-    record the name the client is asking for.
-  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
-    loss. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) A licensing agent on 10.0.0.27 cannot find its
-    server. Fix all of them without breaking or loosening anything that works today.
+  title: A receiver sending duplicate acknowledgements, a receiver that advertises a zero window and a port scan
+    against a database server
+  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the zero-window
+    frames of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and
+    record the scanning host.
+  background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
+    Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) The IDS raised an alert about hr-db
+    (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a receiver that advertises a zero window; an endpoint returning server errors;
-      lookups for a name that does not exist.'
+    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; a receiver that advertises a zero
+      window; a port scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

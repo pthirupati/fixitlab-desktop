@@ -1,5 +1,5 @@
-title: A brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint protection that
-  only watches
+title: Password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force rule that never
+  fires
 slug: academy-soc-144-troubleshoot-threat-hunting-15
 technology: soc
 category: Troubleshooting
@@ -12,135 +12,87 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint
-  protection that only watches.
+description: 'CONTEXT: Password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force
+  rule that never fires.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `detect` runs the detection and case-quality
   tests. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Twelve password guesses against root produced no alert.
-  (2) An exploit in the query string was not detected. (3) Malware ran from C: while the agent logged it and did
-  nothing.
+  TICKET: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+  alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+  (3) Twelve password guesses against root produced no alert.
 
 
-  OBJECTIVE: Repair a brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint
-  protection that only watches in the project files.
+  OBJECTIVE: Repair password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force
+  rule that never fires in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
+- The spray rule counts different accounts per source address
+- The DNS rule flags long TXT queries only
 - The brute-force rule alerts on the attacking address and not on a user who mistyped
-- The rule catches the lookup string in the user agent and the URI
-- The EDR policy blocks, isolates workstations only and cannot be disabled or bypassed
-initial_state: 'Three problems were reported on this project. (1) Twelve password guesses against root produced
-  no alert. (2) An exploit in the query string was not detected. (3) Malware ran from C: while the agent logged
-  it and did nothing.'
+initial_state: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+  alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+  (3) Twelve password guesses against root produced no alert.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: Twelve password guesses
-    against root produced no alert. An exploit in the query string was not detected. Malware ran from C: while the
-    agent logged it and did nothing.'
+  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: One address tried six
+    accounts once each and nothing alerted, while a forgetful user did. Database data left through DNS while the
+    rule drowned in mail lookups. Twelve password guesses against root produced no alert.'
 - order: 2
   cost: 10
-  content: Where to look. In detections/bruteforce.yml, check the event name and threshold. In detections/log4shell.yml,
-    check which fields are searched. In edr/policy.yml, check mode, isolation, tamper protection and exclusions.
+  content: Where to look. In detections/spray.yml, check what the rule groups and counts. In detections/dnsexfil.yml,
+    check the query length condition. In detections/bruteforce.yml, check the event name and threshold.
 - order: 3
   cost: 20
-  content: Background. A rule must use the field values the source actually emits. Attackers choose the field; search
-    every one that reaches the logger. A broad exclusion switches protection off.
+  content: Background. Spraying is one source against many accounts. Tunnels encode data in long labels. A rule
+    must use the field values the source actually emits.
 - order: 4
   cost: 35
-  content: 'Start with detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip. Then
-    detections/log4shell.yml: use any_of with ua|contains and uri|contains of the ${jndi: string. For edr/policy.yml,
-    apply the same thinking to mode, isolation, tamper protection and exclusions.'
+  content: 'Start with detections/spray.yml: group by src_ip, count distinct user with threshold 5. Then detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. For detections/bruteforce.yml, apply the same thinking to the event
+    name and threshold.'
 - order: 5
   cost: 50
-  content: 'Full solution. detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip.
-    detections/log4shell.yml: use any_of with ua|contains and uri|contains of the ${jndi: string. edr/policy.yml:
-    prevent mode, isolate workstations not servers, tamper protection on, exclude only the backup agent folder.
-    Run `detect` until all three pass, then press Check.'
+  content: 'Full solution. detections/spray.yml: group by src_ip, count distinct user with threshold 5. detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. detections/bruteforce.yml: select event login_failed and set threshold
+    10 per src_ip. Run `detect` until all three pass, then press Check.'
 solution:
-  summary: 'detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip. detections/log4shell.yml:
-    use any_of with ua|contains and uri|contains of the ${jndi: string. edr/policy.yml: prevent mode, isolate workstations
-    not servers, tamper protection on, exclude only the backup agent folder.'
+  summary: 'detections/spray.yml: group by src_ip, count distinct user with threshold 5. detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. detections/bruteforce.yml: select event login_failed and set threshold
+    10 per src_ip.'
   files_changed:
+  - detections/spray.yml
+  - detections/dnsexfil.yml
   - detections/bruteforce.yml
-  - detections/log4shell.yml
-  - edr/policy.yml
   commands_run:
   - detect
   reference_docs: soc
-solution_explanation: '1. detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip.
-  Why: A rule must use the field values the source actually emits.
+solution_explanation: '1. detections/spray.yml: group by src_ip, count distinct user with threshold 5. Why: Spraying
+  is one source against many accounts.
 
-  2. detections/log4shell.yml: use any_of with ua|contains and uri|contains of the ${jndi: string. Why: Attackers
-  choose the field; search every one that reaches the logger.
+  2. detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. Why: Tunnels encode data in long labels.
 
-  3. edr/policy.yml: prevent mode, isolate workstations not servers, tamper protection on, exclude only the backup
-  agent folder. Why: A broad exclusion switches protection off.'
+  3. detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip. Why: A rule must use
+  the field values the source actually emits.'
 what_you_will_learn:
+- Spraying is one source against many accounts.
+- Tunnels encode data in long labels.
 - A rule must use the field values the source actually emits.
-- Attackers choose the field; search every one that reaches the logger.
-- A broad exclusion switches protection off.
-summary: Repair a brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint protection
-  that only watches in the project files.
-consoles:
-- secops
+summary: Repair password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force rule
+  that never fires in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - soc
+- spray
+- dnsexfil
 - bruteforce
-- log4shell
-- edr
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: The brute-force rule alerts on the attacking address and not on a user who mistyped
-    instruction: 'Edit detections/bruteforce.yml: the event name and threshold. Press Check this task when you are
-      done.'
-    expected_output: The brute-force rule alerts on the attacking address and not on a user who mistyped
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The rule catches the lookup string in the user agent and the URI
-    instruction: 'Edit detections/log4shell.yml: which fields are searched. Press Check this task when you are done.'
-    expected_output: The rule catches the lookup string in the user agent and the URI
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: The EDR policy blocks, isolates workstations only and cannot be disabled or bypassed
-    instruction: 'Edit edr/policy.yml: mode, isolation, tamper protection and exclusions. Press Check this task
-      when you are done.'
-    expected_output: The EDR policy blocks, isolates workstations only and cannot be disabled or bypassed
-tasks:
-- id: task_1
-  title: A brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint protection
-    that only watches
-  description: Repair a brute-force rule that never fires, a Log4Shell rule that attackers slip past and endpoint
-    protection that only watches in the project files.
-  background: 'Three problems were reported on this project. (1) Twelve password guesses against root produced no
-    alert. (2) An exploit in the query string was not detected. (3) Malware ran from C: while the agent logged it
-    and did nothing.'
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs the detection and case-quality tests with a deterministic model that reads your files; nothing
-  is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
 environment:
   nodes:
   - role: primary
@@ -150,3 +102,49 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The spray rule counts different accounts per source address
+    instruction: 'Edit detections/spray.yml: what the rule groups and counts. Press Check this task when you are
+      done.'
+    expected_output: The spray rule counts different accounts per source address
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The DNS rule flags long TXT queries only
+    instruction: 'Edit detections/dnsexfil.yml: the query length condition. Press Check this task when you are done.'
+    expected_output: The DNS rule flags long TXT queries only
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The brute-force rule alerts on the attacking address and not on a user who mistyped
+    instruction: 'Edit detections/bruteforce.yml: the event name and threshold. Press Check this task when you are
+      done.'
+    expected_output: The brute-force rule alerts on the attacking address and not on a user who mistyped
+tasks:
+- id: task_1
+  title: Password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force rule that
+    never fires
+  description: Repair password spraying that stays under the radar, DNS tunnelling that is missed and a brute-force
+    rule that never fires in the project files.
+  background: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+    alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+    (3) Twelve password guesses against root produced no alert.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the detection and case-quality tests with a deterministic model that reads your files; nothing
+  is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

@@ -1,9 +1,9 @@
-title: 'Route53: the VPN node lost its fixed address, an idle Elastic IP is being billed and the search index volume
-  is full'
+title: 'Route53: a service has no DNS record, a record still points at the old database and an idle Elastic IP is
+  being billed'
 slug: academy-aws-010-integration-route53
 technology: aws
 category: Project
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Partners whitelist a fixed address, and the VPN node no longer answers on it. The bill shows an hourly
-  charge for a public address nothing uses. Indexing fails with ''No space left on device'' on /data of indexer-01.
+  SYMPTOM: Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+  still resolves to the retired server. The bill shows an hourly charge for a public address nothing uses.
 
 
-  OBJECTIVE: Associate the reserved Elastic IP 52.44.19.80 with vpn-01. Release the unassociated Elastic IP 3.91.200.14.
-  Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
+  OBJECTIVE: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25. Point the A record
+  db at the new server 10.0.7.40. Release the unassociated Elastic IP 3.91.200.14.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,44 +34,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+- Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+- Point the A record db at the new server 10.0.7.40.
 - Release the unassociated Elastic IP 3.91.200.14.
-- Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
-initial_state: Partners whitelist a fixed address, and the VPN node no longer answers on it. The bill shows an hourly
-  charge for a public address nothing uses. Indexing fails with 'No space left on device' on /data of indexer-01.
+initial_state: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+  still resolves to the retired server. The bill shows an hourly charge for a public address nothing uses.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Elastic IPs. (2) EC2 > Elastic IPs, Association column. (3) EC2 > Volumes, then
-    Run Command on indexer-01 (lsblk, df -h).
+  content: Where to look. (1) Route 53 > Hosted zones > fixitlab.internal, Records. (2) Route 53 > fixitlab.internal
+    > db. (3) EC2 > Elastic IPs, Association column.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The Elastic IP 52.44.19.80 is allocated but not associated with any instance. (2)
-    3.91.200.14 is allocated and associated with nothing. (3) The 30 GiB data volume of indexer-01 is almost full.
+  content: What is wrong. (1) There is no record named orders-api. (2) db resolves to 10.0.7.9, the retired host.
+    (3) 3.91.200.14 is allocated and associated with nothing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Associate Elastic IP address. (2) Actions > Release Elastic IP address.
-    (3) Modify volume, then run growpart and xfs_growfs with Run Command.
+  content: 'Which control changes it. (1) Create record: name orders-api, type A. (2) Edit the record value. (3)
+    Actions > Release Elastic IP address.'
 - order: 4
   cost: 40
-  content: Target state. (1) 52.44.19.80 is associated with vpn-01; no new address is allocated. (2) The allocation
-    for 3.91.200.14 no longer exists. (3) Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs
-    -d /data.
+  content: Target state. (1) orders-api A 10.0.4.25. (2) db A 10.0.7.40. (3) The allocation for 3.91.200.14 no longer
+    exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated.
+    1. a service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25.
 
-    2. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
-    no longer exists.
+    2. a record still points at the old database: Edit the record value. db A 10.0.7.40.
 
-    3. the search index volume is full: Modify volume, then run growpart and xfs_growfs with Run Command. Volume
-    at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.'
+    3. an idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation for 3.91.200.14
+    no longer exists.'
 cross_technology: true
-summary: 'Fix 3 problems: the VPN node lost its fixed address; an idle Elastic IP is being billed; the search index
-  volume is full.'
+summary: 'Fix 3 problems: a service has no DNS record; a record still points at the old database; an idle Elastic
+  IP is being billed.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -83,9 +80,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
+- There is no record named orders-api.
+- db resolves to 10.0.7.9, the retired host.
 - 3.91.200.14 is allocated and associated with nothing.
-- The 30 GiB data volume of indexer-01 is almost full.
 environment:
   nodes:
   - role: primary
@@ -103,41 +100,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated. An idle Elastic IP is being billed: Actions > Release Elastic IP address. The allocation
-    for 3.91.200.14 no longer exists. The search index volume is full: Modify volume, then run growpart and xfs_growfs
-    with Run Command. Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.'
+  summary: 'A service has no DNS record: Create record: name orders-api, type A. orders-api A 10.0.4.25. A record
+    still points at the old database: Edit the record value. db A 10.0.7.40. An idle Elastic IP is being billed:
+    Actions > Release Elastic IP address. The allocation for 3.91.200.14 no longer exists.'
   files_changed: []
   commands_run:
-  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='orders-api', type='A',
+    value='10.0.4.25', ttl=300)
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='db', type='A', value='10.0.7.40',
+    ttl=300)
   - release_eip(allocation_id='eipalloc-0a11idle000013')
-  - modify_volume(volume_id='vol-0a11idxdata00016', size=60)
-  - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo growpart /dev/nvme1n1 1')
-  - ssm_run_command(instance_id='i-0a11indexer000014', command='sudo xfs_growfs -d /data')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate
-  Elastic IP address. 52.44.19.80 is associated with vpn-01; no new address is allocated.
+solution_explanation: '1. There is no record named orders-api. Create record: name orders-api, type A. orders-api
+  A 10.0.4.25.
 
-  2. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
-  for 3.91.200.14 no longer exists.
+  2. db resolves to 10.0.7.9, the retired host. Edit the record value. db A 10.0.7.40.
 
-  3. The 30 GiB data volume of indexer-01 is almost full. Modify volume, then run growpart and xfs_growfs with Run
-  Command. Volume at 60 GiB or more, sudo growpart /dev/nvme1n1 1, then sudo xfs_growfs -d /data.'
+  3. 3.91.200.14 is allocated and associated with nothing. Actions > Release Elastic IP address. The allocation
+  for 3.91.200.14 no longer exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: eip_attach
-    command: '# task:eip_attach'
+    task: r53_missing
+    command: '# task:r53_missing'
     next_on: task_check
-    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    title: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
+    instruction: 'Create record: name orders-api, type A. Press Check this task when you are done; the check reads
+      the live state.'
+    expected_output: Create the A record orders-api in zone fixitlab.internal pointing at 10.0.4.25.
   - step: 2
+    task: r53_stale
+    command: '# task:r53_stale'
+    next_on: task_check
+    title: Point the A record db at the new server 10.0.7.40.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the A record db at the new server 10.0.7.40.
+  - step: 3
     task: eip_release
     command: '# task:eip_release'
     next_on: task_check
@@ -145,22 +147,14 @@ guided_mode:
     instruction: Actions > Release Elastic IP address. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Release the unassociated Elastic IP 3.91.200.14.
-  - step: 3
-    task: ebs_grow
-    command: '# task:ebs_grow'
-    next_on: task_check
-    title: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition…
-    instruction: Modify volume, then run growpart and xfs_growfs with Run Command. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Grow the /data volume of indexer-01 to at least 60 GiB, including its partition and filesystem.
 tasks:
 - id: task_1
-  title: 'Route53: the VPN node lost its fixed address, an idle Elastic IP is being billed and the search index
-    volume is full'
-  description: 'Fix 3 problems: the VPN node lost its fixed address; an idle Elastic IP is being billed; the search
-    index volume is full.'
-  background: Partners whitelist a fixed address, and the VPN node no longer answers on it. The bill shows an hourly
-    charge for a public address nothing uses. Indexing fails with 'No space left on device' on /data of indexer-01.
+  title: 'Route53: a service has no DNS record, a record still points at the old database and an idle Elastic IP
+    is being billed'
+  description: 'Fix 3 problems: a service has no DNS record; a record still points at the old database; an idle
+    Elastic IP is being billed.'
+  background: 'Callers of orders-api.fixitlab.internal get NXDOMAIN. Reports read yesterday''s data: db.fixitlab.internal
+    still resolves to the retired server. The bill shows an hourly charge for a public address nothing uses.'
   validation:
     type: custom_script
     script: check.sh

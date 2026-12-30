@@ -1,9 +1,9 @@
-title: 'Floating ips: the billing server is shut off, the search server is too small and the mail spool volume is
-  detached'
+title: 'Floating ips: an unused floating IP is still allocated, a new server has no floating IP at all and the mail
+  spool volume is detached'
 slug: academy-openstack-058-observability-floating-ips-6
 technology: openstack
 category: Observability
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,11 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. mail-01
-  came back from a rebuild without its volume vol-mailspool.
+  SYMPTOM: 172.24.4.170 has been idle for months and uses the floating IP quota. partner-gw-01 must be reachable
+  from outside and no address was ever allocated for it. mail-01 came back from a rebuild without its volume vol-mailspool.
 
 
-  OBJECTIVE: Start billing-01. Resize search-01 to flavor m1.large. Attach vol-mailspool to mail-01.
+  OBJECTIVE: Release the floating IP 172.24.4.170. Allocate a floating IP from the public network and associate
+  it with partner-gw-01. Attach vol-mailspool to mail-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,63 +34,68 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Start billing-01.
-- Resize search-01 to flavor m1.large.
+- Release the floating IP 172.24.4.170.
+- Allocate a floating IP from the public network and associate it with partner-gw-01.
 - Attach vol-mailspool to mail-01.
-initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. mail-01
-  came back from a rebuild without its volume vol-mailspool.'
+initial_state: 172.24.4.170 has been idle for months and uses the floating IP quota. partner-gw-01 must be reachable
+  from outside and no address was ever allocated for it. mail-01 came back from a rebuild without its volume vol-mailspool.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances (openstack server list). (2) Compute > Instances > search-01,
-    flavor. (3) Volumes (openstack volume list).
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volumes (openstack volume
+    list).
 - order: 2
   cost: 10
-  content: What is wrong. (1) billing-01 is SHUTOFF. (2) search-01 runs on m1.small (2 GB). (3) vol-mailspool is
-    'available', attached to nothing.
+  content: What is wrong. (1) 172.24.4.170 is allocated to nothing. (2) partner-gw-01 has no floating IP. (3) vol-mailspool
+    is 'available', attached to nothing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server start`. (2) Use `openstack server resize --flavor`.
-    (3) Use `openstack server add volume`.
+  content: Which control changes it. (1) Use `openstack floating ip delete`. (2) Use `openstack floating ip create
+    public, then openstack server add floating ip`. (3) Use `openstack server add volume`.
 - order: 4
   cost: 40
-  content: Target state. (1) billing-01 is ACTIVE. (2) search-01 has flavor m1.large; do not rebuild it. (3) vol-mailspool
-    in-use on mail-01.
+  content: Target state. (1) The address is released. (2) partner-gw-01 holds a floating IP. (3) vol-mailspool in-use
+    on mail-01.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the billing server is shut off:\n   `openstack server start billing-01`\n   Done\
-    \ when: billing-01 is ACTIVE.\n2. the search server is too small:\n   `openstack server resize --flavor m1.large\
-    \ search-01`\n   Done when: search-01 has flavor m1.large; do not rebuild it.\n3. the mail spool volume is detached:\n\
-    \   `openstack server add volume mail-01 vol-mailspool`\n   Done when: vol-mailspool in-use on mail-01."
+  content: "Full walkthrough:\n1. an unused floating IP is still allocated:\n   `openstack floating ip delete 172.24.4.170`\n\
+    \   Done when: The address is released.\n2. a new server has no floating IP at all:\n   `openstack floating\
+    \ ip create public`\n   `openstack server add floating ip partner-gw-01 <the address the previous command printed>`\n\
+    \   Done when: partner-gw-01 holds a floating IP.\n3. the mail spool volume is detached:\n   `openstack server\
+    \ add volume mail-01 vol-mailspool`\n   Done when: vol-mailspool in-use on mail-01."
 solution:
-  summary: 'The billing server is shut off: openstack server start billing-01. The search server is too small: openstack
-    server resize --flavor m1.large search-01. The mail spool volume is detached: openstack server add volume mail-01
+  summary: 'An unused floating IP is still allocated: openstack floating ip delete 172.24.4.170. A new server has
+    no floating IP at all: openstack floating ip create public; openstack server add floating ip partner-gw-01 <the
+    address the previous command printed>. The mail spool volume is detached: openstack server add volume mail-01
     vol-mailspool.'
   files_changed: []
   commands_run:
-  - start_instance(instance_id='billing-01')
-  - resize_instance(instance_id='search-01', flavor='m1.large')
+  - release_floating_ip(address='172.24.4.170')
+  - allocate_floating_ip(pool='public')
+  - openstack server add floating ip partner-gw-01 <the address the previous command printed>
   - attach_volume(volume='vol-mailspool', instance_id='mail-01')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. billing-01 is SHUTOFF.
+solution_explanation: '1. 172.24.4.170 is allocated to nothing.
 
   ```
 
-  openstack server start billing-01
+  openstack floating ip delete 172.24.4.170
 
   ```
 
-  Done when: billing-01 is ACTIVE.
+  Done when: The address is released.
 
-  2. search-01 runs on m1.small (2 GB).
-
-  ```
-
-  openstack server resize --flavor m1.large search-01
+  2. partner-gw-01 has no floating IP.
 
   ```
 
-  Done when: search-01 has flavor m1.large; do not rebuild it.
+  openstack floating ip create public
+
+  openstack server add floating ip partner-gw-01 <the address the previous command printed>
+
+  ```
+
+  Done when: partner-gw-01 holds a floating IP.
 
   3. vol-mailspool is ''available'', attached to nothing.
 
@@ -101,11 +107,11 @@ solution_explanation: '1. billing-01 is SHUTOFF.
 
   Done when: vol-mailspool in-use on mail-01.'
 what_you_will_learn:
-- billing-01 is SHUTOFF.
-- search-01 runs on m1.small (2 GB).
+- 172.24.4.170 is allocated to nothing.
+- partner-gw-01 has no floating IP.
 - vol-mailspool is 'available', attached to nothing.
-summary: 'Fix 3 problems: the billing server is shut off; the search server is too small; the mail spool volume
-  is detached.'
+summary: 'Fix 3 problems: an unused floating IP is still allocated; a new server has no floating IP at all; the
+  mail spool volume is detached.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -113,21 +119,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_start
-    command: '# task:server_start'
+    task: fip_release
+    command: '# task:fip_release'
     next_on: task_check
-    title: Start billing-01.
-    instruction: Use `openstack server start`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Start billing-01.
+    title: Release the floating IP 172.24.4.170.
+    instruction: Use `openstack floating ip delete`. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Release the floating IP 172.24.4.170.
   - step: 2
-    task: server_resize
-    command: '# task:server_resize'
+    task: fip_allocate
+    command: '# task:fip_allocate'
     next_on: task_check
-    title: Resize search-01 to flavor m1.large.
-    instruction: Use `openstack server resize --flavor`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Resize search-01 to flavor m1.large.
+    title: Allocate a floating IP from the public network and associate it with partner-gw…
+    instruction: Use `openstack floating ip create public, then openstack server add floating ip`. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Allocate a floating IP from the public network and associate it with partner-gw-01.
   - step: 3
     task: vol_attach
     command: '# task:vol_attach'
@@ -138,12 +144,12 @@ guided_mode:
     expected_output: Attach vol-mailspool to mail-01.
 tasks:
 - id: task_1
-  title: 'Floating ips: the billing server is shut off, the search server is too small and the mail spool volume
-    is detached'
-  description: 'Fix 3 problems: the billing server is shut off; the search server is too small; the mail spool volume
-    is detached.'
-  background: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. mail-01
-    came back from a rebuild without its volume vol-mailspool.'
+  title: 'Floating ips: an unused floating IP is still allocated, a new server has no floating IP at all and the
+    mail spool volume is detached'
+  description: 'Fix 3 problems: an unused floating IP is still allocated; a new server has no floating IP at all;
+    the mail spool volume is detached.'
+  background: 172.24.4.170 has been idle for months and uses the floating IP quota. partner-gw-01 must be reachable
+    from outside and no address was ever allocated for it. mail-01 came back from a rebuild without its volume vol-mailspool.
   validation:
     type: custom_script
     script: check.sh

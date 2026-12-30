@@ -1,4 +1,4 @@
-title: Filter that drops time synchronisation, switch port left shut down and branch LAN missing from OSPF
+title: Firewall rules in the wrong order, firewall that blocks DNS and branch LAN missing from OSPF
 slug: academy-networking-063-operate-firewall-7
 technology: networking
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
-  clock with 10.0.0.10 although ping works. (2) The new desk PC-SH on switch ACC-B has no link at all. (3) BR-NW
-  is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking or
-  loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) PC-FW opens http://10.0.0.10 but every host
+  name lookup times out. (3) BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,12 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The new desk PC-SH on switch
-  ACC-B has no link at all. BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-FW
+  opens http://10.0.0.10 but every host name lookup times out. BR-NW is an OSPF neighbour, yet head office has no
+  route to its LAN 10.20.0.0/24.
 
 
-  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-SH has a working link
-  and reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+  and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,56 +38,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- EDGE-TM is synchronised while the filter keeps blocking web access from it.
-- PC-SH has a working link and reaches SRV1.
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
 - BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The new desk PC-SH on switch
-  ACC-B has no link at all. BR-NW is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-FW
+  opens http://10.0.0.10 but every host name lookup times out. BR-NW is an OSPF neighbour, yet head office has no
+  route to its LAN 10.20.0.0/24.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
-    on R1. (2) On ACC-B look at `show interfaces status` or `show ip interface brief`. (3) `show ip route` on R1
-    lacks 10.20.0.0/24; read the `network` statements on BR-NW.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. (3) `show ip
+    route` on R1 lacks 10.20.0.0/24; read the `network` statements on BR-NW.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) switch port
-    left shut down: `show ip interface brief`. (3) branch LAN missing from OSPF: `show ip route`.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) firewall that blocks
+    DNS: `dig files.corp.local`. (3) branch LAN missing from OSPF: `show ip route`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: switch
-    port left shut down, branch LAN missing from OSPF.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: firewall that blocks DNS, branch LAN missing from OSPF.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) Port Gi0/2 is administratively
-    down. (3) BR-NW has a network statement for the uplink only.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit deny. (3) BR-NW
+    has a network statement for the uplink only.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
-    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On ACC-B: configure terminal; interface gi0/2; no shutdown; end. (3)
-    On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
-summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-SH has a working link and
-  reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30
+    permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end. (3) On BR-NW: configure terminal; router ospf 1; network
+    10.20.0.0 0.0.0.255 area 0; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+  and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - capture
+- dns
 - firewall
-- interface
+- harden
+- load
 - networking
-- ntp
-- observability
 - ospf
 - routing
-- switching
-- troubleshoot
+- security
+- tls
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
-- '`administratively down` means somebody configured the port off; only `no shutdown` brings it back.'
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
 - OSPF advertises a subnet only if an interface in it is enabled by a network statement.
 environment:
   nodes:
@@ -102,30 +106,33 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
-    eq 123; end. On ACC-B: configure terminal; interface gi0/2; no shutdown; end. On BR-NW: configure terminal;
-    router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255
+    area 0; end.'
   files_changed: []
   commands_run:
   - R1 | configure terminal
-  - R1 | ip access-list extended EDGE-IN
-  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
   - R1 | end
-  - ACC-B | configure terminal
-  - ACC-B | interface gi0/2
-  - ACC-B | no shutdown
-  - ACC-B | end
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
   - BR-NW | configure terminal
   - BR-NW | router ospf 1
   - BR-NW | network 10.20.0.0 0.0.0.255 area 0
   - BR-NW | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
-  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
-  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  2. Switch port left shut down: `administratively down` means somebody configured the port off; only `no shutdown`
-  brings it back. On ACC-B: configure terminal; interface gi0/2; no shutdown; end.
+  2. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name lookups that come
+  before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+  0.0.0.255 host 10.0.0.10 eq 53; end.
 
   3. Branch LAN missing from OSPF: OSPF advertises a subnet only if an interface in it is enabled by a network statement.
   On BR-NW: configure terminal; router ospf 1; network 10.20.0.0 0.0.0.255 area 0; end.'
@@ -134,17 +141,18 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Filter that drops time synchronisation, switch port left shut down and branch LAN missing from OSPF
-  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. PC-SH has a working link
-    and reaches SRV1. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
-  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
-    works. (2) The new desk PC-SH on switch ACC-B has no link at all. (3) BR-NW is an OSPF neighbour, yet head office
-    has no route to its LAN 10.20.0.0/24. Fix all of them without breaking or loosening anything that works today.
+  title: Firewall rules in the wrong order, firewall that blocks DNS and branch LAN missing from OSPF
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+    and SSH from that LAN stays blocked. BR-NW advertises 10.20.0.0/24 into OSPF and PC-NW reaches SRV1.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) PC-FW opens http://10.0.0.10 but every host name lookup times out. (3) BR-NW
+    is an OSPF neighbour, yet head office has no route to its LAN 10.20.0.0/24. Fix all of them without breaking
+    or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: filter that drops time synchronisation; switch port left shut down; branch LAN
-      missing from OSPF.'
+    error_message: 'Not fixed yet: firewall rules in the wrong order; firewall that blocks DNS; branch LAN missing
+      from OSPF.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -154,21 +162,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: ntp-filter
-    command: '# task:ntp-filter'
+    task: acl-order
+    command: '# task:acl-order'
     next_on: task_check
-    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
-    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
-      done; the check reads the live state.'
-    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
   - step: 2
-    task: port-shut
-    command: '# task:port-shut'
+    task: acl-dns
+    command: '# task:acl-dns'
     next_on: task_check
-    title: PC-SH has a working link and reaches SRV1
-    instruction: On ACC-B look at `show interfaces status` or `show ip interface brief`. Press Check this task when
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
       you are done; the check reads the live state.
-    expected_output: PC-SH has a working link and reaches SRV1
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
   - step: 3
     task: ospf-network
     command: '# task:ospf-network'

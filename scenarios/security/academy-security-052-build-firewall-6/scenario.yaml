@@ -1,4 +1,5 @@
-title: A firewall that accepts everything, kernel protections turned off and a container that controls the host
+title: A firewall that accepts everything, a ban tool that bans the administrators and a database reachable as root
+  from anywhere
 slug: academy-security-052-build-firewall-6
 technology: security
 category: Build
@@ -11,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A firewall that accepts everything, kernel protections turned off and a container that controls
-  the host.
+description: 'CONTEXT: A firewall that accepts everything, a ban tool that bans the administrators and a database
+  reachable as root from anywhere.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -20,52 +21,51 @@ description: 'CONTEXT: A firewall that accepts everything, kernel protections tu
 
 
   TICKET: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-  (2) A memory-corruption exploit worked reliably on this server. (3) A web shell in the container started new containers
-  on the host.
+  (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Anyone can connect to MySQL as
+  root without a password.
 
 
-  OBJECTIVE: Repair a firewall that accepts everything, kernel protections turned off and a container that controls
-  the host in the project files.
+  OBJECTIVE: Repair a firewall that accepts everything, a ban tool that bans the administrators and a database reachable
+  as root from anywhere in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Inbound traffic is denied by default except the needed, source-limited services
-- Exploit mitigations and network protections are enabled
-- The web container is isolated from the host and still serves the site
+- Attackers are banned temporarily while the admin network is exempt
+- The database checks credentials, listens only on its network and requires TLS
 initial_state: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-  (2) A memory-corruption exploit worked reliably on this server. (3) A web shell in the container started new containers
-  on the host.
+  (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Anyone can connect to MySQL as
+  root without a password.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: A port scan shows the
-    database reachable from anywhere. A memory-corruption exploit worked reliably on this server. A web shell in
-    the container started new containers on the host.'
+    database reachable from anywhere. fail2ban is inactive for SSH and once banned the operators permanently. Anyone
+    can connect to MySQL as root without a password.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/iptables/rules.v4, check default policies and the order of allow rules. In etc/sysctl.d/99-hardening.conf,
-    check the sysctl values. In srv/compose.yml, check privileges, network, capabilities and mounts.
+  content: Where to look. In etc/iptables/rules.v4, check default policies and the order of allow rules. In etc/fail2ban/jail.local,
+    check the jail switch, thresholds and ignore list. In etc/my.cnf.d/server.cnf, check the [mysqld] options.
 - order: 3
   cost: 20
-  content: Background. Default deny makes forgotten services unreachable. ASLR makes memory exploits unreliable.
-    Access to the Docker socket is root access.
+  content: Background. Default deny makes forgotten services unreachable. Permanent bans turn typos into outages.
+    skip-grant-tables is a recovery switch, never a configuration.
 - order: 4
   cost: 35
   content: 'Start with etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
-    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Then etc/sysctl.d/99-hardening.conf: set randomize_va_space
-    2, kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. For srv/compose.yml, apply the
-    same thinking to privileges, network, capabilities and mounts.'
+    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Then etc/fail2ban/jail.local: enable sshd with maxretry 5,
+    bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. For etc/my.cnf.d/server.cnf, apply the same thinking to the
+    [mysqld] options.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
-    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2,
-    kptr_restrict 2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. srv/compose.yml: remove privileged,
-    host networking and the socket, publish 8080:80, drop ALL caps with the few nginx needs, no-new-privileges and
-    a read-only mount. Run `audit` until all three pass, then press Check.'
-summary: Repair a firewall that accepts everything, kernel protections turned off and a container that controls
-  the host in the project files.
+    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime
+    1h and ignoreip 127.0.0.1/8 10.0.0.0/24. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20,
+    local_infile 0 and require_secure_transport ON. Run `audit` until all three pass, then press Check.'
+summary: Repair a firewall that accepts everything, a ban tool that bans the administrators and a database reachable
+  as root from anywhere in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -73,13 +73,13 @@ prerequisites:
 tags:
 - security
 - iptables
-- sysctl
-- docker
+- fail2ban
+- mysql
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - Default deny makes forgotten services unreachable.
-- ASLR makes memory exploits unreliable.
-- Access to the Docker socket is root access.
+- Permanent bans turn typos into outages.
+- skip-grant-tables is a recovery switch, never a configuration.
 environment:
   nodes:
   - role: primary
@@ -91,28 +91,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from 10.0.0.0/24,
-    443, and 3306 only from 10.0.5.0/24. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict
-    2, tcp_syncookies 1, accept_redirects 0 and suid_dumpable 0. srv/compose.yml: remove privileged, host networking
-    and the socket, publish 8080:80, drop ALL caps with the few nginx needs, no-new-privileges and a read-only mount.'
+    443, and 3306 only from 10.0.5.0/24. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip
+    127.0.0.1/8 10.0.0.0/24. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and
+    require_secure_transport ON.'
   files_changed:
   - etc/iptables/rules.v4
-  - etc/sysctl.d/99-hardening.conf
-  - srv/compose.yml
+  - etc/fail2ban/jail.local
+  - etc/my.cnf.d/server.cnf
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
   10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Why: Default deny makes forgotten services unreachable.
 
-  2. etc/sysctl.d/99-hardening.conf: set randomize_va_space 2, kptr_restrict 2, tcp_syncookies 1, accept_redirects
-  0 and suid_dumpable 0. Why: ASLR makes memory exploits unreliable.
+  2. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. Why:
+  Permanent bans turn typos into outages.
 
-  3. srv/compose.yml: remove privileged, host networking and the socket, publish 8080:80, drop ALL caps with the
-  few nginx needs, no-new-privileges and a read-only mount. Why: Access to the Docker socket is root access.'
-consoles:
-- secops
+  3. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
+  ON. Why: skip-grant-tables is a recovery switch, never a configuration.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -129,25 +129,26 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Exploit mitigations and network protections are enabled
-    instruction: 'Edit etc/sysctl.d/99-hardening.conf: the sysctl values. Press Check this task when you are done.'
-    expected_output: Exploit mitigations and network protections are enabled
+    title: Attackers are banned temporarily while the admin network is exempt
+    instruction: 'Edit etc/fail2ban/jail.local: the jail switch, thresholds and ignore list. Press Check this task
+      when you are done.'
+    expected_output: Attackers are banned temporarily while the admin network is exempt
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The web container is isolated from the host and still serves the site
-    instruction: 'Edit srv/compose.yml: privileges, network, capabilities and mounts. Press Check this task when
-      you are done.'
-    expected_output: The web container is isolated from the host and still serves the site
+    title: The database checks credentials, listens only on its network and requires TLS
+    instruction: 'Edit etc/my.cnf.d/server.cnf: the [mysqld] options. Press Check this task when you are done.'
+    expected_output: The database checks credentials, listens only on its network and requires TLS
 tasks:
 - id: task_1
-  title: A firewall that accepts everything, kernel protections turned off and a container that controls the host
-  description: Repair a firewall that accepts everything, kernel protections turned off and a container that controls
-    the host in the project files.
+  title: A firewall that accepts everything, a ban tool that bans the administrators and a database reachable as
+    root from anywhere
+  description: Repair a firewall that accepts everything, a ban tool that bans the administrators and a database
+    reachable as root from anywhere in the project files.
   background: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-    (2) A memory-corruption exploit worked reliably on this server. (3) A web shell in the container started new
-    containers on the host.
+    (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Anyone can connect to MySQL
+    as root without a password.
   validation:
     type: custom_script
     script: check.sh

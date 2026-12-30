@@ -1,5 +1,5 @@
-title: A condition that compares the wrong type, connection settings that use the wrong account and a rolling update
-  that takes every host down
+title: A condition that compares the wrong type, a check task that always reports changed and vaulted files the
+  run cannot decrypt
 slug: academy-ansible-028-observability-conditionals-3
 technology: ansible
 category: Optimize
@@ -12,60 +12,61 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A condition that compares the wrong type, connection settings that use the wrong account
-  and a rolling update that takes every host down.
+description: 'CONTEXT: A condition that compares the wrong type, a check task that always reports changed and vaulted
+  files the run cannot decrypt.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Hosts
-  are UNREACHABLE: publickey denied for root. (3) The upgrade took the whole web tier down.
+  TICKET: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) Production runs stop with ''no vault secrets were found
+  that could decrypt''.
 
 
-  OBJECTIVE: Repair a condition that compares the wrong type, connection settings that use the wrong account and
-  a rolling update that takes every host down in the project files.
+  OBJECTIVE: Repair a condition that compares the wrong type, a check task that always reports changed and vaulted
+  files the run cannot decrypt in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - The tuning command runs only on RHEL 9 and is idempotent
-- Ansible connects as deploy with its current key and verifies host keys
-- Hosts are drained, upgraded one at a time and verified before the next
-initial_state: 'Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2)
-  Hosts are UNREACHABLE: publickey denied for root. (3) The upgrade took the whole web tier down.'
+- Reading the version never reports a change and fails when it should
+- Files of both vault ids decrypt from password files, with no password in the repository
+initial_state: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+  run reports changes and a broken app still passes. (3) Production runs stop with 'no vault secrets were found
+  that could decrypt'.
 hints:
 - order: 1
   cost: 0
   content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The task is skipped
-    on every RHEL 9 host. Hosts are UNREACHABLE: publickey denied for root. The upgrade took the whole web tier
-    down.'
+    on every RHEL 9 host. Every run reports changes and a broken app still passes. Production runs stop with ''no
+    vault secrets were found that could decrypt''.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In group_vars/all.yml,
-    check the connection variables. In playbooks/rolling.yml, check serial, failure limit, delegation and the health
-    wait.
+  content: Where to look. In playbooks/osupdate.yml, check the when expression and the command arguments. In playbooks/health.yml,
+    check change reporting and failure conditions. In config/vault.cfg, check the vault identity list in [defaults];
+    the files say $ANSIBLE_VAULT;1.2;AES256;prod.
 - order: 3
   cost: 20
-  content: Background. Facts are strings; list items in when are ANDed. Disabling host key checking invites interception.
-    serial batches hosts; delegate_to runs a task elsewhere for the current host.
+  content: Background. Facts are strings; list items in when are ANDed. command tasks report changed unless told
+    otherwise. A vault id label selects which password decrypts a file.
 - order: 4
   cost: 35
   content: 'Start with playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. Then group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519
-    and remove the StrictHostKeyChecking=no argument. For playbooks/rolling.yml, apply the same thinking to serial,
-    failure limit, delegation and the health wait.'
+    | int == 9, plus args.creates. Then playbooks/health.yml: register the result, set changed_when: false, fail
+    on rc != 0 or empty stdout and drop ignore_errors. For config/vault.cfg, apply the same thinking to the vault
+    identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.'
 - order: 5
   cost: 50
   content: 'Full solution. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove
-    the StrictHostKeyChecking=no argument. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain
-    task delegated to lb1 and a uri task that retries /healthz. Run `ansible-lint` until all three pass, then press
-    Check.'
-summary: Repair a condition that compares the wrong type, connection settings that use the wrong account and a rolling
-  update that takes every host down in the project files.
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list,
+    delete vault_password and set vault_id_match = True. Run `ansible-lint` until all three pass, then press Check.'
+summary: Repair a condition that compares the wrong type, a check task that always reports changed and vaulted files
+  the run cannot decrypt in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -73,13 +74,13 @@ prerequisites:
 tags:
 - ansible
 - when
-- sshvars
-- serial
+- changed
+- vaultid
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
 - Facts are strings; list items in when are ANDed.
-- Disabling host key checking invites interception.
-- serial batches hosts; delegate_to runs a task elsewhere for the current host.
+- command tasks report changed unless told otherwise.
+- A vault id label selects which password decrypts a file.
 environment:
   nodes:
   - role: primary
@@ -91,24 +92,24 @@ environment:
   credentials: []
 solution:
   summary: 'playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
-    | int == 9, plus args.creates. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove
-    the StrictHostKeyChecking=no argument. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain
-    task delegated to lb1 and a uri task that retries /healthz.'
+    | int == 9, plus args.creates. playbooks/health.yml: register the result, set changed_when: false, fail on rc
+    != 0 or empty stdout and drop ignore_errors. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list,
+    delete vault_password and set vault_id_match = True.'
   files_changed:
   - playbooks/osupdate.yml
-  - group_vars/all.yml
-  - playbooks/rolling.yml
+  - playbooks/health.yml
+  - config/vault.cfg
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
 solution_explanation: '1. playbooks/osupdate.yml: use a list: ansible_os_family == ''RedHat'' and ansible_distribution_major_version
   | int == 9, plus args.creates. Why: Facts are strings; list items in when are ANDed.
 
-  2. group_vars/all.yml: set ansible_user: deploy, use ~/.ssh/deploy_ed25519 and remove the StrictHostKeyChecking=no
-  argument. Why: Disabling host key checking invites interception.
+  2. playbooks/health.yml: register the result, set changed_when: false, fail on rc != 0 or empty stdout and drop
+  ignore_errors. Why: command tasks report changed unless told otherwise.
 
-  3. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and a uri task
-  that retries /healthz. Why: serial batches hosts; delegate_to runs a task elsewhere for the current host.'
+  3. config/vault.cfg: add prod@.vault_pass_prod to vault_identity_list, delete vault_password and set vault_id_match
+  = True. Why: A vault id label selects which password decrypts a file.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -129,25 +130,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Ansible connects as deploy with its current key and verifies host keys
-    instruction: 'Edit group_vars/all.yml: the connection variables. Press Check this task when you are done.'
-    expected_output: Ansible connects as deploy with its current key and verifies host keys
+    title: Reading the version never reports a change and fails when it should
+    instruction: 'Edit playbooks/health.yml: change reporting and failure conditions. Press Check this task when
+      you are done.'
+    expected_output: Reading the version never reports a change and fails when it should
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Hosts are drained, upgraded one at a time and verified before the next
-    instruction: 'Edit playbooks/rolling.yml: serial, failure limit, delegation and the health wait. Press Check
-      this task when you are done.'
-    expected_output: Hosts are drained, upgraded one at a time and verified before the next
+    title: Files of both vault ids decrypt from password files, with no password in the repository
+    instruction: 'Edit config/vault.cfg: the vault identity list in [defaults]; the files say $ANSIBLE_VAULT;1.2;AES256;prod.
+      Press Check this task when you are done.'
+    expected_output: Files of both vault ids decrypt from password files, with no password in the repository
 tasks:
 - id: task_1
-  title: A condition that compares the wrong type, connection settings that use the wrong account and a rolling
-    update that takes every host down
-  description: Repair a condition that compares the wrong type, connection settings that use the wrong account and
-    a rolling update that takes every host down in the project files.
-  background: 'Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Hosts
-    are UNREACHABLE: publickey denied for root. (3) The upgrade took the whole web tier down.'
+  title: A condition that compares the wrong type, a check task that always reports changed and vaulted files the
+    run cannot decrypt
+  description: Repair a condition that compares the wrong type, a check task that always reports changed and vaulted
+    files the run cannot decrypt in the project files.
+  background: Three problems were reported on this project. (1) The task is skipped on every RHEL 9 host. (2) Every
+    run reports changes and a broken app still passes. (3) Production runs stop with 'no vault secrets were found
+    that could decrypt'.
   validation:
     type: custom_script
     script: check.sh

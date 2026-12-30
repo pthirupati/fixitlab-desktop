@@ -1,9 +1,9 @@
-title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and the API port is
-  not open'
+title: 'Quotas: the analytics project hit its instance quota, the analytics volume quota is too small and a teammate
+  cannot see the project'
 slug: academy-openstack-140-integration-quotas-14
 technology: openstack
 category: Cross-Technology
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has a
-  failing DIMM and render-01 still runs on it. Clients cannot reach api-01 on 8443.
+  SYMPTOM: analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create volumes:
+  the storage quota is 20 GB. alice must help in fixitlab-prod today and has no role there.
 
 
-  OBJECTIVE: Enable the nova-compute service on compute-02. Disable nova-compute on compute-03 and live migrate
-  render-01 to another host. Allow TCP 8443 from anywhere in the security group api-sg.
+  OBJECTIVE: Set the instance quota of the analytics project to 8. Set the volume storage quota (gigabytes) of project
+  analytics to 500. Grant alice the member role on fixitlab-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,86 +34,81 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Enable the nova-compute service on compute-02.
-- Disable nova-compute on compute-03 and live migrate render-01 to another host.
-- Allow TCP 8443 from anywhere in the security group api-sg.
-initial_state: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03
-  has a failing DIMM and render-01 still runs on it. Clients cannot reach api-01 on 8443.'
+- Set the instance quota of the analytics project to 8.
+- Set the volume storage quota (gigabytes) of project analytics to 500.
+- Grant alice the member role on fixitlab-prod.
+initial_state: 'analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create
+  volumes: the storage quota is 20 GB. alice must help in fixitlab-prod today and has no role there.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Admin > Compute services (openstack compute service list). (2) Admin > Hypervisors,
-    and render-01's host. (3) Network > Security groups > api-sg.
+  content: Where to look. (1) Identity > Projects > analytics > quotas. (2) openstack quota show analytics. (3)
+    Identity > Projects > fixitlab-prod > members.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nova-compute on compute-02 is disabled. (2) compute-03 is still schedulable and hosts
-    render-01. (3) api-sg has no ingress rule for 8443.
+  content: What is wrong. (1) The instances quota of analytics is 2. (2) gigabytes is 20 for analytics. (3) alice
+    has no role on fixitlab-prod.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack compute service set --enable`. (2) Disable the compute service,
-    then openstack server migrate --live-migration. (3) Use `openstack security group rule create --dst-port`.
+  content: Which control changes it. (1) Use `openstack quota set --instances`. (2) Use `openstack quota set --gigabytes
+    500 analytics`. (3) Use `openstack role add --user --project`.
 - order: 4
   cost: 40
-  content: Target state. (1) compute-02 service status enabled. (2) compute-03 disabled; render-01 ACTIVE on another
-    host. (3) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.
+  content: Target state. (1) analytics instances quota 8 (not the production project's). (2) analytics gigabytes
+    quota 500. (3) member, not admin.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. a compute host was left disabled:\n   `openstack compute service set --enable\
-    \ compute-02 nova-compute`\n   Done when: compute-02 service status enabled.\n2. a host due for repair still\
-    \ runs a server:\n   `openstack compute service set --disable --disable-reason \"failing DIMM\" compute-03 nova-compute`\n\
-    \   `openstack server migrate --live-migration render-01`\n   Done when: compute-03 disabled; render-01 ACTIVE\
-    \ on another host.\n3. the API port is not open:\n   `openstack security group rule create --protocol tcp --dst-port\
-    \ 8443 --remote-ip 0.0.0.0/0 api-sg`\n   Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened."
+  content: "Full walkthrough:\n1. the analytics project hit its instance quota:\n   `openstack quota set --instances\
+    \ 8 analytics`\n   Done when: analytics instances quota 8 (not the production project's).\n2. the analytics\
+    \ volume quota is too small:\n   `openstack quota set --gigabytes 500 analytics`\n   Done when: analytics gigabytes\
+    \ quota 500.\n3. a teammate cannot see the project:\n   `openstack role add --user alice --project fixitlab-prod\
+    \ member`\n   Done when: member, not admin."
 cross_technology: true
 solution:
-  summary: 'A compute host was left disabled: openstack compute service set --enable compute-02 nova-compute. A
-    host due for repair still runs a server: openstack compute service set --disable --disable-reason "failing DIMM"
-    compute-03 nova-compute; openstack server migrate --live-migration render-01. The API port is not open: openstack
-    security group rule create --protocol tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg.'
+  summary: 'The analytics project hit its instance quota: openstack quota set --instances 8 analytics. The analytics
+    volume quota is too small: openstack quota set --gigabytes 500 analytics. A teammate cannot see the project:
+    openstack role add --user alice --project fixitlab-prod member.'
   files_changed: []
   commands_run:
-  - set_compute_service(host='compute-02', enable=True)
-  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
-  - live_migrate(instance_id='render-01')
-  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
+  - set_quota(project='analytics', instances=8)
+  - set_quota(project='analytics', gigabytes=500)
+  - role_add(user='alice', project='fixitlab-prod', role='member')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. nova-compute on compute-02 is disabled.
+solution_explanation: '1. The instances quota of analytics is 2.
 
   ```
 
-  openstack compute service set --enable compute-02 nova-compute
+  openstack quota set --instances 8 analytics
 
   ```
 
-  Done when: compute-02 service status enabled.
+  Done when: analytics instances quota 8 (not the production project''s).
 
-  2. compute-03 is still schedulable and hosts render-01.
-
-  ```
-
-  openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute
-
-  openstack server migrate --live-migration render-01
+  2. gigabytes is 20 for analytics.
 
   ```
 
-  Done when: compute-03 disabled; render-01 ACTIVE on another host.
-
-  3. api-sg has no ingress rule for 8443.
+  openstack quota set --gigabytes 500 analytics
 
   ```
 
-  openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg
+  Done when: analytics gigabytes quota 500.
+
+  3. alice has no role on fixitlab-prod.
 
   ```
 
-  Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.'
+  openstack role add --user alice --project fixitlab-prod member
+
+  ```
+
+  Done when: member, not admin.'
 what_you_will_learn:
-- nova-compute on compute-02 is disabled.
-- compute-03 is still schedulable and hosts render-01.
-- api-sg has no ingress rule for 8443.
-summary: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; the API port
-  is not open.'
+- The instances quota of analytics is 2.
+- gigabytes is 20 for analytics.
+- alice has no role on fixitlab-prod.
+summary: 'Fix 3 problems: the analytics project hit its instance quota; the analytics volume quota is too small;
+  a teammate cannot see the project.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -121,37 +116,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: host_enable
-    command: '# task:host_enable'
+    task: quota_raise
+    command: '# task:quota_raise'
     next_on: task_check
-    title: Enable the nova-compute service on compute-02.
-    instruction: Use `openstack compute service set --enable`. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Enable the nova-compute service on compute-02.
+    title: Set the instance quota of the analytics project to 8.
+    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Set the instance quota of the analytics project to 8.
   - step: 2
-    task: host_drain
-    command: '# task:host_drain'
+    task: quota_volumes
+    command: '# task:quota_volumes'
     next_on: task_check
-    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
-    instruction: Disable the compute service, then openstack server migrate --live-migration. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    title: Set the volume storage quota (gigabytes) of project analytics to 500.
+    instruction: Use `openstack quota set --gigabytes 500 analytics`. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Set the volume storage quota (gigabytes) of project analytics to 500.
   - step: 3
-    task: sg_open
-    command: '# task:sg_open'
+    task: role_grant
+    command: '# task:role_grant'
     next_on: task_check
-    title: Allow TCP 8443 from anywhere in the security group api-sg.
-    instruction: Use `openstack security group rule create --dst-port`. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
+    title: Grant alice the member role on fixitlab-prod.
+    instruction: Use `openstack role add --user --project`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Grant alice the member role on fixitlab-prod.
 tasks:
 - id: task_1
-  title: 'Quotas: a compute host was left disabled, a host due for repair still runs a server and the API port is
-    not open'
-  description: 'Fix 3 problems: a compute host was left disabled; a host due for repair still runs a server; the
-    API port is not open.'
-  background: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. compute-03 has
-    a failing DIMM and render-01 still runs on it. Clients cannot reach api-01 on 8443.'
+  title: 'Quotas: the analytics project hit its instance quota, the analytics volume quota is too small and a teammate
+    cannot see the project'
+  description: 'Fix 3 problems: the analytics project hit its instance quota; the analytics volume quota is too
+    small; a teammate cannot see the project.'
+  background: 'analytics cannot launch: its instance quota is 2 and finance approved 8. analytics cannot create
+    volumes: the storage quota is 20 GB. alice must help in fixitlab-prod today and has no role there.'
   validation:
     type: custom_script
     script: check.sh

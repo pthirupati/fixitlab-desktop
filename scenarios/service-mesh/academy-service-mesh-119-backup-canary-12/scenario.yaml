@@ -1,5 +1,5 @@
-title: 'Service mesh: shadow traffic doubles the load on live ranking, profile returns 503 for its new subset and
-  a deny rule blocks reads'
+title: 'Service mesh: beta users never reach search v2, profile returns 503 for its new subset and invoices routes
+  to a service that does not exist'
 slug: academy-service-mesh-119-backup-canary-12
 technology: service-mesh
 category: Backup & Recovery
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
-  nothing.
+  1. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
   2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
 
-  OBJECTIVE: Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to v2;
-  All traffic to profile is answered by version v2 without errors; documents can be read (GET) but DELETE is refused.
+  OBJECTIVE: Resolve every reported problem: Requests with header x-beta: true reach search v2; all others reach
+  v1; All traffic to profile is answered by version v2 without errors; Requests to invoices succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,113 +38,110 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Mirror traffic to the right version
+- Order VirtualService rules correctly
 - Make subset labels match pods
-- Narrow a DENY policy
-initial_state: '1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started;
-  v2 receives nothing.
+- Fix a route destination
+initial_state: '1. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
   2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-  3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice ranking
-    -n discovery -o yaml (2) kubectl get pods -n members --show-labels; kubectl get destinationrule -n members -o
-    yaml (3) kubectl get authorizationpolicy -n library -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice search
+    -n finder -o yaml (2) kubectl get pods -n members --show-labels; kubectl get destinationrule -n members -o yaml
+    (3) istioctl analyze -n accounts
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The mirror destination is the live subset v1. (2) Subset v2 selects version=v-2,
-    which no pod carries. (3) The DENY rule also lists GET.'
+  content: 'What is wrong underneath: (1) The catch-all route comes before the header match. (2) Subset v2 selects
+    version=v-2, which no pod carries. (3) The route destination is `invoice`, which is not a service.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Point mirror.subset at v2. (2) Compare the subset labels in the DestinationRule
-    with the pod labels. (3) The DENY rule should list only DELETE.'
+  content: 'How to approach each repair: (1) Rules are evaluated top to bottom: put the header match first. (2)
+    Compare the subset labels in the DestinationRule with the pod labels. (3) The route destination must be the
+    Kubernetes service name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) ranking v1 serves users and a copy of the traffic is mirrored
-    to v2. (2) All traffic to profile is answered by version v2 without errors. (3) documents can be read (GET)
-    but DELETE is refused.'
+  content: 'What has to be true when you finish: (1) Requests with header x-beta: true reach search v2; all others
+    reach v1. (2) All traffic to profile is answered by version v2 without errors. (3) Requests to invoices succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    -\
-    \ destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n\
-    \    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-    \  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n  \
-    \    version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit members.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n\
-    \  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host:\
-    \ profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n \
-    \ name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n     \
-    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit library.yaml\
-    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n\
-    \  namespace: library\nspec:\n  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n\
-    \  - to:\n    - operation:\n        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+  content: "Full solution:\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n\
+    \        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset:\
+    \ v2\n  - route:\n    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n \
+    \ - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ finder.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml"
 solution:
-  summary: "Edit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n\
-    \        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n\
-    \      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
-    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
-    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\nEdit members.yaml so that it\
-    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
-    \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n  \
-    \      subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
-    \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit library.yaml so that it reads:\n\
-    apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\n\
-    spec:\n  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n\
-    \        methods:\n        - DELETE\nkubectl apply -f library.yaml"
+  summary: "Edit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n   \
+    \     x-beta:\n          exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset:\
+    \ v2\n  - route:\n    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n \
+    \ - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
+    \ finder.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml"
   files_changed:
-  - discovery.yaml
+  - finder.yaml
   - members.yaml
-  - library.yaml
+  - accounts.yaml
   commands_run:
-  - kubectl apply -f discovery.yaml
+  - kubectl apply -f finder.yaml
   - kubectl apply -f members.yaml
-  - kubectl apply -f library.yaml
+  - kubectl apply -f accounts.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. ranking v1 serves users and a copy of the traffic is mirrored to v2. Cause: The mirror\
-  \ destination is the live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n\
-  \  - route:\n    - destination:\n        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n\
-  \      subset: v2\n    mirrorPercentage:\n      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n\
-  \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml\n\n2. All traffic\
-  \ to profile is answered by version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\n\
-  Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n     \
-  \   host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-  \  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version:\
-  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\n\n3. documents can be read\
-  \ (GET) but DELETE is refused. Cause: The DENY rule also lists GET.\nEdit library.yaml so that it reads:\napiVersion:\
-  \ security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: docs-guard\n  namespace: library\nspec:\n\
-  \  selector:\n    matchLabels:\n      app: documents\n  action: DENY\n  rules:\n  - to:\n    - operation:\n  \
-  \      methods:\n        - DELETE\nkubectl apply -f library.yaml"
+solution_explanation: "1. Requests with header x-beta: true reach search v2; all others reach v1. Cause: The catch-all\
+  \ route comes before the header match.\nEdit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+  kind: VirtualService\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n \
+  \ - match:\n    - headers:\n        x-beta:\n          exact: 'true'\n    route:\n    - destination:\n       \
+  \ host: search\n        subset: v2\n  - route:\n    - destination:\n        host: search\n        subset: v1\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: search\n  namespace: finder\n\
+  spec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n \
+  \     version: v2\nkubectl apply -f finder.yaml\n\n2. All traffic to profile is answered by version v2 without\
+  \ errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n\
+  \  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion:\
+  \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host:\
+  \ profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
+  \ v2\nkubectl apply -f members.yaml\n\n3. Requests to invoices succeed. Cause: The route destination is `invoice`,\
+  \ which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    -\
+  \ destination:\n        host: invoices\nkubectl apply -f accounts.yaml"
 what_you_will_learn:
-- Traffic mirroring
+- First matching rule wins
 - DestinationRule subsets
-- DENY is evaluated before ALLOW
-summary: 'Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to v2; All
-  traffic to profile is answered by version v2 without errors; documents can be read (GET) but DELETE is refused.'
+- istioctl analyze
+summary: 'Resolve every reported problem: Requests with header x-beta: true reach search v2; all others reach v1;
+  All traffic to profile is answered by version v2 without errors; Requests to invoices succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: shadow traffic doubles the load on live ranking, profile returns 503 for its new subset
-    and a deny rule blocks reads'
-  description: 'Resolve every reported problem: ranking v1 serves users and a copy of the traffic is mirrored to
-    v2; All traffic to profile is answered by version v2 without errors; documents can be read (GET) but DELETE
-    is refused.'
-  background: '1. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started;
-    v2 receives nothing.
+  title: 'Service mesh: beta users never reach search v2, profile returns 503 for its new subset and invoices routes
+    to a service that does not exist'
+  description: 'Resolve every reported problem: Requests with header x-beta: true reach search v2; all others reach
+    v1; All traffic to profile is answered by version v2 without errors; Requests to invoices succeed.'
+  background: '1. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
     2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
-    3. Reading from `documents` (namespace `library`) returns 403. Only deletion was meant to be forbidden.'
+    3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,4 @@
-title: A large upload to an unknown internet host, an endpoint returning server errors and connection attempts that
-  are never answered
+title: A download cut off by a reset, a password sent without encryption and a port scan against a database server
 slug: academy-wireshark-020-integration-export-2
 technology: wireshark
 category: Fix
@@ -11,22 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Egress volume jumped and nobody
-  knows which server received it. (2) Customers cannot pay; the shop API is 10.0.9.10. (3) The reporting job cannot
-  connect to its database and times out. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised
+  an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Egress volume jumped and nobody knows which server received it. Customers cannot pay; the shop API is
-  10.0.9.10. The reporting job cannot connect to its database and times out.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. Audit asks whether the timesheet system on 10.0.12.10
+  protects logins. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Find the external host receiving the bulk upload, isolate that conversation and record its address.
-  Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the unanswered connection
-  attempts and record the address of the server that never replies.
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Isolate the login request and
+  record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record the scanning
+  host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Egress volume jumped and nobody knows which server received it. Customers cannot pay; the shop API
-  is 10.0.9.10. The reporting job cannot connect to its database and times out.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. Audit asks whether the timesheet system on
+  10.0.12.10 protects logins. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Statistics > Conversations sorted by bytes shows
-    the outlier. (2) Filter on the HTTP status code range. (3) Look for repeated SYN packets with no SYN-ACK. Statistics
-    > Conversations helps.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) Find the POST to 10.0.12.10 and follow its stream. (3) Many SYNs from one source to many ports in a fraction
+    of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a large upload to an unknown internet host: `tcp.len > 1000`. (2) an endpoint
-    returning server errors: `http.response.code >= 500`. (3) connection attempts that are never answered: `tcp.flags.syn
-    == 1 && tcp.flags.ack == 0`.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) a password sent
+    without encryption: `http.request.method == "POST"`. (3) a port scan against a database server: `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: An internal host pushes a large volume of data to an external address. Still to find
-    after that: an endpoint returning server errors, connection attempts that are never answered.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: a password sent without encryption, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) An internal host pushes a large volume of data to an external address. (2) One endpoint
-    answers 503 while the rest of the site works. (3) The SYNs are silently dropped: a filter or a dead host, not
-    a closed port.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) The login form is submitted over plain HTTP. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-    the data'' = 198.51.100.77. (2) Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10`
-    and record ''Request path that fails'' = /api/pay. (3) Apply the display filter `tcp.flags.syn == 1 && ip.dst
-    == 10.0.5.10` and record ''Address of the server that never answers'' = 10.0.5.10.'
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `http.request.method == "POST" &&
+    ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 cross_technology: true
-summary: Find the external host receiving the bulk upload, isolate that conversation and record its address. Isolate
-  the server errors from 10.0.9.10 and record the failing request path. Isolate the unanswered connection attempts
-  and record the address of the server that never replies.
+summary: Isolate the reset that kills the export and record which host sent it. Isolate the login request and record
+  the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- backup
+- capture
 - export
+- filters
+- follow
 - http
-- observability
-- production
 - security
 - tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Conversation statistics find volume anomalies that are invisible packet by packet.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- Anyone on the path can read credentials sent over HTTP.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -106,76 +102,72 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `ip.addr == 198.51.100.77` and record 'External address receiving the data'
-    = 198.51.100.77. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request
-    path that fails' = /api/pay. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record
-    'Address of the server that never answers' = 10.0.5.10.
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10`
+    and record 'User name visible in the capture' = r.sato. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
-  - record finding tcp-nosyn = 10.0.5.10
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
+  - record finding http-cleartext = r.sato
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A large upload to an unknown internet host: Conversation statistics find volume anomalies
-  that are invisible packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External
-  address receiving the data'' = 198.51.100.77.
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  2. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.
+  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
+  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
+  = r.sato.
 
-  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
-  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-  of the server that never answers'' = 10.0.5.10.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: exfil
-    command: '# task:exfil'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
   - step: 2
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: http-cleartext
+    command: '# task:http-cleartext'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the login request and record the user name that travelled in clear text
+    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the login request and record the user name that travelled in clear text
   - step: 3
-    task: tcp-nosyn
-    command: '# task:tcp-nosyn'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the unanswered connection attempts and record the address of the server…
-    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
-      replies
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A large upload to an unknown internet host, an endpoint returning server errors and connection attempts
-    that are never answered
-  description: Find the external host receiving the bulk upload, isolate that conversation and record its address.
-    Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the unanswered connection
-    attempts and record the address of the server that never replies.
-  background: 3 problems have been reported. (1) Egress volume jumped and nobody knows which server received it.
-    (2) Customers cannot pay; the shop API is 10.0.9.10. (3) The reporting job cannot connect to its database and
-    times out. Fix all of them without breaking or loosening anything that works today.
+  title: A download cut off by a reset, a password sent without encryption and a port scan against a database server
+  description: Isolate the reset that kills the export and record which host sent it. Isolate the login request
+    and record the user name that travelled in clear text. Isolate the probes against 10.0.17.10 and record the
+    scanning host.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) Audit
+    asks whether the timesheet system on 10.0.12.10 protects logins. (3) The IDS raised an alert about hr-db (10.0.17.10).
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a large upload to an unknown internet host; an endpoint returning server errors;
-      connection attempts that are never answered.'
+    error_message: 'Not fixed yet: a download cut off by a reset; a password sent without encryption; a port scan
+      against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

@@ -1,5 +1,4 @@
-title: 'Data sources: a key has no alias, a private subnet hands out public IPs and an output prints a secret in
-  the clear'
+title: 'Data sources: a server pins an old image ID, a security group ignores the shared VPC and a key has no alias'
 slug: academy-terraform-065-production-data-sources-7
 technology: terraform
 category: Project
@@ -19,12 +18,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: Applications look up alias/exports and it does not exist. Instances in the app subnet received public
-  addresses. CI logs show the value of the output api_token.
+  SYMPTOM: The web server still boots last month''s golden image. internal-sg was created in the default network,
+  not the shared one. Applications look up alias/exports and it does not exist.
 
 
-  OBJECTIVE: Give aws_kms_key.exports the alias alias/exports and apply. Stop aws_subnet.app from mapping public
-  IPs on launch and apply. Mark the output api_token as sensitive and apply.
+  OBJECTIVE: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+  and apply. Find the existing VPC tagged Name "shared-services" with a data source and put aws_security_group.internal
+  in it. Give aws_kms_key.exports the alias alias/exports and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,39 +34,40 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden and apply.
+- Find the existing VPC tagged Name "shared-services" with a data source and put aws_security_group.internal in
+  it.
 - Give aws_kms_key.exports the alias alias/exports and apply.
-- Stop aws_subnet.app from mapping public IPs on launch and apply.
-- Mark the output api_token as sensitive and apply.
-initial_state: Applications look up alias/exports and it does not exist. Instances in the app subnet received public
-  addresses. CI logs show the value of the output api_token.
+initial_state: The web server still boots last month's golden image. internal-sg was created in the default network,
+  not the shared one. Applications look up alias/exports and it does not exist.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) kms_alias.tf. (2) subnet_public.tf. (3) output_secret.tf.
+  content: Where to look. (1) ds_ami.tf. (2) ds_vpc.tf. (3) kms_alias.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_kms_alias exists. (2) map_public_ip_on_launch is true. (3) The output is not
-    marked sensitive.
+  content: What is wrong. (1) The ami argument is a literal old ID. (2) The group has no vpc_id; the VPC belongs
+    to another team, so it must be read, not managed. (3) No aws_kms_alias exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_kms_alias. (2) Set it to false. (3) Add sensitive = true to the
-    output.
+  content: Which control changes it. (1) Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. (2) Add data "aws_vpc" filtered by tags, set vpc_id from it, apply. (3) Add aws_kms_alias.
 - order: 4
   cost: 40
-  content: Target state. (1) alias/exports pointing at the exports key. (2) map_public_ip_on_launch false on the
-    same subnet. (3) Output api_token is sensitive and keeps its value.
+  content: Target state. (1) The server runs the newest golden image, found by the data source. (2) internal-sg
+    is in the shared-services VPC. (3) alias/exports pointing at the exports key.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.
+    1. a server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference its
+    id. The server runs the newest golden image, found by the data source.
 
-    2. a private subnet hands out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet.
+    2. a security group ignores the shared VPC: Add data "aws_vpc" filtered by tags, set vpc_id from it, apply.
+    internal-sg is in the shared-services VPC.
 
-    3. an output prints a secret in the clear: Add sensitive = true to the output. Output api_token is sensitive
-    and keeps its value.'
-summary: 'Fix 3 problems: a key has no alias; a private subnet hands out public IPs; an output prints a secret in
-  the clear.'
+    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
+summary: 'Fix 3 problems: a server pins an old image ID; a security group ignores the shared VPC; a key has no alias.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +78,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The ami argument is a literal old ID.
+- The group has no vpc_id; the VPC belongs to another team, so it must be read, not managed.
 - No aws_kms_alias exists.
-- map_public_ip_on_launch is true.
-- The output is not marked sensitive.
 environment:
   nodes:
   - role: primary
@@ -95,61 +96,69 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key. A private subnet hands
-    out public IPs: Set it to false. map_public_ip_on_launch false on the same subnet. An output prints a secret
-    in the clear: Add sensitive = true to the output. Output api_token is sensitive and keeps its value.'
+  summary: 'A server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. The server runs the newest golden image, found by the data source. A security group ignores the shared
+    VPC: Add data "aws_vpc" filtered by tags, set vpc_id from it, apply. internal-sg is in the shared-services VPC.
+    A key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
   files_changed: []
   commands_run:
+  - In ds_ami.tf, replace `"ami-0a1b2c3d4e5f60010"` with `data.aws_ami.golden.id`
+  - "Add to ds_ami.tf:\ndata \"aws_ami\" \"golden\" {\n  most_recent = true\n  owners      = [\"self\"]\n\n  filter\
+    \ {\n    name   = \"name\"\n    values = [\"app-golden-*\"]\n  }\n}"
+  - terraform apply -auto-approve
+  - "In ds_vpc.tf, replace `description = \"internal tier\"\n` with `description = \"internal tier\"\n  vpc_id \
+    \     = data.aws_vpc.shared.id\n`"
+  - "Add to ds_vpc.tf:\ndata \"aws_vpc\" \"shared\" {\n  tags = {\n    Name = \"shared-services\"\n  }\n}"
+  - terraform apply -auto-approve
   - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
     \ = aws_kms_key.exports.id\n}"
   - terraform apply -auto-approve
-  - In subnet_public.tf, replace `= true` with `= false`
-  - terraform apply -auto-approve
-  - "In output_secret.tf, replace `value = \"tok-9f31c0\"\n` with `value     = \"tok-9f31c0\"\n  sensitive = true\n\
-    `"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.
+solution_explanation: '1. The ami argument is a literal old ID. Add data "aws_ami" with most_recent, owners and
+  a name filter; reference its id. The server runs the newest golden image, found by the data source.
 
-  2. map_public_ip_on_launch is true. Set it to false. map_public_ip_on_launch false on the same subnet.
+  2. The group has no vpc_id; the VPC belongs to another team, so it must be read, not managed. Add data "aws_vpc"
+  filtered by tags, set vpc_id from it, apply. internal-sg is in the shared-services VPC.
 
-  3. The output is not marked sensitive. Add sensitive = true to the output. Output api_token is sensitive and keeps
-  its value.'
+  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ds_ami
+    command: '# task:ds_ami'
+    next_on: task_check
+    title: Look the newest self-owned app-golden-* image up with a data source, use it for…
+    instruction: Add data "aws_ami" with most_recent, owners and a name filter; reference its id. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+      and apply.
+  - step: 2
+    task: ds_vpc
+    command: '# task:ds_vpc'
+    next_on: task_check
+    title: Find the existing VPC tagged Name "shared-services" with a data source and put …
+    instruction: Add data "aws_vpc" filtered by tags, set vpc_id from it, apply. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Find the existing VPC tagged Name "shared-services" with a data source and put aws_security_group.internal
+      in it.
+  - step: 3
     task: kms_alias
     command: '# task:kms_alias'
     next_on: task_check
     title: Give aws_kms_key.exports the alias alias/exports and apply.
     instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
     expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
-  - step: 2
-    task: subnet_public
-    command: '# task:subnet_public'
-    next_on: task_check
-    title: Stop aws_subnet.app from mapping public IPs on launch and apply.
-    instruction: Set it to false. Press Check this task when you are done; the check reads the live state.
-    expected_output: Stop aws_subnet.app from mapping public IPs on launch and apply.
-  - step: 3
-    task: output_secret
-    command: '# task:output_secret'
-    next_on: task_check
-    title: Mark the output api_token as sensitive and apply.
-    instruction: Add sensitive = true to the output. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Mark the output api_token as sensitive and apply.
 tasks:
 - id: task_1
-  title: 'Data sources: a key has no alias, a private subnet hands out public IPs and an output prints a secret
-    in the clear'
-  description: 'Fix 3 problems: a key has no alias; a private subnet hands out public IPs; an output prints a secret
-    in the clear.'
-  background: Applications look up alias/exports and it does not exist. Instances in the app subnet received public
-    addresses. CI logs show the value of the output api_token.
+  title: 'Data sources: a server pins an old image ID, a security group ignores the shared VPC and a key has no
+    alias'
+  description: 'Fix 3 problems: a server pins an old image ID; a security group ignores the shared VPC; a key has
+    no alias.'
+  background: The web server still boots last month's golden image. internal-sg was created in the default network,
+    not the shared one. Applications look up alias/exports and it does not exist.
   validation:
     type: custom_script
     script: check.sh

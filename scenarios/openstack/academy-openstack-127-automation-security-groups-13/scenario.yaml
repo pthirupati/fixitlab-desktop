@@ -1,9 +1,8 @@
-title: 'Security groups: a debugging group was left on a server, the shop server has no public address and the batch
-  team has no network'
+title: 'Security groups: the API port is not open, SSH is open to the internet and the batch team has no network'
 slug: academy-openstack-127-automation-security-groups-13
 technology: openstack
 category: Automation
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +18,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. The batch project kickoff needs its own network, which does not exist.
+  SYMPTOM: Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+  The batch project kickoff needs its own network, which does not exist.
 
 
-  OBJECTIVE: Remove debug-open-sg from db-01 and keep db-sg. Associate floating IP 172.24.4.150 with shop-01. Create
-  network batch-net with a subnet batch-subnet 10.30.0.0/24.
+  OBJECTIVE: Allow TCP 8443 from anywhere in the security group api-sg. In jump-sg allow SSH from the office range
+  only. Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,67 +33,74 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Remove debug-open-sg from db-01 and keep db-sg.
-- Associate floating IP 172.24.4.150 with shop-01.
+- Allow TCP 8443 from anywhere in the security group api-sg.
+- In jump-sg allow SSH from the office range only.
 - Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
-initial_state: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. The batch project kickoff needs its own network, which does not exist.'
+initial_state: 'Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+  The batch project kickoff needs its own network, which does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances > db-01, security groups. (2) Network > Floating IPs. (3) Network
+  content: Where to look. (1) Network > Security groups > api-sg. (2) Network > Security groups > jump-sg. (3) Network
     > Networks.
 - order: 2
   cost: 10
-  content: What is wrong. (1) debug-open-sg is attached to db-01. (2) 172.24.4.150 is DOWN and unassigned. (3) batch-net
-    does not exist.
+  content: What is wrong. (1) api-sg has no ingress rule for 8443. (2) jump-sg allows tcp/22 from 0.0.0.0/0. (3)
+    batch-net does not exist.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server remove security group`. (2) Use `openstack server
-    add floating ip`. (3) Use `openstack network create, then openstack subnet create`.
+  content: Which control changes it. (1) Use `openstack security group rule create --dst-port`. (2) Delete the wide
+    rule and create a narrow one. (3) Use `openstack network create, then openstack subnet create`.
 - order: 4
   cost: 40
-  content: Target state. (1) db-01 has db-sg and not debug-open-sg. (2) 172.24.4.150 on shop-01. (3) batch-net with
-    batch-subnet 10.30.0.0/24.
+  content: Target state. (1) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened. (2) tcp/22 only from 198.51.100.0/24.
+    (3) batch-net with batch-subnet 10.30.0.0/24.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. a debugging group was left on a server:\n   `openstack server remove security\
-    \ group db-01 debug-open-sg`\n   Done when: db-01 has db-sg and not debug-open-sg.\n2. the shop server has no\
-    \ public address:\n   `openstack server add floating ip shop-01 172.24.4.150`\n   Done when: 172.24.4.150 on\
-    \ shop-01.\n3. the batch team has no network:\n   `openstack network create batch-net`\n   `openstack subnet\
-    \ create --network batch-net --subnet-range 10.30.0.0/24 batch-subnet`\n   Done when: batch-net with batch-subnet\
-    \ 10.30.0.0/24."
+  content: "Full walkthrough:\n1. the API port is not open:\n   `openstack security group rule create --protocol\
+    \ tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg`\n   Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.\n\
+    2. SSH is open to the internet:\n   `openstack security group rule list jump-sg`\n   `openstack security group\
+    \ rule delete <ID of the 0.0.0.0/0 rule>`\n   `openstack security group rule create --protocol tcp --dst-port\
+    \ 22 --remote-ip 198.51.100.0/24 jump-sg`\n   Done when: tcp/22 only from 198.51.100.0/24.\n3. the batch team\
+    \ has no network:\n   `openstack network create batch-net`\n   `openstack subnet create --network batch-net\
+    \ --subnet-range 10.30.0.0/24 batch-subnet`\n   Done when: batch-net with batch-subnet 10.30.0.0/24."
 solution:
-  summary: 'A debugging group was left on a server: openstack server remove security group db-01 debug-open-sg.
-    The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. The batch team
-    has no network: openstack network create batch-net; openstack subnet create --network batch-net --subnet-range
-    10.30.0.0/24 batch-subnet.'
+  summary: 'The API port is not open: openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip
+    0.0.0.0/0 api-sg. SSH is open to the internet: openstack security group rule list jump-sg; openstack security
+    group rule delete <ID of the 0.0.0.0/0 rule>; openstack security group rule create --protocol tcp --dst-port
+    22 --remote-ip 198.51.100.0/24 jump-sg. The batch team has no network: openstack network create batch-net; openstack
+    subnet create --network batch-net --subnet-range 10.30.0.0/24 batch-subnet.'
   files_changed: []
   commands_run:
-  - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
-  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
+  - delete_security_group_rule(sg='jump-sg', port=22)
+  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
   - create_network(name='batch-net')
   - create_subnet(network='batch-net', name='batch-subnet', cidr='10.30.0.0/24')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. debug-open-sg is attached to db-01.
+solution_explanation: '1. api-sg has no ingress rule for 8443.
 
   ```
 
-  openstack server remove security group db-01 debug-open-sg
+  openstack security group rule create --protocol tcp --dst-port 8443 --remote-ip 0.0.0.0/0 api-sg
 
   ```
 
-  Done when: db-01 has db-sg and not debug-open-sg.
+  Done when: Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.
 
-  2. 172.24.4.150 is DOWN and unassigned.
-
-  ```
-
-  openstack server add floating ip shop-01 172.24.4.150
+  2. jump-sg allows tcp/22 from 0.0.0.0/0.
 
   ```
 
-  Done when: 172.24.4.150 on shop-01.
+  openstack security group rule list jump-sg
+
+  openstack security group rule delete <ID of the 0.0.0.0/0 rule>
+
+  openstack security group rule create --protocol tcp --dst-port 22 --remote-ip 198.51.100.0/24 jump-sg
+
+  ```
+
+  Done when: tcp/22 only from 198.51.100.0/24.
 
   3. batch-net does not exist.
 
@@ -108,11 +114,10 @@ solution_explanation: '1. debug-open-sg is attached to db-01.
 
   Done when: batch-net with batch-subnet 10.30.0.0/24.'
 what_you_will_learn:
-- debug-open-sg is attached to db-01.
-- 172.24.4.150 is DOWN and unassigned.
+- api-sg has no ingress rule for 8443.
+- jump-sg allows tcp/22 from 0.0.0.0/0.
 - batch-net does not exist.
-summary: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; the batch
-  team has no network.'
+summary: 'Fix 3 problems: the API port is not open; SSH is open to the internet; the batch team has no network.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -120,21 +125,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sg_detach
-    command: '# task:sg_detach'
+    task: sg_open
+    command: '# task:sg_open'
     next_on: task_check
-    title: Remove debug-open-sg from db-01 and keep db-sg.
-    instruction: Use `openstack server remove security group`. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Remove debug-open-sg from db-01 and keep db-sg.
+    title: Allow TCP 8443 from anywhere in the security group api-sg.
+    instruction: Use `openstack security group rule create --dst-port`. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
   - step: 2
-    task: fip_attach
-    command: '# task:fip_attach'
+    task: sg_ssh
+    command: '# task:sg_ssh'
     next_on: task_check
-    title: Associate floating IP 172.24.4.150 with shop-01.
-    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Associate floating IP 172.24.4.150 with shop-01.
+    title: In jump-sg allow SSH from the office range only.
+    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: In jump-sg allow SSH from the office range only.
   - step: 3
     task: net_new
     command: '# task:net_new'
@@ -145,12 +150,10 @@ guided_mode:
     expected_output: Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
 tasks:
 - id: task_1
-  title: 'Security groups: a debugging group was left on a server, the shop server has no public address and the
-    batch team has no network'
-  description: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; the
-    batch team has no network.'
-  background: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-    its floating IP was never associated. The batch project kickoff needs its own network, which does not exist.'
+  title: 'Security groups: the API port is not open, SSH is open to the internet and the batch team has no network'
+  description: 'Fix 3 problems: the API port is not open; SSH is open to the internet; the batch team has no network.'
+  background: 'Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+    The batch project kickoff needs its own network, which does not exist.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,9 +1,8 @@
-title: 'Vnet: a deny rule shadows the API allow rule, hub and spoke cannot talk and a route black-holes outbound
-  traffic'
+title: 'Vnet: hub and spoke cannot talk, egress bypasses the firewall appliance and an application secret is missing'
 slug: academy-azure-014-troubleshoot-vnet-2
 technology: azure
 category: Troubleshooting
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: The partner cannot call the API although an allow rule for it exists. Workloads in the spoke cannot reach
-  the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress from
+  the workload subnet to pass the firewall at 10.50.0.4. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Make the partner allow rule on nsg-api take effect without deleting the deny rule. Complete the peering
-  between vnet-hub and vnet-spoke. Remove the route that drops internet traffic in rt-app.
+  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Send 0.0.0.0/0 in rt-workload through the appliance
+  10.50.0.4. Create the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +33,65 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Make the partner allow rule on nsg-api take effect without deleting the deny rule.
 - Complete the peering between vnet-hub and vnet-spoke.
-- Remove the route that drops internet traffic in rt-app.
-initial_state: The partner cannot call the API although an allow rule for it exists. Workloads in the spoke cannot
-  reach the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+- Create the secret smtp-password in kv-mailer.
+initial_state: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress
+  from the workload subnet to pass the firewall at 10.50.0.4. The mailer logs SecretNotFound for smtp-password in
+  kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) Network security groups > nsg-api: compare priorities. (2) Virtual networks > vnet-hub
-    and vnet-spoke > Peerings. (3) Route tables > rt-app, Routes.'
+  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-workload,
+    Routes. (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) deny-all-web (priority 150) is evaluated before allow-partner (priority 300). (2)
-    Only vnet-hub peers to vnet-spoke; the state stays Initiated. (3) The route drop-internet sends 0.0.0.0/0 to
-    next hop None.
+  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) rt-workload has
+    no default route, so traffic goes straight to the internet. (3) kv-mailer has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the priority of allow-partner. (2) Create the peering from vnet-spoke
-    back to vnet-hub. (3) Delete that route.
+  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Add a route with
+    next hop type VirtualAppliance. (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) allow-partner priority lower than 150 (for example 110); deny-all-web stays. (2) Both
-    peerings Connected. (3) rt-app has no 0.0.0.0/0 route to None; keep the on-premises route.
+  content: Target state. (1) Both peerings Connected. (2) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+    (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority lower
-    than 150 (for example 110); deny-all-web stays.
+    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
 
-    2. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    2. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4.
 
-    3. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.'
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'A deny rule shadows the API allow rule: Change the priority of allow-partner. allow-partner priority
-    lower than 150 (for example 110); deny-all-web stays. Hub and spoke cannot talk: Create the peering from vnet-spoke
-    back to vnet-hub. Both peerings Connected. A route black-holes outbound traffic: Delete that route. rt-app has
-    no 0.0.0.0/0 route to None; keep the on-premises route.'
+  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
+    next hop VirtualAppliance 10.50.0.4. An application secret is missing: Create the secret (az keyvault secret
+    set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - update_nsg_rule(nsg_name='nsg-api', name='allow-partner', priority=110)
   - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - delete_route(route_table='rt-app', name='drop-internet')
+  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
+    next_hop_ip='10.50.0.4')
+  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. deny-all-web (priority 150) is evaluated before allow-partner (priority 300). Change the
-  priority of allow-partner. allow-partner priority lower than 150 (for example 110); deny-all-web stays.
+solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
+  vnet-spoke back to vnet-hub. Both peerings Connected.
 
-  2. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from vnet-spoke back to vnet-hub.
-  Both peerings Connected.
+  2. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
+  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
 
-  3. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
 what_you_will_learn:
-- deny-all-web (priority 150) is evaluated before allow-partner (priority 300).
 - Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-summary: 'Fix 3 problems: a deny rule shadows the API allow rule; hub and spoke cannot talk; a route black-holes
-  outbound traffic.'
+- rt-workload has no default route, so traffic goes straight to the internet.
+- kv-mailer has no secret smtp-password.
+summary: 'Fix 3 problems: hub and spoke cannot talk; egress bypasses the firewall appliance; an application secret
+  is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -100,14 +99,6 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: nsg_priority
-    command: '# task:nsg_priority'
-    next_on: task_check
-    title: Make the partner allow rule on nsg-api take effect without deleting the deny ru…
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make the partner allow rule on nsg-api take effect without deleting the deny rule.
-  - step: 2
     task: peering
     command: '# task:peering'
     next_on: task_check
@@ -115,21 +106,30 @@ guided_mode:
     instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Complete the peering between vnet-hub and vnet-spoke.
-  - step: 3
-    task: route_blackhole
-    command: '# task:route_blackhole'
+  - step: 2
+    task: route_nva
+    command: '# task:route_nva'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
+    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+  - step: 3
+    task: kv_secret
+    command: '# task:kv_secret'
+    next_on: task_check
+    title: Create the secret smtp-password in kv-mailer.
+    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Vnet: a deny rule shadows the API allow rule, hub and spoke cannot talk and a route black-holes outbound
-    traffic'
-  description: 'Fix 3 problems: a deny rule shadows the API allow rule; hub and spoke cannot talk; a route black-holes
-    outbound traffic.'
-  background: The partner cannot call the API although an allow rule for it exists. Workloads in the spoke cannot
-    reach the hub although a peering was started. Hosts in the app subnet lost all internet access after a change.
+  title: 'Vnet: hub and spoke cannot talk, egress bypasses the firewall appliance and an application secret is missing'
+  description: 'Fix 3 problems: hub and spoke cannot talk; egress bypasses the firewall appliance; an application
+    secret is missing.'
+  background: Workloads in the spoke cannot reach the hub although a peering was started. Policy requires egress
+    from the workload subnet to pass the firewall at 10.50.0.4. The mailer logs SecretNotFound for smtp-password
+    in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

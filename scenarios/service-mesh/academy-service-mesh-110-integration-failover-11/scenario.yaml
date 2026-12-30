@@ -1,5 +1,5 @@
-title: 'Service mesh: statements times out, quotes fails every other call and a job outside the mesh cannot call
-  keys'
+title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests and
+  a job outside the mesh cannot call keys'
 slug: academy-service-mesh-110-integration-failover-11
 technology: service-mesh
 category: Cross-Technology
@@ -21,16 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
   3. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which enforces STRICT
   mTLS. mTLS must not be relaxed.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
-  of quotes see no errors thanks to a bounded retry policy; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+  OBJECTIVE: Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
   while keys stays STRICT.
 
 
@@ -40,93 +40,104 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Set a timeout that fits the backend
-- Configure retries for transient errors
+- Align client and server TLS settings
+- Eject unhealthy endpoints
 - Bring a client into the mesh instead of weakening mTLS
-initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+initial_state: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
   3. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which enforces STRICT
   mTLS. mTLS must not be relaxed.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
-    banking -o yaml (2) kubectl get virtualservice quotes -n broker -o yaml (3) kubectl get pods -n vaultjobs (READY
-    column); kubectl get peerauthentication -n vault
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule,peerauthentication
+    -n wallet -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get pods
+    -n vaultjobs (READY column); kubectl get peerauthentication -n vault
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) Retries are set to 0 attempts. (3) The
-    job runs without a sidecar, so it speaks plaintext to a STRICT server.'
+  content: 'What is wrong underneath: (1) The client is told to send plaintext to a STRICT server. (2) Nothing removes
+    the unhealthy endpoint from load balancing. (3) The job runs without a sidecar, so it speaks plaintext to a
+    STRICT server.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
-    (2) Add retries with attempts 3 and retryOn 5xx. (3) Enrol the job''s namespace in the mesh (istio-injection=enabled)
-    and restart the deployment so it gets a sidecar.'
+  content: 'How to approach each repair: (1) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the
+    PeerAuthentication). (2) Add a DestinationRule with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent:
+    50). (3) Enrol the job''s namespace in the mesh (istio-injection=enabled) and restart the deployment so it gets
+    a sidecar.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
-    (2) Clients of quotes see no errors thanks to a bounded retry policy. (3) The rotator job (namespace vaultjobs)
-    reaches http://keys.vault/keys while keys stays STRICT.'
+  content: 'What has to be true when you finish: (1) Calls to balance succeed with STRICT mTLS still enforced. (2)
+    The failing geo pod is ejected by outlier detection. (3) The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+    while keys stays STRICT.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n \
-    \ namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n\
-    \    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\
-    kubectl label namespace vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs"
+  content: "Full solution:\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nkubectl label namespace\
+    \ vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs"
 cross_technology: true
 solution:
-  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
-    \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
-    \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nkubectl label namespace vaultjobs\
-    \ istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs"
+  summary: "Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nkubectl label namespace\
+    \ vaultjobs istio-injection=enabled\nkubectl rollout restart deployment/rotator -n vaultjobs"
   files_changed:
-  - banking.yaml
-  - broker.yaml
+  - wallet.yaml
+  - atlas.yaml
   commands_run:
-  - kubectl apply -f banking.yaml
-  - kubectl apply -f broker.yaml
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f atlas.yaml
   - kubectl label namespace vaultjobs istio-injection=enabled
   - kubectl rollout restart deployment/rotator -n vaultjobs
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
-  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Clients of quotes see no errors\
-  \ thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml so that it reads:\n\
-  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
-  \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
-  \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\n3. The rotator job (namespace\
-  \ vaultjobs) reaches http://keys.vault/keys while keys stays STRICT. Cause: The job runs without a sidecar, so\
-  \ it speaks plaintext to a STRICT server.\nkubectl label namespace vaultjobs istio-injection=enabled\nkubectl\
-  \ rollout restart deployment/rotator -n vaultjobs"
+solution_explanation: "1. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to\
+  \ send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
+  \ PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n\
+  \  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n2. The\
+  \ failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy endpoint from load balancing.\n\
+  Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n\
+  \    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors:\
+  \ 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\n\
+  \n3. The rotator job (namespace vaultjobs) reaches http://keys.vault/keys while keys stays STRICT. Cause: The\
+  \ job runs without a sidecar, so it speaks plaintext to a STRICT server.\nkubectl label namespace vaultjobs istio-injection=enabled\n\
+  kubectl rollout restart deployment/rotator -n vaultjobs"
 what_you_will_learn:
-- Route timeouts
-- retries and retryOn
+- DestinationRule tls modes
+- outlierDetection
 - Sidecars are injected at pod creation
-summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients of
-  quotes see no errors thanks to a bounded retry policy; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+summary: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
   while keys stays STRICT.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: statements times out, quotes fails every other call and a job outside the mesh cannot call
-    keys'
-  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
-    of quotes see no errors thanks to a bounded retry policy; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
+  title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests
+    and a job outside the mesh cannot call keys'
+  description: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+    geo pod is ejected by outlier detection; The rotator job (namespace vaultjobs) reaches http://keys.vault/keys
     while keys stays STRICT.'
-  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  background: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-    2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+    2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
     3. The `rotator` job in namespace `vaultjobs` gets ''connection reset'' calling keys.vault, which enforces STRICT
     mTLS. mTLS must not be relaxed.'

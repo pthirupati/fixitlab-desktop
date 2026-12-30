@@ -1,4 +1,5 @@
-title: 'Remote backend: a database is publicly accessible, a database has no backups and a server has no cost tag'
+title: 'Remote backend: a server uses a stale subnet ID, a state bucket can be made public and a database is publicly
+  accessible'
 slug: academy-terraform-046-security-remote-backend-5
 technology: terraform
 category: Harden
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Finance cannot
-  allocate the cost of the mailer server.
+  SYMPTOM: The reporter server sits in a retired subnet. Audit: the bucket holding shared state has no public access
+  block. crm-db resolves to a public address.
 
 
-  OBJECTIVE: Make aws_db_instance.crm private and apply. Keep automated backups of aws_db_instance.stock for 7 days
-  and apply. Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
+  OBJECTIVE: Read app_subnet_id from the network stack''s remote state (s3://fixitlab-tfstate-network/network/terraform.tfstate)
+  and place aws_instance.reporter there. Block all public access on aws_s3_bucket.shared_state and apply. Make aws_db_instance.crm
+  private and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Read app_subnet_id from the network stack's remote state (s3://fixitlab-tfstate-network/network/terraform.tfstate)
+  and place aws_instance.reporter there.
+- Block all public access on aws_s3_bucket.shared_state and apply.
 - Make aws_db_instance.crm private and apply.
-- Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
-initial_state: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Finance
-  cannot allocate the cost of the mailer server.'
+initial_state: 'The reporter server sits in a retired subnet. Audit: the bucket holding shared state has no public
+  access block. crm-db resolves to a public address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_public.tf. (2) db_backup.tf. (3) vm_tags.tf, the tags map.
+  content: Where to look. (1) be_remote_state.tf. (2) be_public.tf. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) publicly_accessible is true. (2) backup_retention_period is 0. (3) There is no CostCenter
-    tag.
+  content: What is wrong. (1) subnet_id is a copied literal; the network team publishes the current one as a state
+    output. (2) State holds secrets and nothing stops a public ACL or policy. (3) publicly_accessible is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the argument and apply. (2) Change the retention and apply. (3)
-    Add the key to tags and apply.
+  content: Which control changes it. (1) Add data "terraform_remote_state" with backend s3 and use its outputs.
+    (2) Add aws_s3_bucket_public_access_block. (3) Change the argument and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) publicly_accessible false, database not replaced. (2) backup_retention_period 7. (3)
-    CostCenter "platform" and Name "mailer".
+  content: Target state. (1) The reporter runs in the subnet the network stack outputs. (2) All four settings true
+    for fixitlab-tfstate-shared. (3) publicly_accessible false, database not replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.
+    1. a server uses a stale subnet ID: Add data "terraform_remote_state" with backend s3 and use its outputs. The
+    reporter runs in the subnet the network stack outputs.
 
-    2. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    2. a state bucket can be made public: Add aws_s3_bucket_public_access_block. All four settings true for fixitlab-tfstate-shared.
 
-    3. a server has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
-summary: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a server has no cost tag.'
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: a server uses a stale subnet ID; a state bucket can be made public; a database is publicly
+  accessible.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- subnet_id is a copied literal; the network team publishes the current one as a state output.
+- State holds secrets and nothing stops a public ACL or policy.
 - publicly_accessible is true.
-- backup_retention_period is 0.
-- There is no CostCenter tag.
 environment:
   nodes:
   - role: primary
@@ -93,30 +98,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
-    not replaced. A database has no backups: Change the retention and apply. backup_retention_period 7. A server
-    has no cost tag: Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  summary: 'A server uses a stale subnet ID: Add data "terraform_remote_state" with backend s3 and use its outputs.
+    The reporter runs in the subnet the network stack outputs. A state bucket can be made public: Add aws_s3_bucket_public_access_block.
+    All four settings true for fixitlab-tfstate-shared. A database is publicly accessible: Change the argument and
+    apply. publicly_accessible false, database not replaced.'
   files_changed: []
   commands_run:
+  - In be_remote_state.tf, replace `"subnet-0retired"` with `data.terraform_remote_state.network.outputs.app_subnet_id`
+  - "Add to be_remote_state.tf:\ndata \"terraform_remote_state\" \"network\" {\n  backend = \"s3\"\n  config = {\n\
+    \    bucket = \"fixitlab-tfstate-network\"\n    key    = \"network/terraform.tfstate\"\n    region = \"us-east-1\"\
+    \n  }\n}"
+  - terraform apply -auto-approve
+  - "Add to be_public.tf:\nresource \"aws_s3_bucket_public_access_block\" \"shared_state\" {\n  bucket         \
+    \         = aws_s3_bucket.shared_state.id\n  block_public_acls       = true\n  block_public_policy     = true\n\
+    \  ignore_public_acls      = true\n  restrict_public_buckets = true\n}"
+  - terraform apply -auto-approve
   - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
   - terraform apply -auto-approve
-  - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
-  - terraform apply -auto-approve
-  - "In vm_tags.tf, replace `Name = \"mailer\"` with `Name = \"mailer\"\n    CostCenter = \"platform\"`"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. publicly_accessible is true. Change the argument and apply. publicly_accessible false,
-  database not replaced.
+solution_explanation: '1. subnet_id is a copied literal; the network team publishes the current one as a state output.
+  Add data "terraform_remote_state" with backend s3 and use its outputs. The reporter runs in the subnet the network
+  stack outputs.
 
-  2. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.
+  2. State holds secrets and nothing stops a public ACL or policy. Add aws_s3_bucket_public_access_block. All four
+  settings true for fixitlab-tfstate-shared.
 
-  3. There is no CostCenter tag. Add the key to tags and apply. CostCenter "platform" and Name "mailer".'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: be_remote_state
+    command: '# task:be_remote_state'
+    next_on: task_check
+    title: Read app_subnet_id from the network stack's remote state (s3://fixitlab-tfstate…
+    instruction: Add data "terraform_remote_state" with backend s3 and use its outputs. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Read app_subnet_id from the network stack's remote state (s3://fixitlab-tfstate-network/network/terraform.tfstate)
+      and place aws_instance.reporter there.
+  - step: 2
+    task: be_public
+    command: '# task:be_public'
+    next_on: task_check
+    title: Block all public access on aws_s3_bucket.shared_state and apply.
+    instruction: Add aws_s3_bucket_public_access_block. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Block all public access on aws_s3_bucket.shared_state and apply.
+  - step: 3
     task: db_public
     command: '# task:db_public'
     next_on: task_check
@@ -124,30 +154,14 @@ guided_mode:
     instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make aws_db_instance.crm private and apply.
-  - step: 2
-    task: db_backup
-    command: '# task:db_backup'
-    next_on: task_check
-    title: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-    instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 3
-    task: vm_tags
-    command: '# task:vm_tags'
-    next_on: task_check
-    title: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and appl…
-    instruction: Add the key to tags and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Add the tag CostCenter = "platform" to aws_instance.mailer (keep Name) and apply.
 tasks:
 - id: task_1
-  title: 'Remote backend: a database is publicly accessible, a database has no backups and a server has no cost
-    tag'
-  description: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a server has no cost
-    tag.'
-  background: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Finance
-    cannot allocate the cost of the mailer server.'
+  title: 'Remote backend: a server uses a stale subnet ID, a state bucket can be made public and a database is publicly
+    accessible'
+  description: 'Fix 3 problems: a server uses a stale subnet ID; a state bucket can be made public; a database is
+    publicly accessible.'
+  background: 'The reporter server sits in a retired subnet. Audit: the bucket holding shared state has no public
+    access block. crm-db resolves to a public address.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Security groups: SSH is open to the internet, the batch team has no network and the analytics project hit
-  its instance quota'
+title: 'Security groups: a server lacks its security group, a debugging group was left on a server and the batch
+  team has no network'
 slug: academy-openstack-057-automation-security-groups-6
 technology: openstack
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The batch project kickoff needs its
-  own network, which does not exist. analytics cannot launch: its instance quota is 2 and finance approved 8.
+  SYMPTOM: metrics-01 is unreachable on 9090: it never got the group metrics-sg. db-01 still carries debug-open-sg,
+  which opens every TCP port. The batch project kickoff needs its own network, which does not exist.
 
 
-  OBJECTIVE: In jump-sg allow SSH from the office range only. Create network batch-net with a subnet batch-subnet
-  10.30.0.0/24. Set the instance quota of the analytics project to 8.
+  OBJECTIVE: Add the security group metrics-sg to metrics-01. Remove debug-open-sg from db-01 and keep db-sg. Create
+  network batch-net with a subnet batch-subnet 10.30.0.0/24.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,68 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- In jump-sg allow SSH from the office range only.
+- Add the security group metrics-sg to metrics-01.
+- Remove debug-open-sg from db-01 and keep db-sg.
 - Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
-- Set the instance quota of the analytics project to 8.
-initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The batch project kickoff needs
-  its own network, which does not exist. analytics cannot launch: its instance quota is 2 and finance approved 8.'
+initial_state: 'metrics-01 is unreachable on 9090: it never got the group metrics-sg. db-01 still carries debug-open-sg,
+  which opens every TCP port. The batch project kickoff needs its own network, which does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Security groups > jump-sg. (2) Network > Networks. (3) Identity > Projects
-    > analytics > quotas.
+  content: Where to look. (1) Compute > Instances > metrics-01, security groups. (2) Compute > Instances > db-01,
+    security groups. (3) Network > Networks.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) batch-net does not exist. (3) The instances
-    quota of analytics is 2.
+  content: What is wrong. (1) metrics-01 only has the default group. (2) debug-open-sg is attached to db-01. (3)
+    batch-net does not exist.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) Use `openstack network
-    create, then openstack subnet create`. (3) Use `openstack quota set --instances`.
+  content: Which control changes it. (1) Use `openstack server add security group`. (2) Use `openstack server remove
+    security group`. (3) Use `openstack network create, then openstack subnet create`.
 - order: 4
   cost: 40
-  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) batch-net with batch-subnet 10.30.0.0/24. (3)
-    analytics instances quota 8 (not the production project's).
+  content: Target state. (1) metrics-sg attached to metrics-01. (2) db-01 has db-sg and not debug-open-sg. (3) batch-net
+    with batch-subnet 10.30.0.0/24.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. SSH is open to the internet:\n   `openstack security group rule list jump-sg`\n\
-    \   `openstack security group rule delete <ID of the 0.0.0.0/0 rule>`\n   `openstack security group rule create\
-    \ --protocol tcp --dst-port 22 --remote-ip 198.51.100.0/24 jump-sg`\n   Done when: tcp/22 only from 198.51.100.0/24.\n\
-    2. the batch team has no network:\n   `openstack network create batch-net`\n   `openstack subnet create --network\
-    \ batch-net --subnet-range 10.30.0.0/24 batch-subnet`\n   Done when: batch-net with batch-subnet 10.30.0.0/24.\n\
-    3. the analytics project hit its instance quota:\n   `openstack quota set --instances 8 analytics`\n   Done\
-    \ when: analytics instances quota 8 (not the production project's)."
+  content: "Full walkthrough:\n1. a server lacks its security group:\n   `openstack server add security group metrics-01\
+    \ metrics-sg`\n   Done when: metrics-sg attached to metrics-01.\n2. a debugging group was left on a server:\n\
+    \   `openstack server remove security group db-01 debug-open-sg`\n   Done when: db-01 has db-sg and not debug-open-sg.\n\
+    3. the batch team has no network:\n   `openstack network create batch-net`\n   `openstack subnet create --network\
+    \ batch-net --subnet-range 10.30.0.0/24 batch-subnet`\n   Done when: batch-net with batch-subnet 10.30.0.0/24."
 solution:
-  summary: 'SSH is open to the internet: openstack security group rule list jump-sg; openstack security group rule
-    delete <ID of the 0.0.0.0/0 rule>; openstack security group rule create --protocol tcp --dst-port 22 --remote-ip
-    198.51.100.0/24 jump-sg. The batch team has no network: openstack network create batch-net; openstack subnet
-    create --network batch-net --subnet-range 10.30.0.0/24 batch-subnet. The analytics project hit its instance
-    quota: openstack quota set --instances 8 analytics.'
+  summary: 'A server lacks its security group: openstack server add security group metrics-01 metrics-sg. A debugging
+    group was left on a server: openstack server remove security group db-01 debug-open-sg. The batch team has no
+    network: openstack network create batch-net; openstack subnet create --network batch-net --subnet-range 10.30.0.0/24
+    batch-subnet.'
   files_changed: []
   commands_run:
-  - delete_security_group_rule(sg='jump-sg', port=22)
-  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
+  - add_server_sg(instance_id='metrics-01', security_group='metrics-sg')
+  - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
   - create_network(name='batch-net')
   - create_subnet(network='batch-net', name='batch-subnet', cidr='10.30.0.0/24')
-  - set_quota(project='analytics', instances=8)
   reference_docs: openstack-fundamentals
-solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0.
+solution_explanation: '1. metrics-01 only has the default group.
 
   ```
 
-  openstack security group rule list jump-sg
-
-  openstack security group rule delete <ID of the 0.0.0.0/0 rule>
-
-  openstack security group rule create --protocol tcp --dst-port 22 --remote-ip 198.51.100.0/24 jump-sg
+  openstack server add security group metrics-01 metrics-sg
 
   ```
 
-  Done when: tcp/22 only from 198.51.100.0/24.
+  Done when: metrics-sg attached to metrics-01.
 
-  2. batch-net does not exist.
+  2. debug-open-sg is attached to db-01.
+
+  ```
+
+  openstack server remove security group db-01 debug-open-sg
+
+  ```
+
+  Done when: db-01 has db-sg and not debug-open-sg.
+
+  3. batch-net does not exist.
 
   ```
 
@@ -103,23 +105,13 @@ solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0.
 
   ```
 
-  Done when: batch-net with batch-subnet 10.30.0.0/24.
-
-  3. The instances quota of analytics is 2.
-
-  ```
-
-  openstack quota set --instances 8 analytics
-
-  ```
-
-  Done when: analytics instances quota 8 (not the production project''s).'
+  Done when: batch-net with batch-subnet 10.30.0.0/24.'
 what_you_will_learn:
-- jump-sg allows tcp/22 from 0.0.0.0/0.
+- metrics-01 only has the default group.
+- debug-open-sg is attached to db-01.
 - batch-net does not exist.
-- The instances quota of analytics is 2.
-summary: 'Fix 3 problems: SSH is open to the internet; the batch team has no network; the analytics project hit
-  its instance quota.'
+summary: 'Fix 3 problems: a server lacks its security group; a debugging group was left on a server; the batch team
+  has no network.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -127,14 +119,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sg_ssh
-    command: '# task:sg_ssh'
+    task: sg_attach
+    command: '# task:sg_attach'
     next_on: task_check
-    title: In jump-sg allow SSH from the office range only.
-    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: In jump-sg allow SSH from the office range only.
+    title: Add the security group metrics-sg to metrics-01.
+    instruction: Use `openstack server add security group`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Add the security group metrics-sg to metrics-01.
   - step: 2
+    task: sg_detach
+    command: '# task:sg_detach'
+    next_on: task_check
+    title: Remove debug-open-sg from db-01 and keep db-sg.
+    instruction: Use `openstack server remove security group`. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Remove debug-open-sg from db-01 and keep db-sg.
+  - step: 3
     task: net_new
     command: '# task:net_new'
     next_on: task_check
@@ -142,23 +142,14 @@ guided_mode:
     instruction: Use `openstack network create, then openstack subnet create`. Press Check this task when you are
       done; the check reads the live state.
     expected_output: Create network batch-net with a subnet batch-subnet 10.30.0.0/24.
-  - step: 3
-    task: quota_raise
-    command: '# task:quota_raise'
-    next_on: task_check
-    title: Set the instance quota of the analytics project to 8.
-    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Set the instance quota of the analytics project to 8.
 tasks:
 - id: task_1
-  title: 'Security groups: SSH is open to the internet, the batch team has no network and the analytics project
-    hit its instance quota'
-  description: 'Fix 3 problems: SSH is open to the internet; the batch team has no network; the analytics project
-    hit its instance quota.'
-  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. The batch project kickoff needs
-    its own network, which does not exist. analytics cannot launch: its instance quota is 2 and finance approved
-    8.'
+  title: 'Security groups: a server lacks its security group, a debugging group was left on a server and the batch
+    team has no network'
+  description: 'Fix 3 problems: a server lacks its security group; a debugging group was left on a server; the batch
+    team has no network.'
+  background: 'metrics-01 is unreachable on 9090: it never got the group metrics-sg. db-01 still carries debug-open-sg,
+    which opens every TCP port. The batch project kickoff needs its own network, which does not exist.'
   validation:
     type: custom_script
     script: check.sh

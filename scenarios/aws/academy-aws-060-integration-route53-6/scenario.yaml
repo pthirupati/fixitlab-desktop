@@ -1,9 +1,9 @@
-title: 'Route53: the finance warehouse is missing, the network baseline stack is missing and the VPN node lost its
-  fixed address'
+title: 'Route53: a record still points at the old database, a dangling record can be taken over and the finance
+  warehouse is missing'
 slug: academy-aws-060-integration-route53-6
 technology: aws
 category: Project
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Month-end queries have no warehouse to run on. The account was opened without the standard network baseline
-  stack. Partners whitelist a fixed address, and the VPN node no longer answers on it.
+  SYMPTOM: Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. Security scan:
+  promo.fixitlab.internal is a CNAME to a released S3 website anyone can claim. Month-end queries have no warehouse
+  to run on.
 
 
-  OBJECTIVE: Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes. Create the CloudFormation stack network-baseline.
-  Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  OBJECTIVE: Point the A record db at the new server 10.0.7.40. Delete the dangling CNAME record promo and keep
+  the other records. Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +35,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Point the A record db at the new server 10.0.7.40.
+- Delete the dangling CNAME record promo and keep the other records.
 - Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-- Create the CloudFormation stack network-baseline.
-- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-initial_state: Month-end queries have no warehouse to run on. The account was opened without the standard network
-  baseline stack. Partners whitelist a fixed address, and the VPN node no longer answers on it.
+initial_state: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. Security
+  scan: promo.fixitlab.internal is a CNAME to a released S3 website anyone can claim. Month-end queries have no
+  warehouse to run on.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Redshift > Clusters. (2) CloudFormation > Stacks. (3) EC2 > Elastic IPs.
+  content: Where to look. (1) Route 53 > fixitlab.internal > db. (2) Route 53 > fixitlab.internal > promo. (3) Redshift
+    > Clusters.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No cluster called finance-dw exists. (2) No stack named network-baseline exists. (3)
-    The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
+  content: What is wrong. (1) db resolves to 10.0.7.9, the retired host. (2) Its target bucket was deleted, so the
+    name is open to takeover. (3) No cluster called finance-dw exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create it from Redshift > Clusters. (2) Create it from CloudFormation >
-    Stacks. (3) Associate Elastic IP address.
+  content: Which control changes it. (1) Edit the record value. (2) Delete the record. (3) Create it from Redshift
+    > Clusters.
 - order: 4
   cost: 40
-  content: Target state. (1) Node type ra3.xlplus, 2 nodes. (2) Stack name network-baseline. (3) 52.44.19.80 is
-    associated with vpn-01; no new address is allocated.
+  content: Target state. (1) db A 10.0.7.40. (2) No promo record; status stays. (3) Node type ra3.xlplus, 2 nodes.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.
+    1. a record still points at the old database: Edit the record value. db A 10.0.7.40.
 
-    2. the network baseline stack is missing: Create it from CloudFormation > Stacks. Stack name network-baseline.
+    2. a dangling record can be taken over: Delete the record. No promo record; status stays.
 
-    3. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated.'
+    3. the finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
 cross_technology: true
-summary: 'Fix 3 problems: the finance warehouse is missing; the network baseline stack is missing; the VPN node
-  lost its fixed address.'
+summary: 'Fix 3 problems: a record still points at the old database; a dangling record can be taken over; the finance
+  warehouse is missing.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +80,9 @@ tags:
 - aws-track:networking
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- db resolves to 10.0.7.9, the retired host.
+- Its target bucket was deleted, so the name is open to takeover.
 - No cluster called finance-dw exists.
-- No stack named network-baseline exists.
-- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 environment:
   nodes:
   - role: primary
@@ -99,30 +100,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.
-    The network baseline stack is missing: Create it from CloudFormation > Stacks. Stack name network-baseline.
-    The VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01; no
-    new address is allocated.'
+  summary: 'A record still points at the old database: Edit the record value. db A 10.0.7.40. A dangling record
+    can be taken over: Delete the record. No promo record; status stays. The finance warehouse is missing: Create
+    it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
   files_changed: []
   commands_run:
+  - upsert_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='db', type='A', value='10.0.7.40',
+    ttl=300)
+  - delete_route53_record(zone_id='Z0FIXITLAB01', zone='fixitlab.internal', record_name='promo', type='CNAME')
   - create_redshift_cluster(service='redshift', resource='clusters', name='finance-dw', nodeType='ra3.xlplus', nodes=2)
-  - create_cfn_stack(service='cloudformation', resource='stacks', name='network-baseline')
-  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   reference_docs: aws-fundamentals
 learning_track: networking
-solution_explanation: '1. No cluster called finance-dw exists. Create it from Redshift > Clusters. Node type ra3.xlplus,
-  2 nodes.
+solution_explanation: '1. db resolves to 10.0.7.9, the retired host. Edit the record value. db A 10.0.7.40.
 
-  2. No stack named network-baseline exists. Create it from CloudFormation > Stacks. Stack name network-baseline.
+  2. Its target bucket was deleted, so the name is open to takeover. Delete the record. No promo record; status
+  stays.
 
-  3. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
-  52.44.19.80 is associated with vpn-01; no new address is allocated.'
+  3. No cluster called finance-dw exists. Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: r53_stale
+    command: '# task:r53_stale'
+    next_on: task_check
+    title: Point the A record db at the new server 10.0.7.40.
+    instruction: Edit the record value. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the A record db at the new server 10.0.7.40.
+  - step: 2
+    task: r53_dangling
+    command: '# task:r53_dangling'
+    next_on: task_check
+    title: Delete the dangling CNAME record promo and keep the other records.
+    instruction: Delete the record. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the dangling CNAME record promo and keep the other records.
+  - step: 3
     task: warehouse
     command: '# task:warehouse'
     next_on: task_check
@@ -130,30 +144,15 @@ guided_mode:
     instruction: Create it from Redshift > Clusters. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-  - step: 2
-    task: stack
-    command: '# task:stack'
-    next_on: task_check
-    title: Create the CloudFormation stack network-baseline.
-    instruction: Create it from CloudFormation > Stacks. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the CloudFormation stack network-baseline.
-  - step: 3
-    task: eip_attach
-    command: '# task:eip_attach'
-    next_on: task_check
-    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 tasks:
 - id: task_1
-  title: 'Route53: the finance warehouse is missing, the network baseline stack is missing and the VPN node lost
-    its fixed address'
-  description: 'Fix 3 problems: the finance warehouse is missing; the network baseline stack is missing; the VPN
-    node lost its fixed address.'
-  background: Month-end queries have no warehouse to run on. The account was opened without the standard network
-    baseline stack. Partners whitelist a fixed address, and the VPN node no longer answers on it.
+  title: 'Route53: a record still points at the old database, a dangling record can be taken over and the finance
+    warehouse is missing'
+  description: 'Fix 3 problems: a record still points at the old database; a dangling record can be taken over;
+    the finance warehouse is missing.'
+  background: 'Reports read yesterday''s data: db.fixitlab.internal still resolves to the retired server. Security
+    scan: promo.fixitlab.internal is a CNAME to a released S3 website anyone can claim. Month-end queries have no
+    warehouse to run on.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: Images published without a verifiable signature, a registry anyone can write to and a pipeline token that
-  can do everything
+title: A build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and runtime detection
+  that was switched off
 slug: academy-devsecops-supplychain-087-automation-pipeline-hardening-9
 technology: devsecops-supplychain
 category: Automation
@@ -12,138 +12,91 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Images published without a verifiable signature, a registry anyone can write to and a pipeline
-  token that can do everything.
+description: 'CONTEXT: A build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and
+  runtime detection that was switched off.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ci` runs the supply-chain gates of the build
   pipeline. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Signature verification cannot prove which build produced
-  :latest. (2) A released tag now points to an image nobody built. (3) A fork''s pull request was able to push to
-  the repository.
+  TICKET: Three problems were reported on this project. (1) A pull request planted a wheel that later release builds
+  installed. (2) Admin access keys for the cloud account are in the repository. (3) An attacker opened a root shell
+  in a pod and nothing fired.
 
 
-  OBJECTIVE: Repair images published without a verifiable signature, a registry anyone can write to and a pipeline
-  token that can do everything in the project files.
+  OBJECTIVE: Repair a build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and runtime
+  detection that was switched off in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Images are pushed under a unique tag and signed keyless by digest with a log entry
-- The registry requires authentication, keeps tags immutable and scans pushes
-- Untrusted pull requests build with a read-only token that is not left behind
-initial_state: Three problems were reported on this project. (1) Signature verification cannot prove which build
-  produced :latest. (2) A released tag now points to an image nobody built. (3) A fork's pull request was able to
-  push to the repository.
+- Only trusted pushes write the cache and it is restored by exact lock-file hash
+- The pipeline gets short-lived, narrowly scoped credentials through OIDC
+- Shells and privilege escalation in containers raise alerts
+initial_state: Three problems were reported on this project. (1) A pull request planted a wheel that later release
+  builds installed. (2) Admin access keys for the cloud account are in the repository. (3) An attacker opened a
+  root shell in a pod and nothing fired.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: Signature verification cannot
-    prove which build produced :latest. A released tag now points to an image nobody built. A fork''s pull request
-    was able to push to the repository.'
+  content: 'Run `ci` in the workbench console; it names what is wrong. The reports are: A pull request planted a
+    wheel that later release builds installed. Admin access keys for the cloud account are in the repository. An
+    attacker opened a root shell in a pod and nothing fired.'
 - order: 2
   cost: 10
-  content: Where to look. In ci/sign.sh, check tags, signing target and signing flags. In registry/policy.json,
-    check access, mutability and scanning. In .github/workflows/build.yml, check the trigger, permissions and checkout
-    options.
+  content: Where to look. In ci/cache.yaml, check cache key, fallbacks and who may save. In ci/cloud-auth.yaml,
+    check the authentication method, role and lifetime. In runtime/falco_rules.yaml, check enabled flags, priorities
+    and the escalation condition.
 - order: 3
   cost: 20
-  content: Background. Signing a tag signs whatever it pointed to at that instant. Mutable tags turn a registry
-    into an update channel for attackers. pull_request_target runs with the base repository's privileges.
+  content: Background. A shared cache is an input to your build. Federated tokens expire on their own. Runtime detection
+    is the last layer after build controls.
 - order: 4
   cost: 35
-  content: 'Start with ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. Then registry/policy.json: disable anonymous pull and push, enable immutableTags
-    and scanOnPush. For .github/workflows/build.yml, apply the same thinking to the trigger, permissions and checkout
-    options.'
+  content: 'Start with ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on
+    push. Then ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
+    900 seconds, and delete the keys. For runtime/falco_rules.yaml, apply the same thinking to enabled flags, priorities
+    and the escalation condition.'
 - order: 5
   cost: 50
-  content: 'Full solution. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-    without a key file or tlog opt-out. registry/policy.json: disable anonymous pull and push, enable immutableTags
-    and scanOnPush. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-    false. Run `ci` until all three pass, then press Check.'
+  content: 'Full solution. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only
+    on push. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main,
+    900 seconds, and delete the keys. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and
+    match proc.name in (sudo, su). Run `ci` until all three pass, then press Check.'
 solution:
-  summary: 'ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST} without a key
-    file or tlog opt-out. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush.
-    .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-    false.'
+  summary: 'ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only on push. ci/cloud-auth.yaml:
+    switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main, 900 seconds, and delete the
+    keys. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su).'
   files_changed:
-  - ci/sign.sh
-  - registry/policy.json
-  - .github/workflows/build.yml
+  - ci/cache.yaml
+  - ci/cloud-auth.yaml
+  - runtime/falco_rules.yaml
   commands_run:
   - ci
   reference_docs: devsecops-supplychain
-solution_explanation: '1. ci/sign.sh: push :${GIT_SHA}, resolve its digest and run cosign sign --yes on @${DIGEST}
-  without a key file or tlog opt-out. Why: Signing a tag signs whatever it pointed to at that instant.
+solution_explanation: '1. ci/cache.yaml: key on hashFiles of requirements.lock, remove restore-keys and save only
+  on push. Why: A shared cache is an input to your build.
 
-  2. registry/policy.json: disable anonymous pull and push, enable immutableTags and scanOnPush. Why: Mutable tags
-  turn a registry into an update channel for attackers.
+  2. ci/cloud-auth.yaml: switch to oidc with role ci-publish, subject repo:acme/shop:ref:refs/heads/main, 900 seconds,
+  and delete the keys. Why: Federated tokens expire on their own.
 
-  3. .github/workflows/build.yml: trigger on pull_request, set permissions contents: read and persist-credentials:
-  false. Why: pull_request_target runs with the base repository''s privileges.'
+  3. runtime/falco_rules.yaml: enable both rules, set WARNING and CRITICAL and match proc.name in (sudo, su). Why:
+  Runtime detection is the last layer after build controls.'
 what_you_will_learn:
-- Signing a tag signs whatever it pointed to at that instant.
-- Mutable tags turn a registry into an update channel for attackers.
-- pull_request_target runs with the base repository's privileges.
-summary: Repair images published without a verifiable signature, a registry anyone can write to and a pipeline token
-  that can do everything in the project files.
-consoles:
-- secops
+- A shared cache is an input to your build.
+- Federated tokens expire on their own.
+- Runtime detection is the last layer after build controls.
+summary: Repair a build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and runtime
+  detection that was switched off in the project files.
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - devsecops-supplychain
-- sign
-- registry
-- workflow
-guided_mode:
-  authored: true
-  enabled: true
-  steps:
-  - step: 1
-    task: t1
-    command: '# task:t1'
-    next_on: task_check
-    title: Images are pushed under a unique tag and signed keyless by digest with a log entry
-    instruction: 'Edit ci/sign.sh: tags, signing target and signing flags. Press Check this task when you are done.'
-    expected_output: Images are pushed under a unique tag and signed keyless by digest with a log entry
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: The registry requires authentication, keeps tags immutable and scans pushes
-    instruction: 'Edit registry/policy.json: access, mutability and scanning. Press Check this task when you are
-      done.'
-    expected_output: The registry requires authentication, keeps tags immutable and scans pushes
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
-    title: Untrusted pull requests build with a read-only token that is not left behind
-    instruction: 'Edit .github/workflows/build.yml: the trigger, permissions and checkout options. Press Check this
-      task when you are done.'
-    expected_output: Untrusted pull requests build with a read-only token that is not left behind
-tasks:
-- id: task_1
-  title: Images published without a verifiable signature, a registry anyone can write to and a pipeline token that
-    can do everything
-  description: Repair images published without a verifiable signature, a registry anyone can write to and a pipeline
-    token that can do everything in the project files.
-  background: Three problems were reported on this project. (1) Signature verification cannot prove which build
-    produced :latest. (2) A released tag now points to an image nobody built. (3) A fork's pull request was able
-    to push to the repository.
-  validation:
-    type: custom_script
-    script: check.sh
-    error_message: Not all three problems are fixed yet.
-limitations:
-- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
-  nothing is executed against a real system.
-- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
+- cache
+- oidc
+- falco
 environment:
   nodes:
   - role: primary
@@ -153,3 +106,50 @@ environment:
     specs: editor + console over a synthetic project
   pre_installed: []
   credentials: []
+consoles:
+- secops
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Only trusted pushes write the cache and it is restored by exact lock-file hash
+    instruction: 'Edit ci/cache.yaml: cache key, fallbacks and who may save. Press Check this task when you are
+      done.'
+    expected_output: Only trusted pushes write the cache and it is restored by exact lock-file hash
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The pipeline gets short-lived, narrowly scoped credentials through OIDC
+    instruction: 'Edit ci/cloud-auth.yaml: the authentication method, role and lifetime. Press Check this task when
+      you are done.'
+    expected_output: The pipeline gets short-lived, narrowly scoped credentials through OIDC
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Shells and privilege escalation in containers raise alerts
+    instruction: 'Edit runtime/falco_rules.yaml: enabled flags, priorities and the escalation condition. Press Check
+      this task when you are done.'
+    expected_output: Shells and privilege escalation in containers raise alerts
+tasks:
+- id: task_1
+  title: A build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and runtime detection
+    that was switched off
+  description: Repair a build cache that untrusted builds can poison, long-lived cloud keys in the pipeline and
+    runtime detection that was switched off in the project files.
+  background: Three problems were reported on this project. (1) A pull request planted a wheel that later release
+    builds installed. (2) Admin access keys for the cloud account are in the repository. (3) An attacker opened
+    a root shell in a pod and nothing fired.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: Not all three problems are fixed yet.
+limitations:
+- The console runs the supply-chain gates of the build pipeline with a deterministic model that reads your files;
+  nothing is executed against a real system.
+- Only the behaviour named in the tasks is judged; wording, ordering and comments are free.

@@ -1,8 +1,9 @@
-title: 'Managed disks: a leftover disk is billed, the analyst cannot read blobs and an application secret is missing'
+title: 'Managed disks: the archive disk is not mounted, the CRM disk has no restore point and an application secret
+  is missing'
 slug: academy-azure-052-build-managed-disks-6
 technology: azure
 category: Build Lab
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: A 1 TiB disk from a finished migration is still billed every month. The analyst gets 403 reading the
-  reports account although they can see it in the portal. The mailer logs SecretNotFound for smtp-password in kv-mailer.
+  SYMPTOM: vm-archive was rebuilt and its archive disk was never attached again. The CRM upgrade is tonight and
+  there is no snapshot of its data disk. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Delete disk-migration-temp and keep disk-legal-hold. Grant the analyst Storage Blob Data Reader on
-  stfixitreports only. Create the secret smtp-password in kv-mailer.
+  OBJECTIVE: Attach disk-archive to vm-archive. Snapshot disk-crm-data as snap-crm-preupgrade. Create the secret
+  smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,66 +34,64 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Delete disk-migration-temp and keep disk-legal-hold.
-- Grant the analyst Storage Blob Data Reader on stfixitreports only.
+- Attach disk-archive to vm-archive.
+- Snapshot disk-crm-data as snap-crm-preupgrade.
 - Create the secret smtp-password in kv-mailer.
-initial_state: A 1 TiB disk from a finished migration is still billed every month. The analyst gets 403 reading
-  the reports account although they can see it in the portal. The mailer logs SecretNotFound for smtp-password in
-  kv-mailer.
+initial_state: vm-archive was rebuilt and its archive disk was never attached again. The CRM upgrade is tonight
+  and there is no snapshot of its data disk. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks, filter Unattached; compare the tags. (2) Storage account stfixitreports > Access
-    control (IAM). (3) Key vaults > kv-mailer > Secrets.
+  content: Where to look. (1) Disks > disk-archive, Managed by. (2) Snapshots (nothing exists for disk-crm-data).
+    (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached
-    but must be retained. (2) analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
-    (3) kv-mailer has no secret smtp-password.
+  content: What is wrong. (1) disk-archive is Unattached. (2) No snapshot of disk-crm-data exists. (3) kv-mailer
+    has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete only the migration disk (az disk delete). (2) Add a role assignment
-    scoped to the storage account. (3) Create the secret (az keyvault secret set).
+  content: Which control changes it. (1) Attach the existing disk to the VM. (2) Create a snapshot (az snapshot
+    create). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) disk-migration-temp gone, disk-legal-hold present. (2) Role Storage Blob Data Reader,
-    scope the stfixitreports account (not the subscription). (3) An enabled secret named smtp-password.
+  content: Target state. (1) disk-archive is attached to vm-archive; do not create a new disk. (2) Snapshot name
+    exactly snap-crm-preupgrade, source disk-crm-data. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
-    present.
+    1. the archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk.
 
-    2. the analyst cannot read blobs: Add a role assignment scoped to the storage account. Role Storage Blob Data
-    Reader, scope the stfixitreports account (not the subscription).
+    2. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data.
 
     3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'A leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone,
-    disk-legal-hold present. The analyst cannot read blobs: Add a role assignment scoped to the storage account.
-    Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription). An application secret
-    is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
+  summary: 'The archive disk is not mounted: Attach the existing disk to the VM. disk-archive is attached to vm-archive;
+    do not create a new disk. The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot
+    name exactly snap-crm-preupgrade, source disk-crm-data. An application secret is missing: Create the secret
+    (az keyvault secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - delete_disk(disk_name='disk-migration-temp')
-  - assign_role(principal='analyst@fixitlab.onmicrosoft.com', role='Storage Blob Data Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod/providers/Microsoft.Storage/storageAccounts/stfixitreports')
+  - attach_disk(vm_name='vm-archive', disk_name='disk-archive')
+  - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
   - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached
-  but must be retained. Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
-  present.
+solution_explanation: '1. disk-archive is Unattached. Attach the existing disk to the VM. disk-archive is attached
+  to vm-archive; do not create a new disk.
 
-  2. analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role. Add a role assignment
-  scoped to the storage account. Role Storage Blob Data Reader, scope the stfixitreports account (not the subscription).
+  2. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+  source disk-crm-data.
 
   3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
   smtp-password.'
 what_you_will_learn:
-- disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
-- analyst@fixitlab.onmicrosoft.com has Reader (management plane) but no data-plane role.
+- disk-archive is Unattached.
+- No snapshot of disk-crm-data exists.
 - kv-mailer has no secret smtp-password.
-summary: 'Fix 3 problems: a leftover disk is billed; the analyst cannot read blobs; an application secret is missing.'
+summary: 'Fix 3 problems: the archive disk is not mounted; the CRM disk has no restore point; an application secret
+  is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -100,21 +99,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_orphan
-    command: '# task:disk_orphan'
+    task: disk_attach
+    command: '# task:disk_attach'
     next_on: task_check
-    title: Delete disk-migration-temp and keep disk-legal-hold.
-    instruction: Delete only the migration disk (az disk delete). Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Delete disk-migration-temp and keep disk-legal-hold.
+    title: Attach disk-archive to vm-archive.
+    instruction: Attach the existing disk to the VM. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Attach disk-archive to vm-archive.
   - step: 2
-    task: role_blob
-    command: '# task:role_blob'
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
     next_on: task_check
-    title: Grant the analyst Storage Blob Data Reader on stfixitreports only.
-    instruction: Add a role assignment scoped to the storage account. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Grant the analyst Storage Blob Data Reader on stfixitreports only.
+    title: Snapshot disk-crm-data as snap-crm-preupgrade.
+    instruction: Create a snapshot (az snapshot create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
   - step: 3
     task: kv_secret
     command: '# task:kv_secret'
@@ -125,12 +124,12 @@ guided_mode:
     expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Managed disks: a leftover disk is billed, the analyst cannot read blobs and an application secret is missing'
-  description: 'Fix 3 problems: a leftover disk is billed; the analyst cannot read blobs; an application secret
-    is missing.'
-  background: A 1 TiB disk from a finished migration is still billed every month. The analyst gets 403 reading the
-    reports account although they can see it in the portal. The mailer logs SecretNotFound for smtp-password in
-    kv-mailer.
+  title: 'Managed disks: the archive disk is not mounted, the CRM disk has no restore point and an application secret
+    is missing'
+  description: 'Fix 3 problems: the archive disk is not mounted; the CRM disk has no restore point; an application
+    secret is missing.'
+  background: vm-archive was rebuilt and its archive disk was never attached again. The CRM upgrade is tonight and
+    there is no snapshot of its data disk. The mailer logs SecretNotFound for smtp-password in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

@@ -1,9 +1,9 @@
-title: 'Vpc: the shop refuses HTTPS, SSH to the admin host is open to everyone and a new web VM is missing its network
-  tag'
+title: 'Vpc: the data team has no subnet, private VMs have no outbound internet and the on-call engineer cannot
+  manage VMs'
 slug: academy-gcp-013-operate-vpc-2
 technology: gcp
 category: Operations
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +19,13 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any address.
-  vm-blog does not answer on port 80 although the firewall rule exists.
+  SYMPTOM: A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+  VMs: there is no Cloud NAT in vpc-prod. oncall@fixitlab.io gets 403 when restarting an instance.
 
 
-  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Restrict SSH to vm-admin to the office
-  range. Give vm-blog the network tag blog-web.
+  OBJECTIVE: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod. Create a Cloud Router router-egress
+  with a NAT gateway nat-egress on vpc-prod. Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader
+  role.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +35,62 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow TCP 443 from the internet to instances tagged vm-shop.
-- Restrict SSH to vm-admin to the office range.
-- Give vm-blog the network tag blog-web.
-initial_state: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from
-  any address. vm-blog does not answer on port 80 although the firewall rule exists.'
+- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+- Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+- Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+initial_state: 'A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+  VMs: there is no Cloud NAT in vpc-prod. oncall@fixitlab.io gets 403 when restarting an instance.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall > allow-admin-ssh. (3) VM instances
-    > vm-blog, Network tags; rule allow-blog-http.
+  content: Where to look. (1) VPC network > vpc-prod > Subnets. (2) Network services > Cloud NAT. (3) IAM & Admin
+    > IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) allow-admin-ssh has source 0.0.0.0/0. (3)
-    allow-blog-http targets the tag blog-web and vm-blog does not have it.
+  content: What is wrong. (1) subnet-data is missing. (2) No router or NAT gateway exists. (3) oncall@fixitlab.io
+    has no Compute role.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a firewall rule. (2) Edit the source ranges of the rule. (3) Edit
-    the VM's network tags.
+  content: Which control changes it. (1) Add subnet. (2) Create the router, then the NAT gateway on it. (3) Grant
+    access.
 - order: 4
   cost: 40
-  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
-    Source range 198.51.100.0/24 only. (3) vm-blog carries the tag blog-web.
+  content: Target state. (1) Name subnet-data, region us-central1, range 10.130.0.0/24. (2) Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress. (3) roles/compute.instanceAdmin.v1 only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
-    network vpc-prod.
+    1. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
 
-    2. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
-    only.
+    2. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress.
 
-    3. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.'
+    3. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
 solution:
-  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
-    vm-shop, network vpc-prod. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source
-    range 198.51.100.0/24 only. A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries
-    the tag blog-web.'
+  summary: 'The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    Private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress (us-central1,
+    vpc-prod) with NAT nat-egress. The on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1
+    only.'
   files_changed: []
   commands_run:
-  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
-    target_tags=['vm-shop'])
-  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
-  - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
+  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
+  - create_router(name='router-egress', network='vpc-prod', region='us-central1')
+  - create_nat(router='router-egress', name='nat-egress')
+  - add_iam_binding(member='user:oncall@fixitlab.io', role='roles/compute.instanceAdmin.v1')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
-  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
+solution_explanation: '1. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
 
-  2. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range 198.51.100.0/24 only.
+  2. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router router-egress (us-central1,
+  vpc-prod) with NAT nat-egress.
 
-  3. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s network tags. vm-blog
-  carries the tag blog-web.'
+  3. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.'
 what_you_will_learn:
-- No ingress rule allows 443 to vm-shop.
-- allow-admin-ssh has source 0.0.0.0/0.
-- allow-blog-http targets the tag blog-web and vm-blog does not have it.
-summary: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; a new web VM is missing
-  its network tag.'
+- subnet-data is missing.
+- No router or NAT gateway exists.
+- oncall@fixitlab.io has no Compute role.
+summary: 'Fix 3 problems: the data team has no subnet; private VMs have no outbound internet; the on-call engineer
+  cannot manage VMs.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -99,35 +98,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_web
-    command: '# task:fw_web'
+    task: subnet_new
+    command: '# task:subnet_new'
     next_on: task_check
-    title: Allow TCP 443 from the internet to instances tagged vm-shop.
-    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
+    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
   - step: 2
-    task: fw_ssh
-    command: '# task:fw_ssh'
+    task: cloud_nat
+    command: '# task:cloud_nat'
     next_on: task_check
-    title: Restrict SSH to vm-admin to the office range.
-    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Restrict SSH to vm-admin to the office range.
+    title: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+    instruction: Create the router, then the NAT gateway on it. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
   - step: 3
-    task: fw_tag
-    command: '# task:fw_tag'
+    task: iam_grant
+    command: '# task:iam_grant'
     next_on: task_check
-    title: Give vm-blog the network tag blog-web.
-    instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give vm-blog the network tag blog-web.
+    title: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
+    instruction: Grant access. Press Check this task when you are done; the check reads the live state.
+    expected_output: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 tasks:
 - id: task_1
-  title: 'Vpc: the shop refuses HTTPS, SSH to the admin host is open to everyone and a new web VM is missing its
-    network tag'
-  description: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; a new web VM
-    is missing its network tag.'
-  background: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any
-    address. vm-blog does not answer on port 80 although the firewall rule exists.'
+  title: 'Vpc: the data team has no subnet, private VMs have no outbound internet and the on-call engineer cannot
+    manage VMs'
+  description: 'Fix 3 problems: the data team has no subnet; private VMs have no outbound internet; the on-call
+    engineer cannot manage VMs.'
+  background: 'A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+    VMs: there is no Cloud NAT in vpc-prod. oncall@fixitlab.io gets 403 when restarting an instance.'
   validation:
     type: custom_script
     script: check.sh

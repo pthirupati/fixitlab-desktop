@@ -1,9 +1,9 @@
-title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and the archive bucket was
-  never created'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and a VM runs as the default
+  service account'
 slug: academy-gcp-058-observability-load-balancing-6
 technology: gcp
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-  has the Owner role. The archive job fails: bucket fixitlab-archive-eu does not exist.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. Audit: vm-etl uses the broad Compute Engine default service account.
 
 
-  OBJECTIVE: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance). Leave contractor@fixitlab.io
-  with roles/viewer only. Create fixitlab-archive-eu in EU with storage class COLDLINE.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Run vm-etl as the service account etl-runner.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +34,60 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-- Leave contractor@fixitlab.io with roles/viewer only.
-- Create fixitlab-archive-eu in EU with storage class COLDLINE.
-initial_state: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the
-  contractor has the Owner role. The archive job fails: bucket fixitlab-archive-eu does not exist.'
+- Point the health check hc-api at port 8080, path /healthz.
+- Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+- Run vm-etl as the service account etl-runner.
+initial_state: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. Audit: vm-etl uses the broad Compute Engine default service account.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-nightly, Availability policies. (2) IAM & Admin > IAM. (3) Cloud
-    Storage > Buckets.
+  content: Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing > Frontends.
+    (3) VM instances > vm-etl, API and identity management.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vm-nightly uses the STANDARD provisioning model. (2) contractor@fixitlab.io holds
-    roles/owner. (3) No bucket of that name exists.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) vm-etl uses
+    the default compute service account.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Stop the instance, then change its scheduling. (2) Remove the Owner binding
-    and grant Viewer. (3) Create bucket.
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Stop the
+    instance and change its service account.
 - order: 4
   cost: 40
-  content: Target state. (1) Provisioning model SPOT, automatic restart off, host maintenance TERMINATE. (2) roles/viewer
-    and neither roles/owner nor roles/editor. (3) Name fixitlab-archive-eu, location EU, class COLDLINE.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) Service account etl-runner@fixitlab-prod-247319.iam.gserviceaccount.com.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. the archive bucket was never created: Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.'
+    3. a VM runs as the default service account: Stop the instance and change its service account. Service account
+    etl-runner@fixitlab-prod-247319.iam.gserviceaccount.com.'
 solution:
-  summary: 'A batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT,
-    automatic restart off, host maintenance TERMINATE. A contractor is project Owner: Remove the Owner binding and
-    grant Viewer. roles/viewer and neither roles/owner nor roles/editor. The archive bucket was never created: Create
-    bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. A VM
+    runs as the default service account: Stop the instance and change its service account. Service account etl-runner@fixitlab-prod-247319.iam.gserviceaccount.com.'
   files_changed: []
   commands_run:
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
-  - create_bucket(name='fixitlab-archive-eu', location='EU', storage_class='COLDLINE')
+  - update_health_check(name='hc-api', port=8080, path='/healthz')
+  - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
+  - set_service_account(instance_name='vm-etl', service_account='etl-runner@fixitlab-prod-247319.iam.gserviceaccount.com')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling.
-  Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. No bucket of that name exists. Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.'
+  3. vm-etl uses the default compute service account. Stop the instance and change its service account. Service
+  account etl-runner@fixitlab-prod-247319.iam.gserviceaccount.com.'
 what_you_will_learn:
-- vm-nightly uses the STANDARD provisioning model.
-- contractor@fixitlab.io holds roles/owner.
-- No bucket of that name exists.
-summary: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; the archive bucket was
-  never created.'
+- hc-api probes port 80 path /.
+- No forwarding rule listens on 443.
+- vm-etl uses the default compute service account.
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; a VM runs as the default
+  service account.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -99,36 +95,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vm_spot
-    command: '# task:vm_spot'
+    task: health_check
+    command: '# task:health_check'
     next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+    title: Point the health check hc-api at port 8080, path /healthz.
+    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the health check hc-api at port 8080, path /healthz.
   - step: 2
-    task: iam_excess
-    command: '# task:iam_excess'
+    task: forwarding
+    command: '# task:forwarding'
     next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
+    title: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+    instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
   - step: 3
-    task: bucket_new
-    command: '# task:bucket_new'
+    task: vm_sa
+    command: '# task:vm_sa'
     next_on: task_check
-    title: Create fixitlab-archive-eu in EU with storage class COLDLINE.
-    instruction: Create bucket. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create fixitlab-archive-eu in EU with storage class COLDLINE.
+    title: Run vm-etl as the service account etl-runner.
+    instruction: Stop the instance and change its service account. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Run vm-etl as the service account etl-runner.
 tasks:
 - id: task_1
-  title: 'Load balancing: a batch VM pays standard price, a contractor is project Owner and the archive bucket was
-    never created'
-  description: 'Fix 3 problems: a batch VM pays standard price; a contractor is project Owner; the archive bucket
-    was never created.'
-  background: 'The nightly batch VM tolerates interruption but still runs as a standard VM. Access review: the contractor
-    has the Owner role. The archive job fails: bucket fixitlab-archive-eu does not exist.'
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and a VM runs as the default
+    service account'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; a VM runs as the default
+    service account.'
+  background: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. Audit: vm-etl uses the broad Compute Engine default service account.'
   validation:
     type: custom_script
     script: check.sh

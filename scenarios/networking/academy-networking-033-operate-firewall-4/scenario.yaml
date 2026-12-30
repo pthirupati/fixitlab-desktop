@@ -1,5 +1,4 @@
-title: Filter that drops time synchronisation, link bundle that never forms and router interface with the wrong
-  gateway address
+title: Firewall rules in the wrong order, firewall that blocks DNS and router interface with the wrong gateway address
 slug: academy-networking-033-operate-firewall-4
 technology: networking
 category: Fix
@@ -11,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
-  clock with 10.0.0.10 although ping works. (2) The two uplinks between AGG1 and AGG2 should be one LACP bundle
-  but act as separate links. (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from
-  it. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) PC-FW opens http://10.0.0.10 but every host
+  name lookup times out. (3) PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from it.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,14 +21,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The two uplinks between AGG1
-  and AGG2 should be one LACP bundle but act as separate links. PC-IP is configured with the documented gateway
-  10.14.0.1 but gets no answer from it.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-FW
+  opens http://10.0.0.10 but every host name lookup times out. PC-IP is configured with the documented gateway 10.14.0.1
+  but gets no answer from it.
 
 
-  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. Both uplinks between AGG1
-  and AGG2 are bundled and PC-LAG reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
-  without changes on the PC.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+  and SSH from that LAN stays blocked. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without
+  changes on the PC.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +39,61 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- EDGE-TM is synchronised while the filter keeps blocking web access from it.
-- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
+- PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked.
 - R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 - Leave everything that already works exactly as it was.
-initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. The two uplinks between
-  AGG1 and AGG2 should be one LACP bundle but act as separate links. PC-IP is configured with the documented gateway
-  10.14.0.1 but gets no answer from it.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-FW
+  opens http://10.0.0.10 but every host name lookup times out. PC-IP is configured with the documented gateway 10.14.0.1
+  but gets no answer from it.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
-    on R1. (2) `show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. (3) On R1 compare
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. (3) On R1 compare
     `show ip interface brief` with the gateway in the ticket.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) link bundle
-    that never forms: `show etherchannel summary`. (3) router interface with the wrong gateway address: `show ip
-    interface brief`.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) firewall that blocks
+    DNS: `dig files.corp.local`. (3) router interface with the wrong gateway address: `show ip interface brief`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: link
-    bundle that never forms, router interface with the wrong gateway address.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: firewall that blocks DNS, router interface with the wrong gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) Both sides use LACP `passive`,
-    so neither one starts negotiating; one side must be `active`. (3) R1 Gi0/14 was addressed 10.14.0.2 instead
-    of 10.14.0.1.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) CONTRACT-IN permits tcp/80 and tcp/443 only; DNS queries use udp/53 and hit the implicit deny. (3) R1 Gi0/14
+    was addressed 10.14.0.2 instead of 10.14.0.1.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
-    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group
-    1 mode active; end. (3) On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
-summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. Both uplinks between AGG1 and
-  AGG2 are bundled and PC-LAG reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
-  without changes on the PC.
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On R1: configure terminal; ip access-list extended CONTRACT-IN; 30
+    permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53; end. (3) On R1: configure terminal; interface gi0/14; ip
+    address 10.14.0.1 255.255.255.0; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+  and SSH from that LAN stays blocked. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without
+  changes on the PC.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - arp
-- bandwidth
-- bonding
 - capture
+- dns
 - firewall
+- harden
 - interface
+- load
 - networking
-- ntp
-- observability
 - routing
-- switching
+- security
+- tls
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
-- LACP needs at least one active end; passive against passive never bundles.
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
+- Everything an ACL does not permit is denied, including the name lookups that come before a web request.
 - Hosts ARP for their configured gateway; the router has to own exactly that address.
 environment:
   nodes:
@@ -110,30 +109,33 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
-    eq 123; end. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On R1:
-    configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+    0.0.0.255 host 10.0.0.10 eq 53; end. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0;
+    end.'
   files_changed: []
   commands_run:
   - R1 | configure terminal
-  - R1 | ip access-list extended EDGE-IN
-  - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
   - R1 | end
-  - AGG1 | configure terminal
-  - AGG1 | interface range gi0/1 - 2
-  - AGG1 | channel-group 1 mode active
-  - AGG1 | end
+  - R1 | configure terminal
+  - R1 | ip access-list extended CONTRACT-IN
+  - R1 | 30 permit udp 10.28.0.0 0.0.0.255 host 10.0.0.10 eq 53
+  - R1 | end
   - R1 | configure terminal
   - R1 | interface gi0/14
   - R1 | ip address 10.14.0.1 255.255.255.0
   - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
-  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
-  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  2. Link bundle that never forms: LACP needs at least one active end; passive against passive never bundles. On
-  AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
+  2. Firewall that blocks DNS: Everything an ACL does not permit is denied, including the name lookups that come
+  before a web request. On R1: configure terminal; ip access-list extended CONTRACT-IN; 30 permit udp 10.28.0.0
+  0.0.0.255 host 10.0.0.10 eq 53; end.
 
   3. Router interface with the wrong gateway address: Hosts ARP for their configured gateway; the router has to
   own exactly that address. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
@@ -142,20 +144,20 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Filter that drops time synchronisation, link bundle that never forms and router interface with the wrong
-    gateway address
-  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. Both uplinks between
-    AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches
-    SRV1 without changes on the PC.
-  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
-    works. (2) The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. (3) PC-IP
+  title: Firewall rules in the wrong order, firewall that blocks DNS and router interface with the wrong gateway
+    address
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-FW can resolve names at 10.0.0.10
+    and SSH from that LAN stays blocked. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without
+    changes on the PC.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) PC-FW opens http://10.0.0.10 but every host name lookup times out. (3) PC-IP
     is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without breaking
     or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: filter that drops time synchronisation; link bundle that never forms; router
-      interface with the wrong gateway address.'
+    error_message: 'Not fixed yet: firewall rules in the wrong order; firewall that blocks DNS; router interface
+      with the wrong gateway address.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -165,21 +167,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: ntp-filter
-    command: '# task:ntp-filter'
+    task: acl-order
+    command: '# task:acl-order'
     next_on: task_check
-    title: EDGE-TM is synchronised while the filter keeps blocking web access from it
-    instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
-      done; the check reads the live state.'
-    expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
   - step: 2
-    task: etherchannel
-    command: '# task:etherchannel'
+    task: acl-dns
+    command: '# task:acl-dns'
     next_on: task_check
-    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
-    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
-      task when you are done; the check reads the live state.'
-    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    title: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
+    instruction: Try `dig files.corp.local` on PC-FW, then `show access-lists` on R1. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: PC-FW can resolve names at 10.0.0.10 and SSH from that LAN stays blocked
   - step: 3
     task: router-if-ip
     command: '# task:router-if-ip'

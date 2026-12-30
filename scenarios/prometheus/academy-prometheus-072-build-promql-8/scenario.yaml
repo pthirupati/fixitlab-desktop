@@ -1,4 +1,4 @@
-title: 'Prometheus: vault scraped in plain HTTP, error ratio that is always one and critical route shadowed'
+title: 'Prometheus: alert on a raw counter, error ratio that is always one and registry certificate distrusted'
 slug: academy-prometheus-072-build-promql-8
 technology: prometheus
 category: Build
@@ -20,16 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The vault target returns HTTP 400 on every scrape.
+  1. LoginFailures has been firing for weeks although logins work.
 
   2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Critical platform alerts only reach chat.
+  3. The registry target fails with an unknown-authority certificate error.
 
 
-  OBJECTIVE: Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above
-  5 percent errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings
-  stay in team-slack.
+  OBJECTIVE: Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; registry-1 is scraped with its
+  certificate verified.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,45 +39,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Scrape a TLS-only exporter
+- Alert on rates
 - Compute an error ratio
-- Order a routing tree
-initial_state: '1. The vault target returns HTTP 400 on every scrape.
+- Trust the correct certificate authority
+initial_state: '1. LoginFailures has been firing for weeks although logins work.
 
   2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-  3. Critical platform alerts only reach chat.'
+  3. The registry target fails with an unknown-authority certificate error.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) the scheme of job vault (2)
-    run both halves of the CheckoutErrors expression (3) the order of the platform routes
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the LoginFailures expression
+    (2) run both halves of the CheckoutErrors expression (3) the tls_config of job registry
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) vault only serves TLS, and the job speaks plain HTTP. (2) without sum()
-    each 5xx series is only divided by itself. (3) a broad route stands before the specific one.'
+  content: 'What is wrong underneath: (1) it compares the ever-growing counter with a fixed number. (2) without
+    sum() each 5xx series is only divided by itself. (3) the job trusts a decommissioned CA.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem. (2)
-    Aggregate numerator and denominator before dividing. (3) The first matching route wins: put the more specific
-    one first.'
+  content: 'How to approach each repair: (1) Counters only ever grow: alert on rate(), here more than 1 error per
+    second. (2) Aggregate numerator and denominator before dividing. (3) Point ca_file at the platform CA, do not
+    switch verification off.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) vault-1 is scraped over verified HTTPS. (2) CheckoutErrors
-    fires above 5 percent errors and is quiet on a healthy service. (3) Critical platform alerts page platform-pager
-    while warnings stay in team-slack.'
+  content: 'What has to be true when you finish: (1) LoginFailures alerts on the current error rate, not the lifetime
+    total. (2) CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. (3) registry-1 is
+    scraped with its certificate verified.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+    Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
     Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above 5 percent
-  errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings stay in
-  team-slack.'
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
+summary: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime total;
+  CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; registry-1 is scraped with its
+  certificate verified.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -88,9 +88,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- scheme and tls_config
+- rate() on counters
 - vector matching and aggregation
-- first match wins
+- ca_file
 environment:
   nodes:
   - role: primary
@@ -108,22 +108,21 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then
-    reload.
+  summary: 'Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
     Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
-    Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+    Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
   files_changed: []
   commands_run:
-  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+  - Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
   - Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
-  - Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.
+  - Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks
-  plain HTTP.
+solution_explanation: '1. LoginFailures alerts on the current error rate, not the lifetime total. Cause: it compares
+  the ever-growing counter with a fixed number.
 
-  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.
+  Use rate(http_requests_total{job="login",code="500"}[5m]) > 1 in LoginFailures, then reload.
 
 
   2. CheckoutErrors fires above 5 percent errors and is quiet on a healthy service. Cause: without sum() each 5xx
@@ -132,22 +131,21 @@ solution_explanation: '1. vault-1 is scraped over verified HTTPS. Cause: vault o
   Divide sum by (job) of the 5xx rate by sum by (job) of all requests in CheckoutErrors, then reload.
 
 
-  3. Critical platform alerts page platform-pager while warnings stay in team-slack. Cause: a broad route stands
-  before the specific one.
+  3. registry-1 is scraped with its certificate verified. Cause: the job trusts a decommissioned CA.
 
-  Move the team="platform", severity="critical" route above the team=~"infra|platform" route and reload Alertmanager.'
+  Set ca_file of job registry to /etc/prometheus/certs/internal-ca.pem, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: vault scraped in plain HTTP, error ratio that is always one and critical route shadowed'
-  description: 'Resolve every reported problem: vault-1 is scraped over verified HTTPS; CheckoutErrors fires above
-    5 percent errors and is quiet on a healthy service; Critical platform alerts page platform-pager while warnings
-    stay in team-slack.'
-  background: '1. The vault target returns HTTP 400 on every scrape.
+  title: 'Prometheus: alert on a raw counter, error ratio that is always one and registry certificate distrusted'
+  description: 'Resolve every reported problem: LoginFailures alerts on the current error rate, not the lifetime
+    total; CheckoutErrors fires above 5 percent errors and is quiet on a healthy service; registry-1 is scraped
+    with its certificate verified.'
+  background: '1. LoginFailures has been firing for weeks although logins work.
 
     2. CheckoutErrors fires all the time, even when almost every request succeeds.
 
-    3. Critical platform alerts only reach chat.'
+    3. The registry target fails with an unknown-authority certificate error.'
   validation:
     type: custom_script
     script: check.sh

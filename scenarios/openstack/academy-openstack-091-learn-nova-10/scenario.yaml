@@ -1,9 +1,9 @@
-title: 'Nova: the billing server is shut off, new servers get no address configuration and a Heat stack failed on
-  a bad flavor'
+title: 'Nova: a host due for repair still runs a server, a forgotten test server burns quota and new servers get
+  no address configuration'
 slug: academy-openstack-091-learn-nova-10
 technology: openstack
 category: Core Skills
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. Servers on lab-net boot without network: DHCP is off
-  on the subnet. Stack status-page is CREATE_FAILED: its flavor parameter does not exist.
+  SYMPTOM: compute-03 has a failing DIMM and render-01 still runs on it. An old load-test server, loadtest-old,
+  was never removed. Servers on lab-net boot without network: DHCP is off on the subnet.
 
 
-  OBJECTIVE: Start billing-01. Enable DHCP on lab-net-subnet. Update stack status-page so that it completes with
-  flavor m1.small.
+  OBJECTIVE: Disable nova-compute on compute-03 and live migrate render-01 to another host. Delete the server loadtest-old
+  and keep loadtest-runner. Enable DHCP on lab-net-subnet.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,56 +34,71 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Start billing-01.
+- Disable nova-compute on compute-03 and live migrate render-01 to another host.
+- Delete the server loadtest-old and keep loadtest-runner.
 - Enable DHCP on lab-net-subnet.
-- Update stack status-page so that it completes with flavor m1.small.
-initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. Servers on lab-net boot without network: DHCP
-  is off on the subnet. Stack status-page is CREATE_FAILED: its flavor parameter does not exist.'
+initial_state: 'compute-03 has a failing DIMM and render-01 still runs on it. An old load-test server, loadtest-old,
+  was never removed. Servers on lab-net boot without network: DHCP is off on the subnet.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances (openstack server list). (2) Network > Networks > lab-net > subnet.
-    (3) Orchestration > Stacks > status-page.
+  content: Where to look. (1) Admin > Hypervisors, and render-01's host. (2) Compute > Instances. (3) Network >
+    Networks > lab-net > subnet.
 - order: 2
   cost: 10
-  content: What is wrong. (1) billing-01 is SHUTOFF. (2) DHCP is disabled on lab-net-subnet. (3) The stack asks
-    for flavor m1.smal.
+  content: What is wrong. (1) compute-03 is still schedulable and hosts render-01. (2) loadtest-old is no longer
+    used. (3) DHCP is disabled on lab-net-subnet.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack server start`. (2) Use `openstack subnet set --dhcp`. (3)
-    Use `openstack stack update --parameter`.
+  content: Which control changes it. (1) Disable the compute service, then openstack server migrate --live-migration.
+    (2) Use `openstack server delete`. (3) Use `openstack subnet set --dhcp`.
 - order: 4
   cost: 40
-  content: Target state. (1) billing-01 is ACTIVE. (2) DHCP enabled. (3) Stack status ending in _COMPLETE with flavor
-    m1.small.
+  content: Target state. (1) compute-03 disabled; render-01 ACTIVE on another host. (2) loadtest-old gone, loadtest-runner
+    kept. (3) DHCP enabled.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the billing server is shut off:\n   `openstack server start billing-01`\n   Done\
-    \ when: billing-01 is ACTIVE.\n2. new servers get no address configuration:\n   `openstack subnet set --dhcp\
-    \ lab-net-subnet`\n   Done when: DHCP enabled.\n3. a Heat stack failed on a bad flavor:\n   `openstack stack\
-    \ update --existing --parameter flavor=m1.small status-page`\n   Done when: Stack status ending in _COMPLETE\
-    \ with flavor m1.small."
+  content: "Full walkthrough:\n1. a host due for repair still runs a server:\n   `openstack compute service set\
+    \ --disable --disable-reason \"failing DIMM\" compute-03 nova-compute`\n   `openstack server migrate --live-migration\
+    \ render-01`\n   Done when: compute-03 disabled; render-01 ACTIVE on another host.\n2. a forgotten test server\
+    \ burns quota:\n   `openstack server delete loadtest-old`\n   Done when: loadtest-old gone, loadtest-runner\
+    \ kept.\n3. new servers get no address configuration:\n   `openstack subnet set --dhcp lab-net-subnet`\n   Done\
+    \ when: DHCP enabled."
 solution:
-  summary: 'The billing server is shut off: openstack server start billing-01. New servers get no address configuration:
-    openstack subnet set --dhcp lab-net-subnet. A Heat stack failed on a bad flavor: openstack stack update --existing
-    --parameter flavor=m1.small status-page.'
+  summary: 'A host due for repair still runs a server: openstack compute service set --disable --disable-reason
+    "failing DIMM" compute-03 nova-compute; openstack server migrate --live-migration render-01. A forgotten test
+    server burns quota: openstack server delete loadtest-old. New servers get no address configuration: openstack
+    subnet set --dhcp lab-net-subnet.'
   files_changed: []
   commands_run:
-  - start_instance(instance_id='billing-01')
+  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
+  - live_migrate(instance_id='render-01')
+  - delete_instance(instance_id='loadtest-old')
   - set_subnet(subnet='lab-net-subnet', dhcp='true')
-  - 'update_heat_stack(name=''status-page'', parameters={''flavor'': ''m1.small''})'
   reference_docs: openstack-fundamentals
-solution_explanation: '1. billing-01 is SHUTOFF.
+solution_explanation: '1. compute-03 is still schedulable and hosts render-01.
 
   ```
 
-  openstack server start billing-01
+  openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute
+
+  openstack server migrate --live-migration render-01
 
   ```
 
-  Done when: billing-01 is ACTIVE.
+  Done when: compute-03 disabled; render-01 ACTIVE on another host.
 
-  2. DHCP is disabled on lab-net-subnet.
+  2. loadtest-old is no longer used.
+
+  ```
+
+  openstack server delete loadtest-old
+
+  ```
+
+  Done when: loadtest-old gone, loadtest-runner kept.
+
+  3. DHCP is disabled on lab-net-subnet.
 
   ```
 
@@ -91,23 +106,13 @@ solution_explanation: '1. billing-01 is SHUTOFF.
 
   ```
 
-  Done when: DHCP enabled.
-
-  3. The stack asks for flavor m1.smal.
-
-  ```
-
-  openstack stack update --existing --parameter flavor=m1.small status-page
-
-  ```
-
-  Done when: Stack status ending in _COMPLETE with flavor m1.small.'
+  Done when: DHCP enabled.'
 what_you_will_learn:
-- billing-01 is SHUTOFF.
+- compute-03 is still schedulable and hosts render-01.
+- loadtest-old is no longer used.
 - DHCP is disabled on lab-net-subnet.
-- The stack asks for flavor m1.smal.
-summary: 'Fix 3 problems: the billing server is shut off; new servers get no address configuration; a Heat stack
-  failed on a bad flavor.'
+summary: 'Fix 3 problems: a host due for repair still runs a server; a forgotten test server burns quota; new servers
+  get no address configuration.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -115,14 +120,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_start
-    command: '# task:server_start'
+    task: host_drain
+    command: '# task:host_drain'
     next_on: task_check
-    title: Start billing-01.
-    instruction: Use `openstack server start`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Start billing-01.
+    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    instruction: Disable the compute service, then openstack server migrate --live-migration. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
   - step: 2
+    task: server_stray
+    command: '# task:server_stray'
+    next_on: task_check
+    title: Delete the server loadtest-old and keep loadtest-runner.
+    instruction: Use `openstack server delete`. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Delete the server loadtest-old and keep loadtest-runner.
+  - step: 3
     task: subnet_dhcp
     command: '# task:subnet_dhcp'
     next_on: task_check
@@ -130,22 +143,14 @@ guided_mode:
     instruction: Use `openstack subnet set --dhcp`. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Enable DHCP on lab-net-subnet.
-  - step: 3
-    task: stack_fix
-    command: '# task:stack_fix'
-    next_on: task_check
-    title: Update stack status-page so that it completes with flavor m1.small.
-    instruction: Use `openstack stack update --parameter`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Update stack status-page so that it completes with flavor m1.small.
 tasks:
 - id: task_1
-  title: 'Nova: the billing server is shut off, new servers get no address configuration and a Heat stack failed
-    on a bad flavor'
-  description: 'Fix 3 problems: the billing server is shut off; new servers get no address configuration; a Heat
-    stack failed on a bad flavor.'
-  background: 'Invoices are not generated: billing-01 is SHUTOFF. Servers on lab-net boot without network: DHCP
-    is off on the subnet. Stack status-page is CREATE_FAILED: its flavor parameter does not exist.'
+  title: 'Nova: a host due for repair still runs a server, a forgotten test server burns quota and new servers get
+    no address configuration'
+  description: 'Fix 3 problems: a host due for repair still runs a server; a forgotten test server burns quota;
+    new servers get no address configuration.'
+  background: 'compute-03 has a failing DIMM and render-01 still runs on it. An old load-test server, loadtest-old,
+    was never removed. Servers on lab-net boot without network: DHCP is off on the subnet.'
   validation:
     type: custom_script
     script: check.sh

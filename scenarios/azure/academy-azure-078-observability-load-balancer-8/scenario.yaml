@@ -1,4 +1,5 @@
-title: 'Load balancer: hub and spoke cannot talk, a critical alert is disabled and an action group notifies nobody'
+title: 'Load balancer: the load balancer does not forward HTTPS, a web app serves plain HTTP and an application
+  secret is missing'
 slug: academy-azure-078-observability-load-balancer-8
 technology: azure
 category: Observability
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. A runaway job went unnoticed
-  because its alert rule is switched off. Database alerts fire but no one receives an email.
+  SYMPTOM: lb-shop answers on port 80 but HTTPS connections are refused. The booking app accepts unencrypted requests.
+  The mailer logs SecretNotFound for smtp-password in kv-mailer.
 
 
-  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Enable the alert rule alert-batch-cpu. Add the
-  receiver dba@fixitlab.example to the action group ag-database.
+  OBJECTIVE: Add a load balancing rule on lb-shop from port 443 to backend port 8443. Turn on HTTPS only for app-booking.
+  Create the secret smtp-password in kv-mailer.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,59 +34,62 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Complete the peering between vnet-hub and vnet-spoke.
-- Enable the alert rule alert-batch-cpu.
-- Add the receiver dba@fixitlab.example to the action group ag-database.
-initial_state: Workloads in the spoke cannot reach the hub although a peering was started. A runaway job went unnoticed
-  because its alert rule is switched off. Database alerts fire but no one receives an email.
+- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+- Turn on HTTPS only for app-booking.
+- Create the secret smtp-password in kv-mailer.
+initial_state: lb-shop answers on port 80 but HTTPS connections are refused. The booking app accepts unencrypted
+  requests. The mailer logs SecretNotFound for smtp-password in kv-mailer.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Monitor > Alerts > Alert
-    rules. (3) Monitor > Action groups > ag-database.
+  content: Where to look. (1) Load balancers > lb-shop > Load balancing rules. (2) App Services > app-booking >
+    Configuration. (3) Key vaults > kv-mailer > Secrets.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) alert-batch-cpu
-    is disabled. (3) ag-database has no receivers.
+  content: What is wrong. (1) lb-shop only has a rule for port 80. (2) HTTPS Only is off on app-booking. (3) kv-mailer
+    has no secret smtp-password.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Enable the rule.
-    (3) Add an email receiver.
+  content: Which control changes it. (1) Create a load balancing rule (az network lb rule create). (2) Update the
+    web app (az webapp update). (3) Create the secret (az keyvault secret set).
 - order: 4
   cost: 40
-  content: Target state. (1) Both peerings Connected. (2) Enabled, with the same threshold and action group. (3)
-    An email receiver with address dba@fixitlab.example.
+  content: Target state. (1) Frontend port 443, backend port 8443, protocol Tcp. (2) HTTPS only true; the app stays
+    running. (3) An enabled secret named smtp-password.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    1. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
+    port 443, backend port 8443, protocol Tcp.
 
-    2. a critical alert is disabled: Enable the rule. Enabled, with the same threshold and action group.
+    2. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.
 
-    3. an action group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example.'
+    3. an application secret is missing: Create the secret (az keyvault secret set). An enabled secret named smtp-password.'
 solution:
-  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
-    A critical alert is disabled: Enable the rule. Enabled, with the same threshold and action group. An action
-    group notifies nobody: Add an email receiver. An email receiver with address dba@fixitlab.example.'
+  summary: 'The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
+    Frontend port 443, backend port 8443, protocol Tcp. A web app serves plain HTTP: Update the web app (az webapp
+    update). HTTPS only true; the app stays running. An application secret is missing: Create the secret (az keyvault
+    secret set). An enabled secret named smtp-password.'
   files_changed: []
   commands_run:
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - update_alert_rule(name='alert-batch-cpu', enabled=True)
-  - 'update_action_group(name=''ag-database'', add_receiver={''name'': ''dba'', ''type'': ''email'', ''address'':
-    ''dba@fixitlab.example''})'
+  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
+  - update_web_app(name='app-booking', https_only=True)
+  - set_secret(vault='kv-mailer', name='smtp-password', value='rotate-me')
   reference_docs: azure-fundamentals
-solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
-  vnet-spoke back to vnet-hub. Both peerings Connected.
+solution_explanation: '1. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule
+  create). Frontend port 443, backend port 8443, protocol Tcp.
 
-  2. alert-batch-cpu is disabled. Enable the rule. Enabled, with the same threshold and action group.
+  2. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.
 
-  3. ag-database has no receivers. Add an email receiver. An email receiver with address dba@fixitlab.example.'
+  3. kv-mailer has no secret smtp-password. Create the secret (az keyvault secret set). An enabled secret named
+  smtp-password.'
 what_you_will_learn:
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- alert-batch-cpu is disabled.
-- ag-database has no receivers.
-summary: 'Fix 3 problems: hub and spoke cannot talk; a critical alert is disabled; an action group notifies nobody.'
+- lb-shop only has a rule for port 80.
+- HTTPS Only is off on app-booking.
+- kv-mailer has no secret smtp-password.
+summary: 'Fix 3 problems: the load balancer does not forward HTTPS; a web app serves plain HTTP; an application
+  secret is missing.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -93,34 +97,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: peering
-    command: '# task:peering'
+    task: lb_rule
+    command: '# task:lb_rule'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
   - step: 2
-    task: alert_disabled
-    command: '# task:alert_disabled'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Enable the alert rule alert-batch-cpu.
-    instruction: Enable the rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable the alert rule alert-batch-cpu.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
   - step: 3
-    task: alert_receiver
-    command: '# task:alert_receiver'
+    task: kv_secret
+    command: '# task:kv_secret'
     next_on: task_check
-    title: Add the receiver dba@fixitlab.example to the action group ag-database.
-    instruction: Add an email receiver. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add the receiver dba@fixitlab.example to the action group ag-database.
+    title: Create the secret smtp-password in kv-mailer.
+    instruction: Create the secret (az keyvault secret set). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create the secret smtp-password in kv-mailer.
 tasks:
 - id: task_1
-  title: 'Load balancer: hub and spoke cannot talk, a critical alert is disabled and an action group notifies nobody'
-  description: 'Fix 3 problems: hub and spoke cannot talk; a critical alert is disabled; an action group notifies
-    nobody.'
-  background: Workloads in the spoke cannot reach the hub although a peering was started. A runaway job went unnoticed
-    because its alert rule is switched off. Database alerts fire but no one receives an email.
+  title: 'Load balancer: the load balancer does not forward HTTPS, a web app serves plain HTTP and an application
+    secret is missing'
+  description: 'Fix 3 problems: the load balancer does not forward HTTPS; a web app serves plain HTTP; an application
+    secret is missing.'
+  background: lb-shop answers on port 80 but HTTPS connections are refused. The booking app accepts unencrypted
+    requests. The mailer logs SecretNotFound for smtp-password in kv-mailer.
   validation:
     type: custom_script
     script: check.sh

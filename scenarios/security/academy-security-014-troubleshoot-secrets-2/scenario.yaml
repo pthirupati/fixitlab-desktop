@@ -1,4 +1,5 @@
-title: Password-free sudo for everyone, a weak password policy and a cloud policy that grants everything
+title: An unauthenticated data store on the network, database credentials readable by everyone and a container that
+  controls the host
 slug: academy-security-014-troubleshoot-secrets-2
 technology: security
 category: Fix
@@ -11,72 +12,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Password-free sudo for everyone, a weak password policy and a cloud policy that grants everything.
+description: 'CONTEXT: An unauthenticated data store on the network, database credentials readable by everyone and
+  a container that controls the host.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
   audit. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Any local account can become root without a password.
-  (2) A password audit cracked a third of the accounts in minutes. (3) A leaked application key was used to create
-  new administrator users.
+  TICKET: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+  through Redis. (2) Any local user can read the production database password. (3) A web shell in the container
+  started new containers on the host.
 
 
-  OBJECTIVE: Repair password-free sudo for everyone, a weak password policy and a cloud policy that grants everything
-  in the project files.
+  OBJECTIVE: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+  a container that controls the host in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- 'Only the needed sudo rights remain: one restart for deploy, password-prompted sudo for admins'
-- New passwords must be long, varied, not dictionary words, and the policy is enforced
-- The application role can only read and write objects in its own bucket
-initial_state: Three problems were reported on this project. (1) Any local account can become root without a password.
-  (2) A password audit cracked a third of the accounts in minutes. (3) A leaked application key was used to create
-  new administrator users.
+- Redis is local only, password protected and its dangerous commands are disabled
+- The service reads its database password from a secret file and never logs it
+- The web container is isolated from the host and still serves the site
+initial_state: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the
+  host through Redis. (2) Any local user can read the production database password. (3) A web shell in the container
+  started new containers on the host.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Any local account can
-    become root without a password. A password audit cracked a third of the accounts in minutes. A leaked application
-    key was used to create new administrator users.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Someone on the network
+    wrote an SSH key to the host through Redis. Any local user can read the production database password. A web
+    shell in the container started new containers on the host.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/sudoers.d/app, check who is granted what, and whether a password is asked. In etc/security/pwquality.conf,
-    check length, classes and enforcement. In iam/app-policy.json, check actions and resources of the policy.
+  content: Where to look. In etc/redis/redis.conf, check network binding, authentication and command renaming. In
+    app/service.yml, check where the password is, the file mode and what gets logged. In srv/compose.yml, check
+    privileges, network, capabilities and mounts.
 - order: 3
   cost: 20
-  content: 'Background. NOPASSWD: ALL equals handing out the root password. Length is the strongest factor. Least
-    privilege limits what a stolen key can do.'
+  content: Background. An open Redis gives remote file writes through CONFIG. Secrets belong in a secret store,
+    not in config or logs. Access to the Docker socket is root access.
 - order: 4
   cost: 35
-  content: 'Start with etc/sudoers.d/app: remove the ALL rule, limit deploy to systemctl restart shop.service and
-    add %admins ALL=(ALL) ALL. Then etc/security/pwquality.conf: set minlen 14, minclass 3, maxrepeat 3, dictcheck
-    1 and enforcing 1. For iam/app-policy.json, apply the same thinking to actions and resources of the policy.'
+  content: 'Start with etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL
+    and CONFIG to "". Then app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode
+    ''0600'' and log_env false. For srv/compose.yml, apply the same thinking to privileges, network, capabilities
+    and mounts.'
 - order: 5
   cost: 50
-  content: 'Full solution. etc/sudoers.d/app: remove the ALL rule, limit deploy to systemctl restart shop.service
-    and add %admins ALL=(ALL) ALL. etc/security/pwquality.conf: set minlen 14, minclass 3, maxrepeat 3, dictcheck
-    1 and enforcing 1. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.
-    Run `audit` until all three pass, then press Check.'
-summary: Repair password-free sudo for everyone, a weak password policy and a cloud policy that grants everything
-  in the project files.
+  content: 'Full solution. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+    FLUSHALL and CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set
+    file_mode ''0600'' and log_env false. srv/compose.yml: remove privileged, host networking and the socket, publish
+    8080:80, drop ALL caps with the few nginx needs, no-new-privileges and a read-only mount. Run `audit` until
+    all three pass, then press Check.'
+summary: Repair an unauthenticated data store on the network, database credentials readable by everyone and a container
+  that controls the host in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
 - security
-- sudoers
-- password
-- iam
+- redis
+- envsecret
+- docker
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
-- 'NOPASSWD: ALL equals handing out the root password.'
-- Length is the strongest factor.
-- Least privilege limits what a stolen key can do.
+- An open Redis gives remote file writes through CONFIG.
+- Secrets belong in a secret store, not in config or logs.
+- Access to the Docker socket is root access.
 environment:
   nodes:
   - role: primary
@@ -87,28 +92,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'etc/sudoers.d/app: remove the ALL rule, limit deploy to systemctl restart shop.service and add %admins
-    ALL=(ALL) ALL. etc/security/pwquality.conf: set minlen 14, minclass 3, maxrepeat 3, dictcheck 1 and enforcing
-    1. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.'
+  summary: 'etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and
+    CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false. srv/compose.yml: remove privileged, host networking and the socket, publish 8080:80, drop
+    ALL caps with the few nginx needs, no-new-privileges and a read-only mount.'
   files_changed:
-  - etc/sudoers.d/app
-  - etc/security/pwquality.conf
-  - iam/app-policy.json
+  - etc/redis/redis.conf
+  - app/service.yml
+  - srv/compose.yml
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
-solution_explanation: '1. etc/sudoers.d/app: remove the ALL rule, limit deploy to systemctl restart shop.service
-  and add %admins ALL=(ALL) ALL. Why: NOPASSWD: ALL equals handing out the root password.
+solution_explanation: '1. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
+  FLUSHALL and CONFIG to "". Why: An open Redis gives remote file writes through CONFIG.
 
-  2. etc/security/pwquality.conf: set minlen 14, minclass 3, maxrepeat 3, dictcheck 1 and enforcing 1. Why: Length
-  is the strongest factor.
+  2. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.
 
-  3. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*. Why: Least privilege
-  limits what a stolen key can do.'
-consoles:
-- secops
+  3. srv/compose.yml: remove privileged, host networking and the socket, publish 8080:80, drop ALL caps with the
+  few nginx needs, no-new-privileges and a read-only mount. Why: Access to the Docker socket is root access.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -117,34 +123,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: 'Only the needed sudo rights remain: one restart for deploy, password-prompted sudo for ad…'
-    instruction: 'Edit etc/sudoers.d/app: who is granted what, and whether a password is asked. Press Check this
+    title: Redis is local only, password protected and its dangerous commands are disabled
+    instruction: 'Edit etc/redis/redis.conf: network binding, authentication and command renaming. Press Check this
       task when you are done.'
-    expected_output: 'Only the needed sudo rights remain: one restart for deploy, password-prompted sudo for admins'
+    expected_output: Redis is local only, password protected and its dangerous commands are disabled
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: New passwords must be long, varied, not dictionary words, and the policy is enforced
-    instruction: 'Edit etc/security/pwquality.conf: length, classes and enforcement. Press Check this task when
-      you are done.'
-    expected_output: New passwords must be long, varied, not dictionary words, and the policy is enforced
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The application role can only read and write objects in its own bucket
-    instruction: 'Edit iam/app-policy.json: actions and resources of the policy. Press Check this task when you
-      are done.'
-    expected_output: The application role can only read and write objects in its own bucket
+    title: The web container is isolated from the host and still serves the site
+    instruction: 'Edit srv/compose.yml: privileges, network, capabilities and mounts. Press Check this task when
+      you are done.'
+    expected_output: The web container is isolated from the host and still serves the site
 tasks:
 - id: task_1
-  title: Password-free sudo for everyone, a weak password policy and a cloud policy that grants everything
-  description: Repair password-free sudo for everyone, a weak password policy and a cloud policy that grants everything
-    in the project files.
-  background: Three problems were reported on this project. (1) Any local account can become root without a password.
-    (2) A password audit cracked a third of the accounts in minutes. (3) A leaked application key was used to create
-    new administrator users.
+  title: An unauthenticated data store on the network, database credentials readable by everyone and a container
+    that controls the host
+  description: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+    a container that controls the host in the project files.
+  background: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
+    through Redis. (2) Any local user can read the production database password. (3) A web shell in the container
+    started new containers on the host.
   validation:
     type: custom_script
     script: check.sh

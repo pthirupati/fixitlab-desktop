@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: checkout breaks the trace context, payment logs are switched off and the memory limiter is
-  not first'
+title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and the memory
+  limiter is not first'
 slug: academy-opentelemetry-012-build-metrics-2
 technology: opentelemetry
 category: Build Lab
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. One request shows up in Tempo as several unconnected traces.
+  1. Every service except `inventory` has request metrics.
 
-  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  2. The Prometheus target for the Collector is down.
 
   3. Review finding: the Collector can run out of memory because back-pressure is applied too late.
 
 
-  OBJECTIVE: Resolve every reported problem: Each request is one complete trace across the services; payment log
-  records reach Loki; memory_limiter is the first processor of every pipeline.
+  OBJECTIVE: Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; memory_limiter is the first processor of every pipeline.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,38 +39,38 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Keep context propagation consistent
-- Enable the logs signal
+- Enable the metrics signal
+- Align the scrape port
 - Order processors correctly
-initial_state: '1. One request shows up in Tempo as several unconnected traces.
+initial_state: '1. Every service except `inventory` has request metrics.
 
-  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
+  2. The Prometheus target for the Collector is down.
 
   3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) OTEL_PROPAGATORS in services.yaml
-    (2) the payment environment (3) the processors order in each pipeline
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the inventory environment (2)
+    exporters.prometheus and environment.txt (3) the processors order in each pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) checkout propagates B3 while the others use W3C tracecontext. (2) OTEL_LOGS_EXPORTER
-    is set to none. (3) memory_limiter comes after batching.'
+  content: 'What is wrong underneath: (1) OTEL_METRICS_EXPORTER is set to none. (2) The exporter listens on 9999
+    while Prometheus scrapes 8889. (3) memory_limiter comes after batching.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) All services must use the same propagation format, tracecontext. (2)
-    Check the OTEL_LOGS_EXPORTER setting of payment. (3) Put memory_limiter at the start of each processors list.'
+  content: 'How to approach each repair: (1) Check the OTEL_METRICS_EXPORTER setting. (2) environment.txt names
+    the scraped address: otel-collector:8889. (3) Put memory_limiter at the start of each processors list.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Each request is one complete trace across the services. (2)
-    payment log records reach Loki. (3) memory_limiter is the first processor of every pipeline.'
+  content: 'What has to be true when you finish: (1) inventory exports metrics that reach Prometheus. (2) Prometheus
+    can scrape the Collector''s metrics. (3) memory_limiter is the first processor of every pipeline.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In services.yaml remove OTEL_PROPAGATORS from checkout.
+    In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
     In collector.yaml list memory_limiter first in all three pipelines.
 
@@ -78,9 +78,9 @@ hints:
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In services.yaml remove OTEL_PROPAGATORS from checkout.
+  summary: 'In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
-    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+    In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
     In collector.yaml list memory_limiter first in all three pipelines.
 
@@ -94,15 +94,16 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. Each request is one complete trace across the services. Cause: checkout propagates B3
-  while the others use W3C tracecontext.
+solution_explanation: '1. inventory exports metrics that reach Prometheus. Cause: OTEL_METRICS_EXPORTER is set to
+  none.
 
-  In services.yaml remove OTEL_PROPAGATORS from checkout.
+  In services.yaml remove OTEL_METRICS_EXPORTER from inventory.
 
 
-  2. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
+  2. Prometheus can scrape the Collector''s metrics. Cause: The exporter listens on 9999 while Prometheus scrapes
+  8889.
 
-  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+  In collector.yaml set exporters.prometheus.endpoint to 0.0.0.0:8889.
 
 
   3. memory_limiter is the first processor of every pipeline. Cause: memory_limiter comes after batching.
@@ -116,23 +117,23 @@ solution_explanation: '1. Each request is one complete trace across the services
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- OTEL_PROPAGATORS
 - Per-signal exporters
+- Pull-based metric export
 - Why memory_limiter goes first
-summary: 'Resolve every reported problem: Each request is one complete trace across the services; payment log records
-  reach Loki; memory_limiter is the first processor of every pipeline.'
+summary: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can scrape
+  the Collector''s metrics; memory_limiter is the first processor of every pipeline.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: checkout breaks the trace context, payment logs are switched off and the memory limiter
-    is not first'
-  description: 'Resolve every reported problem: Each request is one complete trace across the services; payment
-    log records reach Loki; memory_limiter is the first processor of every pipeline.'
-  background: '1. One request shows up in Tempo as several unconnected traces.
+  title: 'OpenTelemetry: inventory metrics are switched off, Prometheus scrapes a port nothing serves and the memory
+    limiter is not first'
+  description: 'Resolve every reported problem: inventory exports metrics that reach Prometheus; Prometheus can
+    scrape the Collector''s metrics; memory_limiter is the first processor of every pipeline.'
+  background: '1. Every service except `inventory` has request metrics.
 
-    2. Loki has no lines from `payment`, so declined cards cannot be investigated.
+    2. The Prometheus target for the Collector is down.
 
     3. Review finding: the Collector can run out of memory because back-pressure is applied too late.'
   validation:

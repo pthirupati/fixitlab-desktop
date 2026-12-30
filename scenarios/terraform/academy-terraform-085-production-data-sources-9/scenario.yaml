@@ -1,8 +1,9 @@
-title: 'Data sources: logs are kept forever, a database can be destroyed by a plan and a database is publicly accessible'
+title: 'Data sources: a server pins an old image ID, an output hard-codes another team''s queue ARN and logs are
+  kept forever'
 slug: academy-terraform-085-production-data-sources-9
 technology: terraform
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The API log group never expires and the bill grows. A colleague nearly ran destroy against the ledger
-  database. crm-db resolves to a public address.
+  SYMPTOM: The web server still boots last month''s golden image. Publishers get AccessDenied: the events ARN output
+  names the wrong account. The API log group never expires and the bill grows.
 
 
-  OBJECTIVE: Set a 90 day retention on aws_cloudwatch_log_group.api and apply. Make Terraform refuse to destroy
-  aws_db_instance.ledger (lifecycle prevent_destroy). Make aws_db_instance.crm private and apply.
+  OBJECTIVE: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+  and apply. Make output events_queue_arn read the ARN of the existing queue platform-events through a data source
+  (do not manage the queue). Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +35,41 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden and apply.
+- Make output events_queue_arn read the ARN of the existing queue platform-events through a data source (do not
+  manage the queue).
 - Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-- Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-- Make aws_db_instance.crm private and apply.
-initial_state: The API log group never expires and the bill grows. A colleague nearly ran destroy against the ledger
-  database. crm-db resolves to a public address.
+initial_state: 'The web server still boots last month''s golden image. Publishers get AccessDenied: the events ARN
+  output names the wrong account. The API log group never expires and the bill grows.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) log_retention.tf. (2) db_protect.tf. (3) db_public.tf.
+  content: Where to look. (1) ds_ami.tf. (2) ds_queue.tf. (3) log_retention.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) retention_in_days is 0 (never expire). (2) The resource has no lifecycle protection.
-    (3) publicly_accessible is true.
+  content: What is wrong. (1) The ami argument is a literal old ID. (2) The ARN is a typed string. (3) retention_in_days
+    is 0 (never expire).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change retention_in_days and apply. (2) Add a lifecycle block. (3) Change
-    the argument and apply.
+  content: Which control changes it. (1) Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. (2) Add data "aws_sqs_queue" by name and use its arn. (3) Change retention_in_days and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) retention_in_days 90. (2) A destroy plan for the ledger database fails. (3) publicly_accessible
-    false, database not replaced.
+  content: Target state. (1) The server runs the newest golden image, found by the data source. (2) Output events_queue_arn
+    is the real queue's ARN and the queue is not in this state. (3) retention_in_days 90.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.
+    1. a server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference its
+    id. The server runs the newest golden image, found by the data source.
 
-    2. a database can be destroyed by a plan: Add a lifecycle block. A destroy plan for the ledger database fails.
+    2. an output hard-codes another team''s queue ARN: Add data "aws_sqs_queue" by name and use its arn. Output
+    events_queue_arn is the real queue''s ARN and the queue is not in this state.
 
-    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.'
-summary: 'Fix 3 problems: logs are kept forever; a database can be destroyed by a plan; a database is publicly accessible.'
+    3. logs are kept forever: Change retention_in_days and apply. retention_in_days 90.'
+summary: 'Fix 3 problems: a server pins an old image ID; an output hard-codes another team''s queue ARN; logs are
+  kept forever.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +80,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The ami argument is a literal old ID.
+- The ARN is a typed string.
 - retention_in_days is 0 (never expire).
-- The resource has no lifecycle protection.
-- publicly_accessible is true.
 environment:
   nodes:
   - role: primary
@@ -93,30 +98,54 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Logs are kept forever: Change retention_in_days and apply. retention_in_days 90. A database can be destroyed
-    by a plan: Add a lifecycle block. A destroy plan for the ledger database fails. A database is publicly accessible:
-    Change the argument and apply. publicly_accessible false, database not replaced.'
+  summary: 'A server pins an old image ID: Add data "aws_ami" with most_recent, owners and a name filter; reference
+    its id. The server runs the newest golden image, found by the data source. An output hard-codes another team''s
+    queue ARN: Add data "aws_sqs_queue" by name and use its arn. Output events_queue_arn is the real queue''s ARN
+    and the queue is not in this state. Logs are kept forever: Change retention_in_days and apply. retention_in_days
+    90.'
   files_changed: []
   commands_run:
+  - In ds_ami.tf, replace `"ami-0a1b2c3d4e5f60010"` with `data.aws_ami.golden.id`
+  - "Add to ds_ami.tf:\ndata \"aws_ami\" \"golden\" {\n  most_recent = true\n  owners      = [\"self\"]\n\n  filter\
+    \ {\n    name   = \"name\"\n    values = [\"app-golden-*\"]\n  }\n}"
+  - terraform apply -auto-approve
+  - In ds_queue.tf, replace `"arn:aws:sqs:us-east-1:000000000000:platform-events"` with `data.aws_sqs_queue.events.arn`
+  - "Add to ds_queue.tf:\ndata \"aws_sqs_queue\" \"events\" {\n  name = \"platform-events\"\n}"
+  - terraform apply -auto-approve
   - In log_retention.tf, replace `retention_in_days = 0` with `retention_in_days = 90`
   - terraform apply -auto-approve
-  - "In db_protect.tf, replace `skip_final_snapshot = true\n` with `skip_final_snapshot = true\n\n  lifecycle {\n\
-    \    prevent_destroy = true\n  }\n`"
-  - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days
-  90.
+solution_explanation: '1. The ami argument is a literal old ID. Add data "aws_ami" with most_recent, owners and
+  a name filter; reference its id. The server runs the newest golden image, found by the data source.
 
-  2. The resource has no lifecycle protection. Add a lifecycle block. A destroy plan for the ledger database fails.
+  2. The ARN is a typed string. Add data "aws_sqs_queue" by name and use its arn. Output events_queue_arn is the
+  real queue''s ARN and the queue is not in this state.
 
-  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
+  3. retention_in_days is 0 (never expire). Change retention_in_days and apply. retention_in_days 90.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ds_ami
+    command: '# task:ds_ami'
+    next_on: task_check
+    title: Look the newest self-owned app-golden-* image up with a data source, use it for…
+    instruction: Add data "aws_ami" with most_recent, owners and a name filter; reference its id. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Look the newest self-owned app-golden-* image up with a data source, use it for aws_instance.golden
+      and apply.
+  - step: 2
+    task: ds_queue
+    command: '# task:ds_queue'
+    next_on: task_check
+    title: Make output events_queue_arn read the ARN of the existing queue platform-events…
+    instruction: Add data "aws_sqs_queue" by name and use its arn. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Make output events_queue_arn read the ARN of the existing queue platform-events through a data
+      source (do not manage the queue).
+  - step: 3
     task: log_retention
     command: '# task:log_retention'
     next_on: task_check
@@ -124,29 +153,14 @@ guided_mode:
     instruction: Change retention_in_days and apply. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Set a 90 day retention on aws_cloudwatch_log_group.api and apply.
-  - step: 2
-    task: db_protect
-    command: '# task:db_protect'
-    next_on: task_check
-    title: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_dest…
-    instruction: Add a lifecycle block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Make Terraform refuse to destroy aws_db_instance.ledger (lifecycle prevent_destroy).
-  - step: 3
-    task: db_public
-    command: '# task:db_public'
-    next_on: task_check
-    title: Make aws_db_instance.crm private and apply.
-    instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Make aws_db_instance.crm private and apply.
 tasks:
 - id: task_1
-  title: 'Data sources: logs are kept forever, a database can be destroyed by a plan and a database is publicly
-    accessible'
-  description: 'Fix 3 problems: logs are kept forever; a database can be destroyed by a plan; a database is publicly
-    accessible.'
-  background: The API log group never expires and the bill grows. A colleague nearly ran destroy against the ledger
-    database. crm-db resolves to a public address.
+  title: 'Data sources: a server pins an old image ID, an output hard-codes another team''s queue ARN and logs are
+    kept forever'
+  description: 'Fix 3 problems: a server pins an old image ID; an output hard-codes another team''s queue ARN; logs
+    are kept forever.'
+  background: 'The web server still boots last month''s golden image. Publishers get AccessDenied: the events ARN
+    output names the wrong account. The API log group never expires and the bill grows.'
   validation:
     type: custom_script
     script: check.sh

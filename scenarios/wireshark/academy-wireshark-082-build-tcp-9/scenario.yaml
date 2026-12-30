@@ -1,5 +1,5 @@
-title: A receiver sending duplicate acknowledgements, one page that takes seconds to answer and a large upload to
-  an unknown internet host
+title: A receiver sending duplicate acknowledgements, a download cut off by a reset and a second machine claiming
+  the gateway address
 slug: academy-wireshark-082-build-tcp-9
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Low
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
-  freezes now and then. (2) Users of 10.0.11.10 say ''the site is slow''. (3) Egress volume jumped and nobody knows
-  which server received it. Fix all of them without breaking or loosening anything that works today.
+  freezes now and then. (2) Exports from export-srv (10.0.6.10) end half-finished. (3) Traffic from the 10.0.15.0/24
+  segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Users of 10.0.11.10 say ''the site is slow''.
-  Egress volume jumped and nobody knows which server received it.
+  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Exports from export-srv (10.0.6.10) end half-finished.
+  Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the slow response
-  and record the request path that is slow. Find the external host receiving the bulk upload, isolate that conversation
-  and record its address.
+  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the reset that
+  kills the export and record which host sent it. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,50 +41,50 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the duplicate ACKs of that transfer and record which host sends them.
-- Isolate the slow response and record the request path that is slow.
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Users of 10.0.11.10 say 'the site is
-  slow'. Egress volume jumped and nobody knows which server received it.
+initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Exports from export-srv (10.0.6.10) end
+  half-finished. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
-    10.0.2.10 and read the source column. (2) Wireshark measures the time from each request to its response (http.time).
-    (3) Statistics > Conversations sorted by bytes shows the outlier.'
+    10.0.2.10 and read the source column. (2) Follow the export conversation to its last frame. (3) Wireshark detects
+    two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
-    (2) one page that takes seconds to answer: `http.time > 1`. (3) a large upload to an unknown internet host:
-    `tcp.len > 1000`.'
+    (2) a download cut off by a reset: `tcp.flags.reset == 1`. (3) a second machine claiming the gateway address:
+    `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
-    find after that: one page that takes seconds to answer, a large upload to an unknown internet host.'
+    find after that: a download cut off by a reset, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) Only
-    one request is slow; the network and the other pages are fine. (3) An internal host pushes a large volume of
-    data to an external address.'
+  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) The
+    server aborted an established connection with a reset in the middle of the transfer. (3) A host answers ARP
+    for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
-    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `http.time >
-    1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly. (3) Apply
-    the display filter `ip.addr == 198.51.100.77` and record ''External address receiving the data'' = 198.51.100.77.'
-summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the slow response
-  and record the request path that is slow. Find the external host receiving the bulk upload, isolate that conversation
-  and record its address.
+    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `tcp.flags.reset
+    == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent the reset'' = 10.0.6.10. (3) Apply
+    the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address
+    of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the reset that kills
+  the export and record which host sent it. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
+- dhcp
 - export
 - filters
-- http
-- latency
-- observability
 - retransmits
 - security
 - tcp
@@ -92,8 +92,8 @@ tags:
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
-- http.time separates a slow application from a slow network.
-- Conversation statistics find volume anomalies that are invisible packet by packet.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -106,28 +106,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
-    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
-    and record 'Request path with the slow response' = /reports/yearly. Apply the display filter `ip.addr == 198.51.100.77`
-    and record 'External address receiving the data' = 198.51.100.77.
+    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `tcp.flags.reset == 1 && ip.addr
+    == 10.0.6.10` and record 'Address of the host that sent the reset' = 10.0.6.10. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
   - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
   - record finding tcp-dupack = 10.0.0.22
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
   is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
   && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
+  2. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.
 
-  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
-  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-  the data'' = 198.51.100.77.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -142,37 +143,36 @@ guided_mode:
       this task when you are done; the check reads the live state.
     expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
   - step: 2
-    task: http-slow
-    command: '# task:http-slow'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
   - step: 3
-    task: exfil
-    command: '# task:exfil'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: A receiver sending duplicate acknowledgements, one page that takes seconds to answer and a large upload
-    to an unknown internet host
-  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the slow response
-    and record the request path that is slow. Find the external host receiving the bulk upload, isolate that conversation
-    and record its address.
+  title: A receiver sending duplicate acknowledgements, a download cut off by a reset and a second machine claiming
+    the gateway address
+  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the reset that
+    kills the export and record which host sent it. Isolate the conflicting ARP replies and record the hardware
+    address of the impostor.
   background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
-    Users of 10.0.11.10 say 'the site is slow'. (3) Egress volume jumped and nobody knows which server received
-    it. Fix all of them without breaking or loosening anything that works today.
+    Exports from export-srv (10.0.6.10) end half-finished. (3) Traffic from the 10.0.15.0/24 segment is being intercepted.
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; one page that takes seconds to
-      answer; a large upload to an unknown internet host.'
+    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; a download cut off by a reset;
+      a second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

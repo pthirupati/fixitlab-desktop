@@ -1,5 +1,5 @@
-title: A rolling update that takes every host down, a template deployed without rendering and role dependencies
-  with no fixed version
+title: A template deployed without rendering, a template that fails on a missing value and a cleanup job that runs
+  every minute
 slug: academy-ansible-075-production-templates-8
 technology: ansible
 category: Project
@@ -12,74 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A rolling update that takes every host down, a template deployed without rendering and role
-  dependencies with no fixed version.
+description: 'CONTEXT: A template deployed without rendering, a template that fails on a missing value and a cleanup
+  job that runs every minute.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `ansible-lint` runs lint and dry-run rules
   over the automation content. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The upgrade took the whole web tier down. (2) The service
-  reads literal {{ db_host }} from a world-writable config. (3) A new controller built a different result and could
-  not resolve ansible.posix.
+  TICKET: Three problems were reported on this project. (1) The service reads literal {{ db_host }} from a world-writable
+  config. (2) Templating fails with a syntax error and then ''http_port is undefined''. (3) crontab has hundreds
+  of copies of a job that runs every minute of the 3am hour.
 
 
-  OBJECTIVE: Repair a rolling update that takes every host down, a template deployed without rendering and role
-  dependencies with no fixed version in the project files.
+  OBJECTIVE: Repair a template deployed without rendering, a template that fails on a missing value and a cleanup
+  job that runs every minute in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Hosts are drained, upgraded one at a time and verified before the next
 - The config is rendered, owned by app, private and backed up
-- All roles and collections are declared with fixed versions
-initial_state: Three problems were reported on this project. (1) The upgrade took the whole web tier down. (2) The
-  service reads literal {{ db_host }} from a world-writable config. (3) A new controller built a different result
-  and could not resolve ansible.posix.
+- The virtual host template renders, with port 80 as the default
+- One named cron entry runs the cleanup once a night
+initial_state: Three problems were reported on this project. (1) The service reads literal {{ db_host }} from a
+  world-writable config. (2) Templating fails with a syntax error and then 'http_port is undefined'. (3) crontab
+  has hundreds of copies of a job that runs every minute of the 3am hour.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The upgrade took
-    the whole web tier down. The service reads literal {{ db_host }} from a world-writable config. A new controller
-    built a different result and could not resolve ansible.posix.'
+  content: 'Run `ansible-lint` in the workbench console; it names what is wrong. The reports are: The service reads
+    literal {{ db_host }} from a world-writable config. Templating fails with a syntax error and then ''http_port
+    is undefined''. crontab has hundreds of copies of a job that runs every minute of the 3am hour.'
 - order: 2
   cost: 10
-  content: Where to look. In playbooks/rolling.yml, check serial, failure limit, delegation and the health wait.
-    In playbooks/motd.yml, check module choice, ownership and mode. In requirements.yml, check the declared roles
-    and collections.
+  content: Where to look. In playbooks/motd.yml, check module choice, ownership and mode. In templates/vhost.conf.j2,
+    check the delimiters and the optional variable. In playbooks/cron.yml, check which module manages the entry
+    and its time fields.
 - order: 3
   cost: 20
-  content: Background. serial batches hosts; delegate_to runs a task elsewhere for the current host. Octal modes
-    must be quoted strings. Unpinned content changes under you.
+  content: Background. Octal modes must be quoted strings. Every {% for %} needs {% endfor %}. The cron module finds
+    its entry again by name.
 - order: 4
   cost: 35
-  content: 'Start with playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated
-    to lb1 and a uri task that retries /healthz. Then playbooks/motd.yml: switch to template with owner app, mode
-    ''0640'' and backup: true. For requirements.yml, apply the same thinking to the declared roles and collections.'
+  content: 'Start with playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true. Then
+    templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. For playbooks/cron.yml,
+    apply the same thinking to which module manages the entry and its time fields.'
 - order: 5
   cost: 50
-  content: 'Full solution. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated
-    to lb1 and a uri task that retries /healthz. playbooks/motd.yml: switch to template with owner app, mode ''0640''
-    and backup: true. requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix
-    1.5.4. Run `ansible-lint` until all three pass, then press Check.'
-summary: Repair a rolling update that takes every host down, a template deployed without rendering and role dependencies
-  with no fixed version in the project files.
+  content: 'Full solution. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true.
+    templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. playbooks/cron.yml:
+    use the cron module with name, minute ''0'', hour ''3'' and job /opt/clean.sh. Run `ansible-lint` until all
+    three pass, then press Check.'
+summary: Repair a template deployed without rendering, a template that fails on a missing value and a cleanup job
+  that runs every minute in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic ansible literacy
 tags:
 - ansible
-- serial
 - copy
-- galaxy
+- jinja
+- cron
 linked_tutorial: ansible-automation-zero-hero
 what_you_will_learn:
-- serial batches hosts; delegate_to runs a task elsewhere for the current host.
 - Octal modes must be quoted strings.
-- Unpinned content changes under you.
+- Every {% for %} needs {% endfor %}.
+- The cron module finds its entry again by name.
 environment:
   nodes:
   - role: primary
@@ -90,25 +90,24 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated to lb1 and
-    a uri task that retries /healthz. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup:
-    true. requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix 1.5.4.'
+  summary: 'playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true. templates/vhost.conf.j2:
+    close server_name, add {% endfor %} and use {{ http_port | default(80) }}. playbooks/cron.yml: use the cron
+    module with name, minute ''0'', hour ''3'' and job /opt/clean.sh.'
   files_changed:
-  - playbooks/rolling.yml
   - playbooks/motd.yml
-  - requirements.yml
+  - templates/vhost.conf.j2
+  - playbooks/cron.yml
   commands_run:
   - ansible-lint
   reference_docs: ansible-automation-zero-hero
-solution_explanation: '1. playbooks/rolling.yml: set serial: 1, max_fail_percentage: 0, add a drain task delegated
-  to lb1 and a uri task that retries /healthz. Why: serial batches hosts; delegate_to runs a task elsewhere for
-  the current host.
+solution_explanation: '1. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true.
+  Why: Octal modes must be quoted strings.
 
-  2. playbooks/motd.yml: switch to template with owner app, mode ''0640'' and backup: true. Why: Octal modes must
-  be quoted strings.
+  2. templates/vhost.conf.j2: close server_name, add {% endfor %} and use {{ http_port | default(80) }}. Why: Every
+  {% for %} needs {% endfor %}.
 
-  3. requirements.yml: pin geerlingguy.nginx 3.2.0 and community.general 8.5.0, and add ansible.posix 1.5.4. Why:
-  Unpinned content changes under you.'
+  3. playbooks/cron.yml: use the cron module with name, minute ''0'', hour ''3'' and job /opt/clean.sh. Why: The
+  cron module finds its entry again by name.'
 dual_terminal: false
 graded_family: practice_dso_labs
 consoles:
@@ -121,35 +120,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Hosts are drained, upgraded one at a time and verified before the next
-    instruction: 'Edit playbooks/rolling.yml: serial, failure limit, delegation and the health wait. Press Check
-      this task when you are done.'
-    expected_output: Hosts are drained, upgraded one at a time and verified before the next
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: The config is rendered, owned by app, private and backed up
     instruction: 'Edit playbooks/motd.yml: module choice, ownership and mode. Press Check this task when you are
       done.'
     expected_output: The config is rendered, owned by app, private and backed up
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The virtual host template renders, with port 80 as the default
+    instruction: 'Edit templates/vhost.conf.j2: the delimiters and the optional variable. Press Check this task
+      when you are done.'
+    expected_output: The virtual host template renders, with port 80 as the default
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: All roles and collections are declared with fixed versions
-    instruction: 'Edit requirements.yml: the declared roles and collections. Press Check this task when you are
-      done.'
-    expected_output: All roles and collections are declared with fixed versions
+    title: One named cron entry runs the cleanup once a night
+    instruction: 'Edit playbooks/cron.yml: which module manages the entry and its time fields. Press Check this
+      task when you are done.'
+    expected_output: One named cron entry runs the cleanup once a night
 tasks:
 - id: task_1
-  title: A rolling update that takes every host down, a template deployed without rendering and role dependencies
-    with no fixed version
-  description: Repair a rolling update that takes every host down, a template deployed without rendering and role
-    dependencies with no fixed version in the project files.
-  background: Three problems were reported on this project. (1) The upgrade took the whole web tier down. (2) The
-    service reads literal {{ db_host }} from a world-writable config. (3) A new controller built a different result
-    and could not resolve ansible.posix.
+  title: A template deployed without rendering, a template that fails on a missing value and a cleanup job that
+    runs every minute
+  description: Repair a template deployed without rendering, a template that fails on a missing value and a cleanup
+    job that runs every minute in the project files.
+  background: Three problems were reported on this project. (1) The service reads literal {{ db_host }} from a world-writable
+    config. (2) Templating fails with a syntax error and then 'http_port is undefined'. (3) crontab has hundreds
+    of copies of a job that runs every minute of the 3am hour.
   validation:
     type: custom_script
     script: check.sh

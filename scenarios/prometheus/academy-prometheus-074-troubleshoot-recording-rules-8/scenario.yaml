@@ -1,5 +1,5 @@
-title: 'Prometheus: disk threshold in the wrong unit, overload alert waiting for hours and JVM targets dropped by
-  relabeling'
+title: 'Prometheus: recording rule losing the instance, latency percentile without buckets and disk threshold in
+  the wrong unit'
 slug: academy-prometheus-074-troubleshoot-recording-rules-8
 technology: prometheus
 category: Fix
@@ -21,15 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. disk-1 has 3 percent free and no disk alert fired.
+  1. The per-instance request panel shows a single nameless line for billing.
 
-  2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+  2. The recorded p95 latency of catalog returns nothing.
 
-  3. The jmx job shows zero targets although one is configured.
+  3. disk-1 has 3 percent free and no disk alert fired.
 
 
-  OBJECTIVE: Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half
-  empty disk; WorkerOverloaded fires after between 1 and 15 minutes; jmx-1 is kept by relabeling and scraped.
+  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+  job:request_seconds:p95 returns a real percentile; DiskAlmostFull fires below 10 percent free and stays quiet
+  on a half empty disk.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +40,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
+- Aggregate without losing labels
+- Query percentiles from histograms
 - Choose thresholds in the right unit
-- Tune the pending period
-- Debug dropped targets
-initial_state: '1. disk-1 has 3 percent free and no disk alert fired.
+initial_state: '1. The per-instance request panel shows a single nameless line for billing.
 
-  2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+  2. The recorded p95 latency of catalog returns nothing.
 
-  3. The jmx job shows zero targets although one is configured.'
+  3. disk-1 has 3 percent free and no disk alert fired.'
 hints:
 - order: 1
   cost: 0
-  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the threshold of DiskAlmostFull
-    (2) the Alerts page: WorkerOverloaded (3) Service Discovery: dropped targets of job jmx'
+  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
+    (2) the job:request_seconds:p95 rule (3) the threshold of DiskAlmostFull
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the threshold is a hundred times too small. (2) for: is six hours. (3)
-    a keep rule matches a host prefix that does not exist.'
+  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the aggregation drops
+    le. (3) the threshold is a hundred times too small.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The expression is a ratio between 0 and 1. (2) Look at the for: duration
-    of the rule. (3) Compare the keep regex with the target address; see Status > Service Discovery.'
+  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) histogram_quantile
+    needs the le label. (3) The expression is a ratio between 0 and 1.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) DiskAlmostFull fires below 10 percent free and stays quiet
-    on a half empty disk. (2) WorkerOverloaded fires after between 1 and 15 minutes. (3) jmx-1 is kept by relabeling
-    and scraped.'
+  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
+    (2) job:request_seconds:p95 returns a real percentile. (3) DiskAlmostFull fires below 10 percent free and stays
+    quiet on a half empty disk.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Compare the DiskAlmostFull ratio with 0.10, then reload.
+    Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Set `for: 5m` on WorkerOverloaded, then reload.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
-summary: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a half empty
-  disk; WorkerOverloaded fires after between 1 and 15 minutes; jmx-1 is kept by relabeling and scraped.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
+summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; job:request_seconds:p95
+  returns a real percentile; DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +87,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
+- by ()
+- histogram_quantile and le
 - ratios versus percentages
-- 'for:'
-- relabel_configs keep
 environment:
   nodes:
   - role: primary
@@ -106,43 +107,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Compare the DiskAlmostFull ratio with 0.10, then reload.
+  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
-    Set `for: 5m` on WorkerOverloaded, then reload.
+    Aggregate with sum by (job, le) before histogram_quantile, then reload.
 
-    Change the keep regex of job jmx to `jmx-.*`, then reload.'
+    Compare the DiskAlmostFull ratio with 0.10, then reload.'
   files_changed: []
   commands_run:
+  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  - Aggregate with sum by (job, le) before histogram_quantile, then reload.
   - Compare the DiskAlmostFull ratio with 0.10, then reload.
-  - 'Set `for: 5m` on WorkerOverloaded, then reload.'
-  - Change the keep regex of job jmx to `jmx-.*`, then reload.
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause:
-  the threshold is a hundred times too small.
+solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
+  by (instance) removes the label.
 
-  Compare the DiskAlmostFull ratio with 0.10, then reload.
-
-
-  2. WorkerOverloaded fires after between 1 and 15 minutes. Cause: for: is six hours.
-
-  Set `for: 5m` on WorkerOverloaded, then reload.
+  Use sum by (instance) (rate(...)) in the recording rule, then reload.
 
 
-  3. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
+  2. job:request_seconds:p95 returns a real percentile. Cause: the aggregation drops le.
 
-  Change the keep regex of job jmx to `jmx-.*`, then reload.'
+  Aggregate with sum by (job, le) before histogram_quantile, then reload.
+
+
+  3. DiskAlmostFull fires below 10 percent free and stays quiet on a half empty disk. Cause: the threshold is a
+  hundred times too small.
+
+  Compare the DiskAlmostFull ratio with 0.10, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: disk threshold in the wrong unit, overload alert waiting for hours and JVM targets dropped
-    by relabeling'
-  description: 'Resolve every reported problem: DiskAlmostFull fires below 10 percent free and stays quiet on a
-    half empty disk; WorkerOverloaded fires after between 1 and 15 minutes; jmx-1 is kept by relabeling and scraped.'
-  background: '1. disk-1 has 3 percent free and no disk alert fired.
+  title: 'Prometheus: recording rule losing the instance, latency percentile without buckets and disk threshold
+    in the wrong unit'
+  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
+    job:request_seconds:p95 returns a real percentile; DiskAlmostFull fires below 10 percent free and stays quiet
+    on a half empty disk.'
+  background: '1. The per-instance request panel shows a single nameless line for billing.
 
-    2. worker-1 has been overloaded all afternoon and the alert is still only pending.
+    2. The recorded p95 latency of catalog returns nothing.
 
-    3. The jmx job shows zero targets although one is configured.'
+    3. disk-1 has 3 percent free and no disk alert fired.'
   validation:
     type: custom_script
     script: check.sh

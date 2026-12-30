@@ -1,9 +1,8 @@
-title: 'Identity: anonymous blob access is allowed, the backup account accepts any network and account keys are
-  still accepted'
+title: 'Identity: an auditor holds Owner, the pipeline cannot read its secret and a web app serves plain HTTP'
 slug: academy-azure-076-security-identity-8
 technology: azure
 category: Security
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Audit: stfixitscans allows containers to be made public. The backup storage account is reachable from
-  every network. Security policy requires Microsoft Entra authentication only on stfixitvault.
+  SYMPTOM: Access review: the external auditor has Owner on the production resource group. The release pipeline
+  fails with Forbidden when it reads from kv-release. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Disable anonymous blob access on stfixitscans. Set stfixitbackup to deny by default and allow only
-  the office range 198.51.100.0/24. Disable shared key access on stfixitvault.
+  OBJECTIVE: Leave the auditor with Reader only on rg-fixitlab-prod. Allow sp-release-pipeline to get and list secrets
+  in kv-release, nothing more. Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +33,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Disable anonymous blob access on stfixitscans.
-- Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
-- Disable shared key access on stfixitvault.
-initial_state: 'Audit: stfixitscans allows containers to be made public. The backup storage account is reachable
-  from every network. Security policy requires Microsoft Entra authentication only on stfixitvault.'
+- Leave the auditor with Reader only on rg-fixitlab-prod.
+- Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+- Turn on HTTPS only for app-booking.
+initial_state: 'Access review: the external auditor has Owner on the production resource group. The release pipeline
+  fails with Forbidden when it reads from kv-release. The booking app accepts unencrypted requests.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Storage account stfixitscans > Configuration. (2) Storage account stfixitbackup >
-    Networking. (3) Storage account stfixitvault > Configuration.
+  content: Where to look. (1) Resource group > Access control (IAM). (2) Key vaults > kv-release > Access policies.
+    (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Allow Blob anonymous access is enabled. (2) The default network action of stfixitbackup
-    is Allow. (3) Allow storage account key access is enabled.
+  content: What is wrong. (1) auditor@fixitlab.onmicrosoft.com has the Owner role. (2) kv-release uses vault access
+    policies and none exists for sp-release-pipeline. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Update the account (az storage account update). (2) Change the firewall
-    default action and add an IP rule. (3) Update the account.
+  content: Which control changes it. (1) Remove the Owner assignment and add Reader. (2) Set an access policy (az
+    keyvault set-policy). (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) allow-blob-public-access false. (2) Default action Deny with IP rule 198.51.100.0/24.
-    (3) allow-shared-key-access false.
+  content: Target state. (1) auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
+    (2) Secret permissions get and list only. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. anonymous blob access is allowed: Update the account (az storage account update). allow-blob-public-access
-    false.
+    1. an auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com has
+    Reader on the resource group and no Owner or Contributor.
 
-    2. the backup account accepts any network: Change the firewall default action and add an IP rule. Default action
-    Deny with IP rule 198.51.100.0/24.
+    2. the pipeline cannot read its secret: Set an access policy (az keyvault set-policy). Secret permissions get
+    and list only.
 
-    3. account keys are still accepted: Update the account. allow-shared-key-access false.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'Anonymous blob access is allowed: Update the account (az storage account update). allow-blob-public-access
-    false. The backup account accepts any network: Change the firewall default action and add an IP rule. Default
-    action Deny with IP rule 198.51.100.0/24. Account keys are still accepted: Update the account. allow-shared-key-access
-    false.'
+  summary: 'An auditor holds Owner: Remove the Owner assignment and add Reader. auditor@fixitlab.onmicrosoft.com
+    has Reader on the resource group and no Owner or Contributor. The pipeline cannot read its secret: Set an access
+    policy (az keyvault set-policy). Secret permissions get and list only. A web app serves plain HTTP: Update the
+    web app (az webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - update_storage(account='stfixitscans', allow_blob_public_access=False)
-  - storage_network_rule(account='stfixitbackup', ip='198.51.100.0/24')
-  - update_storage(account='stfixitbackup', network_default_action='Deny')
-  - update_storage(account='stfixitvault', allow_shared_key_access=False)
+  - remove_role_assignment(id='ra-auditor')
+  - assign_role(principal='auditor@fixitlab.onmicrosoft.com', role='Reader', scope='/subscriptions/3fa85f64-5717-4562-b3fc-2c963f66afa6/resourceGroups/rg-fixitlab-prod')
+  - kv_set_policy(vault='kv-release', principal='sp-release-pipeline', secret_permissions='get,list')
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. Allow Blob anonymous access is enabled. Update the account (az storage account update).
-  allow-blob-public-access false.
+solution_explanation: '1. auditor@fixitlab.onmicrosoft.com has the Owner role. Remove the Owner assignment and add
+  Reader. auditor@fixitlab.onmicrosoft.com has Reader on the resource group and no Owner or Contributor.
 
-  2. The default network action of stfixitbackup is Allow. Change the firewall default action and add an IP rule.
-  Default action Deny with IP rule 198.51.100.0/24.
+  2. kv-release uses vault access policies and none exists for sp-release-pipeline. Set an access policy (az keyvault
+  set-policy). Secret permissions get and list only.
 
-  3. Allow storage account key access is enabled. Update the account. allow-shared-key-access false.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- Allow Blob anonymous access is enabled.
-- The default network action of stfixitbackup is Allow.
-- Allow storage account key access is enabled.
-summary: 'Fix 3 problems: anonymous blob access is allowed; the backup account accepts any network; account keys
-  are still accepted.'
+- auditor@fixitlab.onmicrosoft.com has the Owner role.
+- kv-release uses vault access policies and none exists for sp-release-pipeline.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: an auditor holds Owner; the pipeline cannot read its secret; a web app serves plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -99,36 +97,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sa_public_blob
-    command: '# task:sa_public_blob'
+    task: role_excess
+    command: '# task:role_excess'
     next_on: task_check
-    title: Disable anonymous blob access on stfixitscans.
-    instruction: Update the account (az storage account update). Press Check this task when you are done; the check
+    title: Leave the auditor with Reader only on rg-fixitlab-prod.
+    instruction: Remove the Owner assignment and add Reader. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Disable anonymous blob access on stfixitscans.
+    expected_output: Leave the auditor with Reader only on rg-fixitlab-prod.
   - step: 2
-    task: sa_firewall
-    command: '# task:sa_firewall'
+    task: kv_policy
+    command: '# task:kv_policy'
     next_on: task_check
-    title: Set stfixitbackup to deny by default and allow only the office range 198.51.100…
-    instruction: Change the firewall default action and add an IP rule. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Set stfixitbackup to deny by default and allow only the office range 198.51.100.0/24.
+    title: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
+    instruction: Set an access policy (az keyvault set-policy). Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.
   - step: 3
-    task: sa_sharedkey
-    command: '# task:sa_sharedkey'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Disable shared key access on stfixitvault.
-    instruction: Update the account. Press Check this task when you are done; the check reads the live state.
-    expected_output: Disable shared key access on stfixitvault.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Identity: anonymous blob access is allowed, the backup account accepts any network and account keys are
-    still accepted'
-  description: 'Fix 3 problems: anonymous blob access is allowed; the backup account accepts any network; account
-    keys are still accepted.'
-  background: 'Audit: stfixitscans allows containers to be made public. The backup storage account is reachable
-    from every network. Security policy requires Microsoft Entra authentication only on stfixitvault.'
+  title: 'Identity: an auditor holds Owner, the pipeline cannot read its secret and a web app serves plain HTTP'
+  description: 'Fix 3 problems: an auditor holds Owner; the pipeline cannot read its secret; a web app serves plain
+    HTTP.'
+  background: 'Access review: the external auditor has Owner on the production resource group. The release pipeline
+    fails with Forbidden when it reads from kv-release. The booking app accepts unencrypted requests.'
   validation:
     type: custom_script
     script: check.sh

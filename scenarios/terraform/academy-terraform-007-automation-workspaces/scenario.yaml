@@ -1,8 +1,9 @@
-title: 'Workspaces: a database has no backups, a server is undersized and a server has basic monitoring only'
+title: 'Workspaces: there is no staging copy of the jobs queue, a finished preview workspace still runs and a database
+  has no backups'
 slug: academy-terraform-007-automation-workspaces
 technology: terraform
 category: Optimize
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-  The gateway server has 5 minute metrics.
+  SYMPTOM: QA needs a staging queue that does not share state with this one. The preview environment ended last
+  week and still costs money. stock-db cannot be restored: backup retention is 0.
 
 
-  OBJECTIVE: Keep automated backups of aws_db_instance.stock for 7 days and apply. Change aws_instance.batch to
-  t3.large in place and apply. Enable detailed monitoring on aws_instance.gateway and apply.
+  OBJECTIVE: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again. Destroy
+  what workspace preview manages, then delete the workspace; keep the default one. Keep automated backups of aws_db_instance.stock
+  for 7 days and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,36 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+- Destroy what workspace preview manages, then delete the workspace; keep the default one.
 - Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Change aws_instance.batch to t3.large in place and apply.
-- Enable detailed monitoring on aws_instance.gateway and apply.
-initial_state: 'stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-  The gateway server has 5 minute metrics.'
+initial_state: 'QA needs a staging queue that does not share state with this one. The preview environment ended
+  last week and still costs money. stock-db cannot be restored: backup retention is 0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_backup.tf. (2) vm_size.tf. (3) vm_monitoring.tf.
+  content: Where to look. (1) ws_new.tf and terraform workspace list. (2) terraform workspace list, ws_cleanup.tf.
+    (3) db_backup.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) backup_retention_period is 0. (2) instance_type is "t3.micro". (3) monitoring is false.
+  content: What is wrong. (1) Only the default workspace exists. (2) Workspace preview still holds cache-preview.
+    (3) backup_retention_period is 0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the retention and apply. (2) Change instance_type, read the plan,
-    apply. (3) Set monitoring = true.
+  content: Which control changes it. (1) terraform workspace new staging, apply with -target, then workspace select
+    default. (2) Select preview, destroy its queue, select default, workspace delete preview. (3) Change the retention
+    and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) backup_retention_period 7. (2) t3.large on the same instance. (3) monitoring true on
-    the same instance.
+  content: Target state. (1) State of workspace staging holds queue jobs-staging; jobs-default is unchanged. (2)
+    No preview workspace and no cache-preview queue; cache-default remains. (3) backup_retention_period 7.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    1. there is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then workspace
+    select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-    2. a server is undersized: Change instance_type, read the plan, apply. t3.large on the same instance.
+    2. a finished preview workspace still runs: Select preview, destroy its queue, select default, workspace delete
+    preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-    3. a server has basic monitoring only: Set monitoring = true. monitoring true on the same instance.'
-summary: 'Fix 3 problems: a database has no backups; a server is undersized; a server has basic monitoring only.'
+    3. a database has no backups: Change the retention and apply. backup_retention_period 7.'
+summary: 'Fix 3 problems: there is no staging copy of the jobs queue; a finished preview workspace still runs; a
+  database has no backups.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -73,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the default workspace exists.
+- Workspace preview still holds cache-preview.
 - backup_retention_period is 0.
-- instance_type is "t3.micro".
-- monitoring is false.
 environment:
   nodes:
   - role: primary
@@ -91,30 +99,52 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database has no backups: Change the retention and apply. backup_retention_period 7. A server is undersized:
-    Change instance_type, read the plan, apply. t3.large on the same instance. A server has basic monitoring only:
-    Set monitoring = true. monitoring true on the same instance.'
+  summary: 'There is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then
+    workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged. A
+    finished preview workspace still runs: Select preview, destroy its queue, select default, workspace delete preview.
+    No preview workspace and no cache-preview queue; cache-default remains. A database has no backups: Change the
+    retention and apply. backup_retention_period 7.'
   files_changed: []
   commands_run:
+  - terraform workspace new staging
+  - terraform apply -target=aws_sqs_queue.ws_jobs -auto-approve
+  - terraform workspace select default
+  - terraform workspace select preview
+  - terraform destroy -target=aws_sqs_queue.ws_cache -auto-approve
+  - terraform workspace select default
+  - terraform workspace delete preview
   - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
   - terraform apply -auto-approve
-  - In vm_size.tf, replace `"t3.micro"` with `"t3.large"`
-  - terraform apply -auto-approve
-  - In vm_monitoring.tf, replace `monitoring = false` with `monitoring = true`
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. backup_retention_period is 0. Change the retention and apply. backup_retention_period
-  7.
+solution_explanation: '1. Only the default workspace exists. terraform workspace new staging, apply with -target,
+  then workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-  2. instance_type is "t3.micro". Change instance_type, read the plan, apply. t3.large on the same instance.
+  2. Workspace preview still holds cache-preview. Select preview, destroy its queue, select default, workspace delete
+  preview. No preview workspace and no cache-preview queue; cache-default remains.
 
-  3. monitoring is false. Set monitoring = true. monitoring true on the same instance.'
+  3. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_new
+    command: '# task:ws_new'
+    next_on: task_check
+    title: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then sele…
+    instruction: terraform workspace new staging, apply with -target, then workspace select default. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+  - step: 2
+    task: ws_cleanup
+    command: '# task:ws_cleanup'
+    next_on: task_check
+    title: Destroy what workspace preview manages, then delete the workspace; keep the def…
+    instruction: Select preview, destroy its queue, select default, workspace delete preview. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Destroy what workspace preview manages, then delete the workspace; keep the default one.
+  - step: 3
     task: db_backup
     command: '# task:db_backup'
     next_on: task_check
@@ -122,28 +152,14 @@ guided_mode:
     instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 2
-    task: vm_size
-    command: '# task:vm_size'
-    next_on: task_check
-    title: Change aws_instance.batch to t3.large in place and apply.
-    instruction: Change instance_type, read the plan, apply. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Change aws_instance.batch to t3.large in place and apply.
-  - step: 3
-    task: vm_monitoring
-    command: '# task:vm_monitoring'
-    next_on: task_check
-    title: Enable detailed monitoring on aws_instance.gateway and apply.
-    instruction: Set monitoring = true. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable detailed monitoring on aws_instance.gateway and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: a database has no backups, a server is undersized and a server has basic monitoring only'
-  description: 'Fix 3 problems: a database has no backups; a server is undersized; a server has basic monitoring
-    only.'
-  background: 'stock-db cannot be restored: backup retention is 0. The batch server runs out of memory on a t3.micro.
-    The gateway server has 5 minute metrics.'
+  title: 'Workspaces: there is no staging copy of the jobs queue, a finished preview workspace still runs and a
+    database has no backups'
+  description: 'Fix 3 problems: there is no staging copy of the jobs queue; a finished preview workspace still runs;
+    a database has no backups.'
+  background: 'QA needs a staging queue that does not share state with this one. The preview environment ended last
+    week and still costs money. stock-db cannot be restored: backup retention is 0.'
   validation:
     type: custom_script
     script: check.sh

@@ -122,6 +122,8 @@ def run(tech: str) -> None:
             scen[d["slug"]] = (f, d)
     mapping = kit.assign([(s, d.get("difficulty") or "medium") for s, (_, d) in scen.items()], faults,
                          {s: k for s, k in (ns.get("MAP") or {}).items() if s in scen}, TECHS[tech]["clash"])
+    module = importlib.import_module(f"apps.vmware_sim.{tech}_practice_faults")
+    mapping = kit.retopic(mapping, faults, getattr(module, "TOPICS", {}), TECHS[tech]["clash"])
     head = f'"""Which faults each composed {tech} lab plants (written by scripts/practice_cloud_authoring.py)."""\n\nMAP: dict[str, list[str]] = {{\n'
     changed = write(map_path, head + "".join(f'    "{s}": {mapping[s]},\n'.replace("'", '"') for s in sorted(mapping)) + "}\n")
     ns = {}

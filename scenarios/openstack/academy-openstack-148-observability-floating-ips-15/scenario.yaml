@@ -1,5 +1,5 @@
-title: 'Floating ips: the analytics project hit its instance quota, a service was never deployed from its template
-  and an internal image is published to everyone'
+title: 'Floating ips: the shop server has no public address, a new server has no floating IP at all and an internal
+  image is published to everyone'
 slug: academy-openstack-148-observability-floating-ips-15
 technology: openstack
 category: Observability
@@ -19,12 +19,13 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: analytics cannot launch: its instance quota is 2 and finance approved 8. The docs service should be a
-  Heat stack named docs-site; none exists. The image hardened-internal is public to every tenant of the cloud.
+  SYMPTOM: shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must be reachable
+  from outside and no address was ever allocated for it. The image hardened-internal is public to every tenant of
+  the cloud.
 
 
-  OBJECTIVE: Set the instance quota of the analytics project to 8. Create the Heat stack docs-site with flavor m1.tiny.
-  Set the visibility of hardened-internal to private.
+  OBJECTIVE: Associate floating IP 172.24.4.150 with shop-01. Allocate a floating IP from the public network and
+  associate it with partner-gw-01. Set the visibility of hardened-internal to private.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +35,67 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Set the instance quota of the analytics project to 8.
-- Create the Heat stack docs-site with flavor m1.tiny.
+- Associate floating IP 172.24.4.150 with shop-01.
+- Allocate a floating IP from the public network and associate it with partner-gw-01.
 - Set the visibility of hardened-internal to private.
-initial_state: 'analytics cannot launch: its instance quota is 2 and finance approved 8. The docs service should
-  be a Heat stack named docs-site; none exists. The image hardened-internal is public to every tenant of the cloud.'
+initial_state: 'shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must
+  be reachable from outside and no address was ever allocated for it. The image hardened-internal is public to every
+  tenant of the cloud.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Identity > Projects > analytics > quotas. (2) Orchestration > Stacks. (3) Compute
-    > Images.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Compute > Images.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The instances quota of analytics is 2. (2) There is no stack docs-site. (3) Its visibility
-    is public.
+  content: What is wrong. (1) 172.24.4.150 is DOWN and unassigned. (2) partner-gw-01 has no floating IP. (3) Its
+    visibility is public.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack quota set --instances`. (2) Use `openstack stack create
-    --parameter`. (3) Use `openstack image set --private`.
+  content: Which control changes it. (1) Use `openstack server add floating ip`. (2) Use `openstack floating ip
+    create public, then openstack server add floating ip`. (3) Use `openstack image set --private`.
 - order: 4
   cost: 40
-  content: Target state. (1) analytics instances quota 8 (not the production project's). (2) docs-site is CREATE_COMPLETE
-    with flavor m1.tiny. (3) Visibility private.
+  content: Target state. (1) 172.24.4.150 on shop-01. (2) partner-gw-01 holds a floating IP. (3) Visibility private.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the analytics project hit its instance quota:\n   `openstack quota set --instances\
-    \ 8 analytics`\n   Done when: analytics instances quota 8 (not the production project's).\n2. a service was\
-    \ never deployed from its template:\n   `openstack stack create --parameter flavor=m1.tiny docs-site`\n   Done\
-    \ when: docs-site is CREATE_COMPLETE with flavor m1.tiny.\n3. an internal image is published to everyone:\n\
+  content: "Full walkthrough:\n1. the shop server has no public address:\n   `openstack server add floating ip shop-01\
+    \ 172.24.4.150`\n   Done when: 172.24.4.150 on shop-01.\n2. a new server has no floating IP at all:\n   `openstack\
+    \ floating ip create public`\n   `openstack server add floating ip partner-gw-01 <the address the previous command\
+    \ printed>`\n   Done when: partner-gw-01 holds a floating IP.\n3. an internal image is published to everyone:\n\
     \   `openstack image set --private hardened-internal`\n   Done when: Visibility private."
 solution:
-  summary: 'The analytics project hit its instance quota: openstack quota set --instances 8 analytics. A service
-    was never deployed from its template: openstack stack create --parameter flavor=m1.tiny docs-site. An internal
-    image is published to everyone: openstack image set --private hardened-internal.'
+  summary: 'The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. A new
+    server has no floating IP at all: openstack floating ip create public; openstack server add floating ip partner-gw-01
+    <the address the previous command printed>. An internal image is published to everyone: openstack image set
+    --private hardened-internal.'
   files_changed: []
   commands_run:
-  - set_quota(project='analytics', instances=8)
-  - 'create_heat_stack(name=''docs-site'', parameters={''flavor'': ''m1.tiny''})'
+  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - allocate_floating_ip(pool='public')
+  - openstack server add floating ip partner-gw-01 <the address the previous command printed>
   - set_image(image='hardened-internal', visibility='private')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. The instances quota of analytics is 2.
+solution_explanation: '1. 172.24.4.150 is DOWN and unassigned.
 
   ```
 
-  openstack quota set --instances 8 analytics
+  openstack server add floating ip shop-01 172.24.4.150
 
   ```
 
-  Done when: analytics instances quota 8 (not the production project''s).
+  Done when: 172.24.4.150 on shop-01.
 
-  2. There is no stack docs-site.
-
-  ```
-
-  openstack stack create --parameter flavor=m1.tiny docs-site
+  2. partner-gw-01 has no floating IP.
 
   ```
 
-  Done when: docs-site is CREATE_COMPLETE with flavor m1.tiny.
+  openstack floating ip create public
+
+  openstack server add floating ip partner-gw-01 <the address the previous command printed>
+
+  ```
+
+  Done when: partner-gw-01 holds a floating IP.
 
   3. Its visibility is public.
 
@@ -103,11 +107,11 @@ solution_explanation: '1. The instances quota of analytics is 2.
 
   Done when: Visibility private.'
 what_you_will_learn:
-- The instances quota of analytics is 2.
-- There is no stack docs-site.
+- 172.24.4.150 is DOWN and unassigned.
+- partner-gw-01 has no floating IP.
 - Its visibility is public.
-summary: 'Fix 3 problems: the analytics project hit its instance quota; a service was never deployed from its template;
-  an internal image is published to everyone.'
+summary: 'Fix 3 problems: the shop server has no public address; a new server has no floating IP at all; an internal
+  image is published to everyone.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -115,21 +119,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: quota_raise
-    command: '# task:quota_raise'
+    task: fip_attach
+    command: '# task:fip_attach'
     next_on: task_check
-    title: Set the instance quota of the analytics project to 8.
-    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
+    title: Associate floating IP 172.24.4.150 with shop-01.
+    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Set the instance quota of the analytics project to 8.
+    expected_output: Associate floating IP 172.24.4.150 with shop-01.
   - step: 2
-    task: stack_new
-    command: '# task:stack_new'
+    task: fip_allocate
+    command: '# task:fip_allocate'
     next_on: task_check
-    title: Create the Heat stack docs-site with flavor m1.tiny.
-    instruction: Use `openstack stack create --parameter`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the Heat stack docs-site with flavor m1.tiny.
+    title: Allocate a floating IP from the public network and associate it with partner-gw…
+    instruction: Use `openstack floating ip create public, then openstack server add floating ip`. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Allocate a floating IP from the public network and associate it with partner-gw-01.
   - step: 3
     task: image_private
     command: '# task:image_private'
@@ -140,12 +144,13 @@ guided_mode:
     expected_output: Set the visibility of hardened-internal to private.
 tasks:
 - id: task_1
-  title: 'Floating ips: the analytics project hit its instance quota, a service was never deployed from its template
-    and an internal image is published to everyone'
-  description: 'Fix 3 problems: the analytics project hit its instance quota; a service was never deployed from
-    its template; an internal image is published to everyone.'
-  background: 'analytics cannot launch: its instance quota is 2 and finance approved 8. The docs service should
-    be a Heat stack named docs-site; none exists. The image hardened-internal is public to every tenant of the cloud.'
+  title: 'Floating ips: the shop server has no public address, a new server has no floating IP at all and an internal
+    image is published to everyone'
+  description: 'Fix 3 problems: the shop server has no public address; a new server has no floating IP at all; an
+    internal image is published to everyone.'
+  background: 'shop-01 cannot be reached from outside: its floating IP was never associated. partner-gw-01 must
+    be reachable from outside and no address was ever allocated for it. The image hardened-internal is public to
+    every tenant of the cloud.'
   validation:
     type: custom_script
     script: check.sh

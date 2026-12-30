@@ -1,5 +1,4 @@
-title: A service account in Domain Admins, a disabled user account and a domain password policy that allows short
-  passwords
+title: A locked-out user, an expired account and a disabled inbound firewall rule
 slug: academy-windows-041-learn-active-directory-5
 technology: windows
 category: Fix
@@ -11,9 +10,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The service account svc-legacy
-  is a member of Domain Admins without any need. (2) Rosa Lopez (rlopez) is back from leave and is told her account
-  is disabled. (3) The security baseline requires 14 characters; the domain allows 7. Fix all of them without breaking
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Dana Chen (dchen) typed an old
+  password too many times and cannot sign in. (2) Priya Nair (pnair) had a contract extension but sign-in says the
+  account has expired. (3) Monitoring can no longer reach the agent on tcp/9182. Fix all of them without breaking
   or loosening anything that works today.
 
 
@@ -22,13 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The service account svc-legacy is a member of Domain Admins without any need. Rosa Lopez (rlopez) is
-  back from leave and is told her account is disabled. The security baseline requires 14 characters; the domain
-  allows 7.
+  SYMPTOM: Dana Chen (dchen) typed an old password too many times and cannot sign in. Priya Nair (pnair) had a contract
+  extension but sign-in says the account has expired. Monitoring can no longer reach the agent on tcp/9182.
 
 
-  OBJECTIVE: svc-legacy is removed from Domain Admins and stays enabled. rlopez can sign in again. The default domain
-  password policy requires at least 14 characters.
+  OBJECTIVE: dchen is unlocked and can sign in. pnair''s account no longer expires in the past and can sign in.
+  The inbound allow rule for the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,38 +37,37 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- svc-legacy is removed from Domain Admins and stays enabled.
-- rlopez can sign in again.
-- The default domain password policy requires at least 14 characters.
+- dchen is unlocked and can sign in.
+- pnair's account no longer expires in the past and can sign in.
+- The inbound allow rule for the monitoring agent is enabled.
 - Leave everything that already works exactly as it was.
-initial_state: The service account svc-legacy is a member of Domain Admins without any need. Rosa Lopez (rlopez)
-  is back from leave and is told her account is disabled. The security baseline requires 14 characters; the domain
-  allows 7.
+initial_state: Dana Chen (dchen) typed an old password too many times and cannot sign in. Priya Nair (pnair) had
+  a contract extension but sign-in says the account has expired. Monitoring can no longer reach the agent on tcp/9182.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the members of Domain Admins. (2) Check the
-    account''s Enabled state with Get-ADUser. (3) Read the default domain password policy.'
+  content: 'Several separate faults are present. Start here: (1) Look at the LockedOut property of the account.
+    (2) Read AccountExpirationDate. (3) Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a service account in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`.
-    (2) a disabled user account: `Get-ADUser -Identity rlopez`. (3) a domain password policy that allows short passwords:
-    `Get-ADDefaultDomainPasswordPolicy`.'
+  content: 'What shows each one: (1) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (2)
+    an expired account: `Get-ADUser -Identity pnair -Properties AccountExpirationDate`. (3) a disabled inbound firewall
+    rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A service account was given domain-wide administrator rights. Still to find after
-    that: a disabled user account, a domain password policy that allows short passwords.'
+  content: 'Cause of fault 1: The account hit the lockout threshold and is still locked. Still to find after that:
+    an expired account, a disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A service account was given domain-wide administrator rights. (2) The account was
-    disabled and never re-enabled. (3) MinPasswordLength is 7.'
+  content: 'All the causes: (1) The account hit the lockout threshold and is still locked. (2) The account expiry
+    date has passed. (3) ''Monitoring Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members
-    svc-legacy -Confirm:$false` (2) In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` (3) In PowerShell
-    on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14`'
-summary: svc-legacy is removed from Domain Admins and stays enabled. rlopez can sign in again. The default domain
-  password policy requires at least 14 characters.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (2) In PowerShell on DC01
+    run: `Clear-ADAccountExpiration -Identity pnair` (3) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName
+    ''Monitoring Agent (TCP-In)''`'
+summary: dchen is unlocked and can sign in. pnair's account no longer expires in the past and can sign in. The inbound
+  allow rule for the monitoring agent is enabled.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -78,84 +75,78 @@ prerequisites:
 tags:
 - active
 - directory
-- gpo
-- groups
-- harden
-- powershell
-- security
+- integration
+- observability
+- services
+- troubleshoot
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- A compromised service in Domain Admins means a compromised domain.
-- A disabled account is refused before its password is even checked.
-- Length is the cheapest strength a password policy can buy.
+- Lockout protects against guessing; unlocking clears it without changing the password.
+- Account expiry is separate from password expiry and blocks sign-in outright.
+- Inbound traffic with no matching allow rule is dropped.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
-    In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy
-    -Identity corp.fixitlab.local -MinPasswordLength 14`'
+  summary: 'In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Clear-ADAccountExpiration
+    -Identity pnair` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
-  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
-  - Enable-ADAccount -Identity rlopez
-  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
+  - Unlock-ADAccount -Identity dchen
+  - Clear-ADAccountExpiration -Identity pnair
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
   reference_docs: windows-fundamentals
-solution_explanation: '1. A service account in Domain Admins: A compromised service in Domain Admins means a compromised
-  domain. In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
+solution_explanation: '1. A locked-out user: Lockout protects against guessing; unlocking clears it without changing
+  the password. In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
-  2. A disabled user account: A disabled account is refused before its password is even checked. In PowerShell on
-  DC01 run: `Enable-ADAccount -Identity rlopez`
+  2. An expired account: Account expiry is separate from password expiry and blocks sign-in outright. In PowerShell
+  on DC01 run: `Clear-ADAccountExpiration -Identity pnair`
 
-  3. A domain password policy that allows short passwords: Length is the cheapest strength a password policy can
-  buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-  14`'
+  3. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: admin-excess
-    command: '# task:admin-excess'
+    task: acct-locked
+    command: '# task:acct-locked'
     next_on: task_check
-    title: svc-legacy is removed from Domain Admins and stays enabled
-    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: svc-legacy is removed from Domain Admins and stays enabled
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
   - step: 2
-    task: acct-disabled
-    command: '# task:acct-disabled'
+    task: acct-expired
+    command: '# task:acct-expired'
     next_on: task_check
-    title: rlopez can sign in again
-    instruction: Check the account's Enabled state with Get-ADUser. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: rlopez can sign in again
+    title: pnair's account no longer expires in the past and can sign in
+    instruction: Read AccountExpirationDate. Press Check this task when you are done; the check reads the live state.
+    expected_output: pnair's account no longer expires in the past and can sign in
   - step: 3
-    task: pw-length
-    command: '# task:pw-length'
+    task: fw-allow
+    command: '# task:fw-allow'
     next_on: task_check
-    title: The default domain password policy requires at least 14 characters
-    instruction: Read the default domain password policy. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: The default domain password policy requires at least 14 characters
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
 tasks:
 - id: task_1
-  title: A service account in Domain Admins, a disabled user account and a domain password policy that allows short
-    passwords
-  description: svc-legacy is removed from Domain Admins and stays enabled. rlopez can sign in again. The default
-    domain password policy requires at least 14 characters.
-  background: 3 problems have been reported. (1) The service account svc-legacy is a member of Domain Admins without
-    any need. (2) Rosa Lopez (rlopez) is back from leave and is told her account is disabled. (3) The security baseline
-    requires 14 characters; the domain allows 7. Fix all of them without breaking or loosening anything that works
+  title: A locked-out user, an expired account and a disabled inbound firewall rule
+  description: dchen is unlocked and can sign in. pnair's account no longer expires in the past and can sign in.
+    The inbound allow rule for the monitoring agent is enabled.
+  background: 3 problems have been reported. (1) Dana Chen (dchen) typed an old password too many times and cannot
+    sign in. (2) Priya Nair (pnair) had a contract extension but sign-in says the account has expired. (3) Monitoring
+    can no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything that works
     today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a service account in Domain Admins; a disabled user account; a domain password
-      policy that allows short passwords.'
+    error_message: 'Not fixed yet: a locked-out user; an expired account; a disabled inbound firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

@@ -1,4 +1,5 @@
-title: 'Docker: proxy runs a floating tag, the exporter release is not in the registry and netagent runs privileged'
+title: 'Docker: the site image ships a secret file, proxy runs a floating tag and checkout is broken by release
+  2.1'
 slug: academy-docker-012-build-dockerfile-2
 technology: docker
 category: Build
@@ -20,18 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
   is 1.25.
 
-  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
-  Credentials are in registry-credentials.txt.
-
-  3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
 
-  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; The local image
-  acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `netagent` runs without --privileged,
-  with only the NET_ADMIN capability added.
+  OBJECTIVE: Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `checkout` is rolled back to acme/checkout:2.0 and answers on port
+  9440.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,39 +42,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
+- Keep secrets out of the build context
 - Pin a deployment to a specific tag
-- Publish a versioned image to a private registry
-- Replace privileged mode with a single capability
-initial_state: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
-  approved release is 1.25.
+- Roll a service back to a known good image tag
+initial_state: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
-  Credentials are in registry-credentials.txt.
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
-  3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.'
+  3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps --format '{{.Names}}
-    {{.Image}}' (2) docker images acme/exporter; cat registry-credentials.txt (3) docker inspect -f '{{.HostConfig.Privileged}}
-    {{.HostConfig.CapAdd}}' netagent
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker history acme/site:1.0;
+    docker run --rm acme/site:1.0 ls -a /app (2) docker ps --format '{{.Names}} {{.Image}}' (3) docker ps -a; docker
+    logs checkout; docker images acme/checkout
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) The image was never tagged
-    for and pushed to the private registry. (3) `netagent` was given every capability instead of NET_ADMIN alone.'
+  content: 'What is wrong underneath: (1) COPY . . copies the whole build context and there is no .dockerignore.
+    (2) The container uses the mutable `latest` tag. (3) Image 2.1 requires a setting that was never provisioned.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) docker login,
-    then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0 and docker push it. (3) docker rm
-    -f netagent; docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0'
+  content: 'How to approach each repair: (1) Create .dockerignore containing .env (Files tab), then docker build
+    -t acme/site:1.1 . (2) docker pull nginx:1.25, then recreate proxy from it. (3) docker rm -f checkout, then
+    run acme/checkout:2.0 with the same port and restart policy.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `proxy` runs the pinned image nginx:1.25 on port 9460. (2)
-    The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. (3) `netagent` runs
-    without --privileged, with only the NET_ADMIN capability added.'
+  content: 'What has to be true when you finish: (1) acme/site:1.1 is built from the project without the .env file.
+    (2) `proxy` runs the pinned image nginx:1.25 on port 9460. (3) `checkout` is rolled back to acme/checkout:2.0
+    and answers on port 9440.'
 - order: 5
   cost: 60
   content: 'Full solution:
+
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .
 
     docker pull nginx:1.25
 
@@ -81,18 +88,12 @@ hints:
 
     docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+    docker rm -f checkout
 
-    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-
-    docker push registry.local:5000/acme/exporter:1.4.0
-
-    docker rm -f netagent
-
-    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0'
-summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; The local image
-  acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `netagent` runs without --privileged,
-  with only the NET_ADMIN capability added.'
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+summary: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+  runs the pinned image nginx:1.25 on port 9460; `checkout` is rolled back to acme/checkout:2.0 and answers on port
+  9440.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -103,9 +104,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
+- .dockerignore
 - latest is only a default tag name
-- Registry references, login, tag and push
-- Linux capabilities in containers
+- Why immutable version tags matter
 environment:
   nodes:
   - role: primary
@@ -122,34 +123,42 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker pull nginx:1.25
+  summary: 'Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .
+
+    docker pull nginx:1.25
 
     docker rm -f proxy
 
     docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+    docker rm -f checkout
 
-    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-
-    docker push registry.local:5000/acme/exporter:1.4.0
-
-    docker rm -f netagent
-
-    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0'
-  files_changed: []
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
+  files_changed:
+  - .dockerignore
   commands_run:
+  - docker build -t acme/site:1.1 .
   - docker pull nginx:1.25
   - docker rm -f proxy
   - docker run -d --name proxy -p 9460:80 nginx:1.25
-  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
-  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-  - docker push registry.local:5000/acme/exporter:1.4.0
-  - docker rm -f netagent
-  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable
-  `latest` tag.
+solution_explanation: '1. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies
+  the whole build context and there is no .dockerignore.
+
+  Edit .dockerignore so that it reads:
+
+  .env
+
+  docker build -t acme/site:1.1 .
+
+
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
 
   docker pull nginx:1.25
 
@@ -158,38 +167,29 @@ solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460.
   docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
-  was never tagged for and pushed to the private registry.
+  3. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  docker rm -f checkout
 
-  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-
-  docker push registry.local:5000/acme/exporter:1.4.0
-
-
-  3. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause: `netagent` was given
-  every capability instead of NET_ADMIN alone.
-
-  docker rm -f netagent
-
-  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0'
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: proxy runs a floating tag, the exporter release is not in the registry and netagent runs privileged'
-  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; The local
-    image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `netagent` runs without --privileged,
-    with only the NET_ADMIN capability added.'
-  background: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
-    approved release is 1.25.
+  title: 'Docker: the site image ships a secret file, proxy runs a floating tag and checkout is broken by release
+    2.1'
+  description: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `proxy`
+    runs the pinned image nginx:1.25 on port 9460; `checkout` is rolled back to acme/checkout:2.0 and answers on
+    port 9440.'
+  background: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
-    Credentials are in registry-credentials.txt.
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
 
-    3. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.'
+    3. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.'
   validation:
     type: custom_script
     script: check.sh

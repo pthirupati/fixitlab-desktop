@@ -1,9 +1,9 @@
-title: 'Autoscaling: the mail store has never been backed up, the finance warehouse is missing and the data catalogue
-  lacks the sales database'
+title: 'Autoscaling: the API scaling group cannot scale out, a finished blue group still runs servers and the finance
+  warehouse is missing'
 slug: academy-aws-119-backup-autoscaling-12
 technology: aws
 category: Fix
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. Month-end queries have no warehouse
-  to run on. The ETL job fails with EntityNotFoundException for sales_catalog.
+  SYMPTOM: api-asg is capped at one instance and the API queues requests at peak. The blue/green release finished
+  last week but blue-asg still keeps 3 instances. Month-end queries have no warehouse to run on.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Create the Redshift cluster finance-dw
-  with 2 ra3.xlplus nodes. Create the Glue database sales_catalog.
+  OBJECTIVE: Give api-asg a minimum of 2, desired 2 and maximum 6. Delete blue-asg and keep green-asg. Create the
+  Redshift cluster finance-dw with 2 ra3.xlplus nodes.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,39 +34,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
+- Give api-asg a minimum of 2, desired 2 and maximum 6.
+- Delete blue-asg and keep green-asg.
 - Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-- Create the Glue database sales_catalog.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. Month-end queries have
-  no warehouse to run on. The ETL job fails with EntityNotFoundException for sales_catalog.'
+initial_state: api-asg is capped at one instance and the API queues requests at peak. The blue/green release finished
+  last week but blue-asg still keeps 3 instances. Month-end queries have no warehouse to run on.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) Redshift > Clusters. (3) Glue > Databases.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > api-asg. (2) EC2 > Auto Scaling Groups. (3) Redshift >
+    Clusters.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) No cluster called finance-dw exists.
-    (3) The Glue database sales_catalog does not exist.
+  content: What is wrong. (1) api-asg has min, desired and max all set to 1. (2) blue-asg serves no traffic. (3)
+    No cluster called finance-dw exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Create it from Redshift >
-    Clusters. (3) Create it from Glue > Databases.
+  content: Which control changes it. (1) Edit the group size of api-asg. (2) Delete the group. (3) Create it from
+    Redshift > Clusters.
 - order: 4
   cost: 40
-  content: Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) Node
-    type ra3.xlplus, 2 nodes. (3) Name sales_catalog.
+  content: Target state. (1) Minimum 2, desired capacity 2, maximum 6. (2) blue-asg gone; green-asg unchanged. (3)
+    Node type ra3.xlplus, 2 nodes.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity 2, maximum
+    6.
 
-    2. the finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.
+    2. a finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged.
 
-    3. the data catalogue lacks the sales database: Create it from Glue > Databases. Name sales_catalog.'
-summary: 'Fix 3 problems: the mail store has never been backed up; the finance warehouse is missing; the data catalogue
-  lacks the sales database.'
+    3. the finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
+summary: 'Fix 3 problems: the API scaling group cannot scale out; a finished blue group still runs servers; the
+  finance warehouse is missing.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +79,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
+- api-asg has min, desired and max all set to 1.
+- blue-asg serves no traffic.
 - No cluster called finance-dw exists.
-- The Glue database sales_catalog does not exist.
 environment:
   nodes:
   - role: primary
@@ -98,37 +99,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. The finance warehouse is missing: Create it from Redshift
-    > Clusters. Node type ra3.xlplus, 2 nodes. The data catalogue lacks the sales database: Create it from Glue
-    > Databases. Name sales_catalog.'
+  summary: 'The API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity
+    2, maximum 6. A finished blue group still runs servers: Delete the group. blue-asg gone; green-asg unchanged.
+    The finance warehouse is missing: Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
+  - scale_asg(name='api-asg', id='asg-0a11api', min=2, desired=2, max=6)
+  - delete_asg(name='blue-asg', id='asg-blue-asg')
   - create_redshift_cluster(service='redshift', resource='clusters', name='finance-dw', nodeType='ra3.xlplus', nodes=2)
-  - create_glue_database(service='glue', resource='databases', name='sales_catalog')
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. api-asg has min, desired and max all set to 1. Edit the group size of api-asg. Minimum
+  2, desired capacity 2, maximum 6.
 
-  2. No cluster called finance-dw exists. Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.
+  2. blue-asg serves no traffic. Delete the group. blue-asg gone; green-asg unchanged.
 
-  3. The Glue database sales_catalog does not exist. Create it from Glue > Databases. Name sales_catalog.'
+  3. No cluster called finance-dw exists. Create it from Redshift > Clusters. Node type ra3.xlplus, 2 nodes.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_capacity
+    command: '# task:asg_capacity'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Give api-asg a minimum of 2, desired 2 and maximum 6.
+    instruction: Edit the group size of api-asg. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Give api-asg a minimum of 2, desired 2 and maximum 6.
   - step: 2
+    task: asg_stale
+    command: '# task:asg_stale'
+    next_on: task_check
+    title: Delete blue-asg and keep green-asg.
+    instruction: Delete the group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete blue-asg and keep green-asg.
+  - step: 3
     task: warehouse
     command: '# task:warehouse'
     next_on: task_check
@@ -136,22 +143,14 @@ guided_mode:
     instruction: Create it from Redshift > Clusters. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Create the Redshift cluster finance-dw with 2 ra3.xlplus nodes.
-  - step: 3
-    task: glue_db
-    command: '# task:glue_db'
-    next_on: task_check
-    title: Create the Glue database sales_catalog.
-    instruction: Create it from Glue > Databases. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Create the Glue database sales_catalog.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, the finance warehouse is missing and the data catalogue
-    lacks the sales database'
-  description: 'Fix 3 problems: the mail store has never been backed up; the finance warehouse is missing; the data
-    catalogue lacks the sales database.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. Month-end queries have no
-    warehouse to run on. The ETL job fails with EntityNotFoundException for sales_catalog.'
+  title: 'Autoscaling: the API scaling group cannot scale out, a finished blue group still runs servers and the
+    finance warehouse is missing'
+  description: 'Fix 3 problems: the API scaling group cannot scale out; a finished blue group still runs servers;
+    the finance warehouse is missing.'
+  background: api-asg is capped at one instance and the API queues requests at peak. The blue/green release finished
+    last week but blue-asg still keeps 3 instances. Month-end queries have no warehouse to run on.
   validation:
     type: custom_script
     script: check.sh

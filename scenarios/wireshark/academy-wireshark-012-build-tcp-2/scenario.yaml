@@ -1,4 +1,5 @@
-title: Connections refused by a server, a host calling home on a timer and a password sent without encryption
+title: A transfer that keeps retransmitting, a receiver that advertises a zero window and a port scan against a
+  database server
 slug: academy-wireshark-012-build-tcp-2
 technology: wireshark
 category: Fix
@@ -10,23 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A client of app-04 (10.0.4.10)
-  reports ''connection refused''. (2) Endpoint protection suspects malware on 10.0.0.39. (3) Audit asks whether
-  the timesheet system on 10.0.12.10 protects logins. Fix all of them without breaking or loosening anything that
-  works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
+  stall for seconds. (2) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) The IDS raised
+  an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: A client of app-04 (10.0.4.10) reports ''connection refused''. Endpoint protection suspects malware on
-  10.0.0.39. Audit asks whether the timesheet system on 10.0.12.10 protects logins.
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Uploads to nas-03 (10.0.3.10) pause for seconds
+  with no packet loss. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the repeating
-  connections and record the interval between them in seconds. Isolate the login request and record the user name
-  that travelled in clear text.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and
+  record the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,59 +40,62 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
-- Isolate the repeating connections and record the interval between them in seconds.
-- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
+- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: A client of app-04 (10.0.4.10) reports 'connection refused'. Endpoint protection suspects malware
-  on 10.0.0.39. Audit asks whether the timesheet system on 10.0.12.10 protects logins.
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Uploads to nas-03 (10.0.3.10) pause for
+  seconds with no packet loss. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) A refused connection is a SYN answered by a reset.
-    Filter on the reset flag. (2) Plot the conversations of 10.0.0.39 over time in the I/O graph. (3) Find the POST
-    to 10.0.12.10 and follow its stream.'
+  content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
+    view to 10.0.1.10. (2) A sender must stop when the receive window is zero. Expert analysis flags it. (3) Many
+    SYNs from one source to many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) connections refused by a server: `tcp.flags.reset == 1`. (2) a host calling
-    home on a timer: `ip.src == 10.0.0.39`. (3) a password sent without encryption: `http.request.method == "POST"`.'
+  content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
+    receiver that advertises a zero window: `tcp.analysis.zero_window`. (3) a port scan against a database server:
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: Nothing is listening on the port the client uses. Still to find after that: a host
-    calling home on a timer, a password sent without encryption.'
+  content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. Still to find after that: a receiver that advertises a zero window, a port scan against a database
+    server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Nothing is listening on the port the client uses. (2) The host opens the same short
-    connection to 203.0.113.19 at a fixed interval. (3) The login form is submitted over plain HTTP.'
+  content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. (2) The application on the receiving side stopped reading, so its buffer filled up. (3) One
+    host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP
-    port that refuses the connection'' = 8443. (2) Apply the display filter `ip.addr == 203.0.113.19` and record
-    ''Seconds between two connections'' = 5. (3) Apply the display filter `http.request.method == "POST" && ip.addr
-    == 10.0.12.10` and record ''User name visible in the capture'' = r.sato.'
-summary: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the repeating
-  connections and record the interval between them in seconds. Isolate the login request and record the user name
-  that travelled in clear text.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.zero_window
+    && ip.addr == 10.0.3.10` and record ''Address of the host advertising the zero window'' = 10.0.3.10. (3) Apply
+    the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host''
+    = 10.0.0.99.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+  frames of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and
+  record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
-- build
-- export
-- follow
-- http
+- capture
+- filters
 - latency
+- observability
+- retransmits
 - security
 - tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- A RST in reply to a SYN proves the host is reachable but the service is not listening.
-- Machine-regular timing separates a beacon from human traffic.
-- Anyone on the path can read credentials sent over HTTP.
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
+- A zero window is flow control from the receiver, not a network fault.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -104,72 +107,73 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses
-    the connection' = 8443. Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections'
-    = 5. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
-    visible in the capture' = r.sato.
+  summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.zero_window && ip.addr ==
+    10.0.3.10` and record 'Address of the host advertising the zero window' = 10.0.3.10. Apply the display filter
+    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
-  - record finding tcp-refused = 8443
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
+  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
+  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. Connections refused by a server: A RST in reply to a SYN proves the host is reachable
-  but the service is not listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
-  ''TCP port that refuses the connection'' = 8443.
+solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
+  mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
+  && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
-  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
+  2. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
+  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
+  the zero window'' = 10.0.3.10.
 
-  3. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
-  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
-  = r.sato.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: tcp-refused
-    command: '# task:tcp-refused'
+    task: tcp-rto
+    command: '# task:tcp-rto'
     next_on: task_check
-    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
-    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
-  - step: 2
-    task: beacon
-    command: '# task:beacon'
-    next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
       are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
-  - step: 3
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+  - step: 2
+    task: tcp-zerowin
+    command: '# task:tcp-zerowin'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the zero-window frames of that upload and record which host is not read…
+    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+  - step: 3
+    task: port-scan
+    command: '# task:port-scan'
+    next_on: task_check
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: Connections refused by a server, a host calling home on a timer and a password sent without encryption
-  description: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the repeating
-    connections and record the interval between them in seconds. Isolate the login request and record the user name
-    that travelled in clear text.
-  background: 3 problems have been reported. (1) A client of app-04 (10.0.4.10) reports 'connection refused'. (2)
-    Endpoint protection suspects malware on 10.0.0.39. (3) Audit asks whether the timesheet system on 10.0.12.10
-    protects logins. Fix all of them without breaking or loosening anything that works today.
+  title: A transfer that keeps retransmitting, a receiver that advertises a zero window and a port scan against
+    a database server
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the zero-window
+    frames of that upload and record which host is not reading its data. Isolate the probes against 10.0.17.10 and
+    record the scanning host.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Uploads
+    to nas-03 (10.0.3.10) pause for seconds with no packet loss. (3) The IDS raised an alert about hr-db (10.0.17.10).
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: connections refused by a server; a host calling home on a timer; a password sent
-      without encryption.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver that advertises a zero window;
+      a port scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

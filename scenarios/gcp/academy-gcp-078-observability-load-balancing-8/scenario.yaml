@@ -1,9 +1,8 @@
-title: 'Load balancing: a batch VM pays standard price, a lost disk must be restored from its snapshot and a contractor
-  is project Owner'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the orders disk has no snapshot'
 slug: academy-gcp-078-observability-load-balancing-8
 technology: gcp
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: gcp
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-  snap-wiki-daily still exists. Access review: the contractor has the Owner role.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. A migration runs tonight and disk-orders has no restore point.
 
 
-  OBJECTIVE: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance). Create disk-wiki-restored
-  from snap-wiki-daily. Leave contractor@fixitlab.io with roles/viewer only.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Snapshot disk-orders as snap-orders-premigration.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,67 +33,57 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-- Create disk-wiki-restored from snap-wiki-daily.
-- Leave contractor@fixitlab.io with roles/viewer only.
-initial_state: 'The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-  snap-wiki-daily still exists. Access review: the contractor has the Owner role.'
+- Point the health check hc-api at port 8080, path /healthz.
+- Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+- Snapshot disk-orders as snap-orders-premigration.
+initial_state: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. A migration runs tonight and disk-orders has no restore point.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-nightly, Availability policies. (2) Compute Engine > Snapshots >
-    snap-wiki-daily. (3) IAM & Admin > IAM.
+  content: Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing > Frontends.
+    (3) Compute Engine > Snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vm-nightly uses the STANDARD provisioning model. (2) The wiki disk is gone and only
-    its snapshot remains. (3) contractor@fixitlab.io holds roles/owner.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) There is
+    no snapshot of disk-orders.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Stop the instance, then change its scheduling. (2) Create a disk from the
-    snapshot. (3) Remove the Owner binding and grant Viewer.
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Create
+    snapshot.
 - order: 4
   cost: 40
-  content: Target state. (1) Provisioning model SPOT, automatic restart off, host maintenance TERMINATE. (2) Disk
-    disk-wiki-restored restored from snap-wiki-daily; keep the snapshot. (3) roles/viewer and neither roles/owner
-    nor roles/editor.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) Snapshot name snap-orders-premigration, source disk disk-orders.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. a lost disk must be restored from its snapshot: Create a disk from the snapshot. Disk disk-wiki-restored
-    restored from snap-wiki-daily; keep the snapshot.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.'
+    3. the orders disk has no snapshot: Create snapshot. Snapshot name snap-orders-premigration, source disk disk-orders.'
 solution:
-  summary: 'A batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT,
-    automatic restart off, host maintenance TERMINATE. A lost disk must be restored from its snapshot: Create a
-    disk from the snapshot. Disk disk-wiki-restored restored from snap-wiki-daily; keep the snapshot. A contractor
-    is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner nor roles/editor.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. The
+    orders disk has no snapshot: Create snapshot. Snapshot name snap-orders-premigration, source disk disk-orders.'
   files_changed: []
   commands_run:
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
-  - create_disk_from_snapshot(snapshot='snap-wiki-daily', name='disk-wiki-restored')
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
+  - update_health_check(name='hc-api', port=8080, path='/healthz')
+  - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
+  - create_snapshot(disk_name='disk-orders', name='snap-orders-premigration')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling.
-  Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. The wiki disk is gone and only its snapshot remains. Create a disk from the snapshot. Disk disk-wiki-restored
-  restored from snap-wiki-daily; keep the snapshot.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.'
+  3. There is no snapshot of disk-orders. Create snapshot. Snapshot name snap-orders-premigration, source disk disk-orders.'
 what_you_will_learn:
-- vm-nightly uses the STANDARD provisioning model.
-- The wiki disk is gone and only its snapshot remains.
-- contractor@fixitlab.io holds roles/owner.
-summary: 'Fix 3 problems: a batch VM pays standard price; a lost disk must be restored from its snapshot; a contractor
-  is project Owner.'
+- hc-api probes port 80 path /.
+- No forwarding rule listens on 443.
+- There is no snapshot of disk-orders.
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the orders disk has no snapshot.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -102,37 +91,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vm_spot
-    command: '# task:vm_spot'
+    task: health_check
+    command: '# task:health_check'
     next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+    title: Point the health check hc-api at port 8080, path /healthz.
+    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the health check hc-api at port 8080, path /healthz.
   - step: 2
-    task: disk_restore
-    command: '# task:disk_restore'
+    task: forwarding
+    command: '# task:forwarding'
     next_on: task_check
-    title: Create disk-wiki-restored from snap-wiki-daily.
-    instruction: Create a disk from the snapshot. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Create disk-wiki-restored from snap-wiki-daily.
+    title: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+    instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
   - step: 3
-    task: iam_excess
-    command: '# task:iam_excess'
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
     next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
+    title: Snapshot disk-orders as snap-orders-premigration.
+    instruction: Create snapshot. Press Check this task when you are done; the check reads the live state.
+    expected_output: Snapshot disk-orders as snap-orders-premigration.
 tasks:
 - id: task_1
-  title: 'Load balancing: a batch VM pays standard price, a lost disk must be restored from its snapshot and a contractor
-    is project Owner'
-  description: 'Fix 3 problems: a batch VM pays standard price; a lost disk must be restored from its snapshot;
-    a contractor is project Owner.'
-  background: 'The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-    snap-wiki-daily still exists. Access review: the contractor has the Owner role.'
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and the orders disk has no
+    snapshot'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; the orders disk has
+    no snapshot.'
+  background: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. A migration runs tonight and disk-orders has no restore point.
   validation:
     type: custom_script
     script: check.sh

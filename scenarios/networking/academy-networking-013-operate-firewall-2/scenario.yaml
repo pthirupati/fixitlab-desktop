@@ -1,4 +1,4 @@
-title: Filter that drops time synchronisation, OSPF area mismatch with a branch and BGP neighbour left administratively
+title: Firewall rules in the wrong order, filter that drops time synchronisation and BGP neighbour left administratively
   down
 slug: academy-networking-013-operate-firewall-2
 technology: networking
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) EDGE-TM never synchronises its
-  clock with 10.0.0.10 although ping works. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing
-  from R1. (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all
-  of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
+  https://10.0.0.10 but nothing else there; it reaches neither. (2) EDGE-TM never synchronises its clock with 10.0.0.10
+  although ping works. (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,14 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. BR-AR never becomes an OSPF
-  neighbour of R1 and its LAN is missing from R1. The session to provider ISP-C (198.51.25.2) was shut for maintenance
-  and never restored.
+  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. EDGE-TM
+  never synchronises its clock with 10.0.0.10 although ping works. The session to provider ISP-C (198.51.25.2) was
+  shut for maintenance and never restored.
 
 
-  OBJECTIVE: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL OSPF
-  neighbours and PC-AR reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1 reaches
-  203.0.25.1.
+  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while
+  the filter keeps blocking web access from it. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,41 +39,39 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
+- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
 - EDGE-TM is synchronised while the filter keeps blocking web access from it.
-- R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes.
 - The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
 - Leave everything that already works exactly as it was.
-initial_state: EDGE-TM never synchronises its clock with 10.0.0.10 although ping works. BR-AR never becomes an OSPF
-  neighbour of R1 and its LAN is missing from R1. The session to provider ISP-C (198.51.25.2) was shut for maintenance
-  and never restored.
+initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. EDGE-TM
+  never synchronises its clock with 10.0.0.10 although ping works. The session to provider ISP-C (198.51.25.2) was
+  shut for maintenance and never restored.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show ntp status` on EDGE-TM, then `show access-lists`
-    on R1. (2) `show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
-    (3) `show ip bgp summary` marks the neighbour `Idle (Admin)`.'
+  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
+    top, first match wins. (2) `show ntp status` on EDGE-TM, then `show access-lists` on R1. (3) `show ip bgp summary`
+    marks the neighbour `Idle (Admin)`.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) filter that drops time synchronisation: `show access-lists`. (2) OSPF area
-    mismatch with a branch: `show ip ospf interface`. (3) BGP neighbour left administratively down: `show ip bgp
-    summary`.'
+  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) filter that drops
+    time synchronisation: `show access-lists`. (3) BGP neighbour left administratively down: `show ip bgp summary`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: EDGE-IN permits ICMP and SSH only; NTP uses udp/123. Still to find after that: OSPF
-    area mismatch with a branch, BGP neighbour left administratively down.'
+  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
+    to find after that: filter that drops time synchronisation, BGP neighbour left administratively down.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (2) BR-AR puts the link 10.255.17.0/30
-    into area 5 while R1 uses area 0. (3) R1 still has `neighbor 198.51.25.2 shutdown`.'
+  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
+    (2) EDGE-IN permits ICMP and SSH only; NTP uses udp/123. (3) R1 still has `neighbor 198.51.25.2 shutdown`.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
-    0.0.0.3 host 10.0.0.10 eq 123; end. (2) On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0
-    0.0.0.3 area 5; network 10.255.17.0 0.0.0.3 area 0; end. (3) On R1: configure terminal; router bgp 65001; no
-    neighbor 198.51.25.2 shutdown; end.'
-summary: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL OSPF
-  neighbours and PC-AR reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1 reaches
-  203.0.25.1.
+  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
+    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
+    udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end. (3) On R1: configure terminal; router bgp 65001; no neighbor
+    198.51.25.2 shutdown; end.'
+summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while the
+  filter keeps blocking web access from it. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -83,16 +80,18 @@ tags:
 - bgp
 - capture
 - firewall
+- harden
+- load
 - networking
 - ntp
 - observability
-- ospf
-- routing
+- security
+- tls
 - troubleshoot
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
+- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
 - Ping succeeding says nothing about UDP services; each protocol and port has to be permitted.
-- Two routers form an adjacency only if the shared link is in the same area on both.
 - '`neighbor shutdown` keeps the configuration but stops the session.'
 environment:
   nodes:
@@ -108,32 +107,33 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10
-    eq 123; end. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
-    0.0.0.3 area 0; end. On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
+  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
+    host 10.0.0.10 eq 443; end. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+    0.0.0.3 host 10.0.0.10 eq 123; end. On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown;
+    end.'
   files_changed: []
   commands_run:
+  - R1 | configure terminal
+  - R1 | ip access-list extended KIOSK-IN
+  - R1 | no 20
+  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
+  - R1 | end
   - R1 | configure terminal
   - R1 | ip access-list extended EDGE-IN
   - R1 | 30 permit udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123
   - R1 | end
-  - BR-AR | configure terminal
-  - BR-AR | router ospf 1
-  - BR-AR | no network 10.255.17.0 0.0.0.3 area 5
-  - BR-AR | network 10.255.17.0 0.0.0.3 area 0
-  - BR-AR | end
   - R1 | configure terminal
   - R1 | router bgp 65001
   - R1 | no neighbor 198.51.25.2 shutdown
   - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services;
-  each protocol and port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit
-  udp 10.255.33.0 0.0.0.3 host 10.0.0.10 eq 123; end.
+solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
+  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
+  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
 
-  2. OSPF area mismatch with a branch: Two routers form an adjacency only if the shared link is in the same area
-  on both. On BR-AR: configure terminal; router ospf 1; no network 10.255.17.0 0.0.0.3 area 5; network 10.255.17.0
-  0.0.0.3 area 0; end.
+  2. Filter that drops time synchronisation: Ping succeeding says nothing about UDP services; each protocol and
+  port has to be permitted. On R1: configure terminal; ip access-list extended EDGE-IN; 30 permit udp 10.255.33.0
+  0.0.0.3 host 10.0.0.10 eq 123; end.
 
   3. BGP neighbour left administratively down: `neighbor shutdown` keeps the configuration but stops the session.
   On R1: configure terminal; router bgp 65001; no neighbor 198.51.25.2 shutdown; end.'
@@ -142,19 +142,18 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Filter that drops time synchronisation, OSPF area mismatch with a branch and BGP neighbour left administratively
+  title: Firewall rules in the wrong order, filter that drops time synchronisation and BGP neighbour left administratively
     down
-  description: EDGE-TM is synchronised while the filter keeps blocking web access from it. R1 and BR-AR are FULL
-    OSPF neighbours and PC-AR reaches SRV1 over learned routes. The session to 198.51.25.2 is Established and SRV1
-    reaches 203.0.25.1.
-  background: 3 problems have been reported. (1) EDGE-TM never synchronises its clock with 10.0.0.10 although ping
-    works. (2) BR-AR never becomes an OSPF neighbour of R1 and its LAN is missing from R1. (3) The session to provider
-    ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all of them without breaking or loosening
-    anything that works today.
+  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. EDGE-TM is synchronised while
+    the filter keeps blocking web access from it. The session to 198.51.25.2 is Established and SRV1 reaches 203.0.25.1.
+  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
+    else there; it reaches neither. (2) EDGE-TM never synchronises its clock with 10.0.0.10 although ping works.
+    (3) The session to provider ISP-C (198.51.25.2) was shut for maintenance and never restored. Fix all of them
+    without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: filter that drops time synchronisation; OSPF area mismatch with a branch; BGP
+    error_message: 'Not fixed yet: firewall rules in the wrong order; filter that drops time synchronisation; BGP
       neighbour left administratively down.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
@@ -165,6 +164,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: acl-order
+    command: '# task:acl-order'
+    next_on: task_check
+    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
+      when you are done; the check reads the live state.'
+    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+  - step: 2
     task: ntp-filter
     command: '# task:ntp-filter'
     next_on: task_check
@@ -172,14 +179,6 @@ guided_mode:
     instruction: '`show ntp status` on EDGE-TM, then `show access-lists` on R1. Press Check this task when you are
       done; the check reads the live state.'
     expected_output: EDGE-TM is synchronised while the filter keeps blocking web access from it
-  - step: 2
-    task: ospf-area
-    command: '# task:ospf-area'
-    next_on: task_check
-    title: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
-    instruction: '`show ip ospf neighbor` and `show ip ospf interface` on R1 and BR-AR show the area of each side.
-      Press Check this task when you are done; the check reads the live state.'
-    expected_output: R1 and BR-AR are FULL OSPF neighbours and PC-AR reaches SRV1 over learned routes
   - step: 3
     task: bgp-shutdown
     command: '# task:bgp-shutdown'

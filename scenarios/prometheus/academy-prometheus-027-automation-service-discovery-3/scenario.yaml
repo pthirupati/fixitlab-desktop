@@ -1,5 +1,5 @@
-title: 'Prometheus: network alerts merged into one page, load balancer metrics path and unacknowledged pages repeating
-  weekly'
+title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and vault scraped in plain
+  HTTP'
 slug: academy-prometheus-027-automation-service-discovery-3
 technology: prometheus
 category: Optimize
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Unrelated network problems on different devices arrive as one unreadable notification.
+  1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. An ops alert paged once and was not sent again for a week while it kept firing.
+  3. The vault target returns HTTP 400 on every scrape.
 
 
-  OBJECTIVE: Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1
-  is scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.
+  OBJECTIVE: Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+  jmx-1 is kept by relabeling and scraped; vault-1 is scraped over verified HTTPS.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,42 +39,43 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Group notifications sensibly
-- Fix a metrics_path
-- Tune notification repetition
-initial_state: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+- Add a scrape job
+- Debug dropped targets
+- Scrape a TLS-only exporter
+initial_state: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at
+  all.
 
-  2. The haproxy target answers 404 to every scrape.
+  2. The jmx job shows zero targets although one is configured.
 
-  3. An ops alert paged once and was not sent again for a week while it kept firing.'
+  3. The vault target returns HTTP 400 on every scrape.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) group_by of the team="net" route
-    (2) the scrape URL of job haproxy (3) the team="ops" route
+  content: 'Treat the 3 reports separately and inspect before changing anything. (1) the list of scrape jobs (2)
+    Service Discovery: dropped targets of job jmx (3) the scheme of job vault'
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) everything with the same env is grouped together. (2) metrics_path is
-    misspelled. (3) repeat_interval is a week.'
+  content: 'What is wrong underneath: (1) nobody added a job for them. (2) a keep rule matches a host prefix that
+    does not exist. (3) vault only serves TLS, and the job speaks plain HTTP.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) group_by decides which alerts share a notification. (2) The load balancer
-    serves the default /metrics path. (3) Look at repeat_interval on the ops route.'
+  content: 'How to approach each repair: (1) Add a scrape_configs entry with static_configs and labels. (2) Compare
+    the keep regex with the target address; see Status > Service Discovery. (3) Set scheme https and trust /etc/prometheus/certs/internal-ca.pem.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) The net route groups notifications by alertname and instance.
-    (2) lb-1 is scraped successfully. (3) The ops route repeats unresolved alerts every 1 to 12 hours.'
+  content: 'What has to be true when you finish: (1) Both MySQL exporters are scraped by a job named mysql with
+    env=prod. (2) jmx-1 is kept by relabeling and scraped. (3) vault-1 is scraped over verified HTTPS.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+    Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
-summary: 'Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1 is
-  scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.'
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
+summary: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod; jmx-1
+  is kept by relabeling and scraped; vault-1 is scraped over verified HTTPS.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -85,9 +86,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- group_by
-- metrics_path
-- repeat_interval
+- static_configs and target labels
+- relabel_configs keep
+- scheme and tls_config
 environment:
   nodes:
   - role: primary
@@ -105,43 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
+  summary: 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
-    Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+    Change the keep regex of job jmx to `jmx-.*`, then reload.
 
-    Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+    Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   files_changed: []
   commands_run:
-  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
-  - 'Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.'
-  - 'Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  - 'Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.'
+  - Change the keep regex of job jmx to `jmx-.*`, then reload.
+  - 'Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. The net route groups notifications by alertname and instance. Cause: everything with the
-  same env is grouped together.
+solution_explanation: '1. Both MySQL exporters are scraped by a job named mysql with env=prod. Cause: nobody added
+  a job for them.
 
-  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.
-
-
-  2. lb-1 is scraped successfully. Cause: metrics_path is misspelled.
-
-  Remove `metrics_path: /metric` from job haproxy (or set /metrics), then reload.
+  Add job `mysql` with targets mysql-1:9104 and mysql-2:9104 and label env: prod, then reload.
 
 
-  3. The ops route repeats unresolved alerts every 1 to 12 hours. Cause: repeat_interval is a week.
+  2. jmx-1 is kept by relabeling and scraped. Cause: a keep rule matches a host prefix that does not exist.
 
-  Set repeat_interval: 4h on the team="ops" route and reload Alertmanager.'
+  Change the keep regex of job jmx to `jmx-.*`, then reload.
+
+
+  3. vault-1 is scraped over verified HTTPS. Cause: vault only serves TLS, and the job speaks plain HTTP.
+
+  Give job vault `scheme: https` and `tls_config: {ca_file: /etc/prometheus/certs/internal-ca.pem}`, then reload.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: network alerts merged into one page, load balancer metrics path and unacknowledged pages repeating
-    weekly'
-  description: 'Resolve every reported problem: The net route groups notifications by alertname and instance; lb-1
-    is scraped successfully; The ops route repeats unresolved alerts every 1 to 12 hours.'
-  background: '1. Unrelated network problems on different devices arrive as one unreadable notification.
+  title: 'Prometheus: database exporters not scraped, JVM targets dropped by relabeling and vault scraped in plain
+    HTTP'
+  description: 'Resolve every reported problem: Both MySQL exporters are scraped by a job named mysql with env=prod;
+    jmx-1 is kept by relabeling and scraped; vault-1 is scraped over verified HTTPS.'
+  background: '1. The new MySQL servers mysql-1 and mysql-2 (exporter on :9104) do not appear in Prometheus at all.
 
-    2. The haproxy target answers 404 to every scrape.
+    2. The jmx job shows zero targets although one is configured.
 
-    3. An ops alert paged once and was not sent again for a week while it kept firing.'
+    3. The vault target returns HTTP 400 on every scrape.'
   validation:
     type: custom_script
     script: check.sh

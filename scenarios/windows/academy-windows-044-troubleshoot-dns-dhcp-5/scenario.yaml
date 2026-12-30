@@ -1,4 +1,4 @@
-title: An inactive DHCP scope, a share that gives Everyone full control and a team missing from its share
+title: A missing DNS alias, a DNS forwarder that no longer exists and a disabled inbound firewall rule
 slug: academy-windows-044-troubleshoot-dns-dhcp-5
 technology: windows
 category: Fix
@@ -10,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) New devices on the lab network
-  10.0.7.0 get no address. (2) Audit: the share Projects on FS01 lets Everyone do anything. (3) HR staff get ''access
-  denied'' on the share HRDocs on FS01; they only need to read it. Fix all of them without breaking or loosening
-  anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The application is configured
+  to use the name `files`, which does not resolve. (2) Internet names such as www.contoso.com do not resolve; the
+  approved resolver is 10.0.0.2. (3) Monitoring can no longer reach the agent on tcp/9182. Fix all of them without
+  breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +21,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: New devices on the lab network 10.0.7.0 get no address. Audit: the share Projects on FS01 lets Everyone
-  do anything. HR staff get ''access denied'' on the share HRDocs on FS01; they only need to read it.
+  SYMPTOM: The application is configured to use the name `files`, which does not resolve. Internet names such as
+  www.contoso.com do not resolve; the approved resolver is 10.0.0.2. Monitoring can no longer reach the agent on
+  tcp/9182.
 
 
-  OBJECTIVE: The DHCP scope 10.0.7.0 is active. Everyone no longer has access to Projects, and Eng-Staff keeps Change.
-  HR-Staff has Read on HRDocs and no more.
+  OBJECTIVE: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. DC01 forwards only to the
+  approved resolver 10.0.0.2. The inbound allow rule for the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,122 +38,123 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- The DHCP scope 10.0.7.0 is active.
-- Everyone no longer has access to Projects, and Eng-Staff keeps Change.
-- HR-Staff has Read on HRDocs and no more.
+- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- DC01 forwards only to the approved resolver 10.0.0.2.
+- The inbound allow rule for the monitoring agent is enabled.
 - Leave everything that already works exactly as it was.
-initial_state: 'New devices on the lab network 10.0.7.0 get no address. Audit: the share Projects on FS01 lets Everyone
-  do anything. HR staff get ''access denied'' on the share HRDocs on FS01; they only need to read it.'
+initial_state: The application is configured to use the name `files`, which does not resolve. Internet names such
+  as www.contoso.com do not resolve; the approved resolver is 10.0.0.2. Monitoring can no longer reach the agent
+  on tcp/9182.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the scopes and their state. (2) Read the share
-    permissions. (3) Read the share permissions.'
+  content: 'Several separate faults are present. Start here: (1) Look for a record called files in the zone. (2)
+    Read the server''s forwarder list. (3) Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an inactive DHCP scope: `Get-DhcpServerv4Scope`. (2) a share that gives Everyone
-    full control: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-SmbShareAccess -Name Projects }`. (3) a
-    team missing from its share: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-SmbShareAccess -Name HRDocs
-    }`.'
+  content: 'What shows each one: (1) a missing DNS alias: `Resolve-DnsName files.corp.fixitlab.local`. (2) a DNS
+    forwarder that no longer exists: `Get-DnsServerForwarder`. (3) a disabled inbound firewall rule: `Get-NetFirewallRule
+    -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The scope exists but is InActive. Still to find after that: a share that gives Everyone
-    full control, a team missing from its share.'
+  content: 'Cause of fault 1: No CNAME called files exists. Still to find after that: a DNS forwarder that no longer
+    exists, a disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The scope exists but is InActive. (2) Everyone holds Full on the share. (3) Only
-    administrators are on the share''s access list.'
+  content: 'All the causes: (1) No CNAME called files exists. (2) The only forwarder, 10.0.1.250, was retired. (3)
+    ''Monitoring Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` (2)
-    In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects
-    -AccountName Everyone -Force }` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock
-    { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }`'
-summary: The DHCP scope 10.0.7.0 is active. Everyone no longer has access to Projects, and Eng-Staff keeps Change.
-  HR-Staff has Read on HRDocs and no more.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local
+    -Name files -HostNameAlias fs01.corp.fixitlab.local` (2) In PowerShell on DC01 run: `Set-DnsServerForwarder
+    -IPAddress 10.0.0.2` (3) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent
+    (TCP-In)''`'
+summary: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. DC01 forwards only to the approved
+  resolver 10.0.0.2. The inbound allow rule for the monitoring agent is enabled.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- dhcp
+- build
 - dns
 - file
-- groups
-- security
+- integration
+- observability
+- services
 - shares
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- An inactive scope hands out nothing even though the server is healthy.
-- Share permissions should name the groups that need access.
-- Grant the least right that does the job.
+- An alias lets the server behind a name change without reconfiguring clients.
+- A server that is not authoritative for a name has to ask someone who answers.
+- Inbound traffic with no matching allow rule is dropped.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active` In PowerShell on
-    DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects -AccountName
-    Everyone -Force }` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess
-    -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight Read -Force }`'
+  summary: 'In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files
+    -HostNameAlias fs01.corp.fixitlab.local` In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`
+    In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
-  - Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects -AccountName Everyone
-    -Force }
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName 'CORP\HR-Staff'
-    -AccessRight Read -Force }
+  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
+  - Set-DnsServerForwarder -IPAddress 10.0.0.2
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
   reference_docs: windows-fundamentals
-solution_explanation: '1. An inactive DHCP scope: An inactive scope hands out nothing even though the server is
-  healthy. In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active`
+solution_explanation: '1. A missing DNS alias: An alias lets the server behind a name change without reconfiguring
+  clients. In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files
+  -HostNameAlias fs01.corp.fixitlab.local`
 
-  2. A share that gives Everyone full control: Share permissions should name the groups that need access. In PowerShell
-  on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects -AccountName
-  Everyone -Force }`
+  2. A DNS forwarder that no longer exists: A server that is not authoritative for a name has to ask someone who
+  answers. In PowerShell on DC01 run: `Set-DnsServerForwarder -IPAddress 10.0.0.2`
 
-  3. A team missing from its share: Grant the least right that does the job. In PowerShell on DC01 run: `Invoke-Command
-  -ComputerName FS01 -ScriptBlock { Grant-SmbShareAccess -Name HRDocs -AccountName ''CORP\HR-Staff'' -AccessRight
-  Read -Force }`'
+  3. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dhcp-inactive
-    command: '# task:dhcp-inactive'
+    task: dns-cname
+    command: '# task:dns-cname'
     next_on: task_check
-    title: The DHCP scope 10.0.7.0 is active
-    instruction: List the scopes and their state. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: The DHCP scope 10.0.7.0 is active
+    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
   - step: 2
-    task: share-everyone
-    command: '# task:share-everyone'
+    task: dns-forwarder
+    command: '# task:dns-forwarder'
     next_on: task_check
-    title: Everyone no longer has access to Projects, and Eng-Staff keeps Change
-    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
-    expected_output: Everyone no longer has access to Projects, and Eng-Staff keeps Change
+    title: DC01 forwards only to the approved resolver 10.0.0.2
+    instruction: Read the server's forwarder list. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: DC01 forwards only to the approved resolver 10.0.0.2
   - step: 3
-    task: share-grant
-    command: '# task:share-grant'
+    task: fw-allow
+    command: '# task:fw-allow'
     next_on: task_check
-    title: HR-Staff has Read on HRDocs and no more
-    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
-    expected_output: HR-Staff has Read on HRDocs and no more
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
 tasks:
 - id: task_1
-  title: An inactive DHCP scope, a share that gives Everyone full control and a team missing from its share
-  description: The DHCP scope 10.0.7.0 is active. Everyone no longer has access to Projects, and Eng-Staff keeps
-    Change. HR-Staff has Read on HRDocs and no more.
-  background: '3 problems have been reported. (1) New devices on the lab network 10.0.7.0 get no address. (2) Audit:
-    the share Projects on FS01 lets Everyone do anything. (3) HR staff get ''access denied'' on the share HRDocs
-    on FS01; they only need to read it. Fix all of them without breaking or loosening anything that works today.'
+  title: A missing DNS alias, a DNS forwarder that no longer exists and a disabled inbound firewall rule
+  description: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local. DC01 forwards only to
+    the approved resolver 10.0.0.2. The inbound allow rule for the monitoring agent is enabled.
+  background: 3 problems have been reported. (1) The application is configured to use the name `files`, which does
+    not resolve. (2) Internet names such as www.contoso.com do not resolve; the approved resolver is 10.0.0.2. (3)
+    Monitoring can no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything
+    that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an inactive DHCP scope; a share that gives Everyone full control; a team missing
-      from its share.'
+    error_message: 'Not fixed yet: a missing DNS alias; a DNS forwarder that no longer exists; a disabled inbound
+      firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

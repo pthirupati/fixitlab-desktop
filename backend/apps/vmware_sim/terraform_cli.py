@@ -403,7 +403,7 @@ class Session:
                     reqs.setdefault(src, "")
         for mc in cfg.modules.values():
             used = {rb.type.split("_")[0] for rb in list(mc.resources.values()) + list(mc.data.values())}
-            for u in used:
+            for u in used - {"terraform"}:   # terraform_remote_state is built into Terraform itself
                 reqs.setdefault(f"hashicorp/{u}", "")
         return reqs
 
@@ -1382,7 +1382,7 @@ def _run_plan_apply(sess: Session, flags: dict, *, apply: bool, destroy: bool = 
         out_changes: list = []
         orphans: list[core.Change] = []
         if destroy:
-            _check_prevent_destroy(sess, cfg, pst)
+            _check_prevent_destroy(sess, cfg, pst, flags.get("target") or [])
             for addr in sorted(pst["resources"], key=lambda a: -pst["resources"][a].get("seq", 0)):
                 ent = pst["resources"][addr]
                 if pl.targets and not any(addr == t or addr.startswith(t + "[") or addr.startswith(t + ".") for t in pl.targets):
@@ -1620,7 +1620,7 @@ def _execute_destroy(sess: Session, ap: core.Planner, ast: dict, orphans: list[c
     return n
 
 
-def _check_prevent_destroy(sess: Session, cfg: core.Config, st: dict) -> None:
+def _check_prevent_destroy(sess: Session, cfg: core.Config, st: dict, targets: list = ()) -> None:
     static = {}
     def collect(mc: core.ModuleCfg, prefix: str) -> None:
         for rb in mc.resources.values():
@@ -1632,6 +1632,8 @@ def _check_prevent_destroy(sess: Session, cfg: core.Config, st: dict) -> None:
                 collect(cfg.modules[tgt], f"{prefix}module.{call.name}.")
     collect(cfg.root, "")
     for addr in st["resources"]:
+        if targets and not any(addr == t or addr.startswith((f"{t}[", f"{t}.")) for t in targets):
+            continue   # a -target destroy only has to honour the guards of what it targets
         base = re.sub(r"\[[^\]]*\]", "", addr)
         if base in static:
             rb = static[base]

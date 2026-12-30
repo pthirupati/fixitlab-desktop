@@ -1,4 +1,5 @@
-title: 'Vpc: jump host SSH is open to the world, the catalogue has no cache and click events have no stream'
+title: 'Vpc: a network ACL drops the intranet portal, the VPN node lost its fixed address and jump host SSH is open
+  to the world'
 slug: academy-aws-014-troubleshoot-vpc-2
 technology: aws
 category: Fix
@@ -18,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. Every catalogue page hits the database;
-  the planned cache was never built. The collector drops events because the stream it writes to does not exist.
+  SYMPTOM: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. A scanner reports SSH on the jump host reachable from
+  any address.
 
 
-  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Create the ElastiCache cluster catalog-cache
-  (Redis OSS, 2 x cache.t3.medium). Create the Kinesis stream clickstream in provisioned mode with 4 shards.
+  OBJECTIVE: Make intranet-acl stop denying HTTPS from the office while keeping its other rules. Associate the reserved
+  Elastic IP 52.44.19.80 with vpn-01. Restrict SSH on jumphost-sg to the office range only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,41 +35,44 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
+- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 - Restrict SSH on jumphost-sg to the office range only.
-- Create the ElastiCache cluster catalog-cache (Redis OSS, 2 x cache.t3.medium).
-- Create the Kinesis stream clickstream in provisioned mode with 4 shards.
-initial_state: A scanner reports SSH on the jump host reachable from any address. Every catalogue page hits the
-  database; the planned cache was never built. The collector drops events because the stream it writes to does not
-  exist.
+initial_state: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. A scanner reports SSH on the jump host reachable from
+  any address.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) ElastiCache > Clusters. (3)
-    Kinesis > Data streams.
+  content: Where to look. (1) VPC > Network ACLs > intranet-acl, Inbound rules (lowest rule number wins). (2) EC2
+    > Elastic IPs. (3) EC2 > Security Groups > jumphost-sg, Inbound rules.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) No cache cluster exists. (3) There is
-    no stream named clickstream.
+  content: What is wrong. (1) Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100
+    can allow it. (2) The Elastic IP 52.44.19.80 is allocated but not associated with any instance. (3) jumphost-sg
+    allows TCP 22 from 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Create it
-    from ElastiCache > Clusters. (3) Create it from Kinesis > Data streams.
+  content: Which control changes it. (1) Delete the deny entry from intranet-acl. (2) Associate Elastic IP address.
+    (3) Delete the world rule on jumphost-sg and add a scoped one.
 - order: 4
   cost: 40
-  content: Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) Engine Redis OSS,
-    node type cache.t3.medium, 2 nodes. (3) Capacity mode Provisioned, 4 shards.
+  content: Target state. (1) Inbound rule 80 is gone; rule 100 and the default deny stay. (2) 52.44.19.80 is associated
+    with vpn-01; no new address is allocated. (3) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.
+    1. a network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is gone;
+    rule 100 and the default deny stay.
 
-    2. the catalogue has no cache: Create it from ElastiCache > Clusters. Engine Redis OSS, node type cache.t3.medium,
-    2 nodes.
+    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
+    no new address is allocated.
 
-    3. click events have no stream: Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
-summary: 'Fix 3 problems: jump host SSH is open to the world; the catalogue has no cache; click events have no stream.'
+    3. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.'
+summary: 'Fix 3 problems: a network ACL drops the intranet portal; the VPN node lost its fixed address; jump host
+  SSH is open to the world.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +85,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can allow it.
+- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 - jumphost-sg allows TCP 22 from 0.0.0.0/0.
-- No cache cluster exists.
-- There is no stream named clickstream.
 environment:
   nodes:
   - role: primary
@@ -100,33 +105,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-    is allowed from 198.51.100.0/24 and from nowhere wider. The catalogue has no cache: Create it from ElastiCache
-    > Clusters. Engine Redis OSS, node type cache.t3.medium, 2 nodes. Click events have no stream: Create it from
-    Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
+  summary: 'A network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is
+    gone; rule 100 and the default deny stay. The VPN node lost its fixed address: Associate Elastic IP address.
+    52.44.19.80 is associated with vpn-01; no new address is allocated. Jump host SSH is open to the world: Delete
+    the world rule on jumphost-sg and add a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere
+    wider.'
   files_changed: []
   commands_run:
+  - delete_nacl_entry(acl_id='acl-0a11intranet00005', rule=80)
+  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
   - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
     to_port=22, source='198.51.100.0/24')
-  - create_elasticache_cluster(service='elasticache', resource='clusters', name='catalog-cache', engine='Redis OSS',
-    nodeType='cache.t3.medium', nodes=2)
-  - create_kinesis_stream(service='kinesis', resource='streams', name='clickstream', mode='Provisioned', shards=4)
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
-  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
+solution_explanation: '1. Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can
+  allow it. Delete the deny entry from intranet-acl. Inbound rule 80 is gone; rule 100 and the default deny stay.
 
-  2. No cache cluster exists. Create it from ElastiCache > Clusters. Engine Redis OSS, node type cache.t3.medium,
-  2 nodes.
+  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
+  52.44.19.80 is associated with vpn-01; no new address is allocated.
 
-  3. There is no stream named clickstream. Create it from Kinesis > Data streams. Capacity mode Provisioned, 4 shards.'
+  3. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+  is allowed from 198.51.100.0/24 and from nowhere wider.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: nacl_deny
+    command: '# task:nacl_deny'
+    next_on: task_check
+    title: Make intranet-acl stop denying HTTPS from the office while keeping its other ru…
+    instruction: Delete the deny entry from intranet-acl. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
+  - step: 2
+    task: eip_attach
+    command: '# task:eip_attach'
+    next_on: task_check
+    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  - step: 3
     task: ssh_open
     command: '# task:ssh_open'
     next_on: task_check
@@ -134,29 +156,15 @@ guided_mode:
     instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
       the check reads the live state.
     expected_output: Restrict SSH on jumphost-sg to the office range only.
-  - step: 2
-    task: cache_cluster
-    command: '# task:cache_cluster'
-    next_on: task_check
-    title: Create the ElastiCache cluster catalog-cache (Redis OSS, 2 x cache.t3.medium).
-    instruction: Create it from ElastiCache > Clusters. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the ElastiCache cluster catalog-cache (Redis OSS, 2 x cache.t3.medium).
-  - step: 3
-    task: stream_shards
-    command: '# task:stream_shards'
-    next_on: task_check
-    title: Create the Kinesis stream clickstream in provisioned mode with 4 shards.
-    instruction: Create it from Kinesis > Data streams. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the Kinesis stream clickstream in provisioned mode with 4 shards.
 tasks:
 - id: task_1
-  title: 'Vpc: jump host SSH is open to the world, the catalogue has no cache and click events have no stream'
-  description: 'Fix 3 problems: jump host SSH is open to the world; the catalogue has no cache; click events have
-    no stream.'
-  background: A scanner reports SSH on the jump host reachable from any address. Every catalogue page hits the database;
-    the planned cache was never built. The collector drops events because the stream it writes to does not exist.
+  title: 'Vpc: a network ACL drops the intranet portal, the VPN node lost its fixed address and jump host SSH is
+    open to the world'
+  description: 'Fix 3 problems: a network ACL drops the intranet portal; the VPN node lost its fixed address; jump
+    host SSH is open to the world.'
+  background: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+    a fixed address, and the VPN node no longer answers on it. A scanner reports SSH on the jump host reachable
+    from any address.
   validation:
     type: custom_script
     script: check.sh

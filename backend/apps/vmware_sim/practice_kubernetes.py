@@ -704,3 +704,13 @@ def _register(slug):
 
 for _slug in PLAN:
     _register(_slug)
+
+
+# academy series -> the faults that teach the topic in its name
+TOPICS = {
+    'ingress': ('ingress', 'selector', 'targetport'),
+    'autoscaling': ('hpa',),
+    'rbac': ('rbac', 'token'),
+    'secrets': ('secret', 'plaintext'),
+    'storage': ('pvc',),
+}

@@ -1,9 +1,9 @@
-title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and egress bypasses the firewall
-  appliance'
+title: 'Load balancer: the load balancer does not forward HTTPS, the status page is stopped and the new project
+  has no resource group'
 slug: academy-azure-048-observability-load-balancer-5
 technology: azure
 category: Observability
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: azure
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet lost
-  all internet access after a change. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.
+  SYMPTOM: lb-shop answers on port 80 but HTTPS connections are refused. status.fixitlab returns 403: the web app
+  is stopped. The data platform team cannot deploy: their resource group does not exist.
 
 
-  OBJECTIVE: Complete the peering between vnet-hub and vnet-spoke. Remove the route that drops internet traffic
-  in rt-app. Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+  OBJECTIVE: Add a load balancing rule on lb-shop from port 443 to backend port 8443. Get app-status running again.
+  Create the resource group rg-dataplatform-dev in westeurope.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Complete the peering between vnet-hub and vnet-spoke.
-- Remove the route that drops internet traffic in rt-app.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-initial_state: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-  lost all internet access after a change. Policy requires egress from the workload subnet to pass the firewall
-  at 10.50.0.4.
+- Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+- Get app-status running again.
+- Create the resource group rg-dataplatform-dev in westeurope.
+initial_state: 'lb-shop answers on port 80 but HTTPS connections are refused. status.fixitlab returns 403: the web
+  app is stopped. The data platform team cannot deploy: their resource group does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Virtual networks > vnet-hub and vnet-spoke > Peerings. (2) Route tables > rt-app,
-    Routes. (3) Route tables > rt-workload, Routes.
+  content: Where to look. (1) Load balancers > lb-shop > Load balancing rules. (2) App Services > app-status, Status.
+    (3) Resource groups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Only vnet-hub peers to vnet-spoke; the state stays Initiated. (2) The route drop-internet
-    sends 0.0.0.0/0 to next hop None. (3) rt-workload has no default route, so traffic goes straight to the internet.
+  content: What is wrong. (1) lb-shop only has a rule for port 80. (2) app-status is in the Stopped state. (3) rg-dataplatform-dev
+    is missing.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create the peering from vnet-spoke back to vnet-hub. (2) Delete that route.
-    (3) Add a route with next hop type VirtualAppliance.
+  content: Which control changes it. (1) Create a load balancing rule (az network lb rule create). (2) Start or
+    restart the app (az webapp restart). (3) Create a resource group (az group create).
 - order: 4
   cost: 40
-  content: Target state. (1) Both peerings Connected. (2) rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. (3) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  content: Target state. (1) Frontend port 443, backend port 8443, protocol Tcp. (2) State Running. (3) Name rg-dataplatform-dev,
+    location westeurope.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
+    1. the load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create). Frontend
+    port 443, backend port 8443, protocol Tcp.
 
-    2. a route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the
-    on-premises route.
+    2. the status page is stopped: Start or restart the app (az webapp restart). State Running.
 
-    3. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.'
+    3. the new project has no resource group: Create a resource group (az group create). Name rg-dataplatform-dev,
+    location westeurope.'
 solution:
-  summary: 'Hub and spoke cannot talk: Create the peering from vnet-spoke back to vnet-hub. Both peerings Connected.
-    A route black-holes outbound traffic: Delete that route. rt-app has no 0.0.0.0/0 route to None; keep the on-premises
-    route. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix
-    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  summary: 'The load balancer does not forward HTTPS: Create a load balancing rule (az network lb rule create).
+    Frontend port 443, backend port 8443, protocol Tcp. The status page is stopped: Start or restart the app (az
+    webapp restart). State Running. The new project has no resource group: Create a resource group (az group create).
+    Name rg-dataplatform-dev, location westeurope.'
   files_changed: []
   commands_run:
-  - create_peering(vnet='vnet-spoke', remote_vnet='vnet-hub', name='spoke-to-hub')
-  - delete_route(route_table='rt-app', name='drop-internet')
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
+  - create_load_balancer_rule(lb='lb-shop', rule_name='https', frontend_port=443, backend_port=8443, protocol='Tcp')
+  - restart_app(name='app-status')
+  - create_resource_group(name='rg-dataplatform-dev', location='westeurope')
   reference_docs: azure-fundamentals
-solution_explanation: '1. Only vnet-hub peers to vnet-spoke; the state stays Initiated. Create the peering from
-  vnet-spoke back to vnet-hub. Both peerings Connected.
+solution_explanation: '1. lb-shop only has a rule for port 80. Create a load balancing rule (az network lb rule
+  create). Frontend port 443, backend port 8443, protocol Tcp.
 
-  2. The route drop-internet sends 0.0.0.0/0 to next hop None. Delete that route. rt-app has no 0.0.0.0/0 route
-  to None; keep the on-premises route.
+  2. app-status is in the Stopped state. Start or restart the app (az webapp restart). State Running.
 
-  3. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  3. rg-dataplatform-dev is missing. Create a resource group (az group create). Name rg-dataplatform-dev, location
+  westeurope.'
 what_you_will_learn:
-- Only vnet-hub peers to vnet-spoke; the state stays Initiated.
-- The route drop-internet sends 0.0.0.0/0 to next hop None.
-- rt-workload has no default route, so traffic goes straight to the internet.
-summary: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; egress bypasses the firewall
-  appliance.'
+- lb-shop only has a rule for port 80.
+- app-status is in the Stopped state.
+- rg-dataplatform-dev is missing.
+summary: 'Fix 3 problems: the load balancer does not forward HTTPS; the status page is stopped; the new project
+  has no resource group.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -101,37 +98,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: peering
-    command: '# task:peering'
+    task: lb_rule
+    command: '# task:lb_rule'
     next_on: task_check
-    title: Complete the peering between vnet-hub and vnet-spoke.
-    instruction: Create the peering from vnet-spoke back to vnet-hub. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Complete the peering between vnet-hub and vnet-spoke.
+    title: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
+    instruction: Create a load balancing rule (az network lb rule create). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Add a load balancing rule on lb-shop from port 443 to backend port 8443.
   - step: 2
-    task: route_blackhole
-    command: '# task:route_blackhole'
+    task: app_stopped
+    command: '# task:app_stopped'
     next_on: task_check
-    title: Remove the route that drops internet traffic in rt-app.
-    instruction: Delete that route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Remove the route that drops internet traffic in rt-app.
-  - step: 3
-    task: route_nva
-    command: '# task:route_nva'
-    next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
+    title: Get app-status running again.
+    instruction: Start or restart the app (az webapp restart). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    expected_output: Get app-status running again.
+  - step: 3
+    task: rg_new
+    command: '# task:rg_new'
+    next_on: task_check
+    title: Create the resource group rg-dataplatform-dev in westeurope.
+    instruction: Create a resource group (az group create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create the resource group rg-dataplatform-dev in westeurope.
 tasks:
 - id: task_1
-  title: 'Load balancer: hub and spoke cannot talk, a route black-holes outbound traffic and egress bypasses the
-    firewall appliance'
-  description: 'Fix 3 problems: hub and spoke cannot talk; a route black-holes outbound traffic; egress bypasses
-    the firewall appliance.'
-  background: Workloads in the spoke cannot reach the hub although a peering was started. Hosts in the app subnet
-    lost all internet access after a change. Policy requires egress from the workload subnet to pass the firewall
-    at 10.50.0.4.
+  title: 'Load balancer: the load balancer does not forward HTTPS, the status page is stopped and the new project
+    has no resource group'
+  description: 'Fix 3 problems: the load balancer does not forward HTTPS; the status page is stopped; the new project
+    has no resource group.'
+  background: 'lb-shop answers on port 80 but HTTPS connections are refused. status.fixitlab returns 403: the web
+    app is stopped. The data platform team cannot deploy: their resource group does not exist.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,4 @@
-title: 'Docker: ledger cannot write its volume, portal cannot resolve its cache and chatty fills the disk with logs'
+title: 'Docker: ledger cannot write its volume, the wiki volume has no backup and reporting is frozen'
 slug: academy-docker-044-troubleshoot-volumes-5
 technology: docker
 category: Build
@@ -23,14 +23,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
   be kept.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
 
-  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
 
-  OBJECTIVE: Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `portal`
-  reaches `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or less, max-file
-  5 or less) and keeps its restart policy.
+  OBJECTIVE: Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; /srv/wiki-backups/wiki.tgz
+  holds the files of volume wiki-data; `reporting` answers on port 9470 again.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,36 +41,34 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Fix volume ownership without running the service as root
-- Use a user-defined network for name resolution
-- Configure container log rotation
+- Back up a named volume from a helper container
+- Tell a paused container from a running one
 initial_state: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
   and must be kept.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
 
-  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker logs ledger; docker run
-    --rm -v ledger-data:/data alpine ls -ln /data (2) docker logs portal; docker network ls (3) docker inspect -f
-    '{{.HostConfig.LogConfig}}' chatty
+    --rm -v ledger-data:/data alpine ls -ln /data (2) docker volume ls; docker run --rm -v wiki-data:/data alpine
+    ls /data (3) docker ps (read the STATUS column)
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) The files in the volume belong to root, and the application user cannot
-    write them. (2) Both containers are on the default bridge, which has no DNS for container names. (3) `chatty`
-    uses json-file logging with no rotation options.'
+    write them. (2) No archive of the volume exists. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data
-    alpine chown -R 10002:10002 /data, then docker start ledger. (2) Create a user-defined network, connect ledger-cache
-    to it, and recreate portal with --network. (3) Log options are fixed at creation: docker rm -f chatty, then
-    run it with --log-opt max-size=10m --log-opt max-file=3.'
+    alpine chown -R 10002:10002 /data, then docker start ledger. (2) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
+    alpine tar czf /backup/wiki.tgz -C /data . (3) docker unpause reporting'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `ledger` runs as its non-root user on volume ledger-data. (2)
-    `portal` reaches `ledger-cache` by name and answers on port 9390. (3) `chatty` rotates its logs (max-size 50m
-    or less, max-file 5 or less) and keeps its restart policy.'
+    /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. (3) `reporting` answers on port 9470 again.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -79,20 +77,12 @@ hints:
 
     docker start ledger
 
-    docker network create finance
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
 
-    docker network connect finance ledger-cache
-
-    docker rm portal
-
-    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-
-    docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
-summary: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `portal` reaches
-  `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or less, max-file 5 or
-  less) and keeps its restart policy.'
+    docker unpause reporting'
+summary: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; /srv/wiki-backups/wiki.tgz
+  holds the files of volume wiki-data; `reporting` answers on port 9470 again.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -104,8 +94,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - Volume files keep their numeric owner
-- Embedded DNS on user-defined networks
-- Log driver options cannot be changed in place
+- Archiving volumes with tar
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -126,27 +116,17 @@ solution:
 
     docker start ledger
 
-    docker network create finance
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
 
-    docker network connect finance ledger-cache
-
-    docker rm portal
-
-    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-
-    docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+    docker unpause reporting'
   files_changed: []
   commands_run:
   - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
   - docker start ledger
-  - docker network create finance
-  - docker network connect finance ledger-cache
-  - docker rm portal
-  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-  - docker rm -f chatty
-  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
+  - docker unpause reporting
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume
   belong to root, and the application user cannot write them.
@@ -156,40 +136,29 @@ solution_explanation: '1. `ledger` runs as its non-root user on volume ledger-da
   docker start ledger
 
 
-  2. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
-  bridge, which has no DNS for container names.
+  2. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
 
-  docker network create finance
-
-  docker network connect finance ledger-cache
-
-  docker rm portal
-
-  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
 
 
-  3. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty`
-  uses json-file logging with no rotation options.
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
 
-  docker rm -f chatty
-
-  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+  docker unpause reporting'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: ledger cannot write its volume, portal cannot resolve its cache and chatty fills the disk with
-    logs'
-  description: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; `portal`
-    reaches `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or less, max-file
-    5 or less) and keeps its restart policy.'
+  title: 'Docker: ledger cannot write its volume, the wiki volume has no backup and reporting is frozen'
+  description: 'Resolve every reported problem: `ledger` runs as its non-root user on volume ledger-data; /srv/wiki-backups/wiki.tgz
+    holds the files of volume wiki-data; `reporting` answers on port 9470 again.'
   background: '1. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data`
     and must be kept.
 
-    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+    2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.
 
-    3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
   validation:
     type: custom_script
     script: check.sh

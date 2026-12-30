@@ -1,5 +1,4 @@
-title: 'Docker: admin-ui is exposed to the network, edge has a writable root filesystem and the compose front end
-  is on the wrong port'
+title: 'Docker: gateway has no health check, the status image has no built-in health check and reporting is frozen'
 slug: academy-docker-026-security-healthchecks-3
 technology: docker
 category: Build
@@ -21,17 +20,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators on the host
-  may use it.
+  1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
-  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
 
-  OBJECTIVE: Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `edge` runs with a
-  read-only root filesystem and a tmpfs at /tmp; `docker compose` serves the front service on port 9490.
+  OBJECTIVE: Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `reporting` answers on port 9470 again.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,43 +40,56 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Bind a published port to the loopback address
-- Run with an immutable root filesystem
-- Change a compose service and apply it
-initial_state: '1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators
-  on the host may use it.
+- Define a health check that exercises the service
+- Bake a health check into an image
+- Tell a paused container from a running one
+initial_state: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+  reports no health status.
 
-  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker port admin-ui (2) docker
-    inspect -f '{{.HostConfig.ReadonlyRootfs}}' edge (3) docker compose ps; read docker-compose.yml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.Health}}'
+    gateway (2) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0 (3) docker ps (read the STATUS column)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) It is published on 0.0.0.0, every interface. (2) `edge` runs with the
-    default writable layer. (3) docker-compose.yml publishes 9491 instead of 9490.'
+  content: 'What is wrong underneath: (1) No HEALTHCHECK is defined for `gateway`. (2) The Dockerfile has no HEALTHCHECK
+    instruction. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker rm -f admin-ui; docker run -d --name admin-ui -p 127.0.0.1:9370:80
-    nginx:1.25 (2) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
-    (3) Change the published port in docker-compose.yml to 9490:80 and run docker compose up -d.'
+  content: 'How to approach each repair: (1) docker rm -f gateway; run it with --health-cmd "curl -f http://localhost/
+    || exit 1" --health-interval 5s (2) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1`
+    to the Dockerfile and build acme/status:1.1. (3) docker unpause reporting'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `admin-ui` is reachable on 127.0.0.1:9370 only. (2) `edge`
-    runs with a read-only root filesystem and a tmpfs at /tmp. (3) `docker compose` serves the front service on
-    port 9490.'
+  content: 'What has to be true when you finish: (1) `gateway` has a passing HTTP health check and serves port 9420.
+    (2) acme/status:1.1 carries its own HTTP HEALTHCHECK. (3) `reporting` answers on port 9470 again.'
 - order: 5
   cost: 60
-  content: "Full solution:\ndocker rm -f admin-ui\ndocker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25\n\
-    docker rm -f edge\ndocker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0\nEdit docker-compose.yml\
-    \ so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n\
-    \      - \"9490:80\"\ndocker compose up -d"
-summary: 'Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `edge` runs with a read-only
-  root filesystem and a tmpfs at /tmp; `docker compose` serves the front service on port 9490.'
+  content: 'Full solution:
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker unpause reporting'
+summary: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420; acme/status:1.1
+  carries its own HTTP HEALTHCHECK; `reporting` answers on port 9470 again.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +100,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Host IP in the -p option
-- --read-only together with --tmpfs
-- compose up recreates only what changed
+- --health-cmd options
+- The HEALTHCHECK instruction
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -107,42 +119,71 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "docker rm -f admin-ui\ndocker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25\ndocker rm -f edge\n\
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0\nEdit docker-compose.yml so that\
-    \ it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n \
-    \     - \"9490:80\"\ndocker compose up -d"
+  summary: 'docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    Edit Dockerfile so that it reads:
+
+    FROM nginx:1.25
+
+    EXPOSE 80
+
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+    docker build -t acme/status:1.1 .
+
+    docker unpause reporting'
   files_changed:
-  - docker-compose.yml
+  - Dockerfile
   commands_run:
-  - docker rm -f admin-ui
-  - docker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
-  - docker compose up -d
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker build -t acme/status:1.1 .
+  - docker unpause reporting
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. `admin-ui` is reachable on 127.0.0.1:9370 only. Cause: It is published on 0.0.0.0, every\
-  \ interface.\ndocker rm -f admin-ui\ndocker run -d --name admin-ui -p 127.0.0.1:9370:80 nginx:1.25\n\n2. `edge`\
-  \ runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable layer.\n\
-  docker rm -f edge\ndocker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0\n\n3. `docker\
-  \ compose` serves the front service on port 9490. Cause: docker-compose.yml publishes 9491 instead of 9490.\n\
-  Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image:\
-  \ nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
+solution_explanation: '1. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK
+  is defined for `gateway`.
+
+  docker rm -f gateway
+
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
+
+
+  2. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
+
+  Edit Dockerfile so that it reads:
+
+  FROM nginx:1.25
+
+  EXPOSE 80
+
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
+
+  docker build -t acme/status:1.1 .
+
+
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
+
+  docker unpause reporting'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: admin-ui is exposed to the network, edge has a writable root filesystem and the compose front
-    end is on the wrong port'
-  description: 'Resolve every reported problem: `admin-ui` is reachable on 127.0.0.1:9370 only; `edge` runs with
-    a read-only root filesystem and a tmpfs at /tmp; `docker compose` serves the front service on port 9490.'
-  background: '1. The `admin-ui` console (nginx:1.25, port 9370) is reachable from the whole network; only operators
-    on the host may use it.
+  title: 'Docker: gateway has no health check, the status image has no built-in health check and reporting is frozen'
+  description: 'Resolve every reported problem: `gateway` has a passing HTTP health check and serves port 9420;
+    acme/status:1.1 carries its own HTTP HEALTHCHECK; `reporting` answers on port 9470 again.'
+  background: '1. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container
+    reports no health status.
 
-    2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.
+    2. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+    Dockerfile.
 
-    3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
   validation:
     type: custom_script
     script: check.sh

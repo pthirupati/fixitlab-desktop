@@ -1,5 +1,5 @@
-title: 'Vpc: jump host SSH is open to the world, no restore point before the CRM upgrade and board papers access
-  is not logged'
+title: 'Vpc: a network ACL drops the intranet portal, the VPN node lost its fixed address and no restore point before
+  the CRM upgrade'
 slug: academy-aws-114-troubleshoot-vpc-12
 technology: aws
 category: Fix
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. The CRM database is upgraded tonight
-  and has no manual snapshot. An investigation cannot tell who downloaded board papers: access logging is off.
+  SYMPTOM: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. The CRM database is upgraded tonight and has no manual
+  snapshot.
 
 
-  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Create a manual RDS snapshot named crm-db-pre-upgrade.
-  Enable server access logging on fixitlab-board-papers.
+  OBJECTIVE: Make intranet-acl stop denying HTTPS from the office while keeping its other rules. Associate the reserved
+  Elastic IP 52.44.19.80 with vpn-01. Create a manual RDS snapshot named crm-db-pre-upgrade.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,42 +35,44 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Restrict SSH on jumphost-sg to the office range only.
+- Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
+- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
 - Create a manual RDS snapshot named crm-db-pre-upgrade.
-- Enable server access logging on fixitlab-board-papers.
-initial_state: 'A scanner reports SSH on the jump host reachable from any address. The CRM database is upgraded
-  tonight and has no manual snapshot. An investigation cannot tell who downloaded board papers: access logging is
-  off.'
+initial_state: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+  a fixed address, and the VPN node no longer answers on it. The CRM database is upgraded tonight and has no manual
+  snapshot.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) RDS > Snapshots. (3) S3 >
-    fixitlab-board-papers > Properties.
+  content: Where to look. (1) VPC > Network ACLs > intranet-acl, Inbound rules (lowest rule number wins). (2) EC2
+    > Elastic IPs. (3) RDS > Snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) There is no snapshot called crm-db-pre-upgrade.
-    (3) Server access logging is disabled on fixitlab-board-papers.
+  content: What is wrong. (1) Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100
+    can allow it. (2) The Elastic IP 52.44.19.80 is allocated but not associated with any instance. (3) There is
+    no snapshot called crm-db-pre-upgrade.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Create snapshot
-    under RDS > Snapshots. (3) Edit server access logging.
+  content: Which control changes it. (1) Delete the deny entry from intranet-acl. (2) Associate Elastic IP address.
+    (3) Create snapshot under RDS > Snapshots.
 - order: 4
   cost: 40
-  content: 'Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) A snapshot named
-    exactly crm-db-pre-upgrade exists. (3) Server access logging: enabled.'
+  content: Target state. (1) Inbound rule 80 is gone; rule 100 and the default deny stay. (2) 52.44.19.80 is associated
+    with vpn-01; no new address is allocated. (3) A snapshot named exactly crm-db-pre-upgrade exists.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.
+    1. a network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is gone;
+    rule 100 and the default deny stay.
 
-    2. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
-    crm-db-pre-upgrade exists.
+    2. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
+    no new address is allocated.
 
-    3. board papers access is not logged: Edit server access logging. Server access logging: enabled.'
-summary: 'Fix 3 problems: jump host SSH is open to the world; no restore point before the CRM upgrade; board papers
-  access is not logged.'
+    3. no restore point before the CRM upgrade: Create snapshot under RDS > Snapshots. A snapshot named exactly
+    crm-db-pre-upgrade exists.'
+summary: 'Fix 3 problems: a network ACL drops the intranet portal; the VPN node lost its fixed address; no restore
+  point before the CRM upgrade.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -82,9 +85,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- jumphost-sg allows TCP 22 from 0.0.0.0/0.
+- Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can allow it.
+- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
 - There is no snapshot called crm-db-pre-upgrade.
-- Server access logging is disabled on fixitlab-board-papers.
 environment:
   nodes:
   - role: primary
@@ -102,41 +105,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-    is allowed from 198.51.100.0/24 and from nowhere wider. No restore point before the CRM upgrade: Create snapshot
-    under RDS > Snapshots. A snapshot named exactly crm-db-pre-upgrade exists. Board papers access is not logged:
-    Edit server access logging. Server access logging: enabled.'
+  summary: 'A network ACL drops the intranet portal: Delete the deny entry from intranet-acl. Inbound rule 80 is
+    gone; rule 100 and the default deny stay. The VPN node lost its fixed address: Associate Elastic IP address.
+    52.44.19.80 is associated with vpn-01; no new address is allocated. No restore point before the CRM upgrade:
+    Create snapshot under RDS > Snapshots. A snapshot named exactly crm-db-pre-upgrade exists.'
   files_changed: []
   commands_run:
-  - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
-  - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
-    to_port=22, source='198.51.100.0/24')
+  - delete_nacl_entry(acl_id='acl-0a11intranet00005', rule=80)
+  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
   - create_rds_snapshot(service='rds', resource='snapshots', name='crm-db-pre-upgrade')
-  - 'update_bucket(name=''fixitlab-board-papers'', patch={''logging'': True})'
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
-  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
+solution_explanation: '1. Inbound rule 80 of intranet-acl denies TCP 443 from 198.51.100.0/24 before rule 100 can
+  allow it. Delete the deny entry from intranet-acl. Inbound rule 80 is gone; rule 100 and the default deny stay.
 
-  2. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots. A snapshot named exactly
-  crm-db-pre-upgrade exists.
+  2. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate Elastic IP address.
+  52.44.19.80 is associated with vpn-01; no new address is allocated.
 
-  3. Server access logging is disabled on fixitlab-board-papers. Edit server access logging. Server access logging:
-  enabled.'
+  3. There is no snapshot called crm-db-pre-upgrade. Create snapshot under RDS > Snapshots. A snapshot named exactly
+  crm-db-pre-upgrade exists.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ssh_open
-    command: '# task:ssh_open'
+    task: nacl_deny
+    command: '# task:nacl_deny'
     next_on: task_check
-    title: Restrict SSH on jumphost-sg to the office range only.
-    instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Restrict SSH on jumphost-sg to the office range only.
+    title: Make intranet-acl stop denying HTTPS from the office while keeping its other ru…
+    instruction: Delete the deny entry from intranet-acl. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make intranet-acl stop denying HTTPS from the office while keeping its other rules.
   - step: 2
+    task: eip_attach
+    command: '# task:eip_attach'
+    next_on: task_check
+    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+  - step: 3
     task: rds_snapshot
     command: '# task:rds_snapshot'
     next_on: task_check
@@ -144,21 +153,15 @@ guided_mode:
     instruction: Create snapshot under RDS > Snapshots. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create a manual RDS snapshot named crm-db-pre-upgrade.
-  - step: 3
-    task: s3_logging
-    command: '# task:s3_logging'
-    next_on: task_check
-    title: Enable server access logging on fixitlab-board-papers.
-    instruction: Edit server access logging. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable server access logging on fixitlab-board-papers.
 tasks:
 - id: task_1
-  title: 'Vpc: jump host SSH is open to the world, no restore point before the CRM upgrade and board papers access
-    is not logged'
-  description: 'Fix 3 problems: jump host SSH is open to the world; no restore point before the CRM upgrade; board
-    papers access is not logged.'
-  background: 'A scanner reports SSH on the jump host reachable from any address. The CRM database is upgraded tonight
-    and has no manual snapshot. An investigation cannot tell who downloaded board papers: access logging is off.'
+  title: 'Vpc: a network ACL drops the intranet portal, the VPN node lost its fixed address and no restore point
+    before the CRM upgrade'
+  description: 'Fix 3 problems: a network ACL drops the intranet portal; the VPN node lost its fixed address; no
+    restore point before the CRM upgrade.'
+  background: The office cannot load the intranet portal although its security group looks right. Partners whitelist
+    a fixed address, and the VPN node no longer answers on it. The CRM database is upgraded tonight and has no manual
+    snapshot.
   validation:
     type: custom_script
     script: check.sh

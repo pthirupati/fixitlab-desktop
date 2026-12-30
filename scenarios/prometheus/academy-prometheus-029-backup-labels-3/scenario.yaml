@@ -1,5 +1,5 @@
-title: 'Prometheus: recording rule losing the instance, memory alert on a missing metric and one critical silencing
-  all warnings'
+title: 'Prometheus: cart targets missing env, gateway alert without severity and network alerts merged into one
+  page'
 slug: academy-prometheus-029-backup-labels-3
 technology: prometheus
 category: Fix
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The per-instance request panel shows a single nameless line for billing.
+  1. The cart service is missing from every dashboard filtered on env="prod".
 
-  2. mem-1 is out of memory and HighMemory never fired.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. While any critical alert fires, every warning in the company goes quiet.
+  3. Unrelated network problems on different devices arrive as one unreadable notification.
 
 
-  OBJECTIVE: Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-  HighMemory fires for mem-1 and only when memory is low; Inhibition only applies between alerts of the same instance.
+  OBJECTIVE: Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+  The net route groups notifications by alertname and instance.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,43 +39,42 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Prometheus and Alertmanager, not the real products: series are authored for the
   lab, there is no history, a virtual clock moves only when you press Wait, and nothing is sent anywhere.'
 objectives:
-- Aggregate without losing labels
-- Validate metric names in rules
-- Scope an inhibit rule
-initial_state: '1. The per-instance request panel shows a single nameless line for billing.
+- Attach target labels
+- Label alerts for routing
+- Group notifications sensibly
+initial_state: '1. The cart service is missing from every dashboard filtered on env="prod".
 
-  2. mem-1 is out of memory and HighMemory never fired.
+  2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-  3. While any critical alert fires, every warning in the company goes quiet.'
+  3. Unrelated network problems on different devices arrive as one unreadable notification.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) query instance:http_requests:rate5m
-    (2) the HighMemory expression in alerts.yml (3) inhibit_rules in alertmanager.yml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) the labels of job cart (2) the
+    labels of GatewaySaturated (3) group_by of the team="net" route
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) sum() without by (instance) removes the label. (2) the expression uses
-    a metric name no exporter exposes. (3) the inhibit rule has no equal: list.'
+  content: 'What is wrong underneath: (1) the target group has no env label. (2) the rule has no severity label,
+    so no route matches it. (3) everything with the same env is grouped together.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Keep the instance label in the aggregation. (2) Query the metric name
-    on its own and see what exists. (3) An inhibit rule needs an equal: list.'
+  content: 'How to approach each repair: (1) Add labels under the static_configs entry, as the other jobs do. (2)
+    Routing decides by labels; give the rule a severity label. (3) group_by decides which alerts share a notification.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) instance:http_requests:rate5m has one series per billing instance.
-    (2) HighMemory fires for mem-1 and only when memory is low. (3) Inhibition only applies between alerts of the
-    same instance.'
+  content: 'What has to be true when you finish: (1) The cart series carry env=prod. (2) GatewaySaturated is labelled
+    severity=critical. (3) The net route groups notifications by alertname and instance.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Use sum by (instance) (rate(...)) in the recording rule, then reload.
+    Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
-summary: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance; HighMemory
-  fires for mem-1 and only when memory is low; Inhibition only applies between alerts of the same instance.'
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
+summary: 'Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+  The net route groups notifications by alertname and instance.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +85,9 @@ tags:
 - prometheus
 linked_tutorial: prometheus-grafana-zero-hero
 what_you_will_learn:
-- by ()
-- an empty vector never alerts
-- inhibit_rules equal
+- static labels
+- alert labels
+- group_by
 environment:
   nodes:
   - role: primary
@@ -106,44 +105,44 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Use sum by (instance) (rate(...)) in the recording rule, then reload.
+  summary: 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
-    Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+    Add `severity: critical` to the labels of GatewaySaturated, then reload.
 
-    Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+    Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   files_changed: []
   commands_run:
-  - Use sum by (instance) (rate(...)) in the recording rule, then reload.
-  - Use node_memory_MemAvailable_bytes in HighMemory, then reload.
-  - 'Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  - 'Add `labels: {env: prod}` to the static_configs of job cart, then reload.'
+  - 'Add `severity: critical` to the labels of GatewaySaturated, then reload.'
+  - 'Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
   reference_docs: prometheus-fundamentals
-solution_explanation: '1. instance:http_requests:rate5m has one series per billing instance. Cause: sum() without
-  by (instance) removes the label.
+solution_explanation: '1. The cart series carry env=prod. Cause: the target group has no env label.
 
-  Use sum by (instance) (rate(...)) in the recording rule, then reload.
-
-
-  2. HighMemory fires for mem-1 and only when memory is low. Cause: the expression uses a metric name no exporter
-  exposes.
-
-  Use node_memory_MemAvailable_bytes in HighMemory, then reload.
+  Add `labels: {env: prod}` to the static_configs of job cart, then reload.
 
 
-  3. Inhibition only applies between alerts of the same instance. Cause: the inhibit rule has no equal: list.
+  2. GatewaySaturated is labelled severity=critical. Cause: the rule has no severity label, so no route matches
+  it.
 
-  Add `equal: [instance]` to the inhibit rule and reload Alertmanager.'
+  Add `severity: critical` to the labels of GatewaySaturated, then reload.
+
+
+  3. The net route groups notifications by alertname and instance. Cause: everything with the same env is grouped
+  together.
+
+  Set group_by: [alertname, instance] on the team="net" route and reload Alertmanager.'
 graded_family: prometheus-practice
 tasks:
 - id: task_1
-  title: 'Prometheus: recording rule losing the instance, memory alert on a missing metric and one critical silencing
-    all warnings'
-  description: 'Resolve every reported problem: instance:http_requests:rate5m has one series per billing instance;
-    HighMemory fires for mem-1 and only when memory is low; Inhibition only applies between alerts of the same instance.'
-  background: '1. The per-instance request panel shows a single nameless line for billing.
+  title: 'Prometheus: cart targets missing env, gateway alert without severity and network alerts merged into one
+    page'
+  description: 'Resolve every reported problem: The cart series carry env=prod; GatewaySaturated is labelled severity=critical;
+    The net route groups notifications by alertname and instance.'
+  background: '1. The cart service is missing from every dashboard filtered on env="prod".
 
-    2. mem-1 is out of memory and HighMemory never fired.
+    2. GatewaySaturated fires but only lands in the default mailbox instead of paging.
 
-    3. While any critical alert fires, every warning in the company goes quiet.'
+    3. Unrelated network problems on different devices arrive as one unreadable notification.'
   validation:
     type: custom_script
     script: check.sh

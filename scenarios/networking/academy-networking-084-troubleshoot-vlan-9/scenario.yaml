@@ -1,5 +1,5 @@
-title: Access switch acting as spanning-tree root, PC that cannot resolve intranet names and router pointed at a
-  dead time server
+title: Native VLAN mismatch on a trunk, router subinterface tagging the wrong VLAN and access switch acting as spanning-tree
+  root
 slug: academy-networking-084-troubleshoot-vlan-9
 technology: networking
 category: Fix
@@ -11,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring shows the access
-  switch EDGE-S is the spanning-tree root for VLAN 100. (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails
-  there. (3) Log timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10. Fix all of them without
-  breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach
+  the server and the switches report a native VLAN mismatch. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1
+  (router-on-a-stick). (3) Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix
+  all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,12 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-DNS can ping 10.0.0.10
-  but `ping intranet` fails there. Log timestamps on branch router BR-TM drift; the company NTP server is 10.0.0.10.
+  SYMPTOM: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-SUB in
+  VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). Monitoring shows the access switch EDGE-S is the spanning-tree
+  root for VLAN 100.
 
 
-  OBJECTIVE: CORE-S is the spanning-tree root bridge for VLAN 100. PC-DNS resolves the short name `intranet` through
-  the company DNS server. BR-TM is synchronised to the NTP server 10.0.0.10.
+  OBJECTIVE: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 subinterface Gi0/9.90
+  tags VLAN 90 and PC-SUB reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,60 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
+- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
 - CORE-S is the spanning-tree root bridge for VLAN 100.
-- PC-DNS resolves the short name `intranet` through the company DNS server.
-- BR-TM is synchronised to the NTP server 10.0.0.10.
 - Leave everything that already works exactly as it was.
-initial_state: Monitoring shows the access switch EDGE-S is the spanning-tree root for VLAN 100. PC-DNS can ping
-  10.0.0.10 but `ping intranet` fails there. Log timestamps on branch router BR-TM drift; the company NTP server
-  is 10.0.0.10.
+initial_state: PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. PC-SUB
+  in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). Monitoring shows the access switch EDGE-S is the
+  spanning-tree root for VLAN 100.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show spanning-tree vlan 100` on both switches
-    shows who the root is and each bridge priority. (2) On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local
-    @10.0.0.10`. (3) `show ntp associations` and `show ntp status` on BR-TM.'
+  content: 'Several separate faults are present. Start here: (1) `show interfaces trunk` on both switches prints
+    the native VLAN of each end. (2) On R1 read `show running-config` for interface Gi0/9.90. (3) `show spanning-tree
+    vlan 100` on both switches shows who the root is and each bridge priority.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) access switch acting as spanning-tree root: `show spanning-tree vlan 100`.
-    (2) PC that cannot resolve intranet names: `cat /etc/resolv.conf`. (3) router pointed at a dead time server:
-    `show ntp status`.'
+  content: 'What shows each one: (1) native VLAN mismatch on a trunk: `show interfaces trunk`. (2) router subinterface
+    tagging the wrong VLAN: `show running-config`. (3) access switch acting as spanning-tree root: `show spanning-tree
+    vlan 100`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN 100.
-    Still to find after that: PC that cannot resolve intranet names, router pointed at a dead time server.'
+  content: 'Cause of fault 1: DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN
+    99. Still to find after that: router subinterface tagging the wrong VLAN, access switch acting as spanning-tree
+    root.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN
-    100. (2) The nameserver line points at a server that does not exist and there is no search domain; DNS runs
-    on 10.0.0.10 for corp.local. (3) BR-TM''s only `ntp server` line names 10.0.0.99, which does not exist.'
+  content: 'All the causes: (1) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as
+    VLAN 99. (2) The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames are never accepted.
+    (3) EDGE-S was given priority 4096; CORE-S needs a better (lower) priority for VLAN 100.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. (2) On PC-DNS:
-    echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf. (3) On BR-TM:
-    configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.'
-summary: CORE-S is the spanning-tree root bridge for VLAN 100. PC-DNS resolves the short name `intranet` through
-  the company DNS server. BR-TM is synchronised to the NTP server 10.0.0.10.
+  content: 'Full fix: (1) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
+    (2) On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. (3) On CORE-S: configure terminal;
+    spanning-tree vlan 100 priority 0; end.'
+summary: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 subinterface Gi0/9.90
+  tags VLAN 90 and PC-SUB reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- automation
-- backup
-- dns
+- bonding
 - harden
 - networking
-- ntp
-- observability
-- resolution
+- routing
 - switching
+- trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
+- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
 - The lowest bridge ID wins the election, so the core should be configured to win on purpose.
-- The resolver asks the configured nameservers in order and appends the search domain to short names.
-- NTP synchronises only with a configured server that answers on udp/123.
 environment:
   nodes:
   - role: primary
@@ -106,49 +105,50 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end. On PC-DNS: echo ''nameserver
-    10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local'' >> /etc/resolv.conf. On BR-TM: configure terminal;
-    no ntp server 10.0.0.99; ntp server 10.0.0.10; end.'
+  summary: 'On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On R1: configure
+    terminal; interface gi0/9.90; encapsulation dot1q 90; end. On CORE-S: configure terminal; spanning-tree vlan
+    100 priority 0; end.'
   files_changed: []
   commands_run:
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
+  - R1 | configure terminal
+  - R1 | interface gi0/9.90
+  - R1 | encapsulation dot1q 90
+  - R1 | end
   - CORE-S | configure terminal
   - CORE-S | spanning-tree vlan 100 priority 0
   - CORE-S | end
-  - PC-DNS | echo 'nameserver 10.0.0.10' > /etc/resolv.conf
-  - PC-DNS | echo 'search corp.local' >> /etc/resolv.conf
-  - BR-TM | configure terminal
-  - BR-TM | no ntp server 10.0.0.99
-  - BR-TM | ntp server 10.0.0.10
-  - BR-TM | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so
-  the core should be configured to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority
-  0; end.
+solution_explanation: '1. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls
+  native, so the two ends must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan
+  99; end.
 
-  2. PC that cannot resolve intranet names: The resolver asks the configured nameservers in order and appends the
-  search domain to short names. On PC-DNS: echo ''nameserver 10.0.0.10'' > /etc/resolv.conf; echo ''search corp.local''
-  >> /etc/resolv.conf.
+  2. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q number, not its
+  name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end.
 
-  3. Router pointed at a dead time server: NTP synchronises only with a configured server that answers on udp/123.
-  On BR-TM: configure terminal; no ntp server 10.0.0.99; ntp server 10.0.0.10; end.'
+  3. Access switch acting as spanning-tree root: The lowest bridge ID wins the election, so the core should be configured
+  to win on purpose. On CORE-S: configure terminal; spanning-tree vlan 100 priority 0; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Access switch acting as spanning-tree root, PC that cannot resolve intranet names and router pointed at
-    a dead time server
-  description: CORE-S is the spanning-tree root bridge for VLAN 100. PC-DNS resolves the short name `intranet` through
-    the company DNS server. BR-TM is synchronised to the NTP server 10.0.0.10.
-  background: 3 problems have been reported. (1) Monitoring shows the access switch EDGE-S is the spanning-tree
-    root for VLAN 100. (2) PC-DNS can ping 10.0.0.10 but `ping intranet` fails there. (3) Log timestamps on branch
-    router BR-TM drift; the company NTP server is 10.0.0.10. Fix all of them without breaking or loosening anything
-    that works today.
+  title: Native VLAN mismatch on a trunk, router subinterface tagging the wrong VLAN and access switch acting as
+    spanning-tree root
+  description: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 subinterface
+    Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. CORE-S is the spanning-tree root bridge for VLAN 100.
+  background: 3 problems have been reported. (1) PC-NV behind ACC-N cannot reach the server and the switches report
+    a native VLAN mismatch. (2) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). (3) Monitoring
+    shows the access switch EDGE-S is the spanning-tree root for VLAN 100. Fix all of them without breaking or loosening
+    anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: access switch acting as spanning-tree root; PC that cannot resolve intranet names;
-      router pointed at a dead time server.'
+    error_message: 'Not fixed yet: native VLAN mismatch on a trunk; router subinterface tagging the wrong VLAN;
+      access switch acting as spanning-tree root.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -158,6 +158,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: trunk-native
+    command: '# task:trunk-native'
+    next_on: task_check
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+  - step: 2
+    task: subif-tag
+    command: '# task:subif-tag'
+    next_on: task_check
+    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+  - step: 3
     task: stp-root
     command: '# task:stp-root'
     next_on: task_check
@@ -165,19 +181,3 @@ guided_mode:
     instruction: '`show spanning-tree vlan 100` on both switches shows who the root is and each bridge priority.
       Press Check this task when you are done; the check reads the live state.'
     expected_output: CORE-S is the spanning-tree root bridge for VLAN 100
-  - step: 2
-    task: resolver
-    command: '# task:resolver'
-    next_on: task_check
-    title: PC-DNS resolves the short name `intranet` through the company DNS server
-    instruction: On PC-DNS read `cat /etc/resolv.conf` and try `dig intranet.corp.local @10.0.0.10`. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-DNS resolves the short name `intranet` through the company DNS server
-  - step: 3
-    task: ntp-server
-    command: '# task:ntp-server'
-    next_on: task_check
-    title: BR-TM is synchronised to the NTP server 10.0.0.10
-    instruction: '`show ntp associations` and `show ntp status` on BR-TM. Press Check this task when you are done;
-      the check reads the live state.'
-    expected_output: BR-TM is synchronised to the NTP server 10.0.0.10

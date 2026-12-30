@@ -1,4 +1,5 @@
-title: 'Workspaces: a bucket has no versioning, a hand-made queue is unmanaged and messages are processed twice'
+title: 'Workspaces: there is no staging copy of the jobs queue, the default workspace falls back to the smallest
+  size and a bucket has no versioning'
 slug: academy-terraform-027-automation-workspaces-3
 technology: terraform
 category: Optimize
@@ -18,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: An overwritten report could not be recovered. The queue billing-events was created in the console. Jobs
-  that take 4 minutes are redelivered after 30 seconds.
+  SYMPTOM: QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs as
+  t3.micro. An overwritten report could not be recovered.
 
 
-  OBJECTIVE: Enable versioning on aws_s3_bucket.reports and apply. Manage billing-events as aws_sqs_queue.billing
-  with a clean plan, without recreating it. Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and
-  apply.
+  OBJECTIVE: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again. Give
+  the default workspace t3.medium in the per-workspace size map and apply. Enable versioning on aws_s3_bucket.reports
+  and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,39 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+- Give the default workspace t3.medium in the per-workspace size map and apply.
 - Enable versioning on aws_s3_bucket.reports and apply.
-- Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
-- Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
-initial_state: An overwritten report could not be recovered. The queue billing-events was created in the console.
-  Jobs that take 4 minutes are redelivered after 30 seconds.
+initial_state: 'QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs
+  as t3.micro. An overwritten report could not be recovered.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) s3_versioning.tf. (2) sqs_import.tf is a placeholder for it. (3) sqs_visibility.tf.
+  content: Where to look. (1) ws_new.tf and terraform workspace list. (2) ws_size.tf. (3) s3_versioning.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No aws_s3_bucket_versioning resource exists for it. (2) The queue is in the account
-    but not in state. (3) visibility_timeout_seconds is 30.
+  content: What is wrong. (1) Only the default workspace exists. (2) local.indexer_sizes has no entry for default,
+    so lookup() returns its fallback. (3) No aws_s3_bucket_versioning resource exists for it.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add aws_s3_bucket_versioning with a versioning_configuration block. (2)
-    Write the resource block, then terraform import. (3) Change the argument, plan, apply.
+  content: Which control changes it. (1) terraform workspace new staging, apply with -target, then workspace select
+    default. (2) Add default to the map; keep the lookup by terraform.workspace. (3) Add aws_s3_bucket_versioning
+    with a versioning_configuration block.
 - order: 4
   cost: 40
-  content: Target state. (1) Versioning status "Enabled" for the reports bucket. (2) aws_sqs_queue.billing in state
-    for billing-events, nothing planned. (3) visibility_timeout_seconds 300.
+  content: Target state. (1) State of workspace staging holds queue jobs-staging; jobs-default is unchanged. (2)
+    The indexer is a t3.medium chosen by workspace. (3) Versioning status "Enabled" for the reports bucket.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket.
+    1. there is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then workspace
+    select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-    2. a hand-made queue is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in
-    state for billing-events, nothing planned.
+    2. the default workspace falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace.
+    The indexer is a t3.medium chosen by workspace.
 
-    3. messages are processed twice: Change the argument, plan, apply. visibility_timeout_seconds 300.'
-summary: 'Fix 3 problems: a bucket has no versioning; a hand-made queue is unmanaged; messages are processed twice.'
+    3. a bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
+    status "Enabled" for the reports bucket.'
+summary: 'Fix 3 problems: there is no staging copy of the jobs queue; the default workspace falls back to the smallest
+  size; a bucket has no versioning.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -77,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- Only the default workspace exists.
+- local.indexer_sizes has no entry for default, so lookup() returns its fallback.
 - No aws_s3_bucket_versioning resource exists for it.
-- The queue is in the account but not in state.
-- visibility_timeout_seconds is 30.
 environment:
   nodes:
   - role: primary
@@ -95,37 +99,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A bucket has no versioning: Add aws_s3_bucket_versioning with a versioning_configuration block. Versioning
-    status "Enabled" for the reports bucket. A hand-made queue is unmanaged: Write the resource block, then terraform
-    import. aws_sqs_queue.billing in state for billing-events, nothing planned. Messages are processed twice: Change
-    the argument, plan, apply. visibility_timeout_seconds 300.'
+  summary: 'There is no staging copy of the jobs queue: terraform workspace new staging, apply with -target, then
+    workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged. The
+    default workspace falls back to the smallest size: Add default to the map; keep the lookup by terraform.workspace.
+    The indexer is a t3.medium chosen by workspace. A bucket has no versioning: Add aws_s3_bucket_versioning with
+    a versioning_configuration block. Versioning status "Enabled" for the reports bucket.'
   files_changed: []
   commands_run:
+  - terraform workspace new staging
+  - terraform apply -target=aws_sqs_queue.ws_jobs -auto-approve
+  - terraform workspace select default
+  - "In ws_size.tf, replace `    prod = \"t3.large\"\n` with `    prod    = \"t3.large\"\n    default = \"t3.medium\"\
+    \n`"
+  - terraform apply -auto-approve
   - "Add to s3_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"reports\" {\n  bucket = aws_s3_bucket.reports.id\n\
     \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
   - terraform apply -auto-approve
-  - "Add to sqs_import.tf:\nresource \"aws_sqs_queue\" \"billing\" {\n  name = \"billing-events\"\n}"
-  - terraform import aws_sqs_queue.billing billing-events
-  - 'In sqs_visibility.tf, replace `= 30
-
-    ` with `= 300
-
-    `'
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with
-  a versioning_configuration block. Versioning status "Enabled" for the reports bucket.
+solution_explanation: '1. Only the default workspace exists. terraform workspace new staging, apply with -target,
+  then workspace select default. State of workspace staging holds queue jobs-staging; jobs-default is unchanged.
 
-  2. The queue is in the account but not in state. Write the resource block, then terraform import. aws_sqs_queue.billing
-  in state for billing-events, nothing planned.
+  2. local.indexer_sizes has no entry for default, so lookup() returns its fallback. Add default to the map; keep
+  the lookup by terraform.workspace. The indexer is a t3.medium chosen by workspace.
 
-  3. visibility_timeout_seconds is 30. Change the argument, plan, apply. visibility_timeout_seconds 300.'
+  3. No aws_s3_bucket_versioning resource exists for it. Add aws_s3_bucket_versioning with a versioning_configuration
+  block. Versioning status "Enabled" for the reports bucket.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: ws_new
+    command: '# task:ws_new'
+    next_on: task_check
+    title: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then sele…
+    instruction: terraform workspace new staging, apply with -target, then workspace select default. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Create workspace staging and deploy only aws_sqs_queue.ws_jobs in it; then select default again.
+  - step: 2
+    task: ws_size
+    command: '# task:ws_size'
+    next_on: task_check
+    title: Give the default workspace t3.medium in the per-workspace size map and apply.
+    instruction: Add default to the map; keep the lookup by terraform.workspace. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Give the default workspace t3.medium in the per-workspace size map and apply.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
@@ -133,29 +153,14 @@ guided_mode:
     instruction: Add aws_s3_bucket_versioning with a versioning_configuration block. Press Check this task when
       you are done; the check reads the live state.
     expected_output: Enable versioning on aws_s3_bucket.reports and apply.
-  - step: 2
-    task: sqs_import
-    command: '# task:sqs_import'
-    next_on: task_check
-    title: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recre…
-    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
-  - step: 3
-    task: sqs_visibility
-    command: '# task:sqs_visibility'
-    next_on: task_check
-    title: Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
-    instruction: Change the argument, plan, apply. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Set the visibility timeout of aws_sqs_queue.jobs to 300 seconds and apply.
 tasks:
 - id: task_1
-  title: 'Workspaces: a bucket has no versioning, a hand-made queue is unmanaged and messages are processed twice'
-  description: 'Fix 3 problems: a bucket has no versioning; a hand-made queue is unmanaged; messages are processed
-    twice.'
-  background: An overwritten report could not be recovered. The queue billing-events was created in the console.
-    Jobs that take 4 minutes are redelivered after 30 seconds.
+  title: 'Workspaces: there is no staging copy of the jobs queue, the default workspace falls back to the smallest
+    size and a bucket has no versioning'
+  description: 'Fix 3 problems: there is no staging copy of the jobs queue; the default workspace falls back to
+    the smallest size; a bucket has no versioning.'
+  background: 'QA needs a staging queue that does not share state with this one. The indexer is throttled: it runs
+    as t3.micro. An overwritten report could not be recovered.'
   validation:
     type: custom_script
     script: check.sh

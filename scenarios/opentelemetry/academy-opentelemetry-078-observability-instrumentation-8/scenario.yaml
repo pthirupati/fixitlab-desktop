@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: customer e-mail addresses are stored in logs, a duration without a unit crashes the Collector
-  and inventory exports to a closed port'
+title: 'OpenTelemetry: payment reports no service name, payment logs are switched off and almost every trace is
+  sampled away'
 slug: academy-opentelemetry-078-observability-instrumentation-8
 technology: opentelemetry
 category: Observability
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Log records in Loki contain customer e-mail addresses.
+  1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  3. Nothing from `inventory` appears in Tempo.
+  3. Only about one request in ten has a trace.
 
 
-  OBJECTIVE: Resolve every reported problem: user.email is removed from every log record before export; The Collector
-  configuration validates and the pod stays Running; Telemetry from inventory reaches the Collector.
+  OBJECTIVE: Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+  reach Loki; At least 95% of requests are traced in Tempo.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +39,50 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of an OpenTelemetry pipeline, not the real Collector or SDKs: telemetry is a deterministic
   synthetic stream.'
 objectives:
-- Apply redaction to every signal that carries the data
-- Validate a configuration before applying it
-- Point an SDK at the Collector
-initial_state: '1. Log records in Loki contain customer e-mail addresses.
+- Name every service
+- Enable the logs signal
+- Find where traces are being dropped
+initial_state: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-  2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+  2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  3. Nothing from `inventory` appears in Tempo.'
+  3. Only about one request in ten has a trace.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) `backend logs` (2) `otelcol
-    validate --config collector.yaml` (3) the inventory SDK log and its endpoint
+  content: Treat the 3 reports separately and inspect before changing anything. (1) services.yaml, the payment environment
+    (2) the payment environment (3) the traces pipeline
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Nothing removes the attribute from logs. (2) batch.timeout is a bare number.
-    (3) The endpoint uses port 4319.'
+  content: 'What is wrong underneath: (1) OTEL_SERVICE_NAME is missing. (2) OTEL_LOGS_EXPORTER is set to none. (3)
+    probabilistic_sampler keeps 10%.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add an attributes processor deleting user.email to the logs pipeline.
-    (2) Run otelcol validate --config collector.yaml: durations need a unit. (3) The Service exposes 4317 (gRPC)
-    and 4318 (HTTP).'
+  content: 'How to approach each repair: (1) Set OTEL_SERVICE_NAME for payment. (2) Check the OTEL_LOGS_EXPORTER
+    setting of payment. (3) A leftover probabilistic_sampler limits traces to 10%.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) user.email is removed from every log record before export.
-    (2) The Collector configuration validates and the pod stays Running. (3) Telemetry from inventory reaches the
-    Collector.'
+  content: 'What has to be true when you finish: (1) payment telemetry arrives as service.name=payment. (2) payment
+    log records reach Loki. (3) At least 95% of requests are traced in Tempo.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+    In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
     kubectl apply -f services.yaml'
 solution:
-  summary: 'In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
+  summary: 'In services.yaml add OTEL_SERVICE_NAME: "payment".
 
-    In collector.yaml set processors.batch.timeout to 2s.
+    In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+    In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
     kubectl apply -f collector.yaml
 
@@ -96,20 +94,19 @@ solution:
   - kubectl apply -f collector.yaml
   - kubectl apply -f services.yaml
   reference_docs: jaeger-tracing-zero-hero
-solution_explanation: '1. user.email is removed from every log record before export. Cause: Nothing removes the
-  attribute from logs.
+solution_explanation: '1. payment telemetry arrives as service.name=payment. Cause: OTEL_SERVICE_NAME is missing.
 
-  In collector.yaml add attributes/logpii (action delete, key user.email) to the logs pipeline.
-
-
-  2. The Collector configuration validates and the pod stays Running. Cause: batch.timeout is a bare number.
-
-  In collector.yaml set processors.batch.timeout to 2s.
+  In services.yaml add OTEL_SERVICE_NAME: "payment".
 
 
-  3. Telemetry from inventory reaches the Collector. Cause: The endpoint uses port 4319.
+  2. payment log records reach Loki. Cause: OTEL_LOGS_EXPORTER is set to none.
 
-  In services.yaml set inventory OTEL_EXPORTER_OTLP_ENDPOINT to http://otel-collector:4318.
+  In services.yaml remove OTEL_LOGS_EXPORTER from payment.
+
+
+  3. At least 95% of requests are traced in Tempo. Cause: probabilistic_sampler keeps 10%.
+
+  In collector.yaml remove probabilistic_sampler from the traces pipeline.
 
 
   Then:
@@ -118,25 +115,25 @@ solution_explanation: '1. user.email is removed from every log record before exp
 
   kubectl apply -f services.yaml'
 what_you_will_learn:
-- Processors are per pipeline
-- otelcol validate
-- OTEL_EXPORTER_OTLP_ENDPOINT
-summary: 'Resolve every reported problem: user.email is removed from every log record before export; The Collector
-  configuration validates and the pod stays Running; Telemetry from inventory reaches the Collector.'
+- OTEL_SERVICE_NAME
+- Per-signal exporters
+- Head sampling in the Collector
+summary: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+  reach Loki; At least 95% of requests are traced in Tempo.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: customer e-mail addresses are stored in logs, a duration without a unit crashes the Collector
-    and inventory exports to a closed port'
-  description: 'Resolve every reported problem: user.email is removed from every log record before export; The Collector
-    configuration validates and the pod stays Running; Telemetry from inventory reaches the Collector.'
-  background: '1. Log records in Loki contain customer e-mail addresses.
+  title: 'OpenTelemetry: payment reports no service name, payment logs are switched off and almost every trace is
+    sampled away'
+  description: 'Resolve every reported problem: payment telemetry arrives as service.name=payment; payment log records
+    reach Loki; At least 95% of requests are traced in Tempo.'
+  background: '1. Tempo lists a service called unknown_service:java and none called payment.
 
-    2. The Collector is in CrashLoopBackOff after the last change, so no telemetry flows.
+    2. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    3. Nothing from `inventory` appears in Tempo.'
+    3. Only about one request in ten has a trace.'
   validation:
     type: custom_script
     script: check.sh

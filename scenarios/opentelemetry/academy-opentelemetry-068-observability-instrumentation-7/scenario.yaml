@@ -1,5 +1,5 @@
-title: 'OpenTelemetry: payment logs are switched off, health checks flood the traces and the Collector never becomes
-  ready'
+title: 'OpenTelemetry: payment logs are switched off, frontend speaks gRPC to the HTTP port and the Collector never
+  becomes ready'
 slug: academy-opentelemetry-068-observability-instrumentation-7
 technology: opentelemetry
 category: Observability
@@ -23,13 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. Most traces in Tempo are /healthz probes.
+  2. `frontend` exports fail with a protocol error.
 
   3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.
 
 
-  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Spans for /healthz are dropped while
-  real requests are still traced; The Collector passes its readiness probe on port 13133.
+  OBJECTIVE: Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches the
+  Collector; The Collector passes its readiness probe on port 13133.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,39 +40,37 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   synthetic stream.'
 objectives:
 - Enable the logs signal
-- Drop noise before it is stored
+- Match protocol and port
 - Enable a Collector extension
 initial_state: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-  2. Most traces in Tempo are /healthz probes.
+  2. `frontend` exports fail with a protocol error.
 
   3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) the payment environment (2)
-    `backend traces` (3) `kubectl describe` of the Collector pod; the extensions section
+    the frontend environment in services.yaml (3) `kubectl describe` of the Collector pod; the extensions section
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) Nothing filters health check spans.
-    (3) health_check is defined but not enabled in service.extensions.'
+  content: 'What is wrong underneath: (1) OTEL_LOGS_EXPORTER is set to none. (2) OTLP/gRPC is sent to the HTTP port
+    4318. (3) health_check is defined but not enabled in service.extensions.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Add a filter processor
-    with the condition attributes["http.route"] == "/healthz" to the traces pipeline. (3) An extension only runs
-    when it is listed under service.extensions.'
+  content: 'How to approach each repair: (1) Check the OTEL_LOGS_EXPORTER setting of payment. (2) Protocol and port
+    must agree: gRPC uses 4317, http/protobuf uses 4318. (3) An extension only runs when it is listed under service.extensions.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Spans for /healthz are
-    dropped while real requests are still traced. (3) The Collector passes its readiness probe on port 13133.'
+  content: 'What has to be true when you finish: (1) payment log records reach Loki. (2) Telemetry from frontend
+    reaches the Collector. (3) The Collector passes its readiness probe on port 13133.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
     In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-    pipeline.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
     In collector.yaml add `extensions: [health_check]` under service.
 
@@ -82,8 +80,7 @@ hints:
 solution:
   summary: 'In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
-    In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-    pipeline.
+    In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
     In collector.yaml add `extensions: [health_check]` under service.
 
@@ -102,10 +99,9 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
   In services.yaml remove OTEL_LOGS_EXPORTER from payment.
 
 
-  2. Spans for /healthz are dropped while real requests are still traced. Cause: Nothing filters health check spans.
+  2. Telemetry from frontend reaches the Collector. Cause: OTLP/gRPC is sent to the HTTP port 4318.
 
-  In collector.yaml add filter/health with traces.span: [''attributes["http.route"] == "/healthz"''] to the traces
-  pipeline.
+  In services.yaml remove OTEL_EXPORTER_OTLP_PROTOCOL from frontend (or use port 4317).
 
 
   3. The Collector passes its readiness probe on port 13133. Cause: health_check is defined but not enabled in service.extensions.
@@ -120,22 +116,22 @@ solution_explanation: '1. payment log records reach Loki. Cause: OTEL_LOGS_EXPOR
   kubectl apply -f services.yaml'
 what_you_will_learn:
 - Per-signal exporters
-- The filter processor
+- OTLP transports
 - service.extensions
-summary: 'Resolve every reported problem: payment log records reach Loki; Spans for /healthz are dropped while real
-  requests are still traced; The Collector passes its readiness probe on port 13133.'
+summary: 'Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches the Collector;
+  The Collector passes its readiness probe on port 13133.'
 consoles:
 - otel
 graded_family: opentelemetry-practice
 tasks:
 - id: task_1
-  title: 'OpenTelemetry: payment logs are switched off, health checks flood the traces and the Collector never becomes
-    ready'
-  description: 'Resolve every reported problem: payment log records reach Loki; Spans for /healthz are dropped while
-    real requests are still traced; The Collector passes its readiness probe on port 13133.'
+  title: 'OpenTelemetry: payment logs are switched off, frontend speaks gRPC to the HTTP port and the Collector
+    never becomes ready'
+  description: 'Resolve every reported problem: payment log records reach Loki; Telemetry from frontend reaches
+    the Collector; The Collector passes its readiness probe on port 13133.'
   background: '1. Loki has no lines from `payment`, so declined cards cannot be investigated.
 
-    2. Most traces in Tempo are /healthz probes.
+    2. `frontend` exports fail with a protocol error.
 
     3. The Collector pod stays unready: its probe on :13133 is refused, so no telemetry is delivered.'
   validation:

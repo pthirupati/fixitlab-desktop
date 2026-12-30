@@ -1,5 +1,5 @@
-title: 'Flavors: the CRM volume has no snapshot, a deleted volume must be restored and an orphaned volume occupies
-  quota'
+title: 'Flavors: the analytics flavor does not exist, a flavor was published with the wrong size and the CRM volume
+  has no snapshot'
 slug: academy-openstack-029-backup-flavors-3
 technology: openstack
 category: Backup & Recovery
@@ -19,12 +19,13 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-  remains. vol-old-migration was left behind and counts against the storage quota.
+  SYMPTOM: The data team''s deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB but
+  was created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore
+  point.
 
 
-  OBJECTIVE: Create the snapshot snap-crm-preupgrade of vol-crm. Create the volume vol-wiki-restored from snap-wiki-nightly.
-  Delete vol-old-migration and keep vol-archive.
+  OBJECTIVE: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk. Recreate flavor w1.web with 2 vCPUs,
+  4 GB RAM and a 20 GB disk. Create the snapshot snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,45 +35,73 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
+- Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
 - Create the snapshot snap-crm-preupgrade of vol-crm.
-- Create the volume vol-wiki-restored from snap-wiki-nightly.
-- Delete vol-old-migration and keep vol-archive.
-initial_state: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-  remains. vol-old-migration was left behind and counts against the storage quota.
+initial_state: The data team's deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB
+  but was created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore
+  point.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Volume snapshots. (2) Volume snapshots > snap-wiki-nightly. (3) Volumes.
+  content: Where to look. (1) Admin > Flavors (openstack flavor list). (2) Admin > Flavors > w1.web. (3) Volume
+    snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of vol-crm exists. (2) The wiki data exists only as a snapshot. (3) vol-old-migration
-    is not attached and not needed.
+  content: What is wrong. (1) There is no flavor r1.large. (2) w1.web has 1 GB RAM; flavor sizes cannot be edited
+    in place. (3) No snapshot of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack volume snapshot create`. (2) Use `openstack volume create
-    --snapshot`. (3) Use `openstack volume delete`.
+  content: Which control changes it. (1) Use `openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large`.
+    (2) Use `openstack flavor delete, then openstack flavor create with the same name.`. (3) Use `openstack volume
+    snapshot create`.
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot snap-crm-preupgrade of vol-crm. (2) vol-wiki-restored created from snap-wiki-nightly;
-    keep the snapshot. (3) vol-old-migration gone, vol-archive kept.
+  content: 'Target state. (1) r1.large: 2 vCPU, 16384 MB, 40 GB. (2) w1.web: 2 vCPU, 4096 MB, 20 GB. (3) Snapshot
+    snap-crm-preupgrade of vol-crm.'
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the CRM volume has no snapshot:\n   `openstack volume snapshot create --volume\
-    \ vol-crm snap-crm-preupgrade`\n   Done when: Snapshot snap-crm-preupgrade of vol-crm.\n2. a deleted volume\
-    \ must be restored:\n   `openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored`\n   Done when:\
-    \ vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.\n3. an orphaned volume occupies quota:\n\
-    \   `openstack volume delete vol-old-migration`\n   Done when: vol-old-migration gone, vol-archive kept."
+  content: "Full walkthrough:\n1. the analytics flavor does not exist:\n   `openstack flavor create --vcpus 2 --ram\
+    \ 16384 --disk 40 r1.large`\n   Done when: r1.large: 2 vCPU, 16384 MB, 40 GB.\n2. a flavor was published with\
+    \ the wrong size:\n   `openstack flavor delete w1.web`\n   `openstack flavor create --vcpus 2 --ram 4096 --disk\
+    \ 20 w1.web`\n   Done when: w1.web: 2 vCPU, 4096 MB, 20 GB.\n3. the CRM volume has no snapshot:\n   `openstack\
+    \ volume snapshot create --volume vol-crm snap-crm-preupgrade`\n   Done when: Snapshot snap-crm-preupgrade of\
+    \ vol-crm."
 solution:
-  summary: 'The CRM volume has no snapshot: openstack volume snapshot create --volume vol-crm snap-crm-preupgrade.
-    A deleted volume must be restored: openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored. An
-    orphaned volume occupies quota: openstack volume delete vol-old-migration.'
+  summary: 'The analytics flavor does not exist: openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large.
+    A flavor was published with the wrong size: openstack flavor delete w1.web; openstack flavor create --vcpus
+    2 --ram 4096 --disk 20 w1.web. The CRM volume has no snapshot: openstack volume snapshot create --volume vol-crm
+    snap-crm-preupgrade.'
   files_changed: []
   commands_run:
+  - create_flavor(name='r1.large', vcpus=2, ram_gb=16, disk_gb=40)
+  - delete_flavor(name='w1.web')
+  - create_flavor(name='w1.web', vcpus=2, ram_gb=4, disk_gb=20)
   - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
-  - create_volume(name='vol-wiki-restored', snapshot='snap-wiki-nightly')
-  - delete_volume(volume='vol-old-migration')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No snapshot of vol-crm exists.
+solution_explanation: '1. There is no flavor r1.large.
+
+  ```
+
+  openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large
+
+  ```
+
+  Done when: r1.large: 2 vCPU, 16384 MB, 40 GB.
+
+  2. w1.web has 1 GB RAM; flavor sizes cannot be edited in place.
+
+  ```
+
+  openstack flavor delete w1.web
+
+  openstack flavor create --vcpus 2 --ram 4096 --disk 20 w1.web
+
+  ```
+
+  Done when: w1.web: 2 vCPU, 4096 MB, 20 GB.
+
+  3. No snapshot of vol-crm exists.
 
   ```
 
@@ -80,33 +109,13 @@ solution_explanation: '1. No snapshot of vol-crm exists.
 
   ```
 
-  Done when: Snapshot snap-crm-preupgrade of vol-crm.
-
-  2. The wiki data exists only as a snapshot.
-
-  ```
-
-  openstack volume create --snapshot snap-wiki-nightly vol-wiki-restored
-
-  ```
-
-  Done when: vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.
-
-  3. vol-old-migration is not attached and not needed.
-
-  ```
-
-  openstack volume delete vol-old-migration
-
-  ```
-
-  Done when: vol-old-migration gone, vol-archive kept.'
+  Done when: Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
+- There is no flavor r1.large.
+- w1.web has 1 GB RAM; flavor sizes cannot be edited in place.
 - No snapshot of vol-crm exists.
-- The wiki data exists only as a snapshot.
-- vol-old-migration is not attached and not needed.
-summary: 'Fix 3 problems: the CRM volume has no snapshot; a deleted volume must be restored; an orphaned volume
-  occupies quota.'
+summary: 'Fix 3 problems: the analytics flavor does not exist; a flavor was published with the wrong size; the CRM
+  volume has no snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -114,6 +123,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: flavor_create
+    command: '# task:flavor_create'
+    next_on: task_check
+    title: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
+    instruction: Use `openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large`. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
+  - step: 2
+    task: flavor_wrong_size
+    command: '# task:flavor_wrong_size'
+    next_on: task_check
+    title: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+    instruction: Use `openstack flavor delete, then openstack flavor create with the same name.`. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+  - step: 3
     task: vol_snapshot
     command: '# task:vol_snapshot'
     next_on: task_check
@@ -121,30 +146,15 @@ guided_mode:
     instruction: Use `openstack volume snapshot create`. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
-  - step: 2
-    task: vol_restore
-    command: '# task:vol_restore'
-    next_on: task_check
-    title: Create the volume vol-wiki-restored from snap-wiki-nightly.
-    instruction: Use `openstack volume create --snapshot`. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the volume vol-wiki-restored from snap-wiki-nightly.
-  - step: 3
-    task: vol_orphan
-    command: '# task:vol_orphan'
-    next_on: task_check
-    title: Delete vol-old-migration and keep vol-archive.
-    instruction: Use `openstack volume delete`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Delete vol-old-migration and keep vol-archive.
 tasks:
 - id: task_1
-  title: 'Flavors: the CRM volume has no snapshot, a deleted volume must be restored and an orphaned volume occupies
-    quota'
-  description: 'Fix 3 problems: the CRM volume has no snapshot; a deleted volume must be restored; an orphaned volume
-    occupies quota.'
-  background: An upgrade starts at 18:00 and vol-crm has no restore point. The wiki volume was deleted; only snap-wiki-nightly
-    remains. vol-old-migration was left behind and counts against the storage quota.
+  title: 'Flavors: the analytics flavor does not exist, a flavor was published with the wrong size and the CRM volume
+    has no snapshot'
+  description: 'Fix 3 problems: the analytics flavor does not exist; a flavor was published with the wrong size;
+    the CRM volume has no snapshot.'
+  background: The data team's deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB
+    but was created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore
+    point.
   validation:
     type: custom_script
     script: check.sh

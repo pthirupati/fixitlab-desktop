@@ -1,5 +1,4 @@
-title: A stopped Windows process scheduler, AP users without query access to vouchers and directory sign-on pointing
-  at the plaintext port
+title: A full tablespace, a run control with an unknown business unit and a paused FIN_Q queue
 slug: academy-peoplesoft-056-security-app-engine-6
 technology: peoplesoft
 category: Fix
@@ -11,9 +10,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Requests sent to server PSNT
-  stay Queued. (2) AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS. (3) Single sign-on fails for
-  everyone: the directory refuses the connection. Fix all of them without breaking or loosening anything that works
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Voucher posting fails with ORA-01653
+  on tablespace APLARGE. (2) The June journal post with run control gl_post_jun ends in Error. (3) Voucher data
+  messages pile up: nothing leaves queue FIN_Q. Fix all of them without breaking or loosening anything that works
   today.
 
 
@@ -21,12 +20,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.
 
 
-  SYMPTOM: Requests sent to server PSNT stay Queued. AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS.
-  Single sign-on fails for everyone: the directory refuses the connection.
+  SYMPTOM: Voucher posting fails with ORA-01653 on tablespace APLARGE. The June journal post with run control gl_post_jun
+  ends in Error. Voucher data messages pile up: nothing leaves queue FIN_Q.
 
 
-  OBJECTIVE: The PSNT Process Scheduler domain is running. FNPRCS1 has the query access group AP_TABLES and not
-  ALL_TABLES. Directory authentication uses TLS on port 636.
+  OBJECTIVE: APLARGE can grow again: it has free space or autoextend on. Run control gl_post_jun uses business unit
+  US001. Queue FIN_Q is running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,121 +36,119 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   security), not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and
   the SQL console exposes simplified tables.'
 objectives:
-- The PSNT Process Scheduler domain is running.
-- FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES.
-- Directory authentication uses TLS on port 636.
+- 'APLARGE can grow again: it has free space or autoextend on.'
+- Run control gl_post_jun uses business unit US001.
+- Queue FIN_Q is running.
 - Leave everything that already works exactly as it was.
-initial_state: 'Requests sent to server PSNT stay Queued. AP users get ''not authorized'' when they run AP_OPEN_VOUCHERS.
-  Single sign-on fails for everyone: the directory refuses the connection.'
+initial_state: 'Voucher posting fails with ORA-01653 on tablespace APLARGE. The June journal post with run control
+  gl_post_jun ends in Error. Voucher data messages pile up: nothing leaves queue FIN_Q.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Open the Server List in Process Monitor. (2) Check
-    the query access groups of the AP permission list. (3) Test the directory connection.'
+  content: 'Several separate faults are present. Start here: (1) Check size, used space and autoextend of APLARGE.
+    (2) Read the parameters of run control gl_post_jun. (3) Look at the queue status in the Service Operations Monitor.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a stopped Windows process scheduler: `Process Monitor > Server List`. (2) AP users without query
-    access to vouchers: `Query Manager security`. (3) directory sign-on pointing at the plaintext port: `Authentication > Test connection`.'
+  content: 'What shows each one: (1) a full tablespace: `Database > Tablespaces`. (2) a run control with an unknown
+    business unit: `SELECT * FROM PS_BUS_UNIT_TBL_GL`. (3) a paused FIN_Q queue: `Integration Broker > Queues`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The PSNT scheduler domain is down. Still to find after that: AP users without query
-    access to vouchers, directory sign-on pointing at the plaintext port.'
+  content: 'Cause of fault 1: APLARGE is full and autoextend is off. Still to find after that: a run control with
+    an unknown business unit, a paused FIN_Q queue.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The PSNT scheduler domain is down. (2) FNPRCS1 has no access to the voucher records.
-    (3) It is configured for port 389 without SSL.'
+  content: 'All the causes: (1) APLARGE is full and autoextend is off. (2) Its business unit is ''US01'', which
+    is not defined. (3) FIN_Q is paused.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Boot the Process Scheduler domain PRCS_PSNT (server PSNT) in PSADMIN. (2) Add the query
-    access group AP_TABLES to FNPRCS1. (3) Set the directory port to 636 with SSL and test it.'
-summary: The PSNT Process Scheduler domain is running. FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES.
-  Directory authentication uses TLS on port 636.
+  content: 'Full fix: (1) Turn autoextend on for APLARGE and add a datafile (size_mb=2048). (2) Save run control
+    gl_post_jun with BUSINESS_UNIT = US001. (3) Set queue FIN_Q to Run.'
+summary: 'APLARGE can grow again: it has free space or autoextend on. Run control gl_post_jun uses business unit
+  US001. Queue FIN_Q is running.'
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic peoplesoft literacy
 tags:
 - app
+- broker
+- database
 - engine
-- ldap
+- financials
+- integration
+- messaging
+- peoplecode
 - peoplesoft
 - process
-- queries
-- query
-- record
-- scheduler
-- security
-- sign
-- sso
+- queue
+- table
 linked_tutorial: peoplesoft-zero-hero
 what_you_will_learn:
-- A request stays Queued until a scheduler agent picks it up.
-- PS Query only shows records that are in the user's access groups.
-- Credentials must never cross the network in clear text.
+- Add space; never delete business rows to free it.
+- A process is only as good as the parameters on its run control.
+- A paused queue accepts messages and sends none.
 environment: 'FixitLab''s PeopleSoft administration console: the PIA pages (Process Monitor, Integration Broker,
   Security), PSADMIN for the application server, web server and Process Scheduler domains, and a read-only SQL console.'
 solution:
-  summary: Boot the Process Scheduler domain PRCS_PSNT (server PSNT) in PSADMIN. Add the query access group AP_TABLES
-    to FNPRCS1. Set the directory port to 636 with SSL and test it.
+  summary: Turn autoextend on for APLARGE and add a datafile (size_mb=2048). Save run control gl_post_jun with BUSINESS_UNIT
+    = US001. Set queue FIN_Q to Run.
   files_changed: []
   commands_run:
-  - domain_admin domain=PRCS_PSNT, op=start
-  - set_query_group permission_list=FNPRCS1, group=AP_TABLES
-  - ldap_set port=636, ssl=True
-  - 'ldap_test '
+  - ts_autoextend tablespace=APLARGE, enabled=True
+  - ts_add_datafile tablespace=APLARGE, size_mb=2048
+  - 'save_run_control id=gl_post_jun, params={''BUSINESS_UNIT'': ''US001''}'
+  - ib_set_queue queue=FIN_Q, status=run
   reference_docs: peoplesoft-fundamentals
 hosted_as: peoplesoft
-solution_explanation: '1. A stopped Windows process scheduler: A request stays Queued until a scheduler agent picks
-  it up. Boot the Process Scheduler domain PRCS_PSNT (server PSNT) in PSADMIN.
+solution_explanation: '1. A full tablespace: Add space; never delete business rows to free it. Turn autoextend on
+  for APLARGE and add a datafile (size_mb=2048).
 
-  2. AP users without query access to vouchers: PS Query only shows records that are in the user''s access groups.
-  Add the query access group AP_TABLES to FNPRCS1.
+  2. A run control with an unknown business unit: A process is only as good as the parameters on its run control.
+  Save run control gl_post_jun with BUSINESS_UNIT = US001.
 
-  3. Directory sign-on pointing at the plaintext port: Credentials must never cross the network in clear text. Set
-  the directory port to 636 with SSL and test it.'
+  3. A paused FIN_Q queue: A paused queue accepts messages and sends none. Set queue FIN_Q to Run.'
 graded_family: peoplesoft_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: psnt-down
-    command: '# task:psnt-down'
+    task: tablespace
+    command: '# task:tablespace'
     next_on: task_check
-    title: The PSNT Process Scheduler domain is running
-    instruction: Open the Server List in Process Monitor. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: The PSNT Process Scheduler domain is running
+    title: 'APLARGE can grow again: it has free space or autoextend on'
+    instruction: Check size, used space and autoextend of APLARGE. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: 'APLARGE can grow again: it has free space or autoextend on'
   - step: 2
-    task: query-group
-    command: '# task:query-group'
+    task: runcontrol-bu
+    command: '# task:runcontrol-bu'
     next_on: task_check
-    title: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES
-    instruction: Check the query access groups of the AP permission list. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: FNPRCS1 has the query access group AP_TABLES and not ALL_TABLES
+    title: Run control gl_post_jun uses business unit US001
+    instruction: Read the parameters of run control gl_post_jun. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Run control gl_post_jun uses business unit US001
   - step: 3
-    task: ldap
-    command: '# task:ldap'
+    task: queue-fin
+    command: '# task:queue-fin'
     next_on: task_check
-    title: Directory authentication uses TLS on port 636
-    instruction: Test the directory connection. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Directory authentication uses TLS on port 636
+    title: Queue FIN_Q is running
+    instruction: Look at the queue status in the Service Operations Monitor. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Queue FIN_Q is running
 tasks:
 - id: task_1
-  title: A stopped Windows process scheduler, AP users without query access to vouchers and directory sign-on pointing
-    at the plaintext port
-  description: The PSNT Process Scheduler domain is running. FNPRCS1 has the query access group AP_TABLES and not
-    ALL_TABLES. Directory authentication uses TLS on port 636.
-  background: '3 problems have been reported. (1) Requests sent to server PSNT stay Queued. (2) AP users get ''not
-    authorized'' when they run AP_OPEN_VOUCHERS. (3) Single sign-on fails for everyone: the directory refuses the
-    connection. Fix all of them without breaking or loosening anything that works today.'
+  title: A full tablespace, a run control with an unknown business unit and a paused FIN_Q queue
+  description: 'APLARGE can grow again: it has free space or autoextend on. Run control gl_post_jun uses business
+    unit US001. Queue FIN_Q is running.'
+  background: '3 problems have been reported. (1) Voucher posting fails with ORA-01653 on tablespace APLARGE. (2)
+    The June journal post with run control gl_post_jun ends in Error. (3) Voucher data messages pile up: nothing
+    leaves queue FIN_Q. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a stopped Windows process scheduler; AP users without query access to vouchers;
-      directory sign-on pointing at the plaintext port.'
+    error_message: 'Not fixed yet: a full tablespace; a run control with an unknown business unit; a paused FIN_Q
+      queue.'
 limitations:
 - 'A training model of PeopleTools administration (Process Scheduler, PSADMIN domains, Integration Broker, security),
   not Oracle software: it was never compared with a real PeopleSoft system, timings are instant, and the SQL console

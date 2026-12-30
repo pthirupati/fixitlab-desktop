@@ -1,4 +1,5 @@
-title: 'Nova: the deploy key pair is missing, a leaked key pair is still registered and a service account is over-privileged'
+title: 'Nova: the search server is too small, a host due for repair still runs a server and the deploy key pair
+  is missing'
 slug: academy-openstack-051-learn-nova-6
 technology: openstack
 category: Core Skills
@@ -18,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found in
-  a public repository. platform-svc holds the admin role on the platform project.
+  SYMPTOM: search-01 swaps constantly on an m1.small. compute-03 has a failing DIMM and render-01 still runs on
+  it. Deployments fail: the key pair deploy-key does not exist.
 
 
-  OBJECTIVE: Register the key pair deploy-key. Delete the key pair old-ci-key and keep lab-key. Replace platform-svc''s
-  admin role on platform with member only.
+  OBJECTIVE: Resize search-01 to flavor m1.large. Disable nova-compute on compute-03 and live migrate render-01
+  to another host. Register the key pair deploy-key.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,43 +34,71 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Resize search-01 to flavor m1.large.
+- Disable nova-compute on compute-03 and live migrate render-01 to another host.
 - Register the key pair deploy-key.
-- Delete the key pair old-ci-key and keep lab-key.
-- Replace platform-svc's admin role on platform with member only.
-initial_state: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-  in a public repository. platform-svc holds the admin role on the platform project.'
+initial_state: 'search-01 swaps constantly on an m1.small. compute-03 has a failing DIMM and render-01 still runs
+  on it. Deployments fail: the key pair deploy-key does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Key pairs. (2) Compute > Key pairs. (3) Identity > role assignments.
+  content: Where to look. (1) Compute > Instances > search-01, flavor. (2) Admin > Hypervisors, and render-01's
+    host. (3) Compute > Key pairs.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No key pair named deploy-key. (2) old-ci-key is still registered. (3) platform-svc
-    is admin on platform.
+  content: What is wrong. (1) search-01 runs on m1.small (2 GB). (2) compute-03 is still schedulable and hosts render-01.
+    (3) No key pair named deploy-key.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack keypair create`. (2) Use `openstack keypair delete`. (3)
-    Use `openstack role remove`.
+  content: Which control changes it. (1) Use `openstack server resize --flavor`. (2) Disable the compute service,
+    then openstack server migrate --live-migration. (3) Use `openstack keypair create`.
 - order: 4
   cost: 40
-  content: Target state. (1) Key pair deploy-key. (2) old-ci-key gone, lab-key kept. (3) No admin role; member stays.
+  content: Target state. (1) search-01 has flavor m1.large; do not rebuild it. (2) compute-03 disabled; render-01
+    ACTIVE on another host. (3) Key pair deploy-key.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. the deploy key pair is missing:\n   `openstack keypair create deploy-key`\n  \
-    \ Done when: Key pair deploy-key.\n2. a leaked key pair is still registered:\n   `openstack keypair delete old-ci-key`\n\
-    \   Done when: old-ci-key gone, lab-key kept.\n3. a service account is over-privileged:\n   `openstack role\
-    \ remove --user platform-svc --project platform admin`\n   Done when: No admin role; member stays."
+  content: "Full walkthrough:\n1. the search server is too small:\n   `openstack server resize --flavor m1.large\
+    \ search-01`\n   Done when: search-01 has flavor m1.large; do not rebuild it.\n2. a host due for repair still\
+    \ runs a server:\n   `openstack compute service set --disable --disable-reason \"failing DIMM\" compute-03 nova-compute`\n\
+    \   `openstack server migrate --live-migration render-01`\n   Done when: compute-03 disabled; render-01 ACTIVE\
+    \ on another host.\n3. the deploy key pair is missing:\n   `openstack keypair create deploy-key`\n   Done when:\
+    \ Key pair deploy-key."
 solution:
-  summary: 'The deploy key pair is missing: openstack keypair create deploy-key. A leaked key pair is still registered:
-    openstack keypair delete old-ci-key. A service account is over-privileged: openstack role remove --user platform-svc
-    --project platform admin.'
+  summary: 'The search server is too small: openstack server resize --flavor m1.large search-01. A host due for
+    repair still runs a server: openstack compute service set --disable --disable-reason "failing DIMM" compute-03
+    nova-compute; openstack server migrate --live-migration render-01. The deploy key pair is missing: openstack
+    keypair create deploy-key.'
   files_changed: []
   commands_run:
+  - resize_instance(instance_id='search-01', flavor='m1.large')
+  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
+  - live_migrate(instance_id='render-01')
   - create_keypair(name='deploy-key')
-  - delete_keypair(name='old-ci-key')
-  - role_remove(user='platform-svc', project='platform', role='admin')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No key pair named deploy-key.
+solution_explanation: '1. search-01 runs on m1.small (2 GB).
+
+  ```
+
+  openstack server resize --flavor m1.large search-01
+
+  ```
+
+  Done when: search-01 has flavor m1.large; do not rebuild it.
+
+  2. compute-03 is still schedulable and hosts render-01.
+
+  ```
+
+  openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute
+
+  openstack server migrate --live-migration render-01
+
+  ```
+
+  Done when: compute-03 disabled; render-01 ACTIVE on another host.
+
+  3. No key pair named deploy-key.
 
   ```
 
@@ -77,33 +106,13 @@ solution_explanation: '1. No key pair named deploy-key.
 
   ```
 
-  Done when: Key pair deploy-key.
-
-  2. old-ci-key is still registered.
-
-  ```
-
-  openstack keypair delete old-ci-key
-
-  ```
-
-  Done when: old-ci-key gone, lab-key kept.
-
-  3. platform-svc is admin on platform.
-
-  ```
-
-  openstack role remove --user platform-svc --project platform admin
-
-  ```
-
-  Done when: No admin role; member stays.'
+  Done when: Key pair deploy-key.'
 what_you_will_learn:
+- search-01 runs on m1.small (2 GB).
+- compute-03 is still schedulable and hosts render-01.
 - No key pair named deploy-key.
-- old-ci-key is still registered.
-- platform-svc is admin on platform.
-summary: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a service account
-  is over-privileged.'
+summary: 'Fix 3 problems: the search server is too small; a host due for repair still runs a server; the deploy
+  key pair is missing.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -111,6 +120,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: server_resize
+    command: '# task:server_resize'
+    next_on: task_check
+    title: Resize search-01 to flavor m1.large.
+    instruction: Use `openstack server resize --flavor`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Resize search-01 to flavor m1.large.
+  - step: 2
+    task: host_drain
+    command: '# task:host_drain'
+    next_on: task_check
+    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    instruction: Disable the compute service, then openstack server migrate --live-migration. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+  - step: 3
     task: keypair_add
     command: '# task:keypair_add'
     next_on: task_check
@@ -118,29 +143,14 @@ guided_mode:
     instruction: Use `openstack keypair create`. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Register the key pair deploy-key.
-  - step: 2
-    task: keypair_revoke
-    command: '# task:keypair_revoke'
-    next_on: task_check
-    title: Delete the key pair old-ci-key and keep lab-key.
-    instruction: Use `openstack keypair delete`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Delete the key pair old-ci-key and keep lab-key.
-  - step: 3
-    task: role_revoke
-    command: '# task:role_revoke'
-    next_on: task_check
-    title: Replace platform-svc's admin role on platform with member only.
-    instruction: Use `openstack role remove`. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Replace platform-svc's admin role on platform with member only.
 tasks:
 - id: task_1
-  title: 'Nova: the deploy key pair is missing, a leaked key pair is still registered and a service account is over-privileged'
-  description: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a service
-    account is over-privileged.'
-  background: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-    in a public repository. platform-svc holds the admin role on the platform project.'
+  title: 'Nova: the search server is too small, a host due for repair still runs a server and the deploy key pair
+    is missing'
+  description: 'Fix 3 problems: the search server is too small; a host due for repair still runs a server; the deploy
+    key pair is missing.'
+  background: 'search-01 swaps constantly on an m1.small. compute-03 has a failing DIMM and render-01 still runs
+    on it. Deployments fail: the key pair deploy-key does not exist.'
   validation:
     type: custom_script
     script: check.sh

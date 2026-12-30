@@ -1,8 +1,9 @@
-title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and a hand-made queue is unmanaged'
+title: 'Policy: nothing stops a public warehouse database, the records bucket can be destroyed and SSH is open to
+  the internet'
 slug: academy-terraform-010-integration-policy
 technology: terraform
 category: Project
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: terraform
@@ -18,13 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only allows
-  port 80. The queue billing-events was created in the console.
+  SYMPTOM: Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+  the records bucket must survive any terraform run. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.
 
 
-  OBJECTIVE: Restrict SSH in aws_security_group.bastion to the office range and apply. Add an ingress rule for TCP
-  443 from 0.0.0.0/0 to aws_security_group.edge and apply. Manage billing-events as aws_sqs_queue.billing with a
-  clean plan, without recreating it.
+  OBJECTIVE: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+  Protect aws_s3_bucket.records with lifecycle prevent_destroy. Restrict SSH in aws_security_group.bastion to the
+  office range and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,41 +35,42 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public = true.
+- Protect aws_s3_bucket.records with lifecycle prevent_destroy.
 - Restrict SSH in aws_security_group.bastion to the office range and apply.
-- Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-- Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
-initial_state: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-  allows port 80. The queue billing-events was created in the console.'
+initial_state: 'Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+  the records bucket must survive any terraform run. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) sg_ssh.tf, the ingress block. (2) sg_https.tf. (3) sqs_import.tf is a placeholder
-    for it.
+  content: Where to look. (1) pol_precondition.tf. (2) pol_destroy.tf. (3) sg_ssh.tf, the ingress block.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The ingress rule for 22 uses 0.0.0.0/0. (2) There is no 443 ingress block. (3) The
-    queue is in the account but not in state.
+  content: What is wrong. (1) The variable is passed straight to publicly_accessible. (2) Nothing blocks a destroy.
+    (3) The ingress rule for 22 uses 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit cidr_blocks, then plan and apply. (2) Add a second ingress block.
-    (3) Write the resource block, then terraform import.
+  content: Which control changes it. (1) Add lifecycle { precondition { condition, error_message } }. (2) Add lifecycle
+    { prevent_destroy = true }. (3) Edit cidr_blocks, then plan and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) Port 22 only from 198.51.100.0/24. (2) Ingress 443 from anywhere, port 80 kept. (3)
-    aws_sqs_queue.billing in state for billing-events, nothing planned.
+  content: Target state. (1) A plan with -var warehouse_public=true fails. (2) A destroy plan for the bucket fails.
+    (3) Port 22 only from 198.51.100.0/24.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
+    1. nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message } }. A
+    plan with -var warehouse_public=true fails.
 
-    2. HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+    2. the records bucket can be destroyed: Add lifecycle { prevent_destroy = true }. A destroy plan for the bucket
+    fails.
 
-    3. a hand-made queue is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in
-    state for billing-events, nothing planned.'
+    3. SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 cross_technology: true
 vmware_link: true
-summary: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a hand-made queue is unmanaged.'
+summary: 'Fix 3 problems: nothing stops a public warehouse database; the records bucket can be destroyed; SSH is
+  open to the internet.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -79,9 +81,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- The variable is passed straight to publicly_accessible.
+- Nothing blocks a destroy.
 - The ingress rule for 22 uses 0.0.0.0/0.
-- There is no 443 ingress block.
-- The queue is in the account but not in state.
 environment:
   nodes:
   - role: primary
@@ -97,35 +99,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'SSH is open to the internet: Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.
-    HTTPS is not allowed in: Add a second ingress block. Ingress 443 from anywhere, port 80 kept. A hand-made queue
-    is unmanaged: Write the resource block, then terraform import. aws_sqs_queue.billing in state for billing-events,
-    nothing planned.'
+  summary: 'Nothing stops a public warehouse database: Add lifecycle { precondition { condition, error_message }
+    }. A plan with -var warehouse_public=true fails. The records bucket can be destroyed: Add lifecycle { prevent_destroy
+    = true }. A destroy plan for the bucket fails. SSH is open to the internet: Edit cidr_blocks, then plan and
+    apply. Port 22 only from 198.51.100.0/24.'
   files_changed: []
   commands_run:
+  - "In pol_precondition.tf, replace `publicly_accessible = var.warehouse_public\n` with `publicly_accessible =\
+    \ var.warehouse_public\n\n  lifecycle {\n    precondition {\n      condition     = !var.warehouse_public\n \
+    \     error_message = \"The warehouse must stay private.\"\n    }\n  }\n`"
+  - "In pol_destroy.tf, replace `bucket = \"fixitlab-records-prod\"\n` with `bucket = \"fixitlab-records-prod\"\n\
+    \n  lifecycle {\n    prevent_destroy = true\n  }\n`"
   - In sg_ssh.tf, replace `["0.0.0.0/0"]` with `["198.51.100.0/24"]`
   - terraform apply -auto-approve
-  - "In sg_https.tf, replace `description = \"edge tier\"\n` with `description = \"edge tier\"\n\n  ingress {\n\
-    \    from_port   = 443\n    to_port     = 443\n    protocol    = \"tcp\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n\
-    \  }\n`"
-  - terraform apply -auto-approve
-  - "Add to sqs_import.tf:\nresource \"aws_sqs_queue\" \"billing\" {\n  name = \"billing-events\"\n}"
-  - terraform import aws_sqs_queue.billing billing-events
   reference_docs: terraform-fundamentals
 hosted_as: vmware
-solution_explanation: '1. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22
-  only from 198.51.100.0/24.
+solution_explanation: '1. The variable is passed straight to publicly_accessible. Add lifecycle { precondition {
+  condition, error_message } }. A plan with -var warehouse_public=true fails.
 
-  2. There is no 443 ingress block. Add a second ingress block. Ingress 443 from anywhere, port 80 kept.
+  2. Nothing blocks a destroy. Add lifecycle { prevent_destroy = true }. A destroy plan for the bucket fails.
 
-  3. The queue is in the account but not in state. Write the resource block, then terraform import. aws_sqs_queue.billing
-  in state for billing-events, nothing planned.'
+  3. The ingress rule for 22 uses 0.0.0.0/0. Edit cidr_blocks, then plan and apply. Port 22 only from 198.51.100.0/24.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pol_precondition
+    command: '# task:pol_precondition'
+    next_on: task_check
+    title: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.ware…
+    instruction: Add lifecycle { precondition { condition, error_message } }. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Add a lifecycle precondition to aws_db_instance.warehouse that rejects var.warehouse_public
+      = true.
+  - step: 2
+    task: pol_destroy
+    command: '# task:pol_destroy'
+    next_on: task_check
+    title: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+    instruction: Add lifecycle { prevent_destroy = true }. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Protect aws_s3_bucket.records with lifecycle prevent_destroy.
+  - step: 3
     task: sg_ssh
     command: '# task:sg_ssh'
     next_on: task_check
@@ -133,27 +150,14 @@ guided_mode:
     instruction: Edit cidr_blocks, then plan and apply. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Restrict SSH in aws_security_group.bastion to the office range and apply.
-  - step: 2
-    task: sg_https
-    command: '# task:sg_https'
-    next_on: task_check
-    title: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and a…
-    instruction: Add a second ingress block. Press Check this task when you are done; the check reads the live state.
-    expected_output: Add an ingress rule for TCP 443 from 0.0.0.0/0 to aws_security_group.edge and apply.
-  - step: 3
-    task: sqs_import
-    command: '# task:sqs_import'
-    next_on: task_check
-    title: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recre…
-    instruction: Write the resource block, then terraform import. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Manage billing-events as aws_sqs_queue.billing with a clean plan, without recreating it.
 tasks:
 - id: task_1
-  title: 'Policy: SSH is open to the internet, HTTPS is not allowed in and a hand-made queue is unmanaged'
-  description: 'Fix 3 problems: SSH is open to the internet; HTTPS is not allowed in; a hand-made queue is unmanaged.'
-  background: 'The scanner reports port 22 of bastion-sg open to 0.0.0.0/0. Clients time out on 443: edge-sg only
-    allows port 80. The queue billing-events was created in the console.'
+  title: 'Policy: nothing stops a public warehouse database, the records bucket can be destroyed and SSH is open
+    to the internet'
+  description: 'Fix 3 problems: nothing stops a public warehouse database; the records bucket can be destroyed;
+    SSH is open to the internet.'
+  background: 'Policy: the warehouse database must never be public, but a variable can make it so. Retention policy:
+    the records bucket must survive any terraform run. The scanner reports port 22 of bastion-sg open to 0.0.0.0/0.'
   validation:
     type: custom_script
     script: check.sh

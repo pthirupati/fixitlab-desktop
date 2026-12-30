@@ -1,4 +1,5 @@
-title: Account lockout switched off, a service account in Domain Admins and a disabled user account
+title: A domain password policy that allows short passwords, account lockout switched off and an unknown scheduled
+  task running as SYSTEM
 slug: academy-windows-023-operate-gpo-3
 technology: windows
 category: Fix
@@ -10,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Password guessing is unlimited:
-  the domain has no lockout threshold. (2) The service account svc-legacy is a member of Domain Admins without any
-  need. (3) Rosa Lopez (rlopez) is back from leave and is told her account is disabled. Fix all of them without
-  breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Security sees WIN-SRV-APP01 contacting the internet every few minutes. Fix all of them without breaking or loosening
+  anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,13 +22,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Password guessing is unlimited: the domain has no lockout threshold. The service account svc-legacy is
-  a member of Domain Admins without any need. Rosa Lopez (rlopez) is back from leave and is told her account is
-  disabled.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Security sees WIN-SRV-APP01 contacting the internet every few minutes.
 
 
-  OBJECTIVE: Accounts lock after 3 to 10 bad attempts. svc-legacy is removed from Domain Admins and stays enabled.
-  rlopez can sign in again.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,85 +38,95 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
+- The default domain password policy requires at least 14 characters.
 - Accounts lock after 3 to 10 bad attempts.
-- svc-legacy is removed from Domain Admins and stays enabled.
-- rlopez can sign in again.
+- The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 - Leave everything that already works exactly as it was.
-initial_state: 'Password guessing is unlimited: the domain has no lockout threshold. The service account svc-legacy
-  is a member of Domain Admins without any need. Rosa Lopez (rlopez) is back from leave and is told her account
-  is disabled.'
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Security sees WIN-SRV-APP01 contacting the internet every few minutes.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read LockoutThreshold in the domain password policy.
-    (2) List the members of Domain Admins. (3) Check the account''s Enabled state with Get-ADUser.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
+    LockoutThreshold in the domain password policy. (3) Read every task with its author and description on WIN-SRV-APP01.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (2) a service
-    account in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`. (3) a disabled user account: `Get-ADUser
-    -Identity rlopez`.'
+  content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) an unknown scheduled task running
+    as SYSTEM: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-ScheduledTask }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: LockoutThreshold is 0 (never lock). Still to find after that: a service account in
-    Domain Admins, a disabled user account.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, an
+    unknown scheduled task running as SYSTEM.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) LockoutThreshold is 0 (never lock). (2) A service account was given domain-wide
-    administrator rights. (3) The account was disabled and never re-enabled.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) The task WinTelemetry2
+    has no legitimate author and downloads a script.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -LockoutThreshold 5` (2) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members
-    svc-legacy -Confirm:$false` (3) In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez`'
-summary: Accounts lock after 3 to 10 bad attempts. svc-legacy is removed from Domain Admins and stays enabled. rlopez
-  can sign in again.
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
-- directory
+- event
 - gpo
-- groups
 - harden
 - powershell
 - security
 - users
+- viewer
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
+- Length is the cheapest strength a password policy can buy.
 - A threshold stops online password guessing without locking people out for one typo.
-- A compromised service in Domain Admins means a compromised domain.
-- A disabled account is refused before its password is even checked.
+- Persistence through scheduled tasks is common; judge a task by author and action, not by its friendly name.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
-    5` In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
-    In PowerShell on DC01 run: `Enable-ADAccount -Identity rlopez`'
+  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask
+    -TaskName WinTelemetry2 }`'
   files_changed: []
   commands_run:
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
-  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
-  - Enable-ADAccount -Identity rlopez
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }
   reference_docs: windows-fundamentals
-solution_explanation: '1. Account lockout switched off: A threshold stops online password guessing without locking
-  people out for one typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-  -LockoutThreshold 5`
+solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
+  a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+  -MinPasswordLength 14`
 
-  2. A service account in Domain Admins: A compromised service in Domain Admins means a compromised domain. In PowerShell
-  on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. A disabled user account: A disabled account is refused before its password is even checked. In PowerShell on
-  DC01 run: `Enable-ADAccount -Identity rlopez`'
+  3. An unknown scheduled task running as SYSTEM: Persistence through scheduled tasks is common; judge a task by
+  author and action, not by its friendly name. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Disable-ScheduledTask -TaskName WinTelemetry2 }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pw-length
+    command: '# task:pw-length'
+    next_on: task_check
+    title: The default domain password policy requires at least 14 characters
+    instruction: Read the default domain password policy. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The default domain password policy requires at least 14 characters
+  - step: 2
     task: pw-lockout
     command: '# task:pw-lockout'
     next_on: task_check
@@ -124,36 +134,29 @@ guided_mode:
     instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Accounts lock after 3 to 10 bad attempts
-  - step: 2
-    task: admin-excess
-    command: '# task:admin-excess'
-    next_on: task_check
-    title: svc-legacy is removed from Domain Admins and stays enabled
-    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: svc-legacy is removed from Domain Admins and stays enabled
   - step: 3
-    task: acct-disabled
-    command: '# task:acct-disabled'
+    task: task-rogue
+    command: '# task:task-rogue'
     next_on: task_check
-    title: rlopez can sign in again
-    instruction: Check the account's Enabled state with Get-ADUser. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: rlopez can sign in again
+    title: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
+    instruction: Read every task with its author and description on WIN-SRV-APP01. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed
 tasks:
 - id: task_1
-  title: Account lockout switched off, a service account in Domain Admins and a disabled user account
-  description: Accounts lock after 3 to 10 bad attempts. svc-legacy is removed from Domain Admins and stays enabled.
-    rlopez can sign in again.
-  background: '3 problems have been reported. (1) Password guessing is unlimited: the domain has no lockout threshold.
-    (2) The service account svc-legacy is a member of Domain Admins without any need. (3) Rosa Lopez (rlopez) is
-    back from leave and is told her account is disabled. Fix all of them without breaking or loosening anything
-    that works today.'
+  title: A domain password policy that allows short passwords, account lockout switched off and an unknown scheduled
+    task running as SYSTEM
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. The unauthorised scheduled task on WIN-SRV-APP01 is disabled or removed.
+  background: '3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Security sees WIN-SRV-APP01
+    contacting the internet every few minutes. Fix all of them without breaking or loosening anything that works
+    today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: account lockout switched off; a service account in Domain Admins; a disabled
-      user account.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; an unknown scheduled task running as SYSTEM.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

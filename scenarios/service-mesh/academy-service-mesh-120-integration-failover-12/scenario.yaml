@@ -1,5 +1,5 @@
-title: 'Service mesh: a DestinationRule switches TLS off for balance, quotes fails every other call and the QA header
-  route never matches'
+title: 'Service mesh: one bad geo pod keeps receiving requests, a DestinationRule switches TLS off for balance and
+  statements times out'
 slug: academy-service-mesh-120-integration-failover-12
 technology: service-mesh
 category: Cross-Technology
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
 
-  OBJECTIVE: Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; Clients of
-  quotes see no errors thanks to a bounded retry policy; Requests with header x-team: qa reach feed v2; all others
-  reach v1.
+  OBJECTIVE: Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+  succeed with STRICT mTLS still enforced; Requests to statements succeed (it needs about 2 seconds).
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,111 +38,105 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
+- Eject unhealthy endpoints
 - Align client and server TLS settings
-- Configure retries for transient errors
-- Debug a header match
-initial_state: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+- Set a timeout that fits the backend
+initial_state: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
+  3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule,peerauthentication
-    -n wallet -o yaml (2) kubectl get virtualservice quotes -n broker -o yaml (3) kubectl get virtualservice feed
-    -n social -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl logs on the geo pods;
+    kubectl get destinationrule -n atlas (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3)
+    kubectl get virtualservice -n banking -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The client is told to send plaintext to a STRICT server. (2) Retries are
-    set to 0 attempts. (3) The rule matches header x_team, not x-team.'
+  content: 'What is wrong underneath: (1) Nothing removes the unhealthy endpoint from load balancing. (2) The client
+    is told to send plaintext to a STRICT server. (3) The route timeout is 0.5s.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the
-    PeerAuthentication). (2) Add retries with attempts 3 and retryOn 5xx. (3) Check the exact header name in the
-    match.'
+  content: 'How to approach each repair: (1) Add a DestinationRule with outlierDetection (consecutive5xxErrors:
+    1, maxEjectionPercent: 50). (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication).
+    (3) Raise the route timeout above the backend''s latency, for example 5s.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Calls to balance succeed with STRICT mTLS still enforced. (2)
-    Clients of quotes see no errors thanks to a bounded retry policy. (3) Requests with header x-team: qa reach
-    feed v2; all others reach v1.'
+  content: 'What has to be true when you finish: (1) The failing geo pod is ejected by outlier detection. (2) Calls
+    to balance succeed with STRICT mTLS still enforced. (3) Requests to statements succeed (it needs about 2 seconds).'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+  content: "Full solution:\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
+    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
     metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
     kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
-    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit broker.yaml so that it reads:\napiVersion:\
-    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n\
-    \  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts: 3\n\
-    \      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nEdit social.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n\
-    \  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n\
-    \    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n\
-    \        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n\
-    \  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
-    \ v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit banking.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n\
+    \  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\n\
+    kubectl apply -f banking.yaml"
 cross_technology: true
 solution:
-  summary: "Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
-    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+  summary: "Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n      \
+    \  host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
     kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
-    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit broker.yaml so that it reads:\napiVersion:\
-    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n\
-    \  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts: 3\n\
-    \      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nEdit social.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n\
-    \  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n\
-    \    - destination:\n        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n\
-    \        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n\
-    \  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
-    \ v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit banking.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n\
+    \  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\n\
+    kubectl apply -f banking.yaml"
   files_changed:
+  - atlas.yaml
   - wallet.yaml
-  - broker.yaml
-  - social.yaml
+  - banking.yaml
   commands_run:
+  - kubectl apply -f atlas.yaml
   - kubectl apply -f wallet.yaml
-  - kubectl apply -f broker.yaml
-  - kubectl apply -f social.yaml
+  - kubectl apply -f banking.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to\
-  \ send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
-  \ PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\n\
-  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n\
-  \  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n2. Clients\
-  \ of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml\
-  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace:\
-  \ broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n\
-  \      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\n3. Requests with\
-  \ header x-team: qa reach feed v2; all others reach v1. Cause: The rule matches header x_team, not x-team.\nEdit\
-  \ social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n\
-  \          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n   \
-  \ - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-  metadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n   \
-  \   version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+solution_explanation: "1. The failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy\
+  \ endpoint from load balancing.\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+  \ VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+  \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n\
+  \      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+  kubectl apply -f atlas.yaml\n\n2. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client\
+  \ is told to send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\n\
+  spec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n\
+  3. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is 0.5s.\nEdit banking.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: statements\n\
+  \  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n        host:\
+  \ statements\n    timeout: 5s\nkubectl apply -f banking.yaml"
 what_you_will_learn:
+- outlierDetection
 - DestinationRule tls modes
-- retries and retryOn
-- Header-based routing
-summary: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; Clients of quotes
-  see no errors thanks to a bounded retry policy; Requests with header x-team: qa reach feed v2; all others reach
-  v1.'
+- Route timeouts
+summary: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+  succeed with STRICT mTLS still enforced; Requests to statements succeed (it needs about 2 seconds).'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: a DestinationRule switches TLS off for balance, quotes fails every other call and the QA
-    header route never matches'
-  description: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; Clients
-    of quotes see no errors thanks to a bounded retry policy; Requests with header x-team: qa reach feed v2; all
-    others reach v1.'
-  background: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  title: 'Service mesh: one bad geo pod keeps receiving requests, a DestinationRule switches TLS off for balance
+    and statements times out'
+  description: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+    succeed with STRICT mTLS still enforced; Requests to statements succeed (it needs about 2 seconds).'
+  background: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-    2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-    3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
+    3. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.'
   validation:
     type: custom_script
     script: check.sh

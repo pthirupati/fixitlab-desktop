@@ -1,9 +1,9 @@
-title: 'Floating ips: a router is administratively down, new servers get no address configuration and the analytics
-  project hit its instance quota'
+title: 'Floating ips: the shop server has no public address, an unused floating IP is still allocated and a leaked
+  key pair is still registered'
 slug: academy-openstack-078-observability-floating-ips-8
 technology: openstack
 category: Observability
-difficulty: medium
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: The partner network is cut off: partner-router is down. Servers on lab-net boot without network: DHCP
-  is off on the subnet. analytics cannot launch: its instance quota is 2 and finance approved 8.
+  SYMPTOM: shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been idle
+  for months and uses the floating IP quota. The private half of old-ci-key was found in a public repository.
 
 
-  OBJECTIVE: Bring partner-router administratively up. Enable DHCP on lab-net-subnet. Set the instance quota of
-  the analytics project to 8.
+  OBJECTIVE: Associate floating IP 172.24.4.150 with shop-01. Release the floating IP 172.24.4.170. Delete the key
+  pair old-ci-key and keep lab-key.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,80 +34,78 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Bring partner-router administratively up.
-- Enable DHCP on lab-net-subnet.
-- Set the instance quota of the analytics project to 8.
-initial_state: 'The partner network is cut off: partner-router is down. Servers on lab-net boot without network:
-  DHCP is off on the subnet. analytics cannot launch: its instance quota is 2 and finance approved 8.'
+- Associate floating IP 172.24.4.150 with shop-01.
+- Release the floating IP 172.24.4.170.
+- Delete the key pair old-ci-key and keep lab-key.
+initial_state: 'shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been
+  idle for months and uses the floating IP quota. The private half of old-ci-key was found in a public repository.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Routers. (2) Network > Networks > lab-net > subnet. (3) Identity > Projects
-    > analytics > quotas.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Compute > Key pairs.
 - order: 2
   cost: 10
-  content: What is wrong. (1) partner-router admin state is DOWN. (2) DHCP is disabled on lab-net-subnet. (3) The
-    instances quota of analytics is 2.
+  content: What is wrong. (1) 172.24.4.150 is DOWN and unassigned. (2) 172.24.4.170 is allocated to nothing. (3)
+    old-ci-key is still registered.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Use `openstack router set --enable`. (2) Use `openstack subnet set --dhcp`.
-    (3) Use `openstack quota set --instances`.
+  content: Which control changes it. (1) Use `openstack server add floating ip`. (2) Use `openstack floating ip
+    delete`. (3) Use `openstack keypair delete`.
 - order: 4
   cost: 40
-  content: Target state. (1) partner-router admin state UP. (2) DHCP enabled. (3) analytics instances quota 8 (not
-    the production project's).
+  content: Target state. (1) 172.24.4.150 on shop-01. (2) The address is released. (3) old-ci-key gone, lab-key
+    kept.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. a router is administratively down:\n   `openstack router set --enable partner-router`\n\
-    \   Done when: partner-router admin state UP.\n2. new servers get no address configuration:\n   `openstack subnet\
-    \ set --dhcp lab-net-subnet`\n   Done when: DHCP enabled.\n3. the analytics project hit its instance quota:\n\
-    \   `openstack quota set --instances 8 analytics`\n   Done when: analytics instances quota 8 (not the production\
-    \ project's)."
+  content: "Full walkthrough:\n1. the shop server has no public address:\n   `openstack server add floating ip shop-01\
+    \ 172.24.4.150`\n   Done when: 172.24.4.150 on shop-01.\n2. an unused floating IP is still allocated:\n   `openstack\
+    \ floating ip delete 172.24.4.170`\n   Done when: The address is released.\n3. a leaked key pair is still registered:\n\
+    \   `openstack keypair delete old-ci-key`\n   Done when: old-ci-key gone, lab-key kept."
 solution:
-  summary: 'A router is administratively down: openstack router set --enable partner-router. New servers get no
-    address configuration: openstack subnet set --dhcp lab-net-subnet. The analytics project hit its instance quota:
-    openstack quota set --instances 8 analytics.'
+  summary: 'The shop server has no public address: openstack server add floating ip shop-01 172.24.4.150. An unused
+    floating IP is still allocated: openstack floating ip delete 172.24.4.170. A leaked key pair is still registered:
+    openstack keypair delete old-ci-key.'
   files_changed: []
   commands_run:
-  - set_router(router='partner-router', enable='true')
-  - set_subnet(subnet='lab-net-subnet', dhcp='true')
-  - set_quota(project='analytics', instances=8)
+  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
+  - release_floating_ip(address='172.24.4.170')
+  - delete_keypair(name='old-ci-key')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. partner-router admin state is DOWN.
+solution_explanation: '1. 172.24.4.150 is DOWN and unassigned.
 
   ```
 
-  openstack router set --enable partner-router
+  openstack server add floating ip shop-01 172.24.4.150
 
   ```
 
-  Done when: partner-router admin state UP.
+  Done when: 172.24.4.150 on shop-01.
 
-  2. DHCP is disabled on lab-net-subnet.
-
-  ```
-
-  openstack subnet set --dhcp lab-net-subnet
+  2. 172.24.4.170 is allocated to nothing.
 
   ```
 
-  Done when: DHCP enabled.
-
-  3. The instances quota of analytics is 2.
+  openstack floating ip delete 172.24.4.170
 
   ```
 
-  openstack quota set --instances 8 analytics
+  Done when: The address is released.
+
+  3. old-ci-key is still registered.
 
   ```
 
-  Done when: analytics instances quota 8 (not the production project''s).'
+  openstack keypair delete old-ci-key
+
+  ```
+
+  Done when: old-ci-key gone, lab-key kept.'
 what_you_will_learn:
-- partner-router admin state is DOWN.
-- DHCP is disabled on lab-net-subnet.
-- The instances quota of analytics is 2.
-summary: 'Fix 3 problems: a router is administratively down; new servers get no address configuration; the analytics
-  project hit its instance quota.'
+- 172.24.4.150 is DOWN and unassigned.
+- 172.24.4.170 is allocated to nothing.
+- old-ci-key is still registered.
+summary: 'Fix 3 problems: the shop server has no public address; an unused floating IP is still allocated; a leaked
+  key pair is still registered.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -115,37 +113,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: router_up
-    command: '# task:router_up'
+    task: fip_attach
+    command: '# task:fip_attach'
     next_on: task_check
-    title: Bring partner-router administratively up.
-    instruction: Use `openstack router set --enable`. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Bring partner-router administratively up.
-  - step: 2
-    task: subnet_dhcp
-    command: '# task:subnet_dhcp'
-    next_on: task_check
-    title: Enable DHCP on lab-net-subnet.
-    instruction: Use `openstack subnet set --dhcp`. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Enable DHCP on lab-net-subnet.
-  - step: 3
-    task: quota_raise
-    command: '# task:quota_raise'
-    next_on: task_check
-    title: Set the instance quota of the analytics project to 8.
-    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
+    title: Associate floating IP 172.24.4.150 with shop-01.
+    instruction: Use `openstack server add floating ip`. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Set the instance quota of the analytics project to 8.
+    expected_output: Associate floating IP 172.24.4.150 with shop-01.
+  - step: 2
+    task: fip_release
+    command: '# task:fip_release'
+    next_on: task_check
+    title: Release the floating IP 172.24.4.170.
+    instruction: Use `openstack floating ip delete`. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Release the floating IP 172.24.4.170.
+  - step: 3
+    task: keypair_revoke
+    command: '# task:keypair_revoke'
+    next_on: task_check
+    title: Delete the key pair old-ci-key and keep lab-key.
+    instruction: Use `openstack keypair delete`. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Delete the key pair old-ci-key and keep lab-key.
 tasks:
 - id: task_1
-  title: 'Floating ips: a router is administratively down, new servers get no address configuration and the analytics
-    project hit its instance quota'
-  description: 'Fix 3 problems: a router is administratively down; new servers get no address configuration; the
-    analytics project hit its instance quota.'
-  background: 'The partner network is cut off: partner-router is down. Servers on lab-net boot without network:
-    DHCP is off on the subnet. analytics cannot launch: its instance quota is 2 and finance approved 8.'
+  title: 'Floating ips: the shop server has no public address, an unused floating IP is still allocated and a leaked
+    key pair is still registered'
+  description: 'Fix 3 problems: the shop server has no public address; an unused floating IP is still allocated;
+    a leaked key pair is still registered.'
+  background: 'shop-01 cannot be reached from outside: its floating IP was never associated. 172.24.4.170 has been
+    idle for months and uses the floating IP quota. The private half of old-ci-key was found in a public repository.'
   validation:
     type: custom_script
     script: check.sh

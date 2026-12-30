@@ -1,4 +1,4 @@
-title: A brute-force rule that never fires, a leaked cloud key that is still usable and evidence collected in an
+title: Password spraying that stays under the radar, DNS tunnelling that is missed and evidence collected in an
   order that destroys it
 slug: academy-soc-004-troubleshoot-threat-hunting
 technology: soc
@@ -12,7 +12,7 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A brute-force rule that never fires, a leaked cloud key that is still usable and evidence
+description: 'CONTEXT: Password spraying that stays under the radar, DNS tunnelling that is missed and evidence
   collected in an order that destroys it.
 
 
@@ -20,84 +20,90 @@ description: 'CONTEXT: A brute-force rule that never fires, a leaked cloud key t
   tests. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Twelve password guesses against root produced no alert.
-  (2) The repository was deleted but the leaked key still works. (3) The last investigation lost the memory of the
-  host and altered the disk.
+  TICKET: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+  alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+  (3) The last investigation lost the memory of the host and altered the disk.
 
 
-  OBJECTIVE: Repair a brute-force rule that never fires, a leaked cloud key that is still usable and evidence collected
+  OBJECTIVE: Repair password spraying that stays under the radar, DNS tunnelling that is missed and evidence collected
   in an order that destroys it in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- The brute-force rule alerts on the attacking address and not on a user who mistyped
-- The response revokes the key first, removes the attacker's user and reviews activity
+- The spray rule counts different accounts per source address
+- The DNS rule flags long TXT queries only
 - Volatile evidence is captured first, hashed and analysed on a copy
-initial_state: Three problems were reported on this project. (1) Twelve password guesses against root produced no
-  alert. (2) The repository was deleted but the leaked key still works. (3) The last investigation lost the memory
-  of the host and altered the disk.
+initial_state: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+  alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+  (3) The last investigation lost the memory of the host and altered the disk.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: Twelve password guesses
-    against root produced no alert. The repository was deleted but the leaked key still works. The last investigation
-    lost the memory of the host and altered the disk.'
+  content: 'Run `detect` in the workbench console; it names what is wrong. The reports are: One address tried six
+    accounts once each and nothing alerted, while a forgetful user did. Database data left through DNS while the
+    rule drowned in mail lookups. The last investigation lost the memory of the host and altered the disk.'
 - order: 2
   cost: 10
-  content: Where to look. In detections/bruteforce.yml, check the event name and threshold. In response/key-compromise.yml,
-    check the order of the steps and what is recorded. In forensics/collection.yml, check the step order and handling
-    flags.
+  content: Where to look. In detections/spray.yml, check what the rule groups and counts. In detections/dnsexfil.yml,
+    check the query length condition. In forensics/collection.yml, check the step order and handling flags.
 - order: 3
   cost: 20
-  content: Background. A rule must use the field values the source actually emits. Revoke, then eradicate, then
-    verify. Order of volatility.
+  content: Background. Spraying is one source against many accounts. Tunnels encode data in long labels. Order of
+    volatility.
 - order: 4
   cost: 35
-  content: 'Start with detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip. Then
-    response/key-compromise.yml: deactivate, rotate, remove support-x and review logs, recording AKIA-CI-7. For
-    forensics/collection.yml, apply the same thinking to the step order and handling flags.'
+  content: 'Start with detections/spray.yml: group by src_ip, count distinct user with threshold 5. Then detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. For forensics/collection.yml, apply the same thinking to the step
+    order and handling flags.'
 - order: 5
   cost: 50
-  content: 'Full solution. detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip.
-    response/key-compromise.yml: deactivate, rotate, remove support-x and review logs, recording AKIA-CI-7. forensics/collection.yml:
-    memory, connections, disk, then power off; hash everything and work on a copy. Run `detect` until all three
-    pass, then press Check.'
+  content: 'Full solution. detections/spray.yml: group by src_ip, count distinct user with threshold 5. detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. forensics/collection.yml: memory, connections, disk, then power off;
+    hash everything and work on a copy. Run `detect` until all three pass, then press Check.'
 solution:
-  summary: 'detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip. response/key-compromise.yml:
-    deactivate, rotate, remove support-x and review logs, recording AKIA-CI-7. forensics/collection.yml: memory,
-    connections, disk, then power off; hash everything and work on a copy.'
+  summary: 'detections/spray.yml: group by src_ip, count distinct user with threshold 5. detections/dnsexfil.yml:
+    keep qtype TXT and add query_len|gte 100. forensics/collection.yml: memory, connections, disk, then power off;
+    hash everything and work on a copy.'
   files_changed:
-  - detections/bruteforce.yml
-  - response/key-compromise.yml
+  - detections/spray.yml
+  - detections/dnsexfil.yml
   - forensics/collection.yml
   commands_run:
   - detect
   reference_docs: soc
-solution_explanation: '1. detections/bruteforce.yml: select event login_failed and set threshold 10 per src_ip.
-  Why: A rule must use the field values the source actually emits.
+solution_explanation: '1. detections/spray.yml: group by src_ip, count distinct user with threshold 5. Why: Spraying
+  is one source against many accounts.
 
-  2. response/key-compromise.yml: deactivate, rotate, remove support-x and review logs, recording AKIA-CI-7. Why:
-  Revoke, then eradicate, then verify.
+  2. detections/dnsexfil.yml: keep qtype TXT and add query_len|gte 100. Why: Tunnels encode data in long labels.
 
   3. forensics/collection.yml: memory, connections, disk, then power off; hash everything and work on a copy. Why:
   Order of volatility.'
 what_you_will_learn:
-- A rule must use the field values the source actually emits.
-- Revoke, then eradicate, then verify.
+- Spraying is one source against many accounts.
+- Tunnels encode data in long labels.
 - Order of volatility.
-summary: Repair a brute-force rule that never fires, a leaked cloud key that is still usable and evidence collected
+summary: Repair password spraying that stays under the radar, DNS tunnelling that is missed and evidence collected
   in an order that destroys it in the project files.
-consoles:
-- secops
 dual_terminal: false
 graded_family: practice_dso_labs
 tags:
 - soc
-- bruteforce
-- keyleak
+- spray
+- dnsexfil
 - forensics
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab workbench
+    hostname: workbench
+    ip: 10.10.10.10
+    specs: editor + console over a synthetic project
+  pre_installed: []
+  credentials: []
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -106,18 +112,17 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: The brute-force rule alerts on the attacking address and not on a user who mistyped
-    instruction: 'Edit detections/bruteforce.yml: the event name and threshold. Press Check this task when you are
+    title: The spray rule counts different accounts per source address
+    instruction: 'Edit detections/spray.yml: what the rule groups and counts. Press Check this task when you are
       done.'
-    expected_output: The brute-force rule alerts on the attacking address and not on a user who mistyped
+    expected_output: The spray rule counts different accounts per source address
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The response revokes the key first, removes the attacker's user and reviews activity
-    instruction: 'Edit response/key-compromise.yml: the order of the steps and what is recorded. Press Check this
-      task when you are done.'
-    expected_output: The response revokes the key first, removes the attacker's user and reviews activity
+    title: The DNS rule flags long TXT queries only
+    instruction: 'Edit detections/dnsexfil.yml: the query length condition. Press Check this task when you are done.'
+    expected_output: The DNS rule flags long TXT queries only
   - step: 3
     task: t3
     command: '# task:t3'
@@ -128,13 +133,13 @@ guided_mode:
     expected_output: Volatile evidence is captured first, hashed and analysed on a copy
 tasks:
 - id: task_1
-  title: A brute-force rule that never fires, a leaked cloud key that is still usable and evidence collected in
-    an order that destroys it
-  description: Repair a brute-force rule that never fires, a leaked cloud key that is still usable and evidence
-    collected in an order that destroys it in the project files.
-  background: Three problems were reported on this project. (1) Twelve password guesses against root produced no
-    alert. (2) The repository was deleted but the leaked key still works. (3) The last investigation lost the memory
-    of the host and altered the disk.
+  title: Password spraying that stays under the radar, DNS tunnelling that is missed and evidence collected in an
+    order that destroys it
+  description: Repair password spraying that stays under the radar, DNS tunnelling that is missed and evidence collected
+    in an order that destroys it in the project files.
+  background: Three problems were reported on this project. (1) One address tried six accounts once each and nothing
+    alerted, while a forgetful user did. (2) Database data left through DNS while the rule drowned in mail lookups.
+    (3) The last investigation lost the memory of the host and altered the disk.
   validation:
     type: custom_script
     script: check.sh
@@ -143,12 +148,3 @@ limitations:
 - The console runs the detection and case-quality tests with a deterministic model that reads your files; nothing
   is executed against a real system.
 - Only the behaviour named in the tasks is judged; wording, ordering and comments are free.
-environment:
-  nodes:
-  - role: primary
-    os: FixitLab workbench
-    hostname: workbench
-    ip: 10.10.10.10
-    specs: editor + console over a synthetic project
-  pre_installed: []
-  credentials: []

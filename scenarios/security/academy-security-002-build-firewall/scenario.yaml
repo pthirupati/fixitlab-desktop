@@ -1,4 +1,5 @@
-title: A firewall that accepts everything, dangerous setuid and world-writable files and logs an intruder can erase
+title: A firewall that accepts everything, a ban tool that bans the administrators and security updates that are
+  never installed
 slug: academy-security-002-build-firewall
 technology: security
 category: Build
@@ -11,8 +12,8 @@ max_score: 100
 is_free: true
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A firewall that accepts everything, dangerous setuid and world-writable files and logs an
-  intruder can erase.
+description: 'CONTEXT: A firewall that accepts everything, a ban tool that bans the administrators and security
+  updates that are never installed.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -20,52 +21,53 @@ description: 'CONTEXT: A firewall that accepts everything, dangerous setuid and 
 
 
   TICKET: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-  (2) A normal user became root through find and could edit the backup cron job. (3) After the break-in the local
-  logs were empty.
+  (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) The scanner reports critical CVEs
+  that were fixed upstream months ago.
 
 
-  OBJECTIVE: Repair a firewall that accepts everything, dangerous setuid and world-writable files and logs an intruder
-  can erase in the project files.
+  OBJECTIVE: Repair a firewall that accepts everything, a ban tool that bans the administrators and security updates
+  that are never installed in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Inbound traffic is denied by default except the needed, source-limited services
-- Only passwd stays setuid and no sensitive file is world accessible
-- Authentication events are kept and every message is shipped off the host
+- Attackers are banned temporarily while the admin network is exempt
+- Security updates, OpenSSL and OpenSSH included, install automatically
 initial_state: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-  (2) A normal user became root through find and could edit the backup cron job. (3) After the break-in the local
-  logs were empty.
+  (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) The scanner reports critical CVEs
+  that were fixed upstream months ago.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: A port scan shows the
-    database reachable from anywhere. A normal user became root through find and could edit the backup cron job.
-    After the break-in the local logs were empty.'
+    database reachable from anywhere. fail2ban is inactive for SSH and once banned the operators permanently. The
+    scanner reports critical CVEs that were fixed upstream months ago.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/iptables/rules.v4, check default policies and the order of allow rules. In audit/permissions.txt,
-    check each mode in the permission manifest (the host applies this file). In etc/rsyslog.d/forward.conf, check
-    where each facility is written.
+  content: Where to look. In etc/iptables/rules.v4, check default policies and the order of allow rules. In etc/fail2ban/jail.local,
+    check the jail switch, thresholds and ignore list. In etc/apt/apt.conf.d/50unattended-upgrades, check allowed
+    origins, the blacklist and the periodic switch.
 - order: 3
   cost: 20
-  content: Background. Default deny makes forgotten services unreachable. A setuid root program that runs commands
-    is a root shell. @@ forwards over TCP, a single @ over UDP.
+  content: Background. Default deny makes forgotten services unreachable. Permanent bans turn typos into outages.
+    A patch that is excluded is a vulnerability that stays.
 - order: 4
   cost: 35
   content: 'Start with etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
-    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Then audit/permissions.txt: set find 0755, backup.sh 0750,
-    the cron file 0644 and shadow 0000, leaving passwd 4755. For etc/rsyslog.d/forward.conf, apply the same thinking
-    to where each facility is written.'
+    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Then etc/fail2ban/jail.local: enable sshd with maxretry 5,
+    bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. For etc/apt/apt.conf.d/50unattended-upgrades, apply the same
+    thinking to allowed origins, the blacklist and the periodic switch.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
-    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. audit/permissions.txt: set find 0755, backup.sh 0750, the
-    cron file 0644 and shadow 0000, leaving passwd 4755. etc/rsyslog.d/forward.conf: log authpriv to /var/log/secure
-    and forward *.* to @@logs.internal:6514. Run `audit` until all three pass, then press Check.'
-summary: Repair a firewall that accepts everything, dangerous setuid and world-writable files and logs an intruder
-  can erase in the project files.
+    10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime
+    1h and ignoreip 127.0.0.1/8 10.0.0.0/24. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin,
+    empty the Package-Blacklist and set APT::Periodic::Unattended-Upgrade "1". Run `audit` until all three pass,
+    then press Check.'
+summary: Repair a firewall that accepts everything, a ban tool that bans the administrators and security updates
+  that are never installed in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -73,13 +75,13 @@ prerequisites:
 tags:
 - security
 - iptables
-- suid
-- logs
+- fail2ban
+- patching
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - Default deny makes forgotten services unreachable.
-- A setuid root program that runs commands is a root shell.
-- '@@ forwards over TCP, a single @ over UDP.'
+- Permanent bans turn typos into outages.
+- A patch that is excluded is a vulnerability that stays.
 environment:
   nodes:
   - role: primary
@@ -91,28 +93,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from 10.0.0.0/24,
-    443, and 3306 only from 10.0.5.0/24. audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644
-    and shadow 0000, leaving passwd 4755. etc/rsyslog.d/forward.conf: log authpriv to /var/log/secure and forward
-    *.* to @@logs.internal:6514.'
+    443, and 3306 only from 10.0.5.0/24. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip
+    127.0.0.1/8 10.0.0.0/24. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin, empty the Package-Blacklist
+    and set APT::Periodic::Unattended-Upgrade "1".'
   files_changed:
   - etc/iptables/rules.v4
-  - audit/permissions.txt
-  - etc/rsyslog.d/forward.conf
+  - etc/fail2ban/jail.local
+  - etc/apt/apt.conf.d/50unattended-upgrades
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/iptables/rules.v4: set INPUT and FORWARD to DROP and allow lo, established, SSH from
   10.0.0.0/24, 443, and 3306 only from 10.0.5.0/24. Why: Default deny makes forgotten services unreachable.
 
-  2. audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd 4755.
-  Why: A setuid root program that runs commands is a root shell.
+  2. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. Why:
+  Permanent bans turn typos into outages.
 
-  3. etc/rsyslog.d/forward.conf: log authpriv to /var/log/secure and forward *.* to @@logs.internal:6514. Why: @@
-  forwards over TCP, a single @ over UDP.'
-consoles:
-- secops
+  3. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin, empty the Package-Blacklist and set APT::Periodic::Unattended-Upgrade
+  "1". Why: A patch that is excluded is a vulnerability that stays.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -129,27 +131,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: Only passwd stays setuid and no sensitive file is world accessible
-    instruction: 'Edit audit/permissions.txt: each mode in the permission manifest (the host applies this file).
-      Press Check this task when you are done.'
-    expected_output: Only passwd stays setuid and no sensitive file is world accessible
+    title: Attackers are banned temporarily while the admin network is exempt
+    instruction: 'Edit etc/fail2ban/jail.local: the jail switch, thresholds and ignore list. Press Check this task
+      when you are done.'
+    expected_output: Attackers are banned temporarily while the admin network is exempt
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Authentication events are kept and every message is shipped off the host
-    instruction: 'Edit etc/rsyslog.d/forward.conf: where each facility is written. Press Check this task when you
-      are done.'
-    expected_output: Authentication events are kept and every message is shipped off the host
+    title: Security updates, OpenSSL and OpenSSH included, install automatically
+    instruction: 'Edit etc/apt/apt.conf.d/50unattended-upgrades: allowed origins, the blacklist and the periodic
+      switch. Press Check this task when you are done.'
+    expected_output: Security updates, OpenSSL and OpenSSH included, install automatically
 tasks:
 - id: task_1
-  title: A firewall that accepts everything, dangerous setuid and world-writable files and logs an intruder can
-    erase
-  description: Repair a firewall that accepts everything, dangerous setuid and world-writable files and logs an
-    intruder can erase in the project files.
+  title: A firewall that accepts everything, a ban tool that bans the administrators and security updates that are
+    never installed
+  description: Repair a firewall that accepts everything, a ban tool that bans the administrators and security updates
+    that are never installed in the project files.
   background: Three problems were reported on this project. (1) A port scan shows the database reachable from anywhere.
-    (2) A normal user became root through find and could edit the backup cron job. (3) After the break-in the local
-    logs were empty.
+    (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) The scanner reports critical
+    CVEs that were fixed upstream months ago.
   validation:
     type: custom_script
     script: check.sh

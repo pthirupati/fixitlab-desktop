@@ -1,4 +1,5 @@
-title: 'Docker: notify leaks its SMTP password, edge has a writable root filesystem and indexer has no memory limit'
+title: 'Docker: the status image has no built-in health check, gateway has no health check and finished CI containers
+  pile up'
 slug: academy-docker-016-security-healthchecks-2
 technology: docker
 category: Build
@@ -20,19 +21,19 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-  and the service accepts SMTP_PASSWORD_FILE.
+  1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
-  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
 
-  OBJECTIVE: Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from
-  the environment; `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `indexer` (working set 200
-  MiB) has a memory limit of at most 512 MiB and keeps running.
+  OBJECTIVE: Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,54 +43,59 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Deliver a secret as a mounted file
-- Run with an immutable root filesystem
-- Cap the memory of a container without killing it
-initial_state: '1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host
-  as /srv/smtp/smtp_password, and the service accepts SMTP_PASSWORD_FILE.
+- Bake a health check into an image
+- Define a health check that exercises the service
+- Prune by label without collateral damage
+initial_state: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built
+  from the project Dockerfile.
 
-  2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
-  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.'
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Env}}'
-    notify (2) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' edge (3) docker stats --no-stream; docker inspect
-    -f '{{.HostConfig.Memory}}' indexer
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Healthcheck}}'
+    acme/status:1.0 (2) docker inspect -f '{{.State.Health}}' gateway (3) docker ps -a --filter label=purpose=ci-job
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The secret was passed with -e. (2) `edge` runs with the default writable
-    layer. (3) `indexer` runs with unlimited memory.'
+  content: 'What is wrong underneath: (1) The Dockerfile has no HEALTHCHECK instruction. (2) No HEALTHCHECK is defined
+    for `gateway`. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro
-    -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password. (2) docker rm -f edge; docker run -d --name edge --read-only
-    --tmpfs /tmp -p 9360:9360 acme/edge:1.0 (3) docker update --memory 384m --memory-swap 384m indexer'
+  content: 'How to approach each repair: (1) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit
+    1` to the Dockerfile and build acme/status:1.1. (2) docker rm -f gateway; run it with --health-cmd "curl -f
+    http://localhost/ || exit 1" --health-interval 5s (3) docker container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `notify` reads its password from a read-only mounted file,
-    not from the environment. (2) `edge` runs with a read-only root filesystem and a tmpfs at /tmp. (3) `indexer`
-    (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
+  content: 'What has to be true when you finish: (1) acme/status:1.1 carries its own HTTP HEALTHCHECK. (2) `gateway`
+    has a passing HTTP health check and serves port 9420. (3) All stopped containers labelled purpose=ci-job are
+    removed; the audit container stays.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker rm -f notify
+    Edit Dockerfile so that it reads:
 
-    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0
+    FROM nginx:1.25
 
-    docker rm -f edge
+    EXPOSE 80
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    docker update --memory 384m --memory-swap 384m indexer'
-summary: 'Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from the
-  environment; `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `indexer` (working set 200 MiB)
-  has a memory limit of at most 512 MiB and keeps running.'
+    docker build -t acme/status:1.1 .
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker container prune -f --filter label=purpose=ci-job'
+summary: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; All stopped containers labelled purpose=ci-job are removed; the audit
+  container stays.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -100,9 +106,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Environment variables are visible to anyone with Docker access
-- --read-only together with --tmpfs
-- Setting memory limits above the working set
+- The HEALTHCHECK instruction
+- --health-cmd options
+- Filtered prune
 environment:
   nodes:
   - role: primary
@@ -119,64 +125,75 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f notify
+  summary: 'Edit Dockerfile so that it reads:
 
-    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0
+    FROM nginx:1.25
 
-    docker rm -f edge
+    EXPOSE 80
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    docker update --memory 384m --memory-swap 384m indexer'
-  files_changed: []
+    docker build -t acme/status:1.1 .
+
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker container prune -f --filter label=purpose=ci-job'
+  files_changed:
+  - Dockerfile
   commands_run:
-  - docker rm -f notify
-  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
-  - docker update --memory 384m --memory-swap 384m indexer
+  - docker build -t acme/status:1.1 .
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker container prune -f --filter label=purpose=ci-job
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `notify` reads its password from a read-only mounted file, not from the environment. Cause:
-  The secret was passed with -e.
+solution_explanation: '1. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK
+  instruction.
 
-  docker rm -f notify
+  Edit Dockerfile so that it reads:
 
-  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-  acme/notify:1.0
+  FROM nginx:1.25
 
+  EXPOSE 80
 
-  2. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
-  layer.
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-  docker rm -f edge
-
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  docker build -t acme/status:1.1 .
 
 
-  3. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running. Cause: `indexer` runs
-  with unlimited memory.
+  2. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  docker update --memory 384m --memory-swap 384m indexer'
+  docker rm -f gateway
+
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
+
+
+  3. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: notify leaks its SMTP password, edge has a writable root filesystem and indexer has no memory
-    limit'
-  description: 'Resolve every reported problem: `notify` reads its password from a read-only mounted file, not from
-    the environment; `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `indexer` (working set 200
-    MiB) has a memory limit of at most 512 MiB and keeps running.'
-  background: '1. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host
-    as /srv/smtp/smtp_password, and the service accepts SMTP_PASSWORD_FILE.
+  title: 'Docker: the status image has no built-in health check, gateway has no health check and finished CI containers
+    pile up'
+  description: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has
+    a passing HTTP health check and serves port 9420; All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays.'
+  background: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from
+    the project Dockerfile.
 
-    2. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.
+    2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.
 
-    3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-    about 200 MiB.'
+    3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.'
   validation:
     type: custom_script
     script: check.sh

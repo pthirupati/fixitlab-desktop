@@ -165,7 +165,16 @@ DATA_SCHEMAS: dict[str, dict] = {
     "aws_caller_identity": {"attrs": {"account_id": A("string", "c"), "arn": A("string", "c"), "id": A("string", "c"),
                                       "user_id": A("string", "c")}, "blocks": {}},
     "aws_region": {"attrs": {"name": A("string", "oc"), "id": A("string", "c")}, "blocks": {}},
+    "aws_vpc": {"attrs": {"id": A("string", "oc"), "cidr_block": A("string", "oc"), "tags": A("map(string)", "o"), "arn": A("string", "c")},
+                "blocks": {"filter": {"attrs": {"name": A("string", "r"), "values": A("list(string)", "r")}, "max": None, "min": 0}}},
+    "aws_sqs_queue": {"attrs": {"name": A("string", "r"), "id": A("string", "c"), "arn": A("string", "c"), "url": A("string", "c")}, "blocks": {}},
+    "aws_s3_bucket": {"attrs": {"bucket": A("string", "r"), "id": A("string", "c"), "arn": A("string", "c"), "region": A("string", "c")}, "blocks": {}},
+    "terraform_remote_state": {"attrs": {"backend": A("string", "r"), "config": A("map(string)", "o"), "outputs": A("map(string)", "c")}, "blocks": {}},
 }
+
+# data sources that look up one object of the in-session account, and where a data argument differs from the resource's
+DATA_LOOKUPS = {"aws_vpc": "aws_vpc", "aws_sqs_queue": "aws_sqs_queue", "aws_s3_bucket": "aws_s3_bucket"}
+DATA_KEYS: dict[tuple[str, str], str] = {}
 
 # resources whose cloud id is a natural key rather than a generated one
 NATURAL_ID = {"aws_s3_bucket": "bucket", "aws_db_instance": "identifier", "aws_cloudwatch_log_group": "name",

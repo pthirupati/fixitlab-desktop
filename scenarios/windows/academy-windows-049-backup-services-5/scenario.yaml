@@ -1,4 +1,4 @@
-title: A disabled inbound firewall rule, a disabled print spooler and a temporary firewall block that was left behind
+title: A disabled backup task, the Public firewall profile switched off and a disabled inbound firewall rule
 slug: academy-windows-049-backup-services-5
 technology: windows
 category: Fix
@@ -10,9 +10,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring can no longer reach
-  the agent on tcp/9182. (2) Nobody can print through FS01. (3) Users cannot reach the application on tcp/8443 since
-  a test last week. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) No backup copy has run on FS01
+  since last week. (2) A scan shows the Windows firewall disabled for the Public profile on DC01. (3) Monitoring
+  can no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -20,12 +20,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Monitoring can no longer reach the agent on tcp/9182. Nobody can print through FS01. Users cannot reach
-  the application on tcp/8443 since a test last week.
+  SYMPTOM: No backup copy has run on FS01 since last week. A scan shows the Windows firewall disabled for the Public
+  profile on DC01. Monitoring can no longer reach the agent on tcp/9182.
 
 
-  OBJECTIVE: The inbound allow rule for the monitoring agent is enabled. FixitPrintQueue on FS01 runs and starts
-  automatically. The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+  OBJECTIVE: The scheduled task NightlyExport on FS01 is enabled again. All three firewall profiles are enabled.
+  The inbound allow rule for the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -36,88 +36,100 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
+- The scheduled task NightlyExport on FS01 is enabled again.
+- All three firewall profiles are enabled.
 - The inbound allow rule for the monitoring agent is enabled.
-- FixitPrintQueue on FS01 runs and starts automatically.
-- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 - Leave everything that already works exactly as it was.
-initial_state: Monitoring can no longer reach the agent on tcp/9182. Nobody can print through FS01. Users cannot
-  reach the application on tcp/8443 since a test last week.
+initial_state: No backup copy has run on FS01 since last week. A scan shows the Windows firewall disabled for the
+  Public profile on DC01. Monitoring can no longer reach the agent on tcp/9182.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Find the rule for the agent and check Enabled.
-    (2) Query the service on FS01 with Get-Service and its startup type. (3) Look for Block rules: a block always
-    beats an allow.'
+  content: 'Several separate faults are present. Start here: (1) List the scheduled tasks on FS01 and their state.
+    (2) Get-NetFirewallProfile lists Enabled per profile. (3) Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring
-    Agent (TCP-In)''`. (2) a disabled print spooler: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-Service
-    FixitPrintQueue }`. (3) a temporary firewall block that was left behind: `Get-NetFirewallRule -DisplayName ''TEMP
-    block 8443''`.'
+  content: 'What shows each one: (1) a disabled backup task: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-ScheduledTask
+    }`. (2) the Public firewall profile switched off: `Get-NetFirewallProfile`. (3) a disabled inbound firewall
+    rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: ''Monitoring Agent (TCP-In)'' is disabled. Still to find after that: a disabled print
-    spooler, a temporary firewall block that was left behind.'
+  content: 'Cause of fault 1: NightlyExport is Disabled. Still to find after that: the Public firewall profile switched
+    off, a disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) ''Monitoring Agent (TCP-In)'' is disabled. (2) FixitPrintQueue is stopped and its
-    startup type is Disabled. (3) A rule called ''TEMP block 8443'' is still active.'
+  content: 'All the causes: (1) NightlyExport is Disabled. (2) The Public profile is disabled. (3) ''Monitoring
+    Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
-    (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue
-    -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue
-    }` (3) In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
-summary: The inbound allow rule for the monitoring agent is enabled. FixitPrintQueue on FS01 runs and starts automatically.
-  The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask
+    -TaskName NightlyExport }` (2) In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`
+    (3) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
+summary: The scheduled task NightlyExport on FS01 is enabled again. All three firewall profiles are enabled. The
+  inbound allow rule for the monitoring agent is enabled.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- file
+- automation
+- backup
+- harden
 - integration
 - observability
+- patching
 - security
 - services
-- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
+- A disabled task never fires and raises no error, so it goes unnoticed.
+- A disabled profile removes all filtering whenever the network is classified that way.
 - Inbound traffic with no matching allow rule is dropped.
-- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
-- Block rules take precedence over allow rules in Windows Firewall.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
-    on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType
-    Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }`
-    In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+  summary: 'In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName
+    NightlyExport }` In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True` In PowerShell
+    on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName NightlyExport }
+  - Set-NetFirewallProfile -Profile Public -Enabled True
   - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }
-  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
   reference_docs: windows-fundamentals
-solution_explanation: '1. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped.
-  In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
+solution_explanation: '1. A disabled backup task: A disabled task never fires and raises no error, so it goes unnoticed.
+  In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Enable-ScheduledTask -TaskName NightlyExport
+  }`
 
-  2. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
-  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
-  -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
-  -Name FixitPrintQueue }`
+  2. The Public firewall profile switched off: A disabled profile removes all filtering whenever the network is
+  classified that way. In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`
 
-  3. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
-  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+  3. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: task-disabled
+    command: '# task:task-disabled'
+    next_on: task_check
+    title: The scheduled task NightlyExport on FS01 is enabled again
+    instruction: List the scheduled tasks on FS01 and their state. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: The scheduled task NightlyExport on FS01 is enabled again
+  - step: 2
+    task: fw-profile
+    command: '# task:fw-profile'
+    next_on: task_check
+    title: All three firewall profiles are enabled
+    instruction: Get-NetFirewallProfile lists Enabled per profile. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: All three firewall profiles are enabled
+  - step: 3
     task: fw-allow
     command: '# task:fw-allow'
     next_on: task_check
@@ -125,36 +137,19 @@ guided_mode:
     instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
       reads the live state.
     expected_output: The inbound allow rule for the monitoring agent is enabled
-  - step: 2
-    task: svc-spool
-    command: '# task:svc-spool'
-    next_on: task_check
-    title: FixitPrintQueue on FS01 runs and starts automatically
-    instruction: Query the service on FS01 with Get-Service and its startup type. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: FixitPrintQueue on FS01 runs and starts automatically
-  - step: 3
-    task: fw-block
-    command: '# task:fw-block'
-    next_on: task_check
-    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
-    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
-      the check reads the live state.'
-    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
 tasks:
 - id: task_1
-  title: A disabled inbound firewall rule, a disabled print spooler and a temporary firewall block that was left
-    behind
-  description: The inbound allow rule for the monitoring agent is enabled. FixitPrintQueue on FS01 runs and starts
-    automatically. The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
-  background: 3 problems have been reported. (1) Monitoring can no longer reach the agent on tcp/9182. (2) Nobody
-    can print through FS01. (3) Users cannot reach the application on tcp/8443 since a test last week. Fix all of
-    them without breaking or loosening anything that works today.
+  title: A disabled backup task, the Public firewall profile switched off and a disabled inbound firewall rule
+  description: The scheduled task NightlyExport on FS01 is enabled again. All three firewall profiles are enabled.
+    The inbound allow rule for the monitoring agent is enabled.
+  background: 3 problems have been reported. (1) No backup copy has run on FS01 since last week. (2) A scan shows
+    the Windows firewall disabled for the Public profile on DC01. (3) Monitoring can no longer reach the agent on
+    tcp/9182. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a disabled inbound firewall rule; a disabled print spooler; a temporary firewall
-      block that was left behind.'
+    error_message: 'Not fixed yet: a disabled backup task; the Public firewall profile switched off; a disabled
+      inbound firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

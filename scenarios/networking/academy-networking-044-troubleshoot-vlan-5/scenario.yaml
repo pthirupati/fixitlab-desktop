@@ -1,5 +1,4 @@
-title: Router subinterface tagging the wrong VLAN, OSPF hello timer mismatch and router interface with the wrong
-  gateway address
+title: VLAN missing from a trunk's allowed list, native VLAN mismatch on a trunk and OSPF hello timer mismatch
 slug: academy-networking-044-troubleshoot-vlan-5
 technology: networking
 category: Fix
@@ -11,10 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-SUB in VLAN 90 cannot reach
-  its gateway on R1 (router-on-a-stick). (2) The OSPF neighbourship between R1 and BR-HE never comes up. (3) PC-IP
-  is configured with the documented gateway 10.14.0.1 but gets no answer from it. Fix all of them without breaking
-  or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot
+  reach its gateway although management on the same uplink works. (2) PC-NV behind ACC-N cannot reach the server
+  and the switches report a native VLAN mismatch. (3) The OSPF neighbourship between R1 and BR-HE never comes up.
+  Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -22,14 +21,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). The OSPF neighbourship between
-  R1 and BR-HE never comes up. PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from
-  it.
+  SYMPTOM: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works. PC-NV
+  behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. The OSPF neighbourship between
+  R1 and BR-HE never comes up.
 
 
-  OBJECTIVE: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. R1 and BR-HE are FULL OSPF neighbours
-  and PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
-  without changes on the PC.
+  OBJECTIVE: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. Both ends of
+  the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-HE are FULL OSPF neighbours and
+  PC-HE reaches SRV1 over learned routes.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,60 +39,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1.
+- The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1.
+- Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1.
 - R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes.
-- R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the PC.
 - Leave everything that already works exactly as it was.
-initial_state: PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick). The OSPF neighbourship between
-  R1 and BR-HE never comes up. PC-IP is configured with the documented gateway 10.14.0.1 but gets no answer from
-  it.
+initial_state: PC-TR behind switch ACC-T cannot reach its gateway although management on the same uplink works.
+  PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN mismatch. The OSPF neighbourship
+  between R1 and BR-HE never comes up.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) On R1 read `show running-config` for interface
-    Gi0/9.90. (2) Compare the Hello and Dead values in `show ip ospf interface` on both ends. (3) On R1 compare
-    `show ip interface brief` with the gateway in the ticket.'
+  content: 'Several separate faults are present. Start here: (1) Run `show interfaces trunk` on both DIST-T and
+    ACC-T and compare the allowed lists. (2) `show interfaces trunk` on both switches prints the native VLAN of
+    each end. (3) Compare the Hello and Dead values in `show ip ospf interface` on both ends.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) router subinterface tagging the wrong VLAN: `show running-config`. (2) OSPF
-    hello timer mismatch: `show ip ospf interface`. (3) router interface with the wrong gateway address: `show ip
-    interface brief`.'
+  content: 'What shows each one: (1) VLAN missing from a trunk''s allowed list: `show interfaces trunk`. (2) native
+    VLAN mismatch on a trunk: `show interfaces trunk`. (3) OSPF hello timer mismatch: `show ip ospf interface`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames are
-    never accepted. Still to find after that: OSPF hello timer mismatch, router interface with the wrong gateway
-    address.'
+  content: 'Cause of fault 1: DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
+    10. Still to find after that: native VLAN mismatch on a trunk, OSPF hello timer mismatch.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The subinterface is configured with `encapsulation dot1q 19`, so VLAN 90 frames
-    are never accepted. (2) BR-HE Gi0/0 sends hellos every 3 seconds; R1 uses the default of 10. (3) R1 Gi0/14 was
-    addressed 10.14.0.2 instead of 10.14.0.1.'
+  content: 'All the causes: (1) DIST-T allows only VLAN 10 on Gi0/2; VLAN 60 has to be added without removing VLAN
+    10. (2) DIST-N sends VLAN 70 untagged (native 70) while ACC-N treats untagged frames as VLAN 99. (3) BR-HE Gi0/0
+    sends hellos every 3 seconds; R1 uses the default of 10.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. (2) On BR-HE:
-    configure terminal; interface gi0/0; no ip ospf hello-interval; end. (3) On R1: configure terminal; interface
-    gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
-summary: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. R1 and BR-HE are FULL OSPF neighbours and
-  PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without
-  changes on the PC.
+  content: 'Full fix: (1) On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60;
+    end. (2) On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end. (3) On BR-HE:
+    configure terminal; interface gi0/0; no ip ospf hello-interval; end.'
+summary: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. Both ends of the
+  DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-HE are FULL OSPF neighbours and PC-HE
+  reaches SRV1 over learned routes.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
-- arp
 - automation
-- interface
+- bonding
 - networking
 - ospf
 - routing
+- switching
 - trunk
 - vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- In router-on-a-stick the subinterface's dot1q number, not its name, selects the VLAN.
+- A trunk silently drops any VLAN that is not on its allowed list at either end.
+- Untagged frames are put into whatever each end calls native, so the two ends must agree.
 - Hello and dead intervals are carried in the hello packet and must match exactly.
-- Hosts ARP for their configured gateway; the router has to own exactly that address.
 environment:
   nodes:
   - role: primary
@@ -108,52 +105,51 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90; end. On BR-HE: configure terminal;
-    interface gi0/0; no ip ospf hello-interval; end. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1
-    255.255.255.0; end.'
+  summary: 'On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan add 60; end. On DIST-N:
+    configure terminal; interface gi0/2; switchport trunk native vlan 99; end. On BR-HE: configure terminal; interface
+    gi0/0; no ip ospf hello-interval; end.'
   files_changed: []
   commands_run:
-  - R1 | configure terminal
-  - R1 | interface gi0/9.90
-  - R1 | encapsulation dot1q 90
-  - R1 | end
+  - DIST-T | configure terminal
+  - DIST-T | interface gi0/2
+  - DIST-T | switchport trunk allowed vlan add 60
+  - DIST-T | end
+  - DIST-N | configure terminal
+  - DIST-N | interface gi0/2
+  - DIST-N | switchport trunk native vlan 99
+  - DIST-N | end
   - BR-HE | configure terminal
   - BR-HE | interface gi0/0
   - BR-HE | no ip ospf hello-interval
   - BR-HE | end
-  - R1 | configure terminal
-  - R1 | interface gi0/14
-  - R1 | ip address 10.14.0.1 255.255.255.0
-  - R1 | end
   reference_docs: networking-fundamentals
-solution_explanation: '1. Router subinterface tagging the wrong VLAN: In router-on-a-stick the subinterface''s dot1q
-  number, not its name, selects the VLAN. On R1: configure terminal; interface gi0/9.90; encapsulation dot1q 90;
-  end.
+solution_explanation: '1. VLAN missing from a trunk''s allowed list: A trunk silently drops any VLAN that is not
+  on its allowed list at either end. On DIST-T: configure terminal; interface gi0/2; switchport trunk allowed vlan
+  add 60; end.
 
-  2. OSPF hello timer mismatch: Hello and dead intervals are carried in the hello packet and must match exactly.
-  On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.
+  2. Native VLAN mismatch on a trunk: Untagged frames are put into whatever each end calls native, so the two ends
+  must agree. On DIST-N: configure terminal; interface gi0/2; switchport trunk native vlan 99; end.
 
-  3. Router interface with the wrong gateway address: Hosts ARP for their configured gateway; the router has to
-  own exactly that address. On R1: configure terminal; interface gi0/14; ip address 10.14.0.1 255.255.255.0; end.'
+  3. OSPF hello timer mismatch: Hello and dead intervals are carried in the hello packet and must match exactly.
+  On BR-HE: configure terminal; interface gi0/0; no ip ospf hello-interval; end.'
 graded_family: netlab_practice
 consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Router subinterface tagging the wrong VLAN, OSPF hello timer mismatch and router interface with the wrong
-    gateway address
-  description: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1. R1 and BR-HE are FULL OSPF neighbours
-    and PC-HE reaches SRV1 over learned routes. R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1
-    without changes on the PC.
-  background: 3 problems have been reported. (1) PC-SUB in VLAN 90 cannot reach its gateway on R1 (router-on-a-stick).
-    (2) The OSPF neighbourship between R1 and BR-HE never comes up. (3) PC-IP is configured with the documented
-    gateway 10.14.0.1 but gets no answer from it. Fix all of them without breaking or loosening anything that works
-    today.
+  title: VLAN missing from a trunk's allowed list, native VLAN mismatch on a trunk and OSPF hello timer mismatch
+  description: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1. Both ends of
+    the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1. R1 and BR-HE are FULL OSPF neighbours and
+    PC-HE reaches SRV1 over learned routes.
+  background: 3 problems have been reported. (1) PC-TR behind switch ACC-T cannot reach its gateway although management
+    on the same uplink works. (2) PC-NV behind ACC-N cannot reach the server and the switches report a native VLAN
+    mismatch. (3) The OSPF neighbourship between R1 and BR-HE never comes up. Fix all of them without breaking or
+    loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: router subinterface tagging the wrong VLAN; OSPF hello timer mismatch; router
-      interface with the wrong gateway address.'
+    error_message: 'Not fixed yet: VLAN missing from a trunk''s allowed list; native VLAN mismatch on a trunk; OSPF
+      hello timer mismatch.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -163,14 +159,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: subif-tag
-    command: '# task:subif-tag'
+    task: trunk-allowed
+    command: '# task:trunk-allowed'
     next_on: task_check
-    title: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
-    instruction: On R1 read `show running-config` for interface Gi0/9.90. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: R1 subinterface Gi0/9.90 tags VLAN 90 and PC-SUB reaches SRV1
+    title: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches…
+    instruction: Run `show interfaces trunk` on both DIST-T and ACC-T and compare the allowed lists. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: The DIST-T to ACC-T trunk carries VLAN 60 as well as VLAN 10, and PC-TR reaches SRV1
   - step: 2
+    task: trunk-native
+    command: '# task:trunk-native'
+    next_on: task_check
+    title: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+    instruction: '`show interfaces trunk` on both switches prints the native VLAN of each end. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both ends of the DIST-N to ACC-N trunk use native VLAN 99 and PC-NV reaches SRV1
+  - step: 3
     task: ospf-timers
     command: '# task:ospf-timers'
     next_on: task_check
@@ -178,12 +182,3 @@ guided_mode:
     instruction: Compare the Hello and Dead values in `show ip ospf interface` on both ends. Press Check this task
       when you are done; the check reads the live state.
     expected_output: R1 and BR-HE are FULL OSPF neighbours and PC-HE reaches SRV1 over learned routes
-  - step: 3
-    task: router-if-ip
-    command: '# task:router-if-ip'
-    next_on: task_check
-    title: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without cha…
-    instruction: On R1 compare `show ip interface brief` with the gateway in the ticket. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: R1 holds the documented gateway 10.14.0.1/24 and PC-IP reaches SRV1 without changes on the
-      PC

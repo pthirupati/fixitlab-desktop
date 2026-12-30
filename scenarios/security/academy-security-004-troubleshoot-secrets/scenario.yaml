@@ -1,5 +1,5 @@
-title: An unauthenticated data store on the network, a database reachable as root from anywhere and a cloud policy
-  that grants everything
+title: An unauthenticated data store on the network, database credentials readable by everyone and security updates
+  that are never installed
 slug: academy-security-004-troubleshoot-secrets
 technology: security
 category: Fix
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: An unauthenticated data store on the network, a database reachable as root from anywhere
-  and a cloud policy that grants everything.
+description: 'CONTEXT: An unauthenticated data store on the network, database credentials readable by everyone and
+  security updates that are never installed.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
@@ -21,52 +21,53 @@ description: 'CONTEXT: An unauthenticated data store on the network, a database 
 
 
   TICKET: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
-  through Redis. (2) Anyone can connect to MySQL as root without a password. (3) A leaked application key was used
-  to create new administrator users.
+  through Redis. (2) Any local user can read the production database password. (3) The scanner reports critical
+  CVEs that were fixed upstream months ago.
 
 
-  OBJECTIVE: Repair an unauthenticated data store on the network, a database reachable as root from anywhere and
-  a cloud policy that grants everything in the project files.
+  OBJECTIVE: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+  security updates that are never installed in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - Redis is local only, password protected and its dangerous commands are disabled
-- The database checks credentials, listens only on its network and requires TLS
-- The application role can only read and write objects in its own bucket
+- The service reads its database password from a secret file and never logs it
+- Security updates, OpenSSL and OpenSSH included, install automatically
 initial_state: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the
-  host through Redis. (2) Anyone can connect to MySQL as root without a password. (3) A leaked application key was
-  used to create new administrator users.
+  host through Redis. (2) Any local user can read the production database password. (3) The scanner reports critical
+  CVEs that were fixed upstream months ago.
 hints:
 - order: 1
   cost: 0
   content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Someone on the network
-    wrote an SSH key to the host through Redis. Anyone can connect to MySQL as root without a password. A leaked
-    application key was used to create new administrator users.'
+    wrote an SSH key to the host through Redis. Any local user can read the production database password. The scanner
+    reports critical CVEs that were fixed upstream months ago.'
 - order: 2
   cost: 10
   content: Where to look. In etc/redis/redis.conf, check network binding, authentication and command renaming. In
-    etc/my.cnf.d/server.cnf, check the [mysqld] options. In iam/app-policy.json, check actions and resources of
-    the policy.
+    app/service.yml, check where the password is, the file mode and what gets logged. In etc/apt/apt.conf.d/50unattended-upgrades,
+    check allowed origins, the blacklist and the periodic switch.
 - order: 3
   cost: 20
-  content: Background. An open Redis gives remote file writes through CONFIG. skip-grant-tables is a recovery switch,
-    never a configuration. Least privilege limits what a stolen key can do.
+  content: Background. An open Redis gives remote file writes through CONFIG. Secrets belong in a secret store,
+    not in config or logs. A patch that is excluded is a vulnerability that stays.
 - order: 4
   cost: 35
   content: 'Start with etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL
-    and CONFIG to "". Then etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and
-    require_secure_transport ON. For iam/app-policy.json, apply the same thinking to actions and resources of the
-    policy.'
+    and CONFIG to "". Then app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode
+    ''0600'' and log_env false. For etc/apt/apt.conf.d/50unattended-upgrades, apply the same thinking to allowed
+    origins, the blacklist and the periodic switch.'
 - order: 5
   cost: 50
   content: 'Full solution. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
-    FLUSHALL and CONFIG to "". etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0
-    and require_secure_transport ON. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.
-    Run `audit` until all three pass, then press Check.'
-summary: Repair an unauthenticated data store on the network, a database reachable as root from anywhere and a cloud
-  policy that grants everything in the project files.
+    FLUSHALL and CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set
+    file_mode ''0600'' and log_env false. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin, empty
+    the Package-Blacklist and set APT::Periodic::Unattended-Upgrade "1". Run `audit` until all three pass, then
+    press Check.'
+summary: Repair an unauthenticated data store on the network, database credentials readable by everyone and security
+  updates that are never installed in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -74,13 +75,13 @@ prerequisites:
 tags:
 - security
 - redis
-- mysql
-- iam
+- envsecret
+- patching
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
 - An open Redis gives remote file writes through CONFIG.
-- skip-grant-tables is a recovery switch, never a configuration.
-- Least privilege limits what a stolen key can do.
+- Secrets belong in a secret store, not in config or logs.
+- A patch that is excluded is a vulnerability that stays.
 environment:
   nodes:
   - role: primary
@@ -92,27 +93,28 @@ environment:
   credentials: []
 solution:
   summary: 'etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename FLUSHALL and
-    CONFIG to "". etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
-    ON. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*.'
+    CONFIG to "". app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600''
+    and log_env false. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin, empty the Package-Blacklist
+    and set APT::Periodic::Unattended-Upgrade "1".'
   files_changed:
   - etc/redis/redis.conf
-  - etc/my.cnf.d/server.cnf
-  - iam/app-policy.json
+  - app/service.yml
+  - etc/apt/apt.conf.d/50unattended-upgrades
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
 solution_explanation: '1. etc/redis/redis.conf: bind 127.0.0.1, protected-mode yes, a long requirepass and rename
   FLUSHALL and CONFIG to "". Why: An open Redis gives remote file writes through CONFIG.
 
-  2. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
-  ON. Why: skip-grant-tables is a recovery switch, never a configuration.
+  2. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.
 
-  3. iam/app-policy.json: allow only s3:GetObject and s3:PutObject on arn:aws:s3:::shop-uploads/*. Why: Least privilege
-  limits what a stolen key can do.'
-consoles:
-- secops
+  3. etc/apt/apt.conf.d/50unattended-upgrades: add the -security origin, empty the Package-Blacklist and set APT::Periodic::Unattended-Upgrade
+  "1". Why: A patch that is excluded is a vulnerability that stays.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -129,26 +131,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The database checks credentials, listens only on its network and requires TLS
-    instruction: 'Edit etc/my.cnf.d/server.cnf: the [mysqld] options. Press Check this task when you are done.'
-    expected_output: The database checks credentials, listens only on its network and requires TLS
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The application role can only read and write objects in its own bucket
-    instruction: 'Edit iam/app-policy.json: actions and resources of the policy. Press Check this task when you
-      are done.'
-    expected_output: The application role can only read and write objects in its own bucket
+    title: Security updates, OpenSSL and OpenSSH included, install automatically
+    instruction: 'Edit etc/apt/apt.conf.d/50unattended-upgrades: allowed origins, the blacklist and the periodic
+      switch. Press Check this task when you are done.'
+    expected_output: Security updates, OpenSSL and OpenSSH included, install automatically
 tasks:
 - id: task_1
-  title: An unauthenticated data store on the network, a database reachable as root from anywhere and a cloud policy
-    that grants everything
-  description: Repair an unauthenticated data store on the network, a database reachable as root from anywhere and
-    a cloud policy that grants everything in the project files.
+  title: An unauthenticated data store on the network, database credentials readable by everyone and security updates
+    that are never installed
+  description: Repair an unauthenticated data store on the network, database credentials readable by everyone and
+    security updates that are never installed in the project files.
   background: Three problems were reported on this project. (1) Someone on the network wrote an SSH key to the host
-    through Redis. (2) Anyone can connect to MySQL as root without a password. (3) A leaked application key was
-    used to create new administrator users.
+    through Redis. (2) Any local user can read the production database password. (3) The scanner reports critical
+    CVEs that were fixed upstream months ago.
   validation:
     type: custom_script
     script: check.sh

@@ -1,8 +1,9 @@
-title: 'Remote backend: a database is publicly accessible, a database has no backups and a key has no alias'
+title: 'Remote backend: state sits on one laptop, the state history bucket is not versioned and a database is publicly
+  accessible'
 slug: academy-terraform-076-security-remote-backend-8
 technology: terraform
 category: Harden
-difficulty: medium
+difficulty: hard
 scenario_type: fix
 lab_mode: simulation
 simulation_type: terraform
@@ -18,12 +19,13 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   AWS account.
 
 
-  SYMPTOM: crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Applications
-  look up alias/exports and it does not exist.
+  SYMPTOM: Two engineers overwrote each other: the state file is local. A broken state file could not be rolled
+  back. crm-db resolves to a public address.
 
 
-  OBJECTIVE: Make aws_db_instance.crm private and apply. Keep automated backups of aws_db_instance.stock for 7 days
-  and apply. Give aws_kms_key.exports the alias alias/exports and apply.
+  OBJECTIVE: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table terraform-locks)
+  without losing it. Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and
+  apply. Make aws_db_instance.crm private and apply.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,38 +35,43 @@ description: 'CONTEXT: The platform team has raised a ticket with 3 separate pro
   LIMITATIONS: A training model of Terraform 1.7 and the AWS provider, not the real binaries: only a subset of the
   language, resource types and CLI flags exists, and nothing is created in a real cloud.'
 objectives:
+- Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table terraform-locks)
+  without losing it.
+- Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and apply.
 - Make aws_db_instance.crm private and apply.
-- Keep automated backups of aws_db_instance.stock for 7 days and apply.
-- Give aws_kms_key.exports the alias alias/exports and apply.
-initial_state: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Applications
-  look up alias/exports and it does not exist.'
+initial_state: 'Two engineers overwrote each other: the state file is local. A broken state file could not be rolled
+  back. crm-db resolves to a public address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) db_public.tf. (2) db_backup.tf. (3) kms_alias.tf.
+  content: Where to look. (1) be_migrate.tf. (2) be_versioning.tf. (3) db_public.tf.
 - order: 2
   cost: 10
-  content: What is wrong. (1) publicly_accessible is true. (2) backup_retention_period is 0. (3) No aws_kms_alias
-    exists.
+  content: What is wrong. (1) No backend is configured, so state is a local file. (2) The bucket has no aws_s3_bucket_versioning
+    resource. (3) publicly_accessible is true.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Change the argument and apply. (2) Change the retention and apply. (3)
-    Add aws_kms_alias.
+  content: Which control changes it. (1) Add terraform { backend "s3" {...} } and run terraform init -migrate-state.
+    (2) Add the versioning resource with status Enabled. (3) Change the argument and apply.
 - order: 4
   cost: 40
-  content: Target state. (1) publicly_accessible false, database not replaced. (2) backup_retention_period 7. (3)
-    alias/exports pointing at the exports key.
+  content: Target state. (1) bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt
+    true, dynamodb_table terraform-locks. (2) Versioning is Enabled on fixitlab-tfstate-history. (3) publicly_accessible
+    false, database not replaced.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
-    replaced.
+    1. state sits on one laptop: Add terraform { backend "s3" {...} } and run terraform init -migrate-state. bucket
+    fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt true, dynamodb_table terraform-locks.
 
-    2. a database has no backups: Change the retention and apply. backup_retention_period 7.
+    2. the state history bucket is not versioned: Add the versioning resource with status Enabled. Versioning is
+    Enabled on fixitlab-tfstate-history.
 
-    3. a key has no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
-summary: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a key has no alias.'
+    3. a database is publicly accessible: Change the argument and apply. publicly_accessible false, database not
+    replaced.'
+summary: 'Fix 3 problems: state sits on one laptop; the state history bucket is not versioned; a database is publicly
+  accessible.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -75,9 +82,9 @@ tags:
 - terraform
 linked_tutorial: terraform-iac-zero-hero
 what_you_will_learn:
+- No backend is configured, so state is a local file.
+- The bucket has no aws_s3_bucket_versioning resource.
 - publicly_accessible is true.
-- backup_retention_period is 0.
-- No aws_kms_alias exists.
 environment:
   nodes:
   - role: primary
@@ -93,31 +100,55 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'A database is publicly accessible: Change the argument and apply. publicly_accessible false, database
-    not replaced. A database has no backups: Change the retention and apply. backup_retention_period 7. A key has
-    no alias: Add aws_kms_alias. alias/exports pointing at the exports key.'
+  summary: 'State sits on one laptop: Add terraform { backend "s3" {...} } and run terraform init -migrate-state.
+    bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1, encrypt true, dynamodb_table terraform-locks.
+    The state history bucket is not versioned: Add the versioning resource with status Enabled. Versioning is Enabled
+    on fixitlab-tfstate-history. A database is publicly accessible: Change the argument and apply. publicly_accessible
+    false, database not replaced.'
   files_changed: []
   commands_run:
+  - "Add to be_migrate.tf:\nterraform {\n  backend \"s3\" {\n    bucket         = \"fixitlab-tfstate-prod\"\n  \
+    \  key            = \"app/terraform.tfstate\"\n    region         = \"us-east-1\"\n    encrypt        = true\n\
+    \    dynamodb_table = \"terraform-locks\"\n  }\n}"
+  - terraform init -migrate-state
+  - "Add to be_versioning.tf:\nresource \"aws_s3_bucket_versioning\" \"state_history\" {\n  bucket = aws_s3_bucket.state_history.id\n\
+    \  versioning_configuration {\n    status = \"Enabled\"\n  }\n}"
+  - terraform apply -auto-approve
   - In db_public.tf, replace `publicly_accessible = true` with `publicly_accessible = false`
   - terraform apply -auto-approve
-  - In db_backup.tf, replace `backup_retention_period = 0` with `backup_retention_period = 7`
-  - terraform apply -auto-approve
-  - "Add to kms_alias.tf:\nresource \"aws_kms_alias\" \"exports\" {\n  name          = \"alias/exports\"\n  target_key_id\
-    \ = aws_kms_key.exports.id\n}"
-  - terraform apply -auto-approve
   reference_docs: terraform-fundamentals
-solution_explanation: '1. publicly_accessible is true. Change the argument and apply. publicly_accessible false,
-  database not replaced.
+solution_explanation: '1. No backend is configured, so state is a local file. Add terraform { backend "s3" {...}
+  } and run terraform init -migrate-state. bucket fixitlab-tfstate-prod, key app/terraform.tfstate, region us-east-1,
+  encrypt true, dynamodb_table terraform-locks.
 
-  2. backup_retention_period is 0. Change the retention and apply. backup_retention_period 7.
+  2. The bucket has no aws_s3_bucket_versioning resource. Add the versioning resource with status Enabled. Versioning
+  is Enabled on fixitlab-tfstate-history.
 
-  3. No aws_kms_alias exists. Add aws_kms_alias. alias/exports pointing at the exports key.'
+  3. publicly_accessible is true. Change the argument and apply. publicly_accessible false, database not replaced.'
 graded_family: terraform_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: be_migrate
+    command: '# task:be_migrate'
+    next_on: task_check
+    title: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with D…
+    instruction: Add terraform { backend "s3" {...} } and run terraform init -migrate-state. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Move the state to the S3 bucket fixitlab-tfstate-prod (encrypted, locked with DynamoDB table
+      terraform-locks) without losing it.
+  - step: 2
+    task: be_versioning
+    command: '# task:be_versioning'
+    next_on: task_check
+    title: Enable versioning on aws_s3_bucket.state_history (the bucket that stores state …
+    instruction: Add the versioning resource with status Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Enable versioning on aws_s3_bucket.state_history (the bucket that stores state backups) and
+      apply.
+  - step: 3
     task: db_public
     command: '# task:db_public'
     next_on: task_check
@@ -125,27 +156,14 @@ guided_mode:
     instruction: Change the argument and apply. Press Check this task when you are done; the check reads the live
       state.
     expected_output: Make aws_db_instance.crm private and apply.
-  - step: 2
-    task: db_backup
-    command: '# task:db_backup'
-    next_on: task_check
-    title: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-    instruction: Change the retention and apply. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Keep automated backups of aws_db_instance.stock for 7 days and apply.
-  - step: 3
-    task: kms_alias
-    command: '# task:kms_alias'
-    next_on: task_check
-    title: Give aws_kms_key.exports the alias alias/exports and apply.
-    instruction: Add aws_kms_alias. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give aws_kms_key.exports the alias alias/exports and apply.
 tasks:
 - id: task_1
-  title: 'Remote backend: a database is publicly accessible, a database has no backups and a key has no alias'
-  description: 'Fix 3 problems: a database is publicly accessible; a database has no backups; a key has no alias.'
-  background: 'crm-db resolves to a public address. stock-db cannot be restored: backup retention is 0. Applications
-    look up alias/exports and it does not exist.'
+  title: 'Remote backend: state sits on one laptop, the state history bucket is not versioned and a database is
+    publicly accessible'
+  description: 'Fix 3 problems: state sits on one laptop; the state history bucket is not versioned; a database
+    is publicly accessible.'
+  background: 'Two engineers overwrote each other: the state file is local. A broken state file could not be rolled
+    back. crm-db resolves to a public address.'
   validation:
     type: custom_script
     script: check.sh

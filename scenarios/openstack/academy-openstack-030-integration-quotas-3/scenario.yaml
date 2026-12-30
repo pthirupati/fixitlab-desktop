@@ -1,9 +1,9 @@
-title: 'Quotas: a host due for repair still runs a server, a spare volume is too small for the restore and an attached
-  database volume is full'
+title: 'Quotas: the analytics project hit its instance quota, one project can drain the public address pool and
+  a spare volume is too small for the restore'
 slug: academy-openstack-030-integration-quotas-3
 technology: openstack
 category: Cross-Technology
-difficulty: hard
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: openstack
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: compute-03 has a failing DIMM and render-01 still runs on it. Tonight''s restore needs 60 GB and vol-restore-target
-  has 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
+  SYMPTOM: analytics cannot launch: its instance quota is 2 and finance approved 8. The sandbox-like analytics project
+  may hold 50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has 20 GB.
 
 
-  OBJECTIVE: Disable nova-compute on compute-03 and live migrate render-01 to another host. Extend vol-restore-target
-  to 60 GB. Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+  OBJECTIVE: Set the instance quota of the analytics project to 8. Limit project analytics to 2 floating IPs. Extend
+  vol-restore-target to 60 GB.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,66 +34,68 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Disable nova-compute on compute-03 and live migrate render-01 to another host.
+- Set the instance quota of the analytics project to 8.
+- Limit project analytics to 2 floating IPs.
 - Extend vol-restore-target to 60 GB.
-- Grow vol-ledger to 80 GB and leave it attached to ledger-01.
-initial_state: compute-03 has a failing DIMM and render-01 still runs on it. Tonight's restore needs 60 GB and vol-restore-target
-  has 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
+initial_state: 'analytics cannot launch: its instance quota is 2 and finance approved 8. The sandbox-like analytics
+  project may hold 50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has
+  20 GB.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Admin > Hypervisors, and render-01's host. (2) Volumes > vol-restore-target. (3) Volumes
-    > vol-ledger.
+  content: Where to look. (1) Identity > Projects > analytics > quotas. (2) openstack quota show analytics. (3)
+    Volumes > vol-restore-target.
 - order: 2
   cost: 10
-  content: What is wrong. (1) compute-03 is still schedulable and hosts render-01. (2) The volume is 20 GB and detached.
-    (3) vol-ledger is 40 GB and in-use.
+  content: What is wrong. (1) The instances quota of analytics is 2. (2) floatingips is 50 for analytics. (3) The
+    volume is 20 GB and detached.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Disable the compute service, then openstack server migrate --live-migration.
-    (2) Use `openstack volume set --size`. (3) Detach, extend, attach again.
+  content: Which control changes it. (1) Use `openstack quota set --instances`. (2) Use `openstack quota set --floating-ips
+    2 analytics`. (3) Use `openstack volume set --size`.
 - order: 4
   cost: 40
-  content: Target state. (1) compute-03 disabled; render-01 ACTIVE on another host. (2) Size 60 GB or more. (3)
-    80 GB or more and attached to ledger-01.
+  content: Target state. (1) analytics instances quota 8 (not the production project's). (2) analytics floatingips
+    quota 2. (3) Size 60 GB or more.
 - order: 5
   cost: 60
-  content: "Full walkthrough:\n1. a host due for repair still runs a server:\n   `openstack compute service set\
-    \ --disable --disable-reason \"failing DIMM\" compute-03 nova-compute`\n   `openstack server migrate --live-migration\
-    \ render-01`\n   Done when: compute-03 disabled; render-01 ACTIVE on another host.\n2. a spare volume is too\
-    \ small for the restore:\n   `openstack volume set --size 60 vol-restore-target`\n   Done when: Size 60 GB or\
-    \ more.\n3. an attached database volume is full:\n   `openstack server remove volume ledger-01 vol-ledger`\n\
-    \   `openstack volume set --size 80 vol-ledger`\n   `openstack server add volume ledger-01 vol-ledger`\n   Done\
-    \ when: 80 GB or more and attached to ledger-01."
+  content: "Full walkthrough:\n1. the analytics project hit its instance quota:\n   `openstack quota set --instances\
+    \ 8 analytics`\n   Done when: analytics instances quota 8 (not the production project's).\n2. one project can\
+    \ drain the public address pool:\n   `openstack quota set --floating-ips 2 analytics`\n   Done when: analytics\
+    \ floatingips quota 2.\n3. a spare volume is too small for the restore:\n   `openstack volume set --size 60\
+    \ vol-restore-target`\n   Done when: Size 60 GB or more."
 cross_technology: true
 solution:
-  summary: 'A host due for repair still runs a server: openstack compute service set --disable --disable-reason
-    "failing DIMM" compute-03 nova-compute; openstack server migrate --live-migration render-01. A spare volume
-    is too small for the restore: openstack volume set --size 60 vol-restore-target. An attached database volume
-    is full: openstack server remove volume ledger-01 vol-ledger; openstack volume set --size 80 vol-ledger; openstack
-    server add volume ledger-01 vol-ledger.'
+  summary: 'The analytics project hit its instance quota: openstack quota set --instances 8 analytics. One project
+    can drain the public address pool: openstack quota set --floating-ips 2 analytics. A spare volume is too small
+    for the restore: openstack volume set --size 60 vol-restore-target.'
   files_changed: []
   commands_run:
-  - set_compute_service(host='compute-03', disable=True, reason='failing DIMM')
-  - live_migrate(instance_id='render-01')
+  - set_quota(project='analytics', instances=8)
+  - set_quota(project='analytics', floatingips=2)
   - extend_volume(volume='vol-restore-target', size_gb=60)
-  - detach_volume(volume='vol-ledger')
-  - extend_volume(volume='vol-ledger', size_gb=80)
-  - attach_volume(volume='vol-ledger', instance_id='ledger-01')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. compute-03 is still schedulable and hosts render-01.
+solution_explanation: '1. The instances quota of analytics is 2.
 
   ```
 
-  openstack compute service set --disable --disable-reason "failing DIMM" compute-03 nova-compute
-
-  openstack server migrate --live-migration render-01
+  openstack quota set --instances 8 analytics
 
   ```
 
-  Done when: compute-03 disabled; render-01 ACTIVE on another host.
+  Done when: analytics instances quota 8 (not the production project''s).
 
-  2. The volume is 20 GB and detached.
+  2. floatingips is 50 for analytics.
+
+  ```
+
+  openstack quota set --floating-ips 2 analytics
+
+  ```
+
+  Done when: analytics floatingips quota 2.
+
+  3. The volume is 20 GB and detached.
 
   ```
 
@@ -101,27 +103,13 @@ solution_explanation: '1. compute-03 is still schedulable and hosts render-01.
 
   ```
 
-  Done when: Size 60 GB or more.
-
-  3. vol-ledger is 40 GB and in-use.
-
-  ```
-
-  openstack server remove volume ledger-01 vol-ledger
-
-  openstack volume set --size 80 vol-ledger
-
-  openstack server add volume ledger-01 vol-ledger
-
-  ```
-
-  Done when: 80 GB or more and attached to ledger-01.'
+  Done when: Size 60 GB or more.'
 what_you_will_learn:
-- compute-03 is still schedulable and hosts render-01.
+- The instances quota of analytics is 2.
+- floatingips is 50 for analytics.
 - The volume is 20 GB and detached.
-- vol-ledger is 40 GB and in-use.
-summary: 'Fix 3 problems: a host due for repair still runs a server; a spare volume is too small for the restore;
-  an attached database volume is full.'
+summary: 'Fix 3 problems: the analytics project hit its instance quota; one project can drain the public address
+  pool; a spare volume is too small for the restore.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -129,14 +117,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: host_drain
-    command: '# task:host_drain'
+    task: quota_raise
+    command: '# task:quota_raise'
     next_on: task_check
-    title: Disable nova-compute on compute-03 and live migrate render-01 to another host.
-    instruction: Disable the compute service, then openstack server migrate --live-migration. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Disable nova-compute on compute-03 and live migrate render-01 to another host.
+    title: Set the instance quota of the analytics project to 8.
+    instruction: Use `openstack quota set --instances`. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Set the instance quota of the analytics project to 8.
   - step: 2
+    task: quota_fips
+    command: '# task:quota_fips'
+    next_on: task_check
+    title: Limit project analytics to 2 floating IPs.
+    instruction: Use `openstack quota set --floating-ips 2 analytics`. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Limit project analytics to 2 floating IPs.
+  - step: 3
     task: vol_extend
     command: '# task:vol_extend'
     next_on: task_check
@@ -144,22 +140,15 @@ guided_mode:
     instruction: Use `openstack volume set --size`. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Extend vol-restore-target to 60 GB.
-  - step: 3
-    task: vol_grow_used
-    command: '# task:vol_grow_used'
-    next_on: task_check
-    title: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
-    instruction: Detach, extend, attach again. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 tasks:
 - id: task_1
-  title: 'Quotas: a host due for repair still runs a server, a spare volume is too small for the restore and an
-    attached database volume is full'
-  description: 'Fix 3 problems: a host due for repair still runs a server; a spare volume is too small for the restore;
-    an attached database volume is full.'
-  background: compute-03 has a failing DIMM and render-01 still runs on it. Tonight's restore needs 60 GB and vol-restore-target
-    has 20 GB. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
+  title: 'Quotas: the analytics project hit its instance quota, one project can drain the public address pool and
+    a spare volume is too small for the restore'
+  description: 'Fix 3 problems: the analytics project hit its instance quota; one project can drain the public address
+    pool; a spare volume is too small for the restore.'
+  background: 'analytics cannot launch: its instance quota is 2 and finance approved 8. The sandbox-like analytics
+    project may hold 50 floating IPs from a small pool. Tonight''s restore needs 60 GB and vol-restore-target has
+    20 GB.'
   validation:
     type: custom_script
     script: check.sh

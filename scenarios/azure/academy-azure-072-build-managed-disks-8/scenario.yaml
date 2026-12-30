@@ -1,5 +1,4 @@
-title: 'Managed disks: the ledger data disk is full, the database subnet is unfiltered and egress bypasses the firewall
-  appliance'
+title: 'Managed disks: a leftover disk is billed, the CRM disk has no restore point and a web app serves plain HTTP'
 slug: academy-azure-072-build-managed-disks-8
 technology: azure
 category: Build Lab
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   portal in the lab console or use az there. No real Azure API is called.
 
 
-  SYMPTOM: Writes to vm-ledger fail because its data disk is out of space. Audit: the database subnet has no network
-  security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.
+  SYMPTOM: A 1 TiB disk from a finished migration is still billed every month. The CRM upgrade is tonight and there
+  is no snapshot of its data disk. The booking app accepts unencrypted requests.
 
 
-  OBJECTIVE: Grow disk-ledger-data to at least 256 GiB. Associate nsg-data with subnet snet-main of vnet-data. Send
-  0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+  OBJECTIVE: Delete disk-migration-temp and keep disk-legal-hold. Snapshot disk-crm-data as snap-crm-preupgrade.
+  Turn on HTTPS only for app-booking.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +33,63 @@ description: 'CONTEXT: The Azure platform team has raised a ticket with 3 separa
   LIMITATIONS: A training model of the Azure portal and CLI: it was never compared with a real subscription, changes
   apply at once and only the behaviours this lab needs are modelled.'
 objectives:
-- Grow disk-ledger-data to at least 256 GiB.
-- Associate nsg-data with subnet snet-main of vnet-data.
-- Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-initial_state: 'Writes to vm-ledger fail because its data disk is out of space. Audit: the database subnet has no
-  network security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.'
+- Delete disk-migration-temp and keep disk-legal-hold.
+- Snapshot disk-crm-data as snap-crm-preupgrade.
+- Turn on HTTPS only for app-booking.
+initial_state: A 1 TiB disk from a finished migration is still billed every month. The CRM upgrade is tonight and
+  there is no snapshot of its data disk. The booking app accepts unencrypted requests.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Disks > disk-ledger-data, Size + performance. (2) Virtual networks > vnet-data > Subnets.
-    (3) Route tables > rt-workload, Routes.
+  content: Where to look. (1) Disks, filter Unattached; compare the tags. (2) Snapshots (nothing exists for disk-crm-data).
+    (3) App Services > app-booking > Configuration.
 - order: 2
   cost: 10
-  content: What is wrong. (1) disk-ledger-data is only 64 GiB. (2) nsg-data exists but is not associated with the
-    database subnet. (3) rt-workload has no default route, so traffic goes straight to the internet.
+  content: What is wrong. (1) disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached
+    but must be retained. (2) No snapshot of disk-crm-data exists. (3) HTTPS Only is off on app-booking.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Resize the disk (az disk update --size-gb). (2) Associate the NSG with
-    the subnet. (3) Add a route with next hop type VirtualAppliance.
+  content: Which control changes it. (1) Delete only the migration disk (az disk delete). (2) Create a snapshot
+    (az snapshot create). (3) Update the web app (az webapp update).
 - order: 4
   cost: 40
-  content: Target state. (1) 256 GiB or more, still attached to vm-ledger. (2) snet-main of vnet-data uses nsg-data.
-    (3) Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.
+  content: Target state. (1) disk-migration-temp gone, disk-legal-hold present. (2) Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data. (3) HTTPS only true; the app stays running.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger.
+    1. a leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
+    present.
 
-    2. the database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses nsg-data.
+    2. the CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+    source disk-crm-data.
 
-    3. egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix 0.0.0.0/0,
-    next hop VirtualAppliance 10.50.0.4.'
+    3. a web app serves plain HTTP: Update the web app (az webapp update). HTTPS only true; the app stays running.'
 solution:
-  summary: 'The ledger data disk is full: Resize the disk (az disk update --size-gb). 256 GiB or more, still attached
-    to vm-ledger. The database subnet is unfiltered: Associate the NSG with the subnet. snet-main of vnet-data uses
-    nsg-data. Egress bypasses the firewall appliance: Add a route with next hop type VirtualAppliance. Address prefix
-    0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  summary: 'A leftover disk is billed: Delete only the migration disk (az disk delete). disk-migration-temp gone,
+    disk-legal-hold present. The CRM disk has no restore point: Create a snapshot (az snapshot create). Snapshot
+    name exactly snap-crm-preupgrade, source disk-crm-data. A web app serves plain HTTP: Update the web app (az
+    webapp update). HTTPS only true; the app stays running.'
   files_changed: []
   commands_run:
-  - resize_disk(disk_name='disk-ledger-data', size_gb=256)
-  - associate_nsg(nsg_name='nsg-data', vnet='vnet-data', subnet='snet-main')
-  - add_route(route_table='rt-workload', name='via-firewall', prefix='0.0.0.0/0', next_hop_type='VirtualAppliance',
-    next_hop_ip='10.50.0.4')
+  - delete_disk(disk_name='disk-migration-temp')
+  - snapshot_disk(disk_name='disk-crm-data', name='snap-crm-preupgrade')
+  - update_web_app(name='app-booking', https_only=True)
   reference_docs: azure-fundamentals
-solution_explanation: '1. disk-ledger-data is only 64 GiB. Resize the disk (az disk update --size-gb). 256 GiB or
-  more, still attached to vm-ledger.
+solution_explanation: '1. disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached
+  but must be retained. Delete only the migration disk (az disk delete). disk-migration-temp gone, disk-legal-hold
+  present.
 
-  2. nsg-data exists but is not associated with the database subnet. Associate the NSG with the subnet. snet-main
-  of vnet-data uses nsg-data.
+  2. No snapshot of disk-crm-data exists. Create a snapshot (az snapshot create). Snapshot name exactly snap-crm-preupgrade,
+  source disk-crm-data.
 
-  3. rt-workload has no default route, so traffic goes straight to the internet. Add a route with next hop type
-  VirtualAppliance. Address prefix 0.0.0.0/0, next hop VirtualAppliance 10.50.0.4.'
+  3. HTTPS Only is off on app-booking. Update the web app (az webapp update). HTTPS only true; the app stays running.'
 what_you_will_learn:
-- disk-ledger-data is only 64 GiB.
-- nsg-data exists but is not associated with the database subnet.
-- rt-workload has no default route, so traffic goes straight to the internet.
-summary: 'Fix 3 problems: the ledger data disk is full; the database subnet is unfiltered; egress bypasses the firewall
-  appliance.'
+- disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.
+- No snapshot of disk-crm-data exists.
+- HTTPS Only is off on app-booking.
+summary: 'Fix 3 problems: a leftover disk is billed; the CRM disk has no restore point; a web app serves plain HTTP.'
 estimated_minutes: 36
 graded_family: azure_practice
 guided_mode:
@@ -100,37 +97,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: disk_grow
-    command: '# task:disk_grow'
+    task: disk_orphan
+    command: '# task:disk_orphan'
     next_on: task_check
-    title: Grow disk-ledger-data to at least 256 GiB.
-    instruction: Resize the disk (az disk update --size-gb). Press Check this task when you are done; the check
+    title: Delete disk-migration-temp and keep disk-legal-hold.
+    instruction: Delete only the migration disk (az disk delete). Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Grow disk-ledger-data to at least 256 GiB.
+    expected_output: Delete disk-migration-temp and keep disk-legal-hold.
   - step: 2
-    task: nsg_assoc
-    command: '# task:nsg_assoc'
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
     next_on: task_check
-    title: Associate nsg-data with subnet snet-main of vnet-data.
-    instruction: Associate the NSG with the subnet. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Associate nsg-data with subnet snet-main of vnet-data.
+    title: Snapshot disk-crm-data as snap-crm-preupgrade.
+    instruction: Create a snapshot (az snapshot create). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Snapshot disk-crm-data as snap-crm-preupgrade.
   - step: 3
-    task: route_nva
-    command: '# task:route_nva'
+    task: app_https
+    command: '# task:app_https'
     next_on: task_check
-    title: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
-    instruction: Add a route with next hop type VirtualAppliance. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Send 0.0.0.0/0 in rt-workload through the appliance 10.50.0.4.
+    title: Turn on HTTPS only for app-booking.
+    instruction: Update the web app (az webapp update). Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Turn on HTTPS only for app-booking.
 tasks:
 - id: task_1
-  title: 'Managed disks: the ledger data disk is full, the database subnet is unfiltered and egress bypasses the
-    firewall appliance'
-  description: 'Fix 3 problems: the ledger data disk is full; the database subnet is unfiltered; egress bypasses
-    the firewall appliance.'
-  background: 'Writes to vm-ledger fail because its data disk is out of space. Audit: the database subnet has no
-    network security group. Policy requires egress from the workload subnet to pass the firewall at 10.50.0.4.'
+  title: 'Managed disks: a leftover disk is billed, the CRM disk has no restore point and a web app serves plain
+    HTTP'
+  description: 'Fix 3 problems: a leftover disk is billed; the CRM disk has no restore point; a web app serves plain
+    HTTP.'
+  background: A 1 TiB disk from a finished migration is still billed every month. The CRM upgrade is tonight and
+    there is no snapshot of its data disk. The booking app accepts unencrypted requests.
   validation:
     type: custom_script
     script: check.sh

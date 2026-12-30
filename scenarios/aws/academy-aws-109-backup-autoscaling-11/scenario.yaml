@@ -1,9 +1,9 @@
-title: 'Autoscaling: the mail store has never been backed up, static assets are served without a CDN and research
-  has no isolated account'
+title: 'Autoscaling: the API scaling group cannot scale out, the batch tier has no scaling group and static assets
+  are served without a CDN'
 slug: academy-aws-109-backup-autoscaling-11
 technology: aws
 category: Fix
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: The restore drill failed: there is no snapshot of the mail store volume. Images are slow for European
-  users and no distribution exists. Research experiments run in the production account.
+  SYMPTOM: api-asg is capped at one instance and the API queues requests at peak. The batch jobs run on a hand-started
+  server that nobody replaces when it fails. Images are slow for European users and no distribution exists.
 
 
-  OBJECTIVE: Create a snapshot of the mail store volume vol-0a11mailstore0017. Create the CloudFront distribution
-  static-assets limited to North America and Europe. Create the member account sandbox-research.
+  OBJECTIVE: Give api-asg a minimum of 2, desired 2 and maximum 6. Create Auto Scaling group batch-asg with minimum
+  1, desired 1 and maximum 3. Create the CloudFront distribution static-assets limited to North America and Europe.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,41 +34,41 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Create a snapshot of the mail store volume vol-0a11mailstore0017.
+- Give api-asg a minimum of 2, desired 2 and maximum 6.
+- Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
 - Create the CloudFront distribution static-assets limited to North America and Europe.
-- Create the member account sandbox-research.
-initial_state: 'The restore drill failed: there is no snapshot of the mail store volume. Images are slow for European
-  users and no distribution exists. Research experiments run in the production account.'
+initial_state: api-asg is capped at one instance and the API queues requests at peak. The batch jobs run on a hand-started
+  server that nobody replaces when it fails. Images are slow for European users and no distribution exists.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Volumes and EC2 > Snapshots. (2) CloudFront > Distributions. (3) Organizations
-    > Accounts.
+  content: Where to look. (1) EC2 > Auto Scaling Groups > api-asg. (2) EC2 > Auto Scaling Groups. (3) CloudFront
+    > Distributions.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot exists for vol-0a11mailstore0017. (2) There is no distribution for static
-    assets. (3) The account sandbox-research does not exist.
+  content: What is wrong. (1) api-asg has min, desired and max all set to 1. (2) There is no group batch-asg. (3)
+    There is no distribution for static assets.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Actions > Create snapshot on the volume. (2) Create it from CloudFront
-    > Distributions. (3) Create it from Organizations > Accounts.
+  content: Which control changes it. (1) Edit the group size of api-asg. (2) Create Auto Scaling group. (3) Create
+    it from CloudFront > Distributions.
 - order: 4
   cost: 40
-  content: 'Target state. (1) A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept. (2) Price
-    class: Use only North America and Europe. (3) Account name sandbox-research.'
+  content: 'Target state. (1) Minimum 2, desired capacity 2, maximum 6. (2) batch-asg: min 1, desired 1, max 3.
+    (3) Price class: Use only North America and Europe.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot of
-    vol-0a11mailstore0017 exists and the volume is kept.
+    1. the API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity 2, maximum
+    6.
 
-    2. static assets are served without a CDN: Create it from CloudFront > Distributions. Price class: Use only
-    North America and Europe.
+    2. the batch tier has no scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
-    3. research has no isolated account: Create it from Organizations > Accounts. Account name sandbox-research.'
-summary: 'Fix 3 problems: the mail store has never been backed up; static assets are served without a CDN; research
-  has no isolated account.'
+    3. static assets are served without a CDN: Create it from CloudFront > Distributions. Price class: Use only
+    North America and Europe.'
+summary: 'Fix 3 problems: the API scaling group cannot scale out; the batch tier has no scaling group; static assets
+  are served without a CDN.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -80,9 +80,9 @@ tags:
 - aws-track:troubleshooting
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- No snapshot exists for vol-0a11mailstore0017.
+- api-asg has min, desired and max all set to 1.
+- There is no group batch-asg.
 - There is no distribution for static assets.
-- The account sandbox-research does not exist.
 environment:
   nodes:
   - role: primary
@@ -100,39 +100,46 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The mail store has never been backed up: Actions > Create snapshot on the volume. A completed snapshot
-    of vol-0a11mailstore0017 exists and the volume is kept. Static assets are served without a CDN: Create it from
-    CloudFront > Distributions. Price class: Use only North America and Europe. Research has no isolated account:
-    Create it from Organizations > Accounts. Account name sandbox-research.'
+  summary: 'The API scaling group cannot scale out: Edit the group size of api-asg. Minimum 2, desired capacity
+    2, maximum 6. The batch tier has no scaling group: Create Auto Scaling group. batch-asg: min 1, desired 1, max
+    3. Static assets are served without a CDN: Create it from CloudFront > Distributions. Price class: Use only
+    North America and Europe.'
   files_changed: []
   commands_run:
-  - create_snapshot(volume_id='vol-0a11mailstore0017', description='mail store backup')
+  - scale_asg(name='api-asg', id='asg-0a11api', min=2, desired=2, max=6)
+  - create_asg(name='batch-asg', min=1, desired=1, max=3, launchTemplate='batch-lt')
   - create_cloudfront_distribution(service='cloudfront', resource='distributions', name='static-assets', priceClass='Use
     only North America and Europe')
-  - create_org_account(service='organizations', resource='accounts', name='sandbox-research')
   reference_docs: aws-fundamentals
 learning_track: troubleshooting
-solution_explanation: '1. No snapshot exists for vol-0a11mailstore0017. Actions > Create snapshot on the volume.
-  A completed snapshot of vol-0a11mailstore0017 exists and the volume is kept.
+solution_explanation: '1. api-asg has min, desired and max all set to 1. Edit the group size of api-asg. Minimum
+  2, desired capacity 2, maximum 6.
 
-  2. There is no distribution for static assets. Create it from CloudFront > Distributions. Price class: Use only
-  North America and Europe.
+  2. There is no group batch-asg. Create Auto Scaling group. batch-asg: min 1, desired 1, max 3.
 
-  3. The account sandbox-research does not exist. Create it from Organizations > Accounts. Account name sandbox-research.'
+  3. There is no distribution for static assets. Create it from CloudFront > Distributions. Price class: Use only
+  North America and Europe.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: ebs_snapshot
-    command: '# task:ebs_snapshot'
+    task: asg_capacity
+    command: '# task:asg_capacity'
     next_on: task_check
-    title: Create a snapshot of the mail store volume vol-0a11mailstore0017.
-    instruction: Actions > Create snapshot on the volume. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create a snapshot of the mail store volume vol-0a11mailstore0017.
+    title: Give api-asg a minimum of 2, desired 2 and maximum 6.
+    instruction: Edit the group size of api-asg. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Give api-asg a minimum of 2, desired 2 and maximum 6.
   - step: 2
+    task: asg_create
+    command: '# task:asg_create'
+    next_on: task_check
+    title: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
+    instruction: Create Auto Scaling group. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create Auto Scaling group batch-asg with minimum 1, desired 1 and maximum 3.
+  - step: 3
     task: cdn
     command: '# task:cdn'
     next_on: task_check
@@ -140,22 +147,14 @@ guided_mode:
     instruction: Create it from CloudFront > Distributions. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Create the CloudFront distribution static-assets limited to North America and Europe.
-  - step: 3
-    task: org_account
-    command: '# task:org_account'
-    next_on: task_check
-    title: Create the member account sandbox-research.
-    instruction: Create it from Organizations > Accounts. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Create the member account sandbox-research.
 tasks:
 - id: task_1
-  title: 'Autoscaling: the mail store has never been backed up, static assets are served without a CDN and research
-    has no isolated account'
-  description: 'Fix 3 problems: the mail store has never been backed up; static assets are served without a CDN;
-    research has no isolated account.'
-  background: 'The restore drill failed: there is no snapshot of the mail store volume. Images are slow for European
-    users and no distribution exists. Research experiments run in the production account.'
+  title: 'Autoscaling: the API scaling group cannot scale out, the batch tier has no scaling group and static assets
+    are served without a CDN'
+  description: 'Fix 3 problems: the API scaling group cannot scale out; the batch tier has no scaling group; static
+    assets are served without a CDN.'
+  background: api-asg is capped at one instance and the API queues requests at peak. The batch jobs run on a hand-started
+    server that nobody replaces when it fails. Images are slow for European users and no distribution exists.
   validation:
     type: custom_script
     script: check.sh
