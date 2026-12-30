@@ -140,13 +140,19 @@ class SimulationStreamHolder:
         self._shell = shell            # RHELShell: tab completion, history expansion and job control (optional)
         self._fg = None                # shell_term.FgWait while a foreground command holds the terminal
         self._fg_timer = None
+        self._prog = None              # programs.Program that has the screen (top, tail -f, ping, less ...)
+        self._prog_timer = None
+        self._typeahead = ""           # keys typed while a command ran; the next prompt receives them
+        self._repl = None              # programs.PythonRepl while `python3` has the prompt
+        self._shell_history = None     # the line history of the shell prompt, kept aside meanwhile
+        self._cols, self._rows = 80, 24
         self._vi_cmd_buf = ""
         self._continuation: list[str] = []   # lines typed so far of an unfinished command (PS2 "> ")
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._closed = False
         self._at_line_start = True
         self._timeout = 60.0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self.exec_id = f"sim-exec-{uuid.uuid4().hex[:12]}"
         # Learner-facing banner — never expose the word "Simulation".
         self._emit(f"\r\n\x1b[1;36m[{banner}]\x1b[0m\r\n")
@@ -154,6 +160,8 @@ class SimulationStreamHolder:
 
     @property
     def prompt(self) -> str:
+        if self._repl is not None:
+            return self._repl.prompt
         if self._dynamic_prompt:
             return self._dynamic_prompt()
         return self._prompt
@@ -208,6 +216,12 @@ class SimulationStreamHolder:
         except Exception:  # noqa: BLE001
             pass
         self._emit_prompt()
+        self._replay_typeahead()
+
+    def _replay_typeahead(self) -> None:
+        keys, self._typeahead = self._typeahead, ""
+        if keys:
+            self.send(keys.encode("utf-8"))
 
     def _fg_key(self, chunk: str) -> None:
         from . import shell_term
@@ -218,6 +232,8 @@ class SimulationStreamHolder:
                     self._fg_timer.cancel()
                 self._fg = None
                 shell_term.interrupt_foreground(self._shell, fg)
+                self._typeahead = ""
+                self._shell.state.last_exit_code = 130
                 self._emit("^C\r\n")
                 self._emit_prompt()
                 return
@@ -229,6 +245,127 @@ class SimulationStreamHolder:
                 self._emit("^Z\r\n" + line + "\r\n")
                 self._emit_prompt()
                 return
+            self._typeahead += ch
+
+    # ---- foreground programs (programs.py): output comes from a timer, so keys are handled as they arrive
+    def _begin_program(self, program) -> None:
+        self._prog = program
+        self._emit(program.start())
+        self._advance_program()
+
+    def _advance_program(self) -> None:
+        """After any step: finish the program, or make sure its next tick is booked."""
+        program = self._prog
+        if program is None or self._closed:
+            return
+        if program.done:
+            self._end_program()
+        elif program.interval and self._prog_timer is None:
+            self._prog_timer = threading.Timer(program.interval, self._tick_program, args=(program,))
+            self._prog_timer.daemon = True
+            self._prog_timer.start()
+
+    def _tick_program(self, program) -> None:
+        with self._lock:
+            if self._prog is not program or self._closed:
+                return
+            self._prog_timer = None
+            try:
+                self._emit(program.tick())
+            except Exception:  # noqa: BLE001 - a broken program gives the prompt back instead of holding the terminal
+                logger.warning("foreground program failed", exc_info=True)
+                program.done = True
+            self._advance_program()
+
+    def _end_program(self) -> None:
+        if self._prog_timer is not None:
+            self._prog_timer.cancel()
+        self._prog = self._prog_timer = None
+        self._emit_prompt()
+        self._replay_typeahead()
+
+    def _program_keys(self, chunk: str) -> None:
+        keys = re.findall(r"\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-Za-z]|.", chunk, re.S)
+        for i, key in enumerate(keys):
+            program = self._prog
+            if program is None:
+                self.send("".join(keys[i:]).encode("utf-8"))
+                return
+            if key == "\x03":
+                self._typeahead = ""
+                if self._shell is not None and program.keeps_typeahead:
+                    self._shell.state.last_exit_code = 130
+                self._emit(program.interrupt())
+            elif key == "\x1a" and program.keeps_typeahead and self._shell is not None:
+                from . import shell_term
+                program.done = True
+                stopped = shell_term.FgWait(self._running_line, None)
+                self._emit("^Z\r\n" + shell_term.stop_foreground(self._shell, stopped) + "\r\n")
+            else:
+                used = program.key(key)
+                if used is None:
+                    if program.keeps_typeahead:
+                        self._typeahead += key
+                    continue
+                self._emit(used)
+            self._advance_program()
+
+    def _after_command(self, line: str, out) -> bool:
+        """Start whatever keeps the terminal after this line; False when the prompt comes straight back."""
+        from . import programs
+        try:
+            program = programs.program_for(self._shell, line, out, lambda: (self._cols, self._rows))
+        except Exception:  # noqa: BLE001 - fall back to printing the output
+            logger.warning("could not start a foreground program", exc_info=True)
+            program = None
+        if program is not None:
+            self._running_line = line.strip()
+            self._begin_program(program)
+            return True
+        if out:
+            # Command handlers build output with bare "\n" line endings. A raw terminal (no line discipline) needs
+            # CRLF, otherwise each line starts where the previous one ended (the "staircase" effect).
+            body = _to_crlf(str(out))
+            self._emit(body if body.endswith("\r\n") else body + "\r\n")
+        if self._shell is None:
+            return False
+        try:
+            from . import shell_term
+            fg = shell_term.take_pending_fg(self._shell) or shell_term.foreground_spec(self._shell, line)
+        except Exception:  # noqa: BLE001
+            return False
+        if fg is None:
+            return False
+        self._begin_fg(fg)
+        return True
+
+    # ---- the Python prompt
+    def _wants_repl(self, line: str) -> bool:
+        words = line.split()
+        while words[:1] == ["sudo"]:
+            words = words[1:]
+        return (self._shell is not None and not self._db_repl() and self.prompt.rstrip().endswith(("$", "#"))
+                and len(words) == 1 and words[0].rsplit("/", 1)[-1] in ("python", "python3"))
+
+    def _enter_repl(self) -> None:
+        from .programs import PythonRepl
+        self._repl = PythonRepl(self._shell)
+        self._shell_history, self._editor.history = self._editor.history, []
+        self._emit(_to_crlf(self._repl.banner) + "\r\n")
+        self._emit_prompt()
+
+    def _leave_repl(self) -> None:
+        self._repl = None
+        self._editor.history = self._shell_history
+        self._editor.reset()
+
+    def _repl_line(self, line: str) -> None:
+        out = self._repl.feed(line)
+        if out:
+            self._emit(_to_crlf(out.rstrip("\n")) + "\r\n")
+        if self._repl.done:
+            self._leave_repl()
+        self._emit_prompt()
 
     def _redraw_line(self, buffer: str) -> None:
         # Redraw the current input line robustly: return to column 0, repaint the
@@ -291,6 +428,10 @@ class SimulationStreamHolder:
             self._emit_prompt()
 
     def send(self, data: bytes) -> None:
+        with self._lock:
+            self._send(data)
+
+    def _send(self, data: bytes) -> None:
         if self._closed:
             return
         try:
@@ -302,15 +443,35 @@ class SimulationStreamHolder:
             self._handle_editor_input(chunk)
             return
 
+        if self._prog is not None:
+            self._program_keys(chunk)
+            return
+
         if self._fg is not None and self._shell is not None:
             self._fg_key(chunk)
             return
 
-        if self._shell is not None:
+        if self._shell is not None and self._repl is None:
             from . import shell_term
             # Up arrow and Ctrl-R read the same list `history` shows, so it survives reconnects and `history -c`.
             self._editor.history[:] = shell_term.hist(self._shell)[-500:]
         for action, payload in self._editor.process(chunk):
+            if self._repl is not None and action in ("tab", "eof", "interrupt", "suspend", "submit"):
+                if action == "tab":
+                    for event, text in self._editor.process("    "):
+                        self._redraw_line(text) if event == "redraw_line" else self._emit(text)
+                elif action == "submit":
+                    self._emit("\r\n")
+                    self._repl_line(self._editor.submit())
+                elif action == "interrupt":
+                    self._editor.reset()
+                    self._emit(_to_crlf(self._repl.interrupt()) + "\r\n")
+                    self._emit_prompt()
+                elif action == "eof":
+                    self._emit("\r\n")
+                    self._leave_repl()
+                    self._emit_prompt()
+                continue
             if action == "tab" and self._continuation:
                 self._editor.buffer += "\t"       # a tab inside a here-document is text, not completion
                 self._editor.cursor = len(self._editor.buffer)
@@ -375,6 +536,9 @@ class SimulationStreamHolder:
                         shell_term.record_history(self._shell, line)
                     except Exception:  # noqa: BLE001
                         pass
+                if self._wants_repl(line):
+                    self._enter_repl()
+                    continue
                 # At the GRUB menu and login prompts an empty Enter is input ("Press Enter to boot"), not a blank line.
                 if line.strip() or self.prompt.startswith("grub") or self.prompt.endswith("login: "):
                     try:
@@ -391,29 +555,8 @@ class SimulationStreamHolder:
                             self._emit("\x1b[2J\x1b[H")
                             self._emit(session.render())
                         continue
-                    if isinstance(out, StreamedCommandResult):
-                        for i, line in enumerate(out.lines):
-                            body = _to_crlf(line)
-                            self._emit(body if body.endswith("\r\n") else body + "\r\n")
-                            if i < len(out.lines) - 1 and out.delay_s > 0:
-                                time.sleep(out.delay_s)
-                    elif out:
-                        # Command handlers build output with bare "\n" line
-                        # endings. A raw terminal (no line discipline) needs
-                        # CRLF, otherwise each line starts where the previous one
-                        # ended — the "staircase"/out-of-order output users saw.
-                        # Normalize to CRLF and guarantee a trailing newline.
-                        body = _to_crlf(str(out))
-                        self._emit(body if body.endswith("\r\n") else body + "\r\n")
-                    if self._shell is not None:
-                        try:
-                            from . import shell_term
-                            fg = shell_term.take_pending_fg(self._shell) or shell_term.foreground_spec(self._shell, line)
-                            if fg is not None:
-                                self._begin_fg(fg)
-                                continue
-                        except Exception:  # noqa: BLE001
-                            pass
+                    if self._after_command(line, out):
+                        continue
                     text_for_prompt = str(out) if out else ""
                     if text_for_prompt and "login:" in text_for_prompt.lower():
                         self.set_prompt("")
@@ -482,6 +625,9 @@ class SimulationStreamHolder:
 
     def close(self) -> None:
         self._closed = True
+        for timer in (self._prog_timer, self._fg_timer):
+            if timer is not None:
+                timer.cancel()
         try:
             # Wake a reader blocked in recv(); without this each closed terminal held a worker thread until timeout.
             self._out_q.put_nowait(b"")
@@ -492,8 +638,8 @@ class SimulationStreamHolder:
         pass
 
     def resize_pty(self, width: int = 120, height: int = 40) -> None:
-        """No-op for simulation — keeps consumer resize path from failing."""
-        pass
+        """The window size, which top, watch and the pagers lay their screens out to."""
+        self._cols, self._rows = max(20, int(width or 80)), max(5, int(height or 24))
 
 
 _SIM_SESSIONS: dict[str, dict] = {}

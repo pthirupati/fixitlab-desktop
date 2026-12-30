@@ -127,3 +127,120 @@ class StreamBehaviourTests(SimpleTestCase):
         send2("\x15history -c\r")
         send2("\x1b[A")
         self.assertEqual(h2._editor.buffer, "")
+
+
+def settle(holder, until, limit=8.0):
+    """Collect output until `until(text)` or the time is up."""
+    text, end = "", time.time() + limit
+    while time.time() < end:
+        text += drain(holder, 0.05)
+        if until(text):
+            break
+    return text
+
+
+class ForegroundProgramTests(SimpleTestCase):
+    def test_tail_follow_shows_what_is_appended_and_ctrl_c_stops_it(self):
+        e = engine()
+        e.shell.run("printf 'old\\n' > /tmp/app.log")
+        h, send = typed(e)
+        out = send("tail -f /tmp/app.log\r")
+        self.assertIn("old", out)
+        self.assertNotIn("follow tick", out)
+        self.assertNotIn(h.prompt, out)
+        e.shell.run("echo fresh-line >> /tmp/app.log")
+        self.assertIn("fresh-line", settle(h, lambda t: "fresh-line" in t))
+        out = send("\x03")
+        self.assertIn("^C", out)
+        self.assertIn(h.prompt, out)
+        self.assertIn("130", send("echo $?\r"))
+
+    def test_tail_follow_through_grep(self):
+        e = engine()
+        e.shell.run("printf 'x\\n' > /tmp/app.log")
+        h, send = typed(e)
+        send("tail -f /tmp/app.log | grep ERROR\r")
+        e.shell.run("echo INFO-ok >> /tmp/app.log")
+        e.shell.run("echo ERROR-bad >> /tmp/app.log")
+        out = settle(h, lambda t: "ERROR-bad" in t)
+        self.assertIn("ERROR-bad", out)
+        self.assertNotIn("INFO-ok", out)
+        send("\x03")
+
+    def test_top_redraws_and_q_leaves_it(self):
+        h, send = typed(engine())
+        self.assertIn("load average", send("top -d 0.5\r"))
+        self.assertIn("load average", settle(h, lambda t: "load average" in t))
+        self.assertIn(h.prompt, send("q"))
+        self.assertIsNone(h._prog)
+
+    def test_watch_runs_the_command_again(self):
+        e = engine()
+        h, send = typed(e)
+        e.shell.run("echo one > /tmp/w")
+        self.assertIn("one", send("watch -n 0.3 cat /tmp/w\r"))
+        e.shell.run("echo two > /tmp/w")
+        self.assertIn("two", settle(h, lambda t: "two" in t))
+        send("\x03")
+        self.assertIsNone(h._prog)
+
+    def test_vmstat_without_an_interval_returns_at_once(self):
+        h, send = typed(engine())
+        self.assertIn(h.prompt, send("vmstat\r"))
+
+    def test_ping_runs_until_ctrl_c_and_prints_statistics(self):
+        h, send = typed(engine())
+        send("ping 127.0.0.1\r")
+        out = settle(h, lambda t: "icmp_seq=2" in t)
+        self.assertIn("icmp_seq=2", out)
+        out = send("\x03")
+        self.assertIn("ping statistics", out)
+        self.assertIn("0% packet loss", out)
+        self.assertIn(h.prompt, out)
+
+    def test_less_pages_searches_and_quits(self):
+        e = engine()
+        e.shell.run("seq 1 100 > /tmp/n")
+        h, send = typed(e)
+        h.resize_pty(80, 10)
+        out = send("less /tmp/n\r")
+        self.assertIn("\x1b[?1049h", out)
+        self.assertIn("\r\n9\r\n", out)
+        self.assertNotIn("\r\n10\r\n", out)
+        self.assertIn("\r\n10\r\n", send(" "))
+        self.assertIn("100", send("G"))
+        send("g")
+        self.assertIn("50\r\n51", send("/50\r"))
+        out = send("q")
+        self.assertIn("\x1b[?1049l", out)
+        self.assertIn(h.prompt, out)
+
+    def test_more_pages_and_short_output_returns(self):
+        e = engine()
+        e.shell.run("seq 1 100 > /tmp/n")
+        h, send = typed(e)
+        h.resize_pty(80, 10)
+        self.assertIn("--More--", send("cat /tmp/n | more\r"))
+        self.assertIn(h.prompt, send("q"))
+        self.assertIn(h.prompt, send("seq 1 3 | more\r"))
+
+    def test_python_prompt_keeps_state(self):
+        e = engine()
+        calls = []
+
+        def run(source, name, argv):  # the confined runner is tested elsewhere; record what it would get
+            calls.append(source)
+            return ""
+        e.shell._run_python_source = run
+        h, send = typed(e)
+        self.assertIn(">>> ", send("python3\r"))
+        send("x = 2\r")
+        self.assertIn("... ", send("if x:\r"))
+        send("    print(x)\r")
+        send("\r")
+        self.assertEqual(len(calls), 2)
+        self.assertIn("x = 2", calls[1])
+        compile(calls[1], "<driver>", "exec")
+        self.assertIn("KeyboardInterrupt", send("\x03"))
+        send("\x04")
+        self.assertIn("root@", h.prompt)

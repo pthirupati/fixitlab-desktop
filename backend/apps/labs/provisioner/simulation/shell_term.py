@@ -639,7 +639,7 @@ def foreground_spec(shell, line: str) -> Optional[FgWait]:
     base = cmd.split()[0].rsplit("/", 1)[-1]
     if base in ("tail", "journalctl") and re.search(r"\s-\w*[fF]\b|--follow", cmd):
         return FgWait(cmd, None)
-    if base in ("watch", "top", "htop", "vmstat", "iostat"):
+    if base in ("watch", "top", "htop"):
         if base in ("top",) and re.search(r"\s-\w*b", cmd):
             return None
         return FgWait(cmd, None)

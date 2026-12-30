@@ -2530,8 +2530,11 @@ class RHELShell:
         procs = sorted(self.state.processes, key=lambda x: (-x.cpu, x.pid))
         total = len(procs)
         running = sum(1 for pr in procs if pr.cpu > 0)
+        minutes = int(max(0, time.time() - self.state.boot_time) // 60)
+        load = sum(pr.cpu for pr in procs) / 100
         header = [
-            f"top - {time.strftime('%H:%M:%S', time.gmtime())} up  1:00,  1 user,  load average: 0.08, 0.04, 0.01",
+            f"top - {time.strftime('%H:%M:%S', time.gmtime())} up {minutes // 60:>2}:{minutes % 60:02d},  1 user,  "
+            f"load average: {load:.2f}, {load * 0.8:.2f}, {load * 0.6:.2f}",
             f"Tasks: {total:>3} total, {running:>3} running, {total - running:>3} sleeping,   0 stopped,   0 zombie",
             "%Cpu(s):  1.3 us,  0.7 sy,  0.0 ni, 97.8 id,  0.2 wa,  0.0 hi,  0.0 si,  0.0 st",
             "MiB Mem :  16000.0 total,  11264.0 free,   2000.0 used,   2736.0 buff/cache",
@@ -3013,7 +3016,6 @@ class RHELShell:
     def _cmd_tail(self, p: list[str]) -> str:
         n = self._head_tail_count(p)
         files = [a for a in p[1:] if not a.startswith("-")]
-        follow = any(a in ("-f", "--follow", "--follow=name", "--follow=descriptor") for a in p[1:])
         if not files and self._stdin_lines() is not None:
             return "\n".join(self._stdin_lines()[-n:])
         if not files:
@@ -3025,14 +3027,6 @@ class RHELShell:
             self.state.last_exit_code = 1
             return f"tail: cannot open '{f}' for reading: No such file or directory"
         lines = content.splitlines()[-n:]
-        if follow:
-            # Append a few synthetic live lines so StreamedCommandResult paces them.
-            host = self.state.hostname
-            lines = list(lines) + [
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 1",
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 2",
-                f"{time.strftime('%b %d %H:%M:%S')} {host} lab[1]: follow tick 3",
-            ]
         return "\n".join(lines)
 
     def _cmd_wc(self, p: list[str]) -> str:
@@ -3451,13 +3445,6 @@ class RHELShell:
             if mine:
                 lines = ([] if any("Starting" in line for line in mine) else lines) + mine
             out = self._journal_tail(lines, p)
-            if "-f" in p or "--follow" in p:
-                extra = [
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 1",
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 2",
-                    f"{svc_runtime.stamp(time.time())} {host} {unit}[891]: follow tick 3",
-                ]
-                return out + ("\n" if out else "") + "\n".join(extra)
             return out
 
         # No -u: a system-wide view (journalctl / -b / -xe / --no-pager).
@@ -3473,14 +3460,6 @@ class RHELShell:
                 lines.append(f"{booted} {host} systemd[1]: Failed to start {svc.description}.")
         lines += [line for _u, line in recorded]
         out = self._journal_tail(lines, p)
-        if "-f" in p or "--follow" in p:
-            # Follow stream: a few extra lines for paced WS delivery.
-            extra = [
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 1",
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 2",
-                f"{svc_runtime.stamp(time.time())} {host} systemd[1]: journal follow tick 3",
-            ]
-            return out + ("\n" if out else "") + "\n".join(extra)
         return out
 
     @staticmethod
