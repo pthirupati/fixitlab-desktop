@@ -13,7 +13,8 @@ import re
 TECHNOLOGIES = (
     "ai-infra", "ai-ml", "ansible", "aws", "azure", "cybersecurity", "data-science", "database", "devops",
     "devsecops-supplychain", "fde", "gcp", "gitops", "html", "java", "javascript", "mysql", "nodejs", "openstack",
-    "peoplesoft", "postgresql", "prompt-engineering", "python", "react", "security", "soc", "sqlite", "terraform",
+    "nmap", "peoplesoft", "postgresql", "prompt-engineering", "python", "react", "security", "soc", "sqlite", "terraform",
+    "windows", "wireshark",
 )
 
 # The console commands of the simulated workbenches, then ordinary programs.

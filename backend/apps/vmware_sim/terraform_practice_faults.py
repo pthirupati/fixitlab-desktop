@@ -695,7 +695,7 @@ def _open_rdp(state):
 
 
 fault("drift_sg", "drift", "a port was opened by hand", "Someone added RDP from anywhere to ops-sg in the console.",
-      "Bring aws_security_group.ops back to what the code declares.", "terraform plan.", "The live group has a rule the code does not.",
+      "Bring aws_security_group.ops back to what the code declares.", "terraform plan, at aws_security_group.ops.", "The live group has a rule the code does not.",
       "Read the plan, then apply it for the group.", "No 3389 rule; port 22 from the office stays.",
       [target("aws_security_group.ops")],
       lambda p: both((not ingress(p, "aws_security_group.ops", 3389), "port 3389 is still open"), settled(p, "aws_security_group.ops")),
@@ -703,7 +703,7 @@ fault("drift_sg", "drift", "a port was opened by hand", "Someone added RDP from 
       hcl=sg("ops", 22, OFFICE), world=_open_rdp)
 
 fault("drift_size", "drift", "an emergency resize is not in the code", "An on-call engineer resized the queue worker to t3.large; the next apply would shrink it.",
-      "Make the code match the live size of aws_instance.consumer without resizing it.", "terraform plan.",
+      "Make the code match the live size of aws_instance.consumer without resizing it.", "terraform plan, at aws_instance.consumer.",
       "The live server is t3.large and drift_size.tf still says t3.small.", "Change instance_type in code; the plan should then be empty.",
       "Code and server both t3.large.",
       [("__edit__", "drift_size.tf", '"t3.small"', '"t3.large"')],
@@ -714,7 +714,7 @@ fault("drift_size", "drift", "an emergency resize is not in the code", "An on-ca
                        for i, a in tl.cloud_of(s).find("aws_instance") if (a.get("tags") or {}).get("Name") == "consumer"])
 
 fault("drift_deleted", "drift", "a managed queue was deleted by hand", "Publishing to billing-retries fails: the queue no longer exists.",
-      "Restore the queue aws_sqs_queue.retries from code.", "terraform plan.", "State still lists it, the account does not.",
+      "Restore the queue aws_sqs_queue.retries from code.", "terraform plan, at aws_sqs_queue.retries.", "State still lists it, the account does not.",
       "Plan shows it must be created; apply it.", "billing-retries exists again and the plan is clean.",
       [target("aws_sqs_queue.retries")],
       lambda p: both((p.cloud("aws_sqs_queue", "billing-retries") is not None, "billing-retries does not exist"), settled(p, "aws_sqs_queue.retries")),
@@ -722,7 +722,7 @@ fault("drift_deleted", "drift", "a managed queue was deleted by hand", "Publishi
       world=lambda s: tl.cloud_of(s).delete("aws_sqs_queue", "billing-retries"))
 
 fault("drift_retention", "drift", "log retention was lowered by hand", "The security log group now keeps one day instead of 90.",
-      "Restore the retention declared for aws_cloudwatch_log_group.security.", "terraform plan.", "The setting was changed in the console.",
+      "Restore the retention declared for aws_cloudwatch_log_group.security.", "terraform plan, at aws_cloudwatch_log_group.security.", "The setting was changed in the console.",
       "Read the plan, apply it for the log group.", "retention_in_days 90.",
       [target("aws_cloudwatch_log_group.security")],
       value("aws_cloudwatch_log_group.security", "retention_in_days", lambda v: v == 90, "retention is not 90 days"),

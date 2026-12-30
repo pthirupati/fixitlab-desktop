@@ -1,7 +1,8 @@
 """Distinct per-dataset tasks for the academy topics whose ten labs used to share one set of tests.
 
 Dataset 1 keeps the original task in data_science_academy_catalog; datasets 2-10 are here, one task each,
-for troubleshoot-datetime, production-visualization, security-statistics and automation-notebooks.
+for troubleshoot-datetime, production-visualization, security-statistics, automation-notebooks and
+observability-exports.
 Every case is one visible or hidden test (the first two are visible). Pure standard library.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ def _task(topic, n, title, sigs, symptom, instructions, ref, cases, hints):
         for sig, doc in sigs
     )
     assert len(hints) == 5 and len(cases) >= 6, (topic, n)
+    hints = [hints[0], hints[1] + " All of it goes in solution.py.", *hints[2:]]
     VARIANTS[(topic, n)] = dict(
         fn=sigs[0][0].split("(")[0], title=title, stub=stub, reference=ref.lstrip("\n"), symptom=symptom,
         instructions=instructions.strip("\n") + "\n", visible=cases[:2], hidden=cases[2:], hints=list(hints),
@@ -1937,3 +1939,482 @@ def summary(changes):
        "difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() yields (tag, i1, i2, j1, j2) with tag equal/replace/delete/insert.",
        "For every non-equal block pair min(i2-i1, j2-j1) cells as changed; the rest of the old side is removed and the rest of the new side added.",
        "paired = min(i2 - i1, j2 - j1); changed i1+k/j1+k for k < paired, then removed range(i1+paired, i2) and added range(j1+paired, j2)."])
+
+
+# ═══ observability-exports ═══════════════════════════════════════════════════
+T = "observability-exports"
+
+_task(T, 2, "Export support tickets as TSV that survives free text",
+      [("to_tsv(rows, fields)", "TSV text with a header row and backslash escapes."),
+       ("from_tsv(text)", "Rows (dicts of strings) from to_tsv output.")],
+      "A ticket subject containing a tab or a line break shifts every later column in the spreadsheet import.",
+      r"""
+The support desk imports ticket exports as tab-separated text. Implement:
+
+  to_tsv(rows, fields) -> text: a header line, then one line per row in `fields` order, each ending in '\n'
+     - None and absent values are empty
+     - inside a value, backslash, tab, newline and carriage return are written as \\ \t \n \r
+
+  from_tsv(text) -> list of {field: str}: the exact inverse for string values
+""",
+      r'''
+_ESCAPES = {"\\": "\\\\", "\t": "\\t", "\n": "\\n", "\r": "\\r"}
+_BACK = {"\\": "\\", "t": "\t", "n": "\n", "r": "\r"}
+
+
+def _escape(value):
+    return "" if value is None else "".join(_ESCAPES.get(c, c) for c in str(value))
+
+
+def _unescape(text):
+    out, chars = [], iter(text)
+    for c in chars:
+        out.append(_BACK[next(chars)] if c == "\\" else c)
+    return "".join(out)
+
+
+def to_tsv(rows, fields):
+    lines = ["\t".join(_escape(f) for f in fields)]
+    lines += ["\t".join(_escape(r.get(f)) for f in fields) for r in rows]
+    return "".join(line + "\n" for line in lines)
+
+
+def from_tsv(text):
+    lines = text.split("\n")[:-1]
+    fields = [_unescape(c) for c in lines[0].split("\t")]
+    return [dict(zip(fields, (_unescape(c) for c in line.split("\t")))) for line in lines[1:]]
+''',
+      [("header then one line per row", r"assert to_tsv([{'ticket_id': 1, 'team': 'billing'}], ['ticket_id', 'team']) == 'ticket_id\tteam\n1\tbilling\n'"),
+       ("a tab inside a value is escaped", r"assert to_tsv([{'s': 'a\tb'}], ['s']) == 's\na\\tb\n'"),
+       ("newlines do not add lines", r"assert to_tsv([{'s': 'x\r\ny'}], ['s']).count('\n') == 2"),
+       ("None and absent are empty", r"assert to_tsv([{'a': None}], ['a', 'b']) == 'a\tb\n\t\n'"),
+       ("no rows is just the header", r"assert to_tsv([], ['a']) == 'a\n' and from_tsv('a\n') == []"),
+       ("round trip", r"rows = [{'a': 'x\ty', 'b': 'c\\n d\ne'}, {'a': '', 'b': '\\'}]" + "\n" + r"assert from_tsv(to_tsv(rows, ['a', 'b'])) == rows, from_tsv(to_tsv(rows, ['a', 'b']))"),
+       ("a literal backslash-t stays literal", r"assert from_tsv(to_tsv([{'a': '\\t'}], ['a'])) == [{'a': '\\t'}]")],
+      ["Joining values with tabs only works while no value contains one. Decide how each special character is written, then how it is read back.",
+       "Escape character by character so a backslash you add is never escaped a second time.",
+       "A dict of {character: replacement} with ''.join(table.get(c, c) for c in value) does the writing side.",
+       "Reading back must scan left to right: a backslash consumes the next character. Chained str.replace calls get '\\\\t' wrong.",
+       "lines = text.split('\\n')[:-1]; the first is the header; dict(zip(fields, cells)) builds each row."])
+
+_task(T, 3, "Emit sensor probe results as logfmt",
+      [("to_logfmt(record)", "One logfmt line, without a newline."),
+       ("to_log(records)", "One line per record, each ending in a newline.")],
+      "The log pipeline splits probe messages at every space, so half of each message becomes junk keys.",
+      r"""
+The log pipeline parses logfmt (key=value pairs separated by one space). Implement:
+
+  to_logfmt(record) -> str
+     - pairs in the dict's order; keys must match [A-Za-z_][A-Za-z0-9_.]* else ValueError
+     - None -> key=  ; True/False -> true/false ; numbers with str()
+     - a string is double-quoted if it is empty or contains a space, '=', '"', '\' or a newline;
+       inside quotes write \\ for backslash, \" for quote and \n for newline
+
+  to_log(records) -> text: one line per record, each ending in '\n'
+""",
+      r'''
+import re
+
+
+def _value(v):
+    if v is None:
+        return ""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    text = str(v)
+    if text and not any(c in text for c in ' ="\\\n'):
+        return text
+    text = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return '"%s"' % text
+
+
+def to_logfmt(record):
+    for key in record:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", key):
+            raise ValueError("bad key: %r" % (key,))
+    return " ".join("%s=%s" % (k, _value(v)) for k, v in record.items())
+
+
+def to_log(records):
+    return "".join(to_logfmt(r) + "\n" for r in records)
+''',
+      [("plain pairs in order", r"assert to_logfmt({'sensor': 's-a', 'temp_c': 4.5}) == 'sensor=s-a temp_c=4.5'"),
+       ("a value with a space is quoted", r"""assert to_logfmt({'msg': 'probe lost'}) == 'msg="probe lost"'"""),
+       ("None and booleans", r"assert to_logfmt({'a': None, 'b': True, 'c': False}) == 'a= b=true c=false'"),
+       ("the empty string is quoted", r"""assert to_logfmt({'a': ''}) == 'a=""'"""),
+       ("quotes, backslashes and newlines are escaped", r"""assert to_logfmt({'m': 'a"b\\c\nd'}) == 'm="a\\"b\\\\c\\nd"', to_logfmt({'m': 'a"b\\c\nd'})"""),
+       ("an equals sign forces quoting", r"""assert to_logfmt({'q': 'a=1'}) == 'q="a=1"'"""),
+       ("bad keys are rejected", _raises("to_logfmt({'bad key': 1})")),
+       ("one line per record", r"assert to_log([{'a': 1}, {'a': 2}]) == 'a=1\na=2\n' and to_log([]) == ''")],
+      ["logfmt is only unambiguous if values that contain separators are quoted.",
+       "Handle None and bool before turning the value into a string; bool is also an int.",
+       "re.fullmatch validates a key; any(c in text for c in ...) decides whether quoting is needed.",
+       "Escape the backslash first, then the quote, then the newline.",
+       "' '.join('%s=%s' % (k, _value(v)) for k, v in record.items()), then add '\\n' per record in to_log."])
+
+_task(T, 4, "Write page timings in InfluxDB line protocol",
+      [("to_line(measurement, tags, fields, ts)", "One InfluxDB line protocol point.")],
+      "Writes are rejected as soon as a page name contains a space or a comma.",
+      r"""
+Page timings go to a time-series database. Implement to_line(measurement, tags, fields, ts) -> str:
+
+     measurement,tag1=v1,tag2=v2 field1=v1,field2=v2 ts
+  - tags and fields are dicts, written sorted by key; with no tags there is no comma after the measurement
+  - tags with an empty or None value are left out; at least one field is required else ValueError
+  - escape with a backslash: in the measurement ',' and ' '; in tag keys, tag values and field keys ',' '=' and ' '
+  - field values: bool -> true/false ; int -> 12i ; float -> str() ; str -> double-quoted with '\' and '"' escaped
+  - ts is an int and is written as is
+""",
+      r'''
+def _escape(text, special):
+    return "".join("\\" + c if c in special else c for c in str(text))
+
+
+def _field(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return "%di" % v
+    if isinstance(v, float):
+        return str(v)
+    return '"%s"' % _escape(v, '\\"')
+
+
+def to_line(measurement, tags, fields, ts):
+    if not fields:
+        raise ValueError("a point needs at least one field")
+    head = _escape(measurement, ", ")
+    for key in sorted(tags):
+        if tags[key] not in (None, ""):
+            head += ",%s=%s" % (_escape(key, ",= "), _escape(tags[key], ",= "))
+    body = ",".join("%s=%s" % (_escape(k, ",= "), _field(fields[k])) for k in sorted(fields))
+    return "%s %s %d" % (head, body, ts)
+''',
+      [("a tag and an integer field", r"assert to_line('load', {'page': 'home'}, {'load_ms': 120}, 5) == 'load,page=home load_ms=120i 5'"),
+       ("spaces and commas in a tag are escaped", r"assert to_line('load', {'page': 'my cart,v2'}, {'n': 1}, 5) == 'load,page=my\\ cart\\,v2 n=1i 5'"),
+       ("tags and fields are sorted", r"assert to_line('m', {'b': '2', 'a': '1'}, {'y': 1.5, 'x': True}, 9) == 'm,a=1,b=2 x=true,y=1.5 9'"),
+       ("no tags, no comma", r"assert to_line('m', {}, {'v': 0}, 1) == 'm v=0i 1'"),
+       ("empty tags are left out", r"assert to_line('m', {'a': '', 'b': None}, {'v': 1}, 1) == 'm v=1i 1'"),
+       ("string fields are quoted", r"""assert to_line('m', {}, {'s': 'say "hi"'}, 1) == 'm s="say \\"hi\\"" 1'"""),
+       ("no fields is an error", _raises("to_line('m', {}, {}, 1)")),
+       ("measurement escapes space but not equals", r"assert to_line('a b=c', {}, {'v': 1}, 1) == 'a\\ b=c v=1i 1'")],
+      ["Spaces and commas separate the parts of a point, so they must be escaped inside names.",
+       "Each position has its own list of characters to escape; write one helper that takes that list.",
+       "isinstance(v, bool) must come before isinstance(v, int).",
+       "Build the head (measurement and sorted tags), the field list and the timestamp, then join them with single spaces.",
+       "''.join('\\\\' + c if c in special else c for c in text) is the whole escaping helper."])
+
+_task(T, 5, "Publish hospital waiting figures as a Markdown table",
+      [("to_markdown(rows, fields)", "A GitHub-flavoured Markdown table.")],
+      "A visit note containing a pipe splits one cell into two and the status page renders a broken table.",
+      r"""
+The status page renders Markdown. Implement to_markdown(rows, fields) -> str:
+
+  | f1 | f2 |
+  | --- | ---: |
+  | a | 3 |
+
+  - every line ends in '\n'; rows are in `fields` order
+  - a column is right-aligned (---:) when every non-None value in it is an int or float (not bool) and there is
+    at least one; otherwise ---
+  - None and absent values are empty cells
+  - in a cell, '\' becomes '\\', '|' becomes '\|' and a newline becomes <br>
+""",
+      r'''
+def _cell(value):
+    if value is None:
+        return ""
+    return str(value).replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>")
+
+
+def _numeric(values):
+    present = [v for v in values if v is not None]
+    return bool(present) and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in present)
+
+
+def to_markdown(rows, fields):
+    def line(cells):
+        return "| " + " | ".join(cells) + " |\n"
+
+    align = ["---:" if _numeric([r.get(f) for r in rows]) else "---" for f in fields]
+    out = line([_cell(f) for f in fields]) + line(align)
+    return out + "".join(line([_cell(r.get(f)) for f in fields]) for r in rows)
+''',
+      [("header, alignment and a row", r"assert to_markdown([{'ward': 'er', 'wait_min': 3}], ['ward', 'wait_min']) == '| ward | wait_min |\n| --- | ---: |\n| er | 3 |\n'"),
+       ("a pipe is escaped", r"assert to_markdown([{'n': 'a|b'}], ['n']).splitlines()[2] == '| a\\|b |'"),
+       ("newlines become <br>", r"assert to_markdown([{'n': 'a\nb'}], ['n']).splitlines()[2] == '| a<br>b |'"),
+       ("None keeps a numeric column numeric", r"t = to_markdown([{'w': None}, {'w': 2.5}], ['w'])" + "\n" + r"assert t.splitlines()[1] == '| ---: |' and t.splitlines()[2] == '|  |', t"),
+       ("a column of only None is not numeric", r"assert to_markdown([{'w': None}], ['w']).splitlines()[1] == '| --- |'"),
+       ("booleans are not numbers", r"assert to_markdown([{'b': True}], ['b']).splitlines()[1] == '| --- |'"),
+       ("no rows is header and divider", r"assert to_markdown([], ['a', 'b']) == '| a | b |\n| --- | --- |\n'"),
+       ("backslash is escaped before the pipe", r"assert to_markdown([{'n': '\\|'}], ['n']).splitlines()[2] == '| \\\\\\| |'")],
+      ["The pipe is the column separator, so a pipe inside a value has to be escaped.",
+       "Build one helper for a cell and one for a whole line.",
+       "isinstance(True, int) is True, so exclude bool when deciding whether a column is numeric.",
+       "Alignment is decided per column from all rows before any row is written.",
+       "'| ' + ' | '.join(cells) + ' |\\n' builds every line, including the divider."])
+
+_task(T, 6, "Publish parcel changes as stable NDJSON",
+      [("changes(old, new, key)", "Added, removed and changed records between two snapshots."),
+       ("to_ndjson(events)", "One compact sorted-key JSON object per line.")],
+      "The nightly feed resends every parcel, and downstream cannot tell what actually changed.",
+      r"""
+The warehouse feed wants only what changed between two snapshots. Implement:
+
+  changes(old, new, key) -> list of events, ordered by key value
+     - {'op': 'add', 'key': k, 'after': row}
+     - {'op': 'remove', 'key': k, 'before': row}
+     - {'op': 'change', 'key': k, 'fields': {name: [old_value, new_value]}}   (a missing field counts as None)
+     - unchanged rows produce nothing; a key repeated within one snapshot raises ValueError
+
+  to_ndjson(events) -> text: one JSON object per line, sorted keys, separators ',' and ':', each ending in '\n'
+""",
+      r'''
+import json
+
+
+def _index(rows, key):
+    out = {}
+    for row in rows:
+        if row[key] in out:
+            raise ValueError("duplicate key: %r" % (row[key],))
+        out[row[key]] = row
+    return out
+
+
+def changes(old, new, key):
+    before, after = _index(old, key), _index(new, key)
+    events = []
+    for k in sorted(set(before) | set(after)):
+        if k not in before:
+            events.append({"op": "add", "key": k, "after": after[k]})
+        elif k not in after:
+            events.append({"op": "remove", "key": k, "before": before[k]})
+        else:
+            a, b = before[k], after[k]
+            fields = {f: [a.get(f), b.get(f)] for f in set(a) | set(b) if a.get(f) != b.get(f)}
+            if fields:
+                events.append({"op": "change", "key": k, "fields": fields})
+    return events
+
+
+def to_ndjson(events):
+    return "".join(json.dumps(e, sort_keys=True, separators=(",", ":")) + "\n" for e in events)
+''',
+      [("a changed weight", "assert changes([{'id': 1, 'kg': 2}], [{'id': 1, 'kg': 3}], 'id') == [{'op': 'change', 'key': 1, 'fields': {'kg': [2, 3]}}]"),
+       ("compact ndjson", r"""assert to_ndjson([{'op': 'add', 'key': 1}]) == '{"key":1,"op":"add"}\n'"""),
+       ("add and remove", "out = changes([{'id': 1}], [{'id': 2}], 'id')\nassert out == [{'op': 'remove', 'key': 1, 'before': {'id': 1}}, {'op': 'add', 'key': 2, 'after': {'id': 2}}], out"),
+       ("unchanged rows are silent", "assert changes([{'id': 1, 'a': 1}], [{'a': 1, 'id': 1}], 'id') == []"),
+       ("ordered by key, not by input", "assert [e['key'] for e in changes([], [{'id': 3}, {'id': 1}, {'id': 2}], 'id')] == [1, 2, 3]"),
+       ("a field that appears counts from None", "assert changes([{'id': 1}], [{'id': 1, 'x': 0}], 'id')[0]['fields'] == {'x': [None, 0]}"),
+       ("duplicate keys are rejected", _raises("changes([{'id': 1}, {'id': 1}], [], 'id')")),
+       ("no events is the empty string", "assert to_ndjson([]) == ''")],
+      ["Comparing the two files line by line reports moves as changes. Index both snapshots by key first.",
+       "The union of the two key sets, sorted, visits every record exactly once in a stable order.",
+       "json.dumps(e, sort_keys=True, separators=(',', ':')) gives compact stable lines.",
+       "For a record in both, compare the union of its field names with .get() on each side.",
+       "A dict comprehension {f: [a.get(f), b.get(f)] for f in set(a) | set(b) if a.get(f) != b.get(f)} is the change set."])
+
+_task(T, 7, "Expose quiz scores as a Prometheus histogram",
+      [("to_histogram(name, scores, bounds)", "Prometheus text for one histogram.")],
+      "The dashboard shows impossible percentiles because the exported bucket counts are not cumulative.",
+      r"""
+Scores are scraped by Prometheus. Implement to_histogram(name, scores, bounds) -> str:
+
+  # TYPE <name> histogram
+  <name>_bucket{le="<bound>"} <count of scores <= bound>     one line per bound, ascending
+  <name>_bucket{le="+Inf"} <number of scores>
+  <name>_sum <sum of scores>
+  <name>_count <number of scores>
+
+  - every line ends in '\n'; bounds and the sum are written with str(); the sum of no scores is 0
+  - name must match [a-zA-Z_:][a-zA-Z0-9_:]* ; bounds must be strictly ascending and not empty; else ValueError
+""",
+      r'''
+import re
+
+
+def to_histogram(name, scores, bounds):
+    if not re.fullmatch(r"[a-zA-Z_:][a-zA-Z0-9_:]*", name):
+        raise ValueError("bad metric name")
+    if not bounds or any(b <= a for a, b in zip(bounds, bounds[1:])):
+        raise ValueError("bounds must be strictly ascending")
+    lines = ["# TYPE %s histogram" % name]
+    lines += ['%s_bucket{le="%s"} %d' % (name, b, sum(1 for s in scores if s <= b)) for b in bounds]
+    lines.append('%s_bucket{le="+Inf"} %d' % (name, len(scores)))
+    lines.append("%s_sum %s" % (name, sum(scores)))
+    lines.append("%s_count %d" % (name, len(scores)))
+    return "".join(line + "\n" for line in lines)
+''',
+      [("buckets are cumulative", r"""t = to_histogram('score', [10, 60, 90], [50, 80])""" + "\n" + r"""assert t.splitlines()[1:4] == ['score_bucket{le="50"} 1', 'score_bucket{le="80"} 2', 'score_bucket{le="+Inf"} 3'], t"""),
+       ("sum and count", r"assert to_histogram('s', [1, 2], [5]).splitlines()[-2:] == ['s_sum 3', 's_count 2']"),
+       ("a score on the bound is inside it", r"""assert to_histogram('s', [50], [50]).splitlines()[1] == 's_bucket{le="50"} 1'"""),
+       ("type line and trailing newline", r"t = to_histogram('s', [], [1])" + "\n" + r"assert t.startswith('# TYPE s histogram\n') and t.endswith('s_sum 0\ns_count 0\n'), t"),
+       ("unordered bounds are rejected", _raises("to_histogram('s', [1], [80, 50])")),
+       ("repeated bounds are rejected", _raises("to_histogram('s', [1], [5, 5])")),
+       ("no bounds is rejected", _raises("to_histogram('s', [1], [])")),
+       ("bad names are rejected", _raises("to_histogram('1s', [1], [5])"))],
+      ["A Prometheus bucket counts everything at or below its bound, including what the lower buckets counted.",
+       "Count with <=, once per bound, and add the +Inf bucket that always equals the total.",
+       "zip(bounds, bounds[1:]) gives neighbouring pairs for the ascending check.",
+       "Validate the name and the bounds before building any text.",
+       "sum(1 for s in scores if s <= b) is one bucket; join the lines with a newline after each."])
+
+_task(T, 8, "Export payments without spreadsheet formula injection",
+      [("safe_cell(value)", "A value that a spreadsheet will not execute."),
+       ("to_safe_csv(rows, fields)", "CSV text with every cell made safe.")],
+      "A payment memo starting with = was executed as a formula when finance opened the export.",
+      r"""
+Finance opens exports in a spreadsheet. Implement:
+
+  safe_cell(value)
+     - None -> ''
+     - int and float are returned unchanged (refunds are negative numbers, not formulas)
+     - a string that starts with = + - @, a tab or a carriage return gets a leading single quote
+     - other strings are unchanged
+
+  to_safe_csv(rows, fields) -> text: header then one line per row in `fields` order, '\n' line endings,
+     csv-module quoting, every header and cell passed through safe_cell
+""",
+      r'''
+import csv
+import io
+
+
+def safe_cell(value):
+    if value is None:
+        return ""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
+
+
+def to_safe_csv(rows, fields):
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([safe_cell(f) for f in fields])
+    for row in rows:
+        writer.writerow([safe_cell(row.get(f)) for f in fields])
+    return buf.getvalue()
+''',
+      [("a formula is neutralised", """assert safe_cell('=SUM(A1:A9)') == "'=SUM(A1:A9)" """.strip()),
+       ("negative numbers stay numbers", "assert safe_cell(-250) == -250 and safe_cell(-2.5) == -2.5"),
+       ("every trigger character", r"""assert all(safe_cell(c + 'x') == "'" + c + 'x' for c in '=+-@\t\r')"""),
+       ("ordinary text is unchanged", "assert safe_cell('rent = 5') == 'rent = 5' and safe_cell('') == ''"),
+       ("None is empty", "assert safe_cell(None) == ''"),
+       ("csv applies it to every cell", r"""t = to_safe_csv([{'memo': '@cmd', 'amount': -5}], ['memo', 'amount'])""" + "\n" + r"""assert t == "memo,amount\n'@cmd,-5\n", repr(t)"""),
+       ("quoting still works", r"""assert to_safe_csv([{'m': 'a,b'}], ['m']) == 'm\n"a,b"\n'"""),
+       ("headers are made safe too", r"""assert to_safe_csv([], ['=x']) == "'=x\n" """.strip())],
+      ["A spreadsheet treats a cell that starts with certain characters as a formula, even inside CSV quotes.",
+       "Only strings are dangerous; do not turn numbers into text.",
+       "str.startswith accepts a tuple of prefixes.",
+       "Write the header and the rows through the same safe_cell function.",
+       "csv.writer(io.StringIO(), lineterminator='\\n') handles the commas and quotes."])
+
+_task(T, 9, "Send meter readings to StatsD",
+      [("to_statsd(name, value, kind, tags=None, rate=1.0)", "One StatsD datagram line."),
+       ("batch(lines, max_bytes=512)", "Lines packed into datagrams no longer than max_bytes.")],
+      "The metrics agent drops whole packets: they are too large and some names contain separators.",
+      r"""
+Readings are sent to a StatsD agent. Implement:
+
+  to_statsd(name, value, kind, tags=None, rate=1.0) -> "name:value|type[|@rate][|#k:v,k:v]"
+     - kind 'count' -> c, 'gauge' -> g, 'timing' -> ms; anything else raises ValueError
+     - in name, tag keys and tag values replace each of : | @ # , space and newline with _
+     - rate must be in (0, 1] else ValueError; write |@rate only when rate < 1
+     - tags sorted by key; no tags, no |# part
+
+  batch(lines, max_bytes=512) -> list of str
+     - join consecutive lines with '\n', keeping each datagram's UTF-8 length <= max_bytes, order unchanged
+     - a single line longer than max_bytes raises ValueError
+""",
+      r'''
+import re
+
+_KINDS = {"count": "c", "gauge": "g", "timing": "ms"}
+
+
+def _clean(text):
+    return re.sub(r"[:|@#, \n]", "_", str(text))
+
+
+def to_statsd(name, value, kind, tags=None, rate=1.0):
+    if kind not in _KINDS or not 0 < rate <= 1:
+        raise ValueError("bad metric")
+    line = "%s:%s|%s" % (_clean(name), value, _KINDS[kind])
+    if rate < 1:
+        line += "|@%s" % rate
+    if tags:
+        line += "|#" + ",".join("%s:%s" % (_clean(k), _clean(tags[k])) for k in sorted(tags))
+    return line
+
+
+def batch(lines, max_bytes=512):
+    out = []
+    for line in lines:
+        if len(line.encode("utf-8")) > max_bytes:
+            raise ValueError("line too long")
+        if out and len((out[-1] + "\n" + line).encode("utf-8")) <= max_bytes:
+            out[-1] += "\n" + line
+        else:
+            out.append(line)
+    return out
+''',
+      [("a gauge with tags", "assert to_statsd('kwh', 4.5, 'gauge', {'feeder': 'f1'}) == 'kwh:4.5|g|#feeder:f1'"),
+       ("lines are packed up to the limit", r"assert batch(['aaa', 'bbb', 'ccc'], 7) == ['aaa\nbbb', 'ccc']"),
+       ("separators are replaced", "assert to_statsd('a b:c', 1, 'count', {'k|x': 'v,w#'}) == 'a_b_c:1|c|#k_x:v_w_'"),
+       ("sample rate and sorted tags", "assert to_statsd('t', 3, 'timing', {'b': 2, 'a': 1}, 0.5) == 't:3|ms|@0.5|#a:1,b:2'"),
+       ("unknown kind and bad rate", _raises("to_statsd('a', 1, 'meter')") + "\n" + _raises("to_statsd('a', 1, 'count', rate=0)")),
+       ("length is counted in bytes", r"assert batch(['é', 'é'], 4) == ['é', 'é'] and batch(['é', 'é'], 5) == ['é\né']"),
+       ("an oversize line is an error", _raises("batch(['abcdef'], 5)")),
+       ("nothing to send", "assert batch([]) == []")],
+      ["The characters that separate the parts of a datagram must not appear inside names or tags.",
+       "Build the line in order: name, value and type, then the optional rate, then the optional tags.",
+       "re.sub with a character class replaces all the separators at once; len(text.encode('utf-8')) is the size on the wire.",
+       "When batching, try adding the line to the last datagram and start a new one only if it would not fit.",
+       "out[-1] + '\\n' + line is the candidate; keep it when its encoded length is <= max_bytes."])
+
+_task(T, 10, "Render match results as an HTML report",
+      [("to_html_table(rows, fields, caption)", "An HTML table with every value escaped.")],
+      "A match note containing <script> ran in the browser of everyone who opened the report.",
+      r"""
+The league publishes results as HTML. Implement to_html_table(rows, fields, caption) -> str, with no
+whitespace between tags:
+
+  <table><caption>C</caption><thead><tr><th>f</th>...</tr></thead><tbody><tr><td>v</td>...</tr>...</tbody></table>
+
+  - escape caption, field names and values for HTML, including both quote characters
+  - None and absent values are empty cells
+  - a cell holding an int or float (not bool) is written as <td class="num">v</td>
+""",
+      r'''
+from html import escape
+
+
+def _cell(value):
+    if value is None:
+        return "<td></td>"
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return '<td class="num">%s</td>' % value
+    return "<td>%s</td>" % escape(str(value), quote=True)
+
+
+def to_html_table(rows, fields, caption):
+    head = "".join("<th>%s</th>" % escape(str(f), quote=True) for f in fields)
+    body = "".join("<tr>%s</tr>" % "".join(_cell(r.get(f)) for f in fields) for r in rows)
+    return "<table><caption>%s</caption><thead><tr>%s</tr></thead><tbody>%s</tbody></table>" % (
+        escape(str(caption), quote=True), head, body)
+''',
+      [("a small table", "assert to_html_table([{'map': 'dust'}], ['map'], 'R') == '<table><caption>R</caption><thead><tr><th>map</th></tr></thead><tbody><tr><td>dust</td></tr></tbody></table>'"),
+       ("markup in a value is inert", "t = to_html_table([{'n': '<script>x</script>'}], ['n'], 'R')\nassert '<script>' not in t and '&lt;script&gt;' in t, t"),
+       ("numbers are classed", "assert '<td class=\"num\">90</td>' in to_html_table([{'d': 90}], ['d'], 'R')"),
+       ("booleans are not numbers", "assert '<td>True</td>' in to_html_table([{'d': True}], ['d'], 'R')"),
+       ("None and absent are empty", "assert to_html_table([{'a': None}], ['a', 'b'], 'R').count('<td></td>') == 2"),
+       ("caption and headers are escaped", "t = to_html_table([], ['<b>'], 'A & B')\nassert '<th>&lt;b&gt;</th>' in t and '<caption>A &amp; B</caption>' in t, t"),
+       ("both quotes are escaped", "t = to_html_table([{'n': '\"\\''}], ['n'], 'R')\nassert '&quot;&#x27;' in t, t"),
+       ("no rows gives an empty body", "assert to_html_table([], ['a'], 'R').endswith('<tbody></tbody></table>')")],
+      ["Any value can contain markup. Escape at the moment you write it into HTML.",
+       "Build the header cells, the body rows and the wrapper separately, then format them together.",
+       "html.escape(text, quote=True) covers &, <, > and both quotes.",
+       "Decide the cell form in one helper: None, number (but not bool), or escaped text.",
+       "''.join('<tr>%s</tr>' % ''.join(_cell(r.get(f)) for f in fields) for r in rows) is the body."])

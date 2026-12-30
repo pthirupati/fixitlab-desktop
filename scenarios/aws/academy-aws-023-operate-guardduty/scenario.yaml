@@ -1,8 +1,9 @@
-title: 'Guardduty: jump host SSH is open to the world, a new checkout server takes no traffic and a KMS key is disabled'
+title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+  server and jump host SSH is open to the world'
 slug: academy-aws-023-operate-guardduty
 technology: aws
 category: Build
-difficulty: medium
+difficulty: hard
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -18,12 +19,14 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the sale
-  but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
+  SYMPTOM: GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool. GuardDuty
+  finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address. A scanner
+  reports SSH on the jump host reachable from any address.
 
 
-  OBJECTIVE: Restrict SSH on jumphost-sg to the office range only. Register checkout-02 in checkout-tg on port 8080.
-  Enable the KMS key payments-data-key.
+  OBJECTIVE: Contain the finding: stop etl-worker-07 and keep the instance for forensics. Cut forms-web-01 off from
+  the internet: remove the outbound rule of forms-web-sg and leave the host running. Restrict SSH on jumphost-sg
+  to the office range only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,41 +36,45 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+- 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave the host running.'
 - Restrict SSH on jumphost-sg to the office range only.
-- Register checkout-02 in checkout-tg on port 8080.
-- Enable the KMS key payments-data-key.
-initial_state: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the
-  sale but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
+initial_state: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+  GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+  A scanner reports SSH on the jump host reachable from any address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > jumphost-sg, Inbound rules. (2) EC2 > Target Groups > checkout-tg,
-    Targets. (3) KMS > Customer managed keys, Status column.
+  content: Where to look. (1) The GuardDuty finding names the instance; act on it under EC2 > Instances > etl-worker-07.
+    (2) The finding names forms-web-01; look at EC2 > Security Groups > forms-web-sg, Outbound rules. (3) EC2 >
+    Security Groups > jumphost-sg, Inbound rules.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jumphost-sg allows TCP 22 from 0.0.0.0/0. (2) checkout-02 (i-0a11checkout00022) is
-    not registered in checkout-tg. (3) The key payments-data-key is Disabled.
+  content: What is wrong. (1) etl-worker-07 is running a miner. (2) forms-web-sg lets the host open any connection
+    to 0.0.0.0/0. (3) jumphost-sg allows TCP 22 from 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the world rule on jumphost-sg and add a scoped one. (2) Register
-    targets on checkout-tg. (3) Open payments-data-key and use Enable.
+  content: Which control changes it. (1) Instance state > Stop instance on etl-worker-07. (2) Delete the outbound
+    rule of forms-web-sg. (3) Delete the world rule on jumphost-sg and add a scoped one.
 - order: 4
   cost: 40
-  content: Target state. (1) SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider. (2) checkout-02 registered
-    on port 8080 next to checkout-01. (3) payments-data-key shows the status Active.
+  content: Target state. (1) etl-worker-07 is stopped, not terminated. (2) forms-web-sg has no outbound rule to
+    0.0.0.0/0 and forms-web-01 is still running (its memory is evidence). (3) SSH (22) is allowed from 198.51.100.0/24
+    and from nowhere wider.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
-    allowed from 198.51.100.0/24 and from nowhere wider.
+    1. GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07. etl-worker-07
+    is stopped, not terminated.
 
-    2. a new checkout server takes no traffic: Register targets on checkout-tg. checkout-02 registered on port 8080
-    next to checkout-01.
+    2. GuardDuty reports a host calling a command server: Delete the outbound rule of forms-web-sg. forms-web-sg
+    has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-    3. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
-summary: 'Fix 3 problems: jump host SSH is open to the world; a new checkout server takes no traffic; a KMS key
-  is disabled.'
+    3. jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22) is
+    allowed from 198.51.100.0/24 and from nowhere wider.'
+summary: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+  a command server; jump host SSH is open to the world.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +85,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- etl-worker-07 is running a miner.
+- forms-web-sg lets the host open any connection to 0.0.0.0/0.
 - jumphost-sg allows TCP 22 from 0.0.0.0/0.
-- checkout-02 (i-0a11checkout00022) is not registered in checkout-tg.
-- The key payments-data-key is Disabled.
 environment:
   nodes:
   - role: primary
@@ -98,33 +105,50 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
-    is allowed from 198.51.100.0/24 and from nowhere wider. A new checkout server takes no traffic: Register targets
-    on checkout-tg. checkout-02 registered on port 8080 next to checkout-01. A KMS key is disabled: Open payments-data-key
-    and use Enable. payments-data-key shows the status Active.'
+  summary: 'GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07.
+    etl-worker-07 is stopped, not terminated. GuardDuty reports a host calling a command server: Delete the outbound
+    rule of forms-web-sg. forms-web-sg has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its
+    memory is evidence). Jump host SSH is open to the world: Delete the world rule on jumphost-sg and add a scoped
+    one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.'
   files_changed: []
   commands_run:
+  - instance_action(op='stop', instance_ids=['i-0a11etlworker000044'])
+  - remove_sg_rule(group_id='sg-0a11formsweb00045', direction='outbound', port=0, source='0.0.0.0/0')
   - remove_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', port=22, source='0.0.0.0/0')
   - add_sg_rule(group_id='sg-0a11jumphost00002', direction='inbound', type='Custom TCP', protocol='TCP', from_port=22,
     to_port=22, source='198.51.100.0/24')
-  - register_target(target_group_id='tg-0a11checkout', instance_id='i-0a11checkout00022', port=8080)
-  - 'update_generic_resource(service=''kms'', resource=''keys'', id=''kms-payments-data-key'', patch={''status'':
-    ''Active''})'
   reference_docs: aws-fundamentals
-solution_explanation: '1. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add
-  a scoped one. SSH (22) is allowed from 198.51.100.0/24 and from nowhere wider.
+solution_explanation: '1. etl-worker-07 is running a miner. Instance state > Stop instance on etl-worker-07. etl-worker-07
+  is stopped, not terminated.
 
-  2. checkout-02 (i-0a11checkout00022) is not registered in checkout-tg. Register targets on checkout-tg. checkout-02
-  registered on port 8080 next to checkout-01.
+  2. forms-web-sg lets the host open any connection to 0.0.0.0/0. Delete the outbound rule of forms-web-sg. forms-web-sg
+  has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-  3. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key shows the status
-  Active.'
+  3. jumphost-sg allows TCP 22 from 0.0.0.0/0. Delete the world rule on jumphost-sg and add a scoped one. SSH (22)
+  is allowed from 198.51.100.0/24 and from nowhere wider.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: gd_mining
+    command: '# task:gd_mining'
+    next_on: task_check
+    title: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+    instruction: Instance state > Stop instance on etl-worker-07. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+  - step: 2
+    task: gd_c2
+    command: '# task:gd_c2'
+    next_on: task_check
+    title: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-s…'
+    instruction: Delete the outbound rule of forms-web-sg. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave
+      the host running.'
+  - step: 3
     task: ssh_open
     command: '# task:ssh_open'
     next_on: task_check
@@ -132,30 +156,15 @@ guided_mode:
     instruction: Delete the world rule on jumphost-sg and add a scoped one. Press Check this task when you are done;
       the check reads the live state.
     expected_output: Restrict SSH on jumphost-sg to the office range only.
-  - step: 2
-    task: tg_register
-    command: '# task:tg_register'
-    next_on: task_check
-    title: Register checkout-02 in checkout-tg on port 8080.
-    instruction: Register targets on checkout-tg. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Register checkout-02 in checkout-tg on port 8080.
-  - step: 3
-    task: kms_off
-    command: '# task:kms_off'
-    next_on: task_check
-    title: Enable the KMS key payments-data-key.
-    instruction: Open payments-data-key and use Enable. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the KMS key payments-data-key.
 tasks:
 - id: task_1
-  title: 'Guardduty: jump host SSH is open to the world, a new checkout server takes no traffic and a KMS key is
-    disabled'
-  description: 'Fix 3 problems: jump host SSH is open to the world; a new checkout server takes no traffic; a KMS
-    key is disabled.'
-  background: A scanner reports SSH on the jump host reachable from any address. checkout-02 was built for the sale
-    but the load balancer never sends it requests. Services fail to decrypt payment data with KMS DisabledException.
+  title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+    server and jump host SSH is open to the world'
+  description: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+    a command server; jump host SSH is open to the world.'
+  background: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+    GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+    A scanner reports SSH on the jump host reachable from any address.'
   validation:
     type: custom_script
     script: check.sh
