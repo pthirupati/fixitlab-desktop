@@ -80,6 +80,7 @@ import { useIsMobile } from '../hooks/useMediaQuery'
 import RuntimeBadge, { labRuntime } from '../desktop/RuntimeBadge'
 import LabTopology from '../desktop/LabTopology'
 import ExamClock from '../components/ExamClock'
+import ReportProblem from '../components/ReportProblem'
 import useHintFeedback from '../hooks/useHintFeedback'
 import { scenarioTagHaystack } from '../utils/scenarioTags'
 import { parseScenarioSections } from '../components/scenarios/ScenarioNarrative'
@@ -2463,6 +2464,7 @@ export default function LabRunner() {
         )}
         {isPracticeLab && <PracticeBanner />}
       <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
         {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyPromptPlayground}
@@ -2528,6 +2530,7 @@ export default function LabRunner() {
         )}
         {isPracticeLab && <PracticeBanner />}
       <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
         {browserHintsDrawer}
         <LazySimPanel
           Sim={LazyCodingIDE}
@@ -2574,6 +2577,7 @@ export default function LabRunner() {
       )}
       {isPracticeLab && <PracticeBanner />}
       <ExamClock scenarioSlug={scenario.slug} />
+      <ReportProblem scenario={scenario} session={session} />
       {isPracticeLab && (
         // Full-screen consoles cover the banner above, so keep a label on top of them too.
         <div className="fixed bottom-1 left-1 z-[95] pointer-events-none rounded border border-amber-500/40 bg-surface-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
