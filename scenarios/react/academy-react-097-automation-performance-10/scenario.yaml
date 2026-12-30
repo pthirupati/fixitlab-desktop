@@ -1,4 +1,4 @@
-title: 'Performance: batch store notifications (plain JavaScript)'
+title: 'Performance: batch updates from a store'
 slug: academy-react-097-automation-performance-10
 technology: react
 category: Optimize
@@ -11,87 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Performance: batch store notifications (plain JavaScript).
+description: 'CONTEXT: Ticket: Performance: batch updates from a store.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createBatcher`. It must make `(()=>{const
-  out=[]; const b=createBatcher(c=>out.push(c)); const r=b.batch(()=>{b.updat...` give `[''r'',[{a:3,b:2}],[''a'',''b'']]`,
-  among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''notifies once per batch''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates
-  cause one render.
-
-  flush(changes) receives a plain object of key to latest value.
-
-  Outside a batch, update calls flush immediately with { key: value }. Inside batch(fn), updates are collected
-  and
-
-  flush is called once when the outermost batch ends, only if there is something to report; a later value
-  for a key
-
-  replaces the earlier one and keys keep the order of their first update. batch returns fn''s result.
-
-  If fn throws, the collected changes are still flushed and the error propagates, and the batcher keeps
-  working.
-
-  An update made from inside flush is outside the batch and flushes at once.
+  OBJECTIVE: Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners
+  once per addMany call, not once per item, and default Count({ store, onRender }) which reads it with
+  useSyncExternalStore and shows "N items".
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates cause one
-  render.
+- Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners once per addMany
+  call, not once per item, and default Count({ store, onRender }) which reads it with useSyncExternalStore
+  and shows "N items".
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `createBatcher`. It must make `(()=>{const out=[];
-  const b=createBatcher(c=>out.push(c)); const r=b.batch(()=>{b.updat...` give `['r',[{a:3,b:2}],['a','b']]`,
-  among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'notifies
+  once per batch'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates cause one
-    render.
-
-    flush(changes) receives a plain object of key to latest value.
-
-    Outside a batch, update calls flush immediately with { key: value }. Inside batch(fn), updates are
-    collected and
-
-    flush is called once when the outermost batch ends, only if there is something to report; a later
-    value for a ...'
+    Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners once per
+    addMany call, not once per item, and default Count({ store, onRender }) which reads it with useSyncExternalStore
+    and shows "N items".'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''notifies once per batch'' does this:
 
-    (()=>{const out=[]; const b=createBatcher(c=>out.push(c)); const r=b.batch(()=>{b.update(''a'',1);
-    b.update(''b'',2); b.update(''a'',3); return ''r''}); return [r, out, Object.keys(out[0])]})()
-
-    should give [''r'',[{a:3,b:2}],[''a'',''b'']]'
+    const store = m.createStore(); let n = 0; store.subscribe(() => n++); store.addMany([1, 2, 3]); eq([n,
+    store.get().length], [1, 3]);'
 - order: 3
   cost: 25
-  content: '`createBatcher` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: An update made from inside flush is outside the batch and flushes at once.'
+  content: 'Compare each line of App.jsx with the rules in the task: nothing is missing, something is
+    wrong. The checks to satisfy are ''notifies once per batch'', ''component follows the store''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!depth) { flush({ [key]: value }); return; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createBatcher(flush) {\n  let depth = 0, changes\
-    \ = null;\n  return {\n    update(key, value) {\n      if (!depth) { flush({ [key]: value }); return;\
-    \ }\n      changes = changes || {};\n      changes[key] = value;\n    },\n    batch(fn) {\n      depth++;\n\
-    \      try {\n        return fn();\n      } finally {\n        depth--;\n        if (!depth && changes)\
-    \ {\n          const out = changes;\n          changes = null;\n          flush(out);\n        }\n\
-    \      }\n    },\n  };\n}"
-summary: 'Performance: batch store notifications (plain JavaScript): write createBatcher so every check
-  passes.'
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useSyncExternalStore } from 'react';\n\nexport function\
+    \ createStore() {\n  let items = [];\n  const listeners = new Set();\n  return {\n    get: () => items,\n\
+    \    subscribe: (l) => { listeners.add(l); return () => listeners.delete(l); },\n    addMany(list)\
+    \ {\n      items = [...items, ...list];\n      listeners.forEach((l) => l());\n    },\n  };\n}\n\n\
+    export default function Count({ store, onRender = () => {} }) {\n  const items = useSyncExternalStore(store.subscribe,\
+    \ store.get);\n  onRender(items.length);\n  return <p>{items.length} items</p>;\n}"
+summary: 'Performance: batch updates from a store: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -102,8 +72,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates cause one
-  render.
+- Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners once per addMany
+  call, not once per item, and default Count({ store, onRender }) which reads it with useSyncExternalStore
+  and shows "N items".
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -124,80 +95,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Performance: batch store notifications (plain JavaScript)'
-  description: Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates
-    cause one render.
+  title: 'Performance: batch updates from a store'
+  description: Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners
+    once per addMany call, not once per item, and default Count({ store, onRender }) which reads it with
+    useSyncExternalStore and shows "N items".
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement createBatcher(flush) returning { update(key, value), batch(fn) } so many updates
-    cause one render.
+  entrypoint: App.jsx
+  kind: fix
+  instructions: 'Export createStore() returning { get, subscribe, addMany(list) } that notifies listeners
+    once per addMany call, not once per item, and default Count({ store, onRender }) which reads it with
+    useSyncExternalStore and shows "N items".
 
-    flush(changes) receives a plain object of key to latest value.
 
-    Outside a batch, update calls flush immediately with { key: value }. Inside batch(fn), updates are
-    collected and
-
-    flush is called once when the outermost batch ends, only if there is something to report; a later
-    value for a key
-
-    replaces the earlier one and keys keep the order of their first update. batch returns fn''s result.
-
-    If fn throws, the collected changes are still flushed and the error propagates, and the batcher keeps
-    working.
-
-    An update made from inside flush is outside the batch and flushes at once.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createBatcher(flush) {\n  // TODO\n}\n"
+  - path: App.jsx
+    content: "import { useSyncExternalStore } from 'react';\n\nexport function createStore() {\n  let\
+      \ items = [];\n  const listeners = new Set();\n  return {\n    get: () => items,\n    subscribe:\
+      \ (l) => { listeners.add(l); return () => listeners.delete(l); },\n    addMany(list) {\n      for\
+      \ (const x of list) {\n        items = [...items, x];\n        listeners.forEach((l) => l());\n\
+      \      }\n    },\n  };\n}\n\nexport default function Count({ store, onRender = () => {} }) {\n \
+      \ const items = store.get();\n  onRender(items.length);\n  return <p>{items.length} items</p>;\n\
+      }\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[]; const b=createBatcher(c=>out.push(c)); const r=b.batch(()=>{b.update('a',1);
-      b.update('b',2); b.update('a',3); return 'r'}); return [r, out, Object.keys(out[0])]})()); assert(__eq(__got,
-      (['r',[{a:3,b:2}],['a','b']])), 'got ' + JSON.stringify(__got));
+  - name: notifies once per batch
+    code: const store = m.createStore(); let n = 0; store.subscribe(() => n++); store.addMany([1, 2, 3]);
+      eq([n, store.get().length], [1, 3]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[]; const b=createBatcher(c=>out.push(c)); b.update('x',1); b.update('x',2);
-      return out})()); assert(__eq(__got, ([{x:1},{x:2}])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[]; const b=createBatcher(c=>out.push(c)); b.batch(()=>{b.batch(()=>b.update('a',1));
-      if(out.length) out.push('early'); b.update('b',2)}); b.batch(()=>{}); return out})()); assert(__eq(__got,
-      ([{a:1,b:2}])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[]; const b=createBatcher(c=>out.push(c)); try{b.batch(()=>{b.update('a',1);
-      throw new Error('x')})}catch(e){out.push(e.message)} b.update('b',2); return out})()); assert(__eq(__got,
-      ([{a:1},'x',{b:2}])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[]; let b; b=createBatcher(c=>{out.push(c); if('a' in c) b.update('echo',c.a)});
-      b.batch(()=>b.update('a',5)); return out})()); assert(__eq(__got, ([{a:5},{echo:5}])), 'got ' +
-      JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-solution_explanation: "Reference solution (solution.js):\nfunction createBatcher(flush) {\n  let depth\
-  \ = 0, changes = null;\n  return {\n    update(key, value) {\n      if (!depth) { flush({ [key]: value\
-  \ }); return; }\n      changes = changes || {};\n      changes[key] = value;\n    },\n    batch(fn)\
-  \ {\n      depth++;\n      try {\n        return fn();\n      } finally {\n        depth--;\n      \
-  \  if (!depth && changes) {\n          const out = changes;\n          changes = null;\n          flush(out);\n\
-  \        }\n      }\n    },\n  };\n}"
+  - name: component follows the store
+    code: const store = m.createStore(); const seen = []; const s = await render(<App store={store} onRender={(c)
+      => seen.push(c)} />); await act(() => store.addMany(['a', 'b'])); eq(s.text(), '2 items'); eq(seen,
+      [0, 2]);
+  timeout: 15
+  runtime: react
+solution_explanation: ''

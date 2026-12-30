@@ -14,6 +14,10 @@ vi is now vim. Every lab console opens the same editor for vi, vim, view, nano, 
 
 Technologies in one lab now act on each other. What is and is not connected: [docs/INTEGRATION.md](docs/INTEGRATION.md).
 
+- React labs are now real React: components with JSX and hooks in App.jsx, rendered and tested with React.
+- Node labs now use http, fs, path, events, streams and crypto (in-memory versions inside the sandbox) in app.js.
+- The Java track says that its exercises are written and graded in JavaScript; no Java runtime ships.
+- Drafts saved for the old React and Node tasks are not loaded into the new ones; solved labs stay solved.
 - A reboot, stop and start, resize, disk change, snapshot revert or delete made in vSphere, AWS, Azure, Google Cloud, OpenStack, the data centre or MAAS is what the machine's terminal shows next, including its uptime.
 - A machine that goes down is unreachable from other machines, takes its Kubernetes node down, is unreachable to AWX and fails its Commvault backup with the reason.
 - Directory accounts, DNS names and cloud firewall rules made in one console are honoured in the terminal.

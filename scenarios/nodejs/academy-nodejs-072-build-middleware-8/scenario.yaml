@@ -1,4 +1,4 @@
-title: 'Node: parse a JSON request body with a size limit'
+title: 'Node Middleware: limit request concurrency'
 slug: academy-nodejs-072-build-middleware-8
 technology: nodejs
 category: Build
@@ -11,81 +11,54 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Ticket: Node: parse a JSON request body with a size limit.
+description: 'CONTEXT: Ticket: Node Middleware: limit request concurrency.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `jsonBody`. It must make `(()=>{const
-  req={headers:{''content-type'':''Application/JSON; charset=utf-8''},rawBody:Buf...` give `[{"a": 1},
-  1]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''sheds load''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody
-  (a Buffer) into req.body.
-
-  If rawBody is empty, set req.body = {} and call next(), whatever the content type.
-
-  Otherwise check in this order: the content-type header, ignoring parameters such as charset and letter
-  case, must be ''application/json'' or end with ''+json'', else status 415;
-
-  rawBody.length must be at most maxBytes, else status 413; the UTF-8 text must parse as JSON and give
-  an object or array, else status 400.
-
-  On failure set res.statusCode, call res.end() and do not call next. On success set req.body and call
-  next().
+  OBJECTIVE: Export limitConcurrency(max) returning (req, res, next): at most max requests in progress;
+  extra ones get 503 with Retry-After: 1. A slot is freed when the response finishes.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody (a Buffer)
-  into req.body.
+- 'Export limitConcurrency(max) returning (req, res, next): at most max requests in progress; extra ones
+  get 503 with Retry-After: 1. A slot is freed when the response finishes.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `jsonBody`. It must make `(()=>{const req={headers:{''content-type'':''Application/JSON;
-  charset=utf-8''},rawBody:Buf...` give `[{"a": 1}, 1]`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'sheds load';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody (a Buffer)
-    into req.body.
-
-    If rawBody is empty, set req.body = {} and call next(), whatever the content type.
-
-    Otherwise check in this order: the content-type header, ignoring parameters such as charset and letter
-    case, must be ''application/json'' or end with ''+json'', else status 415;
-
-    rawBody.length must be at ...'
+    Export limitConcurrency(max) returning (req, res, next): at most max requests in progress; extra ones
+    get 503 with Retry-After: 1. A slot is freed when the response finishes.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''sheds load'' does this:
 
-    (()=>{const req={headers:{''content-type'':''Application/JSON; charset=utf-8''},rawBody:Buffer.from(''{"a":1}'')};let
-    n=0;jsonBody(100)(req,{end(){}},()=>n++);return [req.body,n]})()
-
-    should give [{"a": 1}, 1]'
+    const mw = m.limitConcurrency(2); const held = []; const app = http.createServer((q, r) => mw(q, r,
+    () => held.push(r))); const a = request(app, {}), b = request(app, {}); await wait(5); const c = await
+    request(app, {}); eq([c.status, c.headers[''retry-after''], held.length], [503, ''1'', 2]); held.forEach((r)
+    => r.end(''ok'')); eq((await a).body + (await b).body, ''okok'');'
 - order: 3
   cost: 25
-  content: '`jsonBody` is a stub: write the body so the visible example gives what it expects. One rule
-    that is easy to miss: On success set req.body and call next().'
+  content: "Fill in the TODO on line 9 of app.js, starting here:\n    active++;\n    /* TODO */\nThe checks\
+    \ to satisfy are 'sheds load', 'frees slots'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { body = JSON.parse(req.rawBody.toString(''utf8'')); } catch (e) { return fail(400); }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction jsonBody(maxBytes) {\n  return (req, res, next)\
-    \ => {\n    const fail = code => { res.statusCode = code; res.end(); };\n    if (!req.rawBody.length)\
-    \ { req.body = {}; return next(); }\n    const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();\n\
-    \    if (type !== 'application/json' && !type.endsWith('+json')) return fail(415);\n    if (req.rawBody.length\
-    \ > maxBytes) return fail(413);\n    let body;\n    try { body = JSON.parse(req.rawBody.toString('utf8'));\
-    \ } catch (e) { return fail(400); }\n    if (body === null || typeof body !== 'object') return fail(400);\n\
-    \    req.body = body;\n    return next();\n  };\n}"
-summary: 'Node: parse a JSON request body with a size limit: write jsonBody so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction limitConcurrency(max) {\n  let active = 0;\n  return\
+    \ (req, res, next) => {\n    if (active >= max) {\n      res.writeHead(503, { 'Retry-After': '1' });\n\
+    \      return res.end();\n    }\n    active++;\n    res.on('finish', () => active--);\n    next();\n\
+    \  };\n}\n\nmodule.exports = { limitConcurrency };"
+summary: 'Node Middleware: limit request concurrency: write app.js so every check passes.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -96,8 +69,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody (a Buffer)
-  into req.body.
+- 'Export limitConcurrency(max) returning (req, res, next): at most max requests in progress; extra ones
+  get 503 with Retry-After: 1. A slot is freed when the response finishes.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -118,75 +91,52 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: parse a JSON request body with a size limit'
-  description: Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody
-    (a Buffer) into req.body.
+  title: 'Node Middleware: limit request concurrency'
+  description: 'Export limitConcurrency(max) returning (req, res, next): at most max requests in progress;
+    extra ones get 503 with Retry-After: 1. A slot is freed when the response finishes.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement jsonBody(maxBytes) to create middleware (req, res, next) that parses req.rawBody
-    (a Buffer) into req.body.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export limitConcurrency(max) returning (req, res, next): at most max requests in progress;
+    extra ones get 503 with Retry-After: 1. A slot is freed when the response finishes.
 
-    If rawBody is empty, set req.body = {} and call next(), whatever the content type.
 
-    Otherwise check in this order: the content-type header, ignoring parameters such as charset and letter
-    case, must be ''application/json'' or end with ''+json'', else status 415;
-
-    rawBody.length must be at most maxBytes, else status 413; the UTF-8 text must parse as JSON and give
-    an object or array, else status 400.
-
-    On failure set res.statusCode, call res.end() and do not call next. On success set req.body and call
-    next().
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function jsonBody(maxBytes) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function limitConcurrency(max) {\n  let active = 0;\n  return (req, res, next) => {\n  \
+      \  if (active > max) {\n      res.writeHead(503, { 'Retry-After': '1' });\n      return res.end();\n\
+      \    }\n    active++;\n    /* TODO */\n    next();\n  };\n}\n\nmodule.exports = { limitConcurrency\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const req={headers:{''content-type'':''Application/JSON; charset=utf-8''},rawBody:Buffer.from(''{"a":1}'')};let
-      n=0;jsonBody(100)(req,{end(){}},()=>n++);return [req.body,n]})()); assert(__eq(__got, ([{"a": 1},
-      1])), ''got '' + JSON.stringify(__got));'
+  - name: sheds load
+    code: const mw = m.limitConcurrency(2); const held = []; const app = http.createServer((q, r) => mw(q,
+      r, () => held.push(r))); const a = request(app, {}), b = request(app, {}); await wait(5); const
+      c = await request(app, {}); eq([c.status, c.headers['retry-after'], held.length], [503, '1', 2]);
+      held.forEach((r) => r.end('ok')); eq((await a).body + (await b).body, 'okok');
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const req={headers:{},rawBody:Buffer.alloc(0)};jsonBody(10)(req,{end(){}},()=>{});return
-      req.body})()); assert(__eq(__got, ({})), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['text/plain',undefined].map(t=>{const res={end(){}};jsonBody(100)({headers:{'content-type':t},rawBody:Buffer.from('{}')},res,()=>{});return
-      res.statusCode})); assert(__eq(__got, ([415, 415])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([['"\u00e9\u00e9"',5],['{bad',100],['5',100],['null',100]].map(([b,max])=>{const res={end(){}};let
-      n=0;jsonBody(max)({headers:{'content-type':'application/json'},rawBody:Buffer.from(b)},res,()=>n++);return
-      [res.statusCode,n]})); assert(__eq(__got, ([[413, 0], [400, 0], [400, 0], [400, 0]])), 'got ' +
-      JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const req={headers:{'content-type':'application/problem+json'},rawBody:Buffer.from('[1]')};jsonBody(3)(req,{end(){}},()=>{});return
-      req.body})()); assert(__eq(__got, ([1])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction jsonBody(maxBytes) {\n  return (req,\
-  \ res, next) => {\n    const fail = code => { res.statusCode = code; res.end(); };\n    if (!req.rawBody.length)\
-  \ { req.body = {}; return next(); }\n    const type = (req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();\n\
-  \    if (type !== 'application/json' && !type.endsWith('+json')) return fail(415);\n    if (req.rawBody.length\
-  \ > maxBytes) return fail(413);\n    let body;\n    try { body = JSON.parse(req.rawBody.toString('utf8'));\
-  \ } catch (e) { return fail(400); }\n    if (body === null || typeof body !== 'object') return fail(400);\n\
-  \    req.body = body;\n    return next();\n  };\n}"
+  - name: frees slots
+    code: const mw = m.limitConcurrency(1); const app = http.createServer((q, r) => mw(q, r, () => r.end('ok')));
+      for (let i = 0; i < 3; i++) { eq((await request(app, {})).status, 200); await wait(2); }
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

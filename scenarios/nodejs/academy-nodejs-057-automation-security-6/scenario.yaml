@@ -1,4 +1,4 @@
-title: 'Node: block internal addresses for outbound webhooks'
+title: 'Node Security: hash and verify passwords'
 slug: academy-nodejs-057-automation-security-6
 technology: nodejs
 category: Harden
@@ -11,77 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: block internal addresses for outbound webhooks.
+description: 'CONTEXT: Ticket: Node Security: hash and verify passwords.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `isBlockedAddress`. It must make `isBlockedAddress(''169.254.169.254'')`
-  give `true`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''verifies''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side request
-  forgery.
-
-  ip is the resolved address as a string. A valid IPv4 address is exactly four decimal parts 0-255 with
-  no leading zeros (the single digit 0 is allowed).
-
-  Return true for anything that is not a valid IPv4 address or the exceptions below (fail closed).
-
-  Return true for IPv4 in 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12
-  and 192.168.0.0/16, and for any first part of 224 or higher; otherwise false.
-
-  The one exception: an IPv4-mapped IPv6 string ''::ffff:a.b.c.d'' (prefix in any letter case) is judged
-  by its IPv4 part. All other IPv6 strings return true.
+  OBJECTIVE: Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds of HMAC-SHA256
+  keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of one password must
+  differ.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side request forgery.
+- Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds of HMAC-SHA256
+  keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of one password must
+  differ.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `isBlockedAddress`. It must make `isBlockedAddress('169.254.169.254')`
-  give `true`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'verifies';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side request forgery.
-
-    ip is the resolved address as a string. A valid IPv4 address is exactly four decimal parts 0-255 with
-    no leading zeros (the single digit 0 is allowed).
-
-    Return true for anything that is not a valid IPv4 address or the exceptions below (fail closed).
-
-    Return true for IPv4 in 0.0.0.0/8, 10.0.0.0/8, ...'
+    Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds of HMAC-SHA256
+    keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of one password
+    must differ.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''verifies'' does this:
 
-    isBlockedAddress(''169.254.169.254'')
-
-    should give true'
+    const h = m.hash(''hunter2''); assert(/^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(h), h); eq(m.verify(''hunter2'',
+    h), true); eq(m.verify(''hunter3'', h), false);'
 - order: 3
   cost: 25
-  content: '`isBlockedAddress` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: All other IPv6 strings return true.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.
+    The checks to satisfy are ''verifies'', ''salted and strict''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\d{0,2})$/.test(p) && Number(p) <= 255)) return
-    true;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction isBlockedAddress(ip) {\n  const text = String(ip).replace(/^::ffff:/i,\
-    \ '');\n  const parts = text.split('.');\n  if (parts.length !== 4 || !parts.every(p => /^(0|[1-9]\\\
-    d{0,2})$/.test(p) && Number(p) <= 255)) return true;\n  const [a, b] = parts.map(Number);\n  return\
-    \ a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) ||\n    (a ===\
-    \ 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);\n}"
-summary: 'Node: block internal addresses for outbound webhooks: write isBlockedAddress so every check
-  passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\n\nfunction digest(password,\
+    \ salt) {\n  let out = password;\n  for (let i = 0; i < 1000; i++) out = crypto.createHmac('sha256',\
+    \ salt).update(out).digest('hex');\n  return out;\n}\n\nfunction hash(password) {\n  const salt =\
+    \ crypto.randomBytes(16).toString('hex');\n  return salt + '$' + digest(password, salt);\n}\n\nfunction\
+    \ verify(password, stored) {\n  const [salt, expected] = String(stored).split('$');\n  if (!salt ||\
+    \ !expected) return false;\n  const a = Buffer.from(digest(password, salt));\n  const b = Buffer.from(expected);\n\
+    \  return a.length === b.length && crypto.timingSafeEqual(a, b);\n}\n\nmodule.exports = { hash, verify\
+    \ };"
+summary: 'Node Security: hash and verify passwords: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -92,7 +74,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side request forgery.
+- Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds of HMAC-SHA256
+  keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of one password must
+  differ.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -113,73 +97,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: block internal addresses for outbound webhooks'
-  description: Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side
-    request forgery.
+  title: 'Node Security: hash and verify passwords'
+  description: Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds of
+    HMAC-SHA256 keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of one
+    password must differ.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement isBlockedAddress(ip) to guard an outbound webhook sender against server-side
-    request forgery.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export hash(password) returning "salt$digest" (16 random bytes hex, then 1000 rounds
+    of HMAC-SHA256 keyed by the salt) and verify(password, stored) using timingSafeEqual. Two hashes of
+    one password must differ.
 
-    ip is the resolved address as a string. A valid IPv4 address is exactly four decimal parts 0-255 with
-    no leading zeros (the single digit 0 is allowed).
 
-    Return true for anything that is not a valid IPv4 address or the exceptions below (fail closed).
-
-    Return true for IPv4 in 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12
-    and 192.168.0.0/16, and for any first part of 224 or higher; otherwise false.
-
-    The one exception: an IPv4-mapped IPv6 string ''::ffff:a.b.c.d'' (prefix in any letter case) is judged
-    by its IPv4 part. All other IPv6 strings return true.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function isBlockedAddress(ip) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const crypto = require('crypto');\n\nfunction digest(password, salt) {\n  let out = password;\n\
+      \  for (let i = 0; i < 1000; i++) out = crypto.createHmac('sha256', salt).update(out).digest('hex');\n\
+      \  return out;\n}\n\nfunction hash(password) {\n  const salt = 'static';\n  return salt + '$' +\
+      \ digest(password, salt);\n}\n\nfunction verify(password, stored) {\n  const [salt, expected] =\
+      \ String(stored).split('$');\n  if (!salt || !expected) return false;\n  const a = Buffer.from(digest(password,\
+      \ salt));\n  const b = Buffer.from(expected);\n  return a.toString().startsWith(b.toString());\n\
+      }\n\nmodule.exports = { hash, verify };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(isBlockedAddress('169.254.169.254')); assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
+  - name: verifies
+    code: const h = m.hash('hunter2'); assert(/^[0-9a-f]{32}\$[0-9a-f]{64}$/.test(h), h); eq(m.verify('hunter2',
+      h), true); eq(m.verify('hunter3', h), false);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(isBlockedAddress('93.184.216.34')); assert(__eq(__got, (false)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['10.1.2.3','172.31.0.1','172.32.0.1','192.168.1.1','192.169.1.1'].map(isBlockedAddress));
-      assert(__eq(__got, ([true, true, false, true, false])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['100.63.0.1','100.64.0.1','127.8.8.8','0.1.2.3','224.0.0.1'].map(isBlockedAddress));
-      assert(__eq(__got, ([false, true, true, true, true])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['127.1','0177.0.0.1','8.8.8.256','example.com',''].map(isBlockedAddress)); assert(__eq(__got,
-      ([true, true, true, true, true])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['::1','::ffff:127.0.0.1','::FFFF:8.8.8.8','2001:db8::1'].map(isBlockedAddress)); assert(__eq(__got,
-      ([true, true, false, true])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction isBlockedAddress(ip) {\n  const text\
-  \ = String(ip).replace(/^::ffff:/i, '');\n  const parts = text.split('.');\n  if (parts.length !== 4\
-  \ || !parts.every(p => /^(0|[1-9]\\d{0,2})$/.test(p) && Number(p) <= 255)) return true;\n  const [a,\
-  \ b] = parts.map(Number);\n  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b\
-  \ >= 64 && b <= 127) ||\n    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a ===\
-  \ 192 && b === 168);\n}"
+  - name: salted and strict
+    code: assert(m.hash('a') !== m.hash('a'), 'salts must differ'); const h = m.hash('a'); for (const
+      bad of [h.slice(0, -2), 'abc', '', h.split('$')[0] + '$']) eq(m.verify('a', bad), false, bad);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

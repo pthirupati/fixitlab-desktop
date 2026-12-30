@@ -5,26 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: build request URLs without injection.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `buildUrl` that gives wrong results or
-  misses cases. It must make `buildUrl(''http://api'', [''users'',''a/b''], {q:''x&admin=1'', limit:5})`
-  give `"http://api/users/a%2Fb?limit=5&q=x%26admin%3D1"`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''encodes''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix buildUrl(base, segments, query) used to call an upstream service with user supplied values.
-
-  base has no trailing slash. Each entry of segments is one path segment: encode it with encodeURIComponent,
-  and throw
-
-  Error(''bad segment'') for '''', ''.'' or ''..''. query is an object: skip keys whose value is undefined
-  or null, repeat the key for each
-
-  item of an array value, encode keys and values with encodeURIComponent, and order keys alphabetically.
-  Omit ''?'' when no parameter
-
-  remains.
+  OBJECTIVE: Export buildUrl(base, segments, query): append each segment percent encoded (reject "", "."
+  and ".." with an Error) to base''s path and add the query params, skipping undefined/null. The host
+  can never change.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,104 +29,74 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix buildUrl(base, segments, query) used to call an upstream service with user supplied values.
+- 'Export buildUrl(base, segments, query): append each segment percent encoded (reject "", "." and ".."
+  with an Error) to base''s path and add the query params, skipping undefined/null. The host can never
+  change.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `buildUrl` that gives wrong results or misses cases.
-  It must make `buildUrl('http://api', ['users','a/b'], {q:'x&admin=1', limit:5})` give `"http://api/users/a%2Fb?limit=5&q=x%26admin%3D1"`,
-  among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'encodes';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix buildUrl(base, segments, query) used to call an upstream service with user supplied values.
-
-    base has no trailing slash. Each entry of segments is one path segment: encode it with encodeURIComponent,
-    and throw
-
-    Error(''bad segment'') for '''', ''.'' or ''..''. query is an object: skip keys whose value is undefined
-    or null, repeat the key for each
-
-    item of an array value, encode keys and values with ...'
+    Export buildUrl(base, segments, query): append each segment percent encoded (reject "", "." and ".."
+    with an Error) to base''s path and add the query params, skipping undefined/null. The host can never
+    change.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''encodes'' does this:
 
-    buildUrl(''http://api'', [''users'',''a/b''], {q:''x&admin=1'', limit:5})
-
-    should give "http://api/users/a%2Fb?limit=5&q=x%26admin%3D1"'
+    eq(m.buildUrl(''https://api.test/v1/'', [''users'', ''a/b?c''], { q: ''x&y=1'', page: 0, skip: null
+    }), ''https://api.test/v1/users/a%2Fb%3Fc?q=x%26y%3D1&page=0'');'
 - order: 3
   cost: 25
-  content: '`buildUrl` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: Omit ''?'' when no parameter remains.'
+  content: "Fill in the TODO on line 5 of app.js, starting here:\n    const text = String(s);\n    /*\
+    \ TODO */\nThe checks to satisfy are 'encodes', 'refuses dot segments'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (value !== undefined && value !== null) pairs.push(encodeURIComponent(key) + ''='' + encodeURIComponent(value));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction buildUrl(base, segments, query) {\n  const path\
-    \ = segments.map((s) => {\n    const text = String(s);\n    if (text === '' || text === '.' || text\
-    \ === '..') throw new Error('bad segment');\n    return '/' + encodeURIComponent(text);\n  }).join('');\n\
-    \  const pairs = [];\n  for (const key of Object.keys(query).sort()) {\n    for (const value of [].concat(query[key]))\
-    \ {\n      if (value !== undefined && value !== null) pairs.push(encodeURIComponent(key) + '=' + encodeURIComponent(value));\n\
-    \    }\n  }\n  return base + path + (pairs.length ? '?' + pairs.join('&') : '');\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction buildUrl(base, segments, query = {}) {\n  const url\
+    \ = new URL(base);\n  const parts = segments.map((s) => {\n    const text = String(s);\n    if (text\
+    \ === '' || text === '.' || text === '..') throw new Error('bad segment');\n    return encodeURIComponent(text);\n\
+    \  });\n  url.pathname = url.pathname.replace(/\\/$/, '') + '/' + parts.join('/');\n  for (const [k,\
+    \ v] of Object.entries(query)) {\n    if (v !== undefined && v !== null) url.searchParams.set(k, v);\n\
+    \  }\n  return url.href;\n}\n\nmodule.exports = { buildUrl };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix buildUrl(base, segments, query) used to call an upstream service with user supplied
-    values.
+  instructions: 'Export buildUrl(base, segments, query): append each segment percent encoded (reject "",
+    "." and ".." with an Error) to base''s path and add the query params, skipping undefined/null. The
+    host can never change.
 
-    base has no trailing slash. Each entry of segments is one path segment: encode it with encodeURIComponent,
-    and throw
 
-    Error(''bad segment'') for '''', ''.'' or ''..''. query is an object: skip keys whose value is undefined
-    or null, repeat the key for each
-
-    item of an array value, encode keys and values with encodeURIComponent, and order keys alphabetically.
-    Omit ''?'' when no parameter
-
-    remains.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function buildUrl(base, segments, query) {\n  const q = Object.keys(query).map((k) => k\
-      \ + '=' + query[k]).join('&');\n  return base + '/' + segments.join('/') + '?' + q;\n}\n"
+  - path: app.js
+    content: "function buildUrl(base, segments, query = {}) {\n  const url = new URL(base);\n  const parts\
+      \ = segments.map((s) => {\n    const text = String(s);\n    /* TODO */\n    return text;\n  });\n\
+      \  url.pathname = url.pathname.replace(/\\/$/, '') + '/' + parts.join('/');\n  for (const [k, v]\
+      \ of Object.entries(query)) {\n    if (v) url.searchParams.set(k, v);\n  }\n  return url.href;\n\
+      }\n\nmodule.exports = { buildUrl };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUrl('http://api', ['users','a/b'], {q:'x&admin=1', limit:5})); assert(__eq(__got,
-      ("http://api/users/a%2Fb?limit=5&q=x%26admin%3D1")), 'got ' + JSON.stringify(__got));
+  - name: encodes
+    code: 'eq(m.buildUrl(''https://api.test/v1/'', [''users'', ''a/b?c''], { q: ''x&y=1'', page: 0, skip:
+      null }), ''https://api.test/v1/users/a%2Fb%3Fc?q=x%26y%3D1&page=0'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUrl('http://api', ['items'], {})); assert(__eq(__got, ("http://api/items")), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUrl('http://api', [], {tag:['b','a'], skip:null, no:undefined})); assert(__eq(__got,
-      ("http://api?tag=b&tag=a")), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUrl('http://api', ['users','..'], {})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:bad segment")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUrl('http://api', [''], {})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:bad segment")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUrl('http://api', [0], {'a b':0, empty:''})); assert(__eq(__got, ("http://api/0?a%20b=0&empty=")),
-      'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: build request URLs without injection: write buildUrl so every check passes.'
+  - name: refuses dot segments
+    code: for (const s of ['', '.', '..']) await rejects(async () => m.buildUrl('https://api.test/v1',
+      [s]), /bad segment/); eq(new URL(m.buildUrl('https://api.test', ['//evil.test'])).hostname, 'api.test');
+  timeout: 15
+  runtime: node-api
+summary: 'Node: build request URLs without injection: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -147,7 +107,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix buildUrl(base, segments, query) used to call an upstream service with user supplied values.
+- 'Export buildUrl(base, segments, query): append each segment percent encoded (reject "", "." and ".."
+  with an Error) to base''s path and add the query params, skipping undefined/null. The host can never
+  change.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -169,23 +131,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: build request URLs without injection'
-  description: Fix buildUrl(base, segments, query) used to call an upstream service with user supplied
-    values.
+  description: 'Export buildUrl(base, segments, query): append each segment percent encoded (reject "",
+    "." and ".." with an Error) to base''s path and add the query params, skipping undefined/null. The
+    host can never change.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction buildUrl(base, segments, query) {\n\
-  \  const path = segments.map((s) => {\n    const text = String(s);\n    if (text === '' || text ===\
-  \ '.' || text === '..') throw new Error('bad segment');\n    return '/' + encodeURIComponent(text);\n\
-  \  }).join('');\n  const pairs = [];\n  for (const key of Object.keys(query).sort()) {\n    for (const\
-  \ value of [].concat(query[key])) {\n      if (value !== undefined && value !== null) pairs.push(encodeURIComponent(key)\
-  \ + '=' + encodeURIComponent(value));\n    }\n  }\n  return base + path + (pairs.length ? '?' + pairs.join('&')\
-  \ : '');\n}"
+solution_explanation: ''

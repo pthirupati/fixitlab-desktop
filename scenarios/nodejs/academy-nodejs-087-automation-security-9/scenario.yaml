@@ -1,4 +1,4 @@
-title: 'Node: verify a webhook timestamp and replay id'
+title: 'Node Security: throttle login by address'
 slug: academy-nodejs-087-automation-security-9
 technology: nodejs
 category: Harden
@@ -11,86 +11,63 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: verify a webhook timestamp and replay id.
+description: 'CONTEXT: Ticket: Node Security: throttle login by address.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createReplayGuard`. It must make `(()=>{const
-  a=createReplayGuard(300);return [a(''d1'',1000,1000),a(''d1'',1000,1001)]})()` give `["ok", "replay"]`,
-  among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''locks out''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries
-  (signature checking happens elsewhere).
-
-  It returns a function accept(deliveryId, timestampSec, nowSec) that returns one of these strings, checked
-  in this order:
-
-  ''invalid'' when deliveryId is not a non-empty string or timestampSec is not a finite number;
-
-  ''stale'' when timestampSec differs from nowSec by more than toleranceSec in either direction (exactly
-  toleranceSec is allowed);
-
-  ''replay'' when the same deliveryId was already accepted and is still remembered;
-
-  ''ok'' otherwise, after remembering it.
-
-  To keep memory bounded, at the start of every call forget each remembered id whose timestamp is older
-  than nowSec - toleranceSec.
-
-  accept must also have a method accept.size() returning how many ids are remembered. Rejected deliveries
-  are never remembered.
+  OBJECTIVE: Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password}
+  answers 200 when check(user, password) is true and 401 otherwise. After max failures from one address
+  inside the window answer 429 without calling check. Success clears the count.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries (signature
-  checking happens elsewhere).
+- 'Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password} answers
+  200 when check(user, password) is true and 401 otherwise. After max failures from one address inside
+  the window answer 429 without calling check. Success clears the count.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `createReplayGuard`. It must make `(()=>{const a=createReplayGuard(300);return
-  [a('d1',1000,1000),a('d1',1000,1001)]})()` give `["ok", "replay"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'locks out';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries (signature
-    checking happens elsewhere).
-
-    It returns a function accept(deliveryId, timestampSec, nowSec) that returns one of these strings,
-    checked in this order:
-
-    ''invalid'' when deliveryId is not a non-empty string or timestampSec is not a finite number;
-
-    ''stale'' when timestampSec differs from nowSec by more ...'
+    Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password} answers
+    200 when check(user, password) is true and 401 otherwise. After max failures from one address inside
+    the window answer 429 without calling check. Success clears the count.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''locks out'' does this:
 
-    (()=>{const a=createReplayGuard(300);return [a(''d1'',1000,1000),a(''d1'',1000,1001)]})()
-
-    should give ["ok", "replay"]'
+    let t = 0, calls = 0; const app = m.createServer((u, p) => { calls++; return p === ''ok''; }, { max:
+    2, windowMs: 100, now: () => t }); const login = async (password, ip = ''1.1.1.1'') => (await request(app,
+    { method: ''POST'', path: ''/login'', ip, body: JSON.stringify({ user: ''a'', password }) })).status;
+    eq([await login(''x''), await login(''x''), await login(''ok'')], [401, 401, 429]); eq(calls, 2);
+    eq(await login(''ok'', ''2.2.2.2''), 200); t = 101; eq(await login(''ok''), 200);'
 - order: 3
   cost: 25
-  content: '`createReplayGuard` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Rejected deliveries are never remembered.'
+  content: "Fill in the TODO on line 18 of app.js, starting here:\n      if (check(user, password)) {\n\
+    \        /* TODO */\nThe checks to satisfy are 'locks out', 'success resets'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (typeof id !== ''string'' || !id || !Number.isFinite(ts)) return ''invalid'';'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createReplayGuard(toleranceSec) {\n  const seen\
-    \ = new Map();\n  function accept(id, ts, now) {\n    for (const [key, t] of seen) if (t < now - toleranceSec)\
-    \ seen.delete(key);\n    if (typeof id !== 'string' || !id || !Number.isFinite(ts)) return 'invalid';\n\
-    \    if (Math.abs(now - ts) > toleranceSec) return 'stale';\n    if (seen.has(id)) return 'replay';\n\
-    \    seen.set(id, ts);\n    return 'ok';\n  }\n  accept.size = () => seen.size;\n  return accept;\n\
-    }"
-summary: 'Node: verify a webhook timestamp and replay id: write createReplayGuard so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction createServer(check,\
+    \ { max, windowMs, now = Date.now }) {\n  const failures = new Map();\n  return http.createServer((req,\
+    \ res) => {\n    let text = '';\n    req.on('data', (c) => (text += c));\n    req.on('end', () =>\
+    \ {\n      const ip = req.socket.remoteAddress;\n      const recent = (failures.get(ip) || []).filter((t)\
+    \ => now() - t < windowMs);\n      const send = (status) => {\n        res.statusCode = status;\n\
+    \        res.end();\n      };\n      if (recent.length >= max) return send(429);\n      const { user,\
+    \ password } = JSON.parse(text);\n      if (check(user, password)) {\n        failures.delete(ip);\n\
+    \        return send(200);\n      }\n      failures.set(ip, [...recent, now()]);\n      send(401);\n\
+    \    });\n  });\n}\n\nmodule.exports = { createServer };"
+summary: 'Node Security: throttle login by address: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -101,8 +78,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries (signature
-  checking happens elsewhere).
+- 'Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password} answers
+  200 when check(user, password) is true and 401 otherwise. After max failures from one address inside
+  the window answer 429 without calling check. Success clears the count.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -123,82 +101,62 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: verify a webhook timestamp and replay id'
-  description: Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries
-    (signature checking happens elsewhere).
+  title: 'Node Security: throttle login by address'
+  description: 'Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password}
+    answers 200 when check(user, password) is true and 401 otherwise. After max failures from one address
+    inside the window answer 429 without calling check. Success clears the count.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement createReplayGuard(toleranceSec) to reject stale or repeated webhook deliveries
-    (signature checking happens elsewhere).
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createServer(check, { max, windowMs, now }): POST /login with JSON {user, password}
+    answers 200 when check(user, password) is true and 401 otherwise. After max failures from one address
+    inside the window answer 429 without calling check. Success clears the count.
 
-    It returns a function accept(deliveryId, timestampSec, nowSec) that returns one of these strings,
-    checked in this order:
 
-    ''invalid'' when deliveryId is not a non-empty string or timestampSec is not a finite number;
-
-    ''stale'' when timestampSec differs from nowSec by more than toleranceSec in either direction (exactly
-    toleranceSec is allowed);
-
-    ''replay'' when the same deliveryId was already accepted and is still remembered;
-
-    ''ok'' otherwise, after remembering it.
-
-    To keep memory bounded, at the start of every call forget each remembered id whose timestamp is older
-    than nowSec - toleranceSec.
-
-    accept must also have a method accept.size() returning how many ids are remembered. Rejected deliveries
-    are never remembered.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createReplayGuard(toleranceSec) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction createServer(check, { max, windowMs, now = Date.now\
+      \ }) {\n  const failures = new Map();\n  return http.createServer((req, res) => {\n    let text\
+      \ = '';\n    req.on('data', (c) => (text += c));\n    req.on('end', () => {\n      const ip = req.socket.remoteAddress;\n\
+      \      const recent = (failures.get(ip) || []).filter((t) => true);\n      const send = (status)\
+      \ => {\n        res.statusCode = status;\n        res.end();\n      };\n      if (recent.length\
+      \ > max) return send(429);\n      const { user, password } = JSON.parse(text);\n      if (check(user,\
+      \ password)) {\n        /* TODO */\n        return send(200);\n      }\n      failures.set(ip, [...recent,\
+      \ now()]);\n      send(401);\n    });\n  });\n}\n\nmodule.exports = { createServer };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(300);return [a('d1',1000,1000),a('d1',1000,1001)]})());
-      assert(__eq(__got, (["ok", "replay"])), 'got ' + JSON.stringify(__got));
+  - name: locks out
+    code: 'let t = 0, calls = 0; const app = m.createServer((u, p) => { calls++; return p === ''ok'';
+      }, { max: 2, windowMs: 100, now: () => t }); const login = async (password, ip = ''1.1.1.1'') =>
+      (await request(app, { method: ''POST'', path: ''/login'', ip, body: JSON.stringify({ user: ''a'',
+      password }) })).status; eq([await login(''x''), await login(''x''), await login(''ok'')], [401,
+      401, 429]); eq(calls, 2); eq(await login(''ok'', ''2.2.2.2''), 200); t = 101; eq(await login(''ok''),
+      200);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(300);return [a('a',700,1000),a('b',699,1000),a('c',1301,1000),a('d',1300,1000)]})());
-      assert(__eq(__got, (["ok", "stale", "stale", "ok"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(60);return [a('',1,1),a(7,1,1),a('x','1',1),a('x',NaN,1),a.size()]})());
-      assert(__eq(__got, (["invalid", "invalid", "invalid", "invalid", 0])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(10);a('a',100,100);a('b',105,105);const r=a('c',112,112);return
-      [r,a.size()]})()); assert(__eq(__got, (["ok", 2])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(10);a('a',100,100);return [a('a',100,111),a.size()]})());
-      assert(__eq(__got, (["stale", 0])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createReplayGuard(10);return [a('a',0,100),a('a',100,100)]})()); assert(__eq(__got,
-      (["stale", "ok"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createReplayGuard(toleranceSec) {\n\
-  \  const seen = new Map();\n  function accept(id, ts, now) {\n    for (const [key, t] of seen) if (t\
-  \ < now - toleranceSec) seen.delete(key);\n    if (typeof id !== 'string' || !id || !Number.isFinite(ts))\
-  \ return 'invalid';\n    if (Math.abs(now - ts) > toleranceSec) return 'stale';\n    if (seen.has(id))\
-  \ return 'replay';\n    seen.set(id, ts);\n    return 'ok';\n  }\n  accept.size = () => seen.size;\n\
-  \  return accept;\n}"
+  - name: success resets
+    code: 'const app = m.createServer((u, p) => p === ''ok'', { max: 2, windowMs: 1000 }); const login
+      = async (password) => (await request(app, { method: ''POST'', body: JSON.stringify({ user: ''a'',
+      password }) })).status; eq([await login(''x''), await login(''ok''), await login(''x''), await login(''x''),
+      await login(''ok'')], [401, 200, 401, 401, 429]);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

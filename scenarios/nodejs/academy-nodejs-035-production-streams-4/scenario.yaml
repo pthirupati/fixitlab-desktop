@@ -1,4 +1,4 @@
-title: 'Node: re-chunk buffers into fixed-size parts'
+title: 'Node Streams: gate a chunked upload by size'
 slug: academy-nodejs-035-production-streams-4
 technology: nodejs
 category: Project
@@ -11,67 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: re-chunk buffers into fixed-size parts.
+description: 'CONTEXT: Ticket: Node Streams: gate a chunked upload by size.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `rechunk`. It must make `rechunk([Buffer.from(''abc''),Buffer.from(''defgh'')],
-  3).map(String)` give `["abc", "def", "gh"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''stores within the limit''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
-
-  buffers is an array of Buffer objects of any lengths. Return an array of Buffers where every part has
-  exactly size bytes except the last, which holds the remainder.
-
-  Bytes keep their order, no empty Buffer is returned, and empty input gives []. size is a positive integer;
-  otherwise throw Error(''invalid size'').
+  OBJECTIVE: Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the body
+  into dir/<name> and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial file.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
+- 'Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the body into dir/<name>
+  and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial file.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `rechunk`. It must make `rechunk([Buffer.from('abc'),Buffer.from('defgh')],
-  3).map(String)` give `["abc", "def", "gh"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'stores within
+  the limit'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
-
-    buffers is an array of Buffer objects of any lengths. Return an array of Buffers where every part
-    has exactly size bytes except the last, which holds the remainder.
-
-    Bytes keep their order, no empty Buffer is returned, and empty input gives []. size is a positive
-    integer; otherwise throw Error(''invalid size'').'
+    Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the body into dir/<name>
+    and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial file.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''stores within the limit'' does this:
 
-    rechunk([Buffer.from(''abc''),Buffer.from(''defgh'')], 3).map(String)
-
-    should give ["abc", "def", "gh"]'
+    fs.mkdirSync(''/u''); const r = await request(m.createServer(5, ''/u''), { method: ''POST'', path:
+    ''/upload/a'', body: ''hello'' }); eq([r.status, r.json()], [201, { bytes: 5 }]); eq(fs.readFileSync(''/u/a'',
+    ''utf8''), ''hello'');'
 - order: 3
   cost: 25
-  content: '`rechunk` is a stub: write the body so the visible example gives what it expects. One rule
-    that is easy to miss: size is a positive integer; otherwise throw Error(''invalid size'').'
+  content: "Fill in the TODO on line 13 of app.js, starting here:\n      if (rejected) return;\n     \
+    \ /* TODO */\nThe checks to satisfy are 'stores within the limit', 'rejects and cleans up'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    for (let i = 0; i < all.length; i += size) out.push(all.subarray(i, i + size));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction rechunk(buffers, size) {\n  if (!Number.isInteger(size)\
-    \ || size <= 0) throw new Error('invalid size');\n  const all = Buffer.concat(buffers);\n  const out\
-    \ = [];\n  for (let i = 0; i < all.length; i += size) out.push(all.subarray(i, i + size));\n  return\
-    \ out;\n}"
-summary: 'Node: re-chunk buffers into fixed-size parts: write rechunk so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\nconst fs = require('fs');\nconst\
+    \ path = require('path');\n\nfunction createServer(limit, dir) {\n  return http.createServer((req,\
+    \ res) => {\n    const file = path.join(dir, path.basename(req.url));\n    const out = fs.createWriteStream(file);\n\
+    \    let bytes = 0;\n    let rejected = false;\n    req.on('data', (chunk) => {\n      if (rejected)\
+    \ return;\n      bytes += chunk.length;\n      if (bytes > limit) {\n        rejected = true;\n  \
+    \      out.end(() => fs.unlinkSync(file));\n        res.statusCode = 413;\n        return res.end();\n\
+    \      }\n      out.write(chunk);\n    });\n    req.on('end', () => {\n      if (rejected) return;\n\
+    \      out.end(() => {\n        res.writeHead(201, { 'Content-Type': 'application/json' });\n    \
+    \    res.end(JSON.stringify({ bytes }));\n      });\n    });\n  });\n}\n\nmodule.exports = { createServer\
+    \ };"
+summary: 'Node Streams: gate a chunked upload by size: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -82,7 +74,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
+- 'Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the body into dir/<name>
+  and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial file.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -103,70 +96,58 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: re-chunk buffers into fixed-size parts'
-  description: Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
+  title: 'Node Streams: gate a chunked upload by size'
+  description: 'Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the body
+    into dir/<name> and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial file.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement rechunk(buffers, size) to prepare a stream for multipart upload in equal parts.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export upload(server side) createServer(limit, dir): POST /upload/<name> streams the
+    body into dir/<name> and answers 201 {"bytes":n}. Over limit bytes answer 413 and remove the partial
+    file.
 
-    buffers is an array of Buffer objects of any lengths. Return an array of Buffers where every part
-    has exactly size bytes except the last, which holds the remainder.
 
-    Bytes keep their order, no empty Buffer is returned, and empty input gives []. size is a positive
-    integer; otherwise throw Error(''invalid size'').
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function rechunk(buffers, size) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const http = require('http');\nconst fs = require('fs');\nconst path = require('path');\n\
+      \nfunction createServer(limit, dir) {\n  return http.createServer((req, res) => {\n    const file\
+      \ = path.join(dir, path.basename(req.url));\n    const out = fs.createWriteStream(file);\n    let\
+      \ bytes = 0;\n    let rejected = false;\n    req.on('data', (chunk) => {\n      if (rejected) return;\n\
+      \      /* TODO */\n      if (bytes >= limit) {\n        rejected = true;\n        out.end(() =>\
+      \ undefined);\n        res.statusCode = 413;\n        return res.end();\n      }\n      out.write(chunk);\n\
+      \    });\n    req.on('end', () => {\n      if (rejected) return;\n      out.end(() => {\n      \
+      \  res.writeHead(201, { 'Content-Type': 'application/json' });\n        res.end(JSON.stringify({\
+      \ bytes }));\n      });\n    });\n  });\n}\n\nmodule.exports = { createServer };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rechunk([Buffer.from('abc'),Buffer.from('defgh')], 3).map(String)); assert(__eq(__got,
-      (["abc", "def", "gh"])), 'got ' + JSON.stringify(__got));
+  - name: stores within the limit
+    code: 'fs.mkdirSync(''/u''); const r = await request(m.createServer(5, ''/u''), { method: ''POST'',
+      path: ''/upload/a'', body: ''hello'' }); eq([r.status, r.json()], [201, { bytes: 5 }]); eq(fs.readFileSync(''/u/a'',
+      ''utf8''), ''hello'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rechunk([Buffer.from('a'),Buffer.alloc(0),Buffer.from('b'),Buffer.from('c'),Buffer.from('d')],
-      2).map(String)); assert(__eq(__got, (["ab", "cd"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rechunk([Buffer.from('hi')], 10).map(String)); assert(__eq(__got, (["hi"])), 'got '
-      + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([rechunk([], 4), rechunk([Buffer.alloc(0)], 4)].map(a=>a.length)); assert(__eq(__got,
-      ([0, 0])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rechunk([Buffer.from([0,255,128,1])], 3).map(b=>[Buffer.isBuffer(b), ...b])); assert(__eq(__got,
-      ([[true, 0, 255, 128], [true, 1]])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return rechunk([], 0).length}catch(e){return 'error:'+e.message}})()); assert(__eq(__got,
-      ("error:invalid size")), 'got ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return rechunk([], 1.5).length}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid size")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction rechunk(buffers, size) {\n  if (!Number.isInteger(size)\
-  \ || size <= 0) throw new Error('invalid size');\n  const all = Buffer.concat(buffers);\n  const out\
-  \ = [];\n  for (let i = 0; i < all.length; i += size) out.push(all.subarray(i, i + size));\n  return\
-  \ out;\n}"
+  - name: rejects and cleans up
+    code: 'fs.mkdirSync(''/u''); const r = await request(m.createServer(5, ''/u''), { method: ''POST'',
+      path: ''/upload/big'', body: ''hello!'' }); eq(r.status, 413); await wait(10); eq(fs.existsSync(''/u/big''),
+      false);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

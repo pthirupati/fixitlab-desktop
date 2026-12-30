@@ -5,26 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: route reads to a healthy replica.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createReplicaPicker` that gives wrong
-  results or misses cases. It must make `(()=>{const pick=createReplicaPicker(100), r=[{name:''a'',healthy:true,lagMs:10},{name:''b...`
-  give `["a", "c", "a"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''rotates reads''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
-
-  It returns pick(replicas, options). replicas is an array of {name, healthy, lagMs}; lagMs is null when
-  unknown.
-
-  A replica is eligible when healthy is true and lagMs is a number not above maxLagMs. Rotate over the
-  eligible replicas
-
-  (round robin across calls, in array order). When options.requireFresh is true, or nothing is eligible,
-  return ''primary'' without
-
-  advancing the rotation. Otherwise return the replica name.
+  OBJECTIVE: Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas
+  in rotation, skipping ones that refuse the connection; if all fail use the primary. Other methods go
+  to the primary. Unreachable target: 502.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,98 +29,91 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
+- 'Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas in rotation,
+  skipping ones that refuse the connection; if all fail use the primary. Other methods go to the primary.
+  Unreachable target: 502.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createReplicaPicker` that gives wrong results or misses
-  cases. It must make `(()=>{const pick=createReplicaPicker(100), r=[{name:'a',healthy:true,lagMs:10},{name:'b...`
-  give `["a", "c", "a"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'rotates reads';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
-
-    It returns pick(replicas, options). replicas is an array of {name, healthy, lagMs}; lagMs is null
-    when unknown.
-
-    A replica is eligible when healthy is true and lagMs is a number not above maxLagMs. Rotate over the
-    eligible replicas
-
-    (round robin across calls, in array order). When options.requireFresh is true, ...'
+    Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas in rotation,
+    skipping ones that refuse the connection; if all fail use the primary. Other methods go to the primary.
+    Unreachable target: 502.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''rotates reads'' does this:
 
-    (()=>{const pick=createReplicaPicker(100), r=[{name:''a'',healthy:true,lagMs:10},{name:''b'',healthy:true,lagMs:500},{name:''c'',healthy:true,lagMs:100}];
-    return [pick(r),pick(r),pick(r)]})()
-
-    should give ["a", "c", "a"]'
+    const start = async (port, name) => { const s = http.createServer((q, r) => r.end(name)); await new
+    Promise((r) => s.listen(port, r)); return s; }; await start(8100, ''primary''); await start(8101,
+    ''r1''); await start(8102, ''r2''); const { server } = m.router(8100, [8101, 8102]); const got = [];
+    for (let i = 0; i < 3; i++) got.push((await request(server, {})).body); eq(got, [''r1'', ''r2'', ''r1'']);
+    eq((await request(server, { method: ''POST'' })).body, ''primary'');'
 - order: 3
   cost: 25
-  content: '`createReplicaPicker` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: Otherwise return the replica name.'
+  content: "Fill in the TODO on line 25 of app.js, starting here:\n    }\n    /* TODO */\nThe checks to\
+    \ satisfy are 'rotates reads', 'fails over'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const ok = replicas.filter((r) => r.healthy && typeof r.lagMs === ''number'' && r.lagMs <= maxLagMs);'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createReplicaPicker(maxLagMs) {\n  let turn =\
-    \ 0;\n  return function pick(replicas, options) {\n    const ok = replicas.filter((r) => r.healthy\
-    \ && typeof r.lagMs === 'number' && r.lagMs <= maxLagMs);\n    if ((options && options.requireFresh)\
-    \ || !ok.length) return 'primary';\n    return ok[turn++ % ok.length].name;\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction router(primaryPort,\
+    \ replicaPorts) {\n  let turn = 0;\n  const call = (port, req) => new Promise((resolve, reject) =>\
+    \ {\n    const out = http.request({ port, method: req.method, path: req.url }, resolve);\n    out.on('error',\
+    \ reject);\n    out.end();\n  });\n  const server = http.createServer(async (req, res) => {\n    let\
+    \ targets = [primaryPort];\n    if (req.method === 'GET') {\n      const start = turn++;\n      targets\
+    \ = [...replicaPorts.map((_, i) => replicaPorts[(start + i) % replicaPorts.length]), primaryPort];\n\
+    \    }\n    for (const port of targets) {\n      try {\n        const reply = await call(port, req);\n\
+    \        res.writeHead(reply.statusCode, reply.headers);\n        return reply.pipe(res);\n      }\
+    \ catch {\n        continue;\n      }\n    }\n    res.statusCode = 502;\n    res.end();\n  });\n \
+    \ return { server };\n}\n\nmodule.exports = { router };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
+  instructions: 'Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas
+    in rotation, skipping ones that refuse the connection; if all fail use the primary. Other methods
+    go to the primary. Unreachable target: 502.
 
-    It returns pick(replicas, options). replicas is an array of {name, healthy, lagMs}; lagMs is null
-    when unknown.
 
-    A replica is eligible when healthy is true and lagMs is a number not above maxLagMs. Rotate over the
-    eligible replicas
-
-    (round robin across calls, in array order). When options.requireFresh is true, or nothing is eligible,
-    return ''primary'' without
-
-    advancing the rotation. Otherwise return the replica name.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createReplicaPicker(maxLagMs) {\n  return function pick(replicas, options) {\n\
-      \    return replicas[0].name;\n  };\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction router(primaryPort, replicaPorts) {\n  let turn\
+      \ = 0;\n  const call = (port, req) => new Promise((resolve, reject) => {\n    const out = http.request({\
+      \ port, method: req.method, path: req.url }, resolve);\n    out.on('error', reject);\n    out.end();\n\
+      \  });\n  const server = http.createServer(async (req, res) => {\n    let targets = [primaryPort];\n\
+      \    if (true) {\n      const start = turn++;\n      targets = [...replicaPorts.map((_, i) => replicaPorts[(start\
+      \ + i) % replicaPorts.length]), primaryPort];\n    }\n    for (const port of targets) {\n      try\
+      \ {\n        const reply = await call(port, req);\n        res.writeHead(reply.statusCode, reply.headers);\n\
+      \        return reply.pipe(res);\n      } catch {\n        break;\n      }\n    }\n    /* TODO */\n\
+      \    res.end();\n  });\n  return { server };\n}\n\nmodule.exports = { router };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const pick=createReplicaPicker(100), r=[{name:'a',healthy:true,lagMs:10},{name:'b',healthy:true,lagMs:500},{name:'c',healthy:true,lagMs:100}];
-      return [pick(r),pick(r),pick(r)]})()); assert(__eq(__got, (["a", "c", "a"])), 'got ' + JSON.stringify(__got));
+  - name: rotates reads
+    code: 'const start = async (port, name) => { const s = http.createServer((q, r) => r.end(name)); await
+      new Promise((r) => s.listen(port, r)); return s; }; await start(8100, ''primary''); await start(8101,
+      ''r1''); await start(8102, ''r2''); const { server } = m.router(8100, [8101, 8102]); const got =
+      []; for (let i = 0; i < 3; i++) got.push((await request(server, {})).body); eq(got, [''r1'', ''r2'',
+      ''r1'']); eq((await request(server, { method: ''POST'' })).body, ''primary'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createReplicaPicker(100)([{name:'a',healthy:false,lagMs:0},{name:'b',healthy:true,lagMs:null}]));
-      assert(__eq(__got, ("primary")), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createReplicaPicker(100)([])); assert(__eq(__got, ("primary")), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const pick=createReplicaPicker(5), r=[{name:'a',healthy:true,lagMs:0},{name:'b',healthy:true,lagMs:0}];
-      return [pick(r), pick(r,{requireFresh:true}), pick(r)]})()); assert(__eq(__got, (["a", "primary",
-      "b"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createReplicaPicker(0)([{name:'a',healthy:true,lagMs:1},{name:'b',healthy:true,lagMs:0}]));
-      assert(__eq(__got, ("b")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: route reads to a healthy replica: write createReplicaPicker so every check passes.'
+  - name: fails over
+    code: const s = http.createServer((q, r) => r.end('primary')); await new Promise((r) => s.listen(8110,
+      r)); const live = http.createServer((q, r) => r.end('live')); await new Promise((r) => live.listen(8112,
+      r)); const { server } = m.router(8110, [8111, 8112]); eq((await request(server, {})).body, 'live');
+      live.close(); eq((await request(server, {})).body, 'primary'); s.close(); eq((await request(server,
+      {})).status, 502);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: route reads to a healthy replica: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -141,7 +124,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
+- 'Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas in rotation,
+  skipping ones that refuse the connection; if all fail use the primary. Other methods go to the primary.
+  Unreachable target: 502.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -163,19 +148,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: route reads to a healthy replica'
-  description: Fix createReplicaPicker(maxLagMs) so reads never go to a badly lagging database replica.
+  description: 'Export router(primaryPort, replicaPorts): { server }. GET requests are proxied to replicas
+    in rotation, skipping ones that refuse the connection; if all fail use the primary. Other methods
+    go to the primary. Unreachable target: 502.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createReplicaPicker(maxLagMs) {\n \
-  \ let turn = 0;\n  return function pick(replicas, options) {\n    const ok = replicas.filter((r) =>\
-  \ r.healthy && typeof r.lagMs === 'number' && r.lagMs <= maxLagMs);\n    if ((options && options.requireFresh)\
-  \ || !ok.length) return 'primary';\n    return ok[turn++ % ok.length].name;\n  };\n}"
+solution_explanation: ''

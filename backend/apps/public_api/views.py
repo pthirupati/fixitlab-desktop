@@ -2092,9 +2092,11 @@ class CodeValidateView(APIView):
 
 
 class CodeRunView(APIView):
-    """Run a SQL lab's script once on a throwaway in-memory SQLite and return each statement's output.
+    """Run button for labs whose program cannot run in the browser: SQL labs, and React/Node module labs (visible tests only).
 
-    The Run button for `language: sql` coding labs. It never grades and never completes a session; it only shows what the
+    For SQL: run the script once on a throwaway in-memory SQLite and return each statement's output.
+
+    It never grades and never completes a session; it only shows what the
     real engine returned (rows, errors, EXPLAIN QUERY PLAN) so the learner can investigate before checking.
     """
     permission_classes = [IsAuthenticated]
@@ -2108,8 +2110,21 @@ class CodeRunView(APIView):
         if not getattr(scenario, "coding_mode", False):
             return Response({"error": "Not a coding scenario"}, status=400)
         spec = scenario.coding_spec or {}
+        from apps.labs.code_exec import FRAMEWORK_RUNTIMES, grade_submission, resolve_runtime
+
+        runtime = resolve_runtime(spec)
+        if runtime in FRAMEWORK_RUNTIMES:
+            user_code = CodeValidateView._resolve_user_code(request.data, spec)
+            if not user_code.strip():
+                return Response({"error": "No code submitted"}, status=400)
+            visible = [{"name": t.get("name", f"v{i}"), "code": t.get("code", ""), "hidden": False}
+                       for i, t in enumerate(spec.get("visible_tests") or [])]
+            result = grade_submission(runtime, user_code, visible, timeout=int(spec.get("timeout", 15)))
+            payload = result.public_dict()
+            payload["ok"] = result.ran
+            return Response(payload)
         if str(spec.get("language") or "").lower() != "sql":
-            return Response({"error": "Run on the server is only available for SQL labs"}, status=400)
+            return Response({"error": "Run on the server is only available for SQL, React and Node labs"}, status=400)
         # The lab's read-only fixture runs silently first (always the scenario's own copy); only the learner's files are echoed.
         readonly = [f for f in (spec.get("files") or []) if isinstance(f, dict) and f.get("readonly") and isinstance(f.get("content"), str)]
         setup = "\n\n".join(f["content"] for f in readonly)

@@ -1,4 +1,4 @@
-title: 'Node: work out which migrations to run'
+title: 'Node Database: snapshot and compact'
 slug: academy-nodejs-089-backup-database-9
 technology: nodejs
 category: Fix
@@ -11,87 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: work out which migrations to run.
+description: 'CONTEXT: Ticket: Node Database: snapshot and compact.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `pendingMigrations`. It must make `pendingMigrations([{name:''10_idx.sql'',checksum:''c''},{name:''9_col.sql'',checksum:''b''},{na...`
-  give `["9_col.sql", "10_idx.sql"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''applies the log''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement pendingMigrations(files, applied) to choose the database migrations to run after
-  restoring a backup.
-
-  files is an array of {name, checksum} where name looks like ''<number>_<description>.sql''; other names
-  are ignored. applied is an array of {name, checksum} already recorded in the database.
-
-  Order migrations by their number compared numerically (''10_x.sql'' comes after ''9_x.sql'').
-
-  Check in this order: two files with the same number throw Error(''duplicate version: <n>''); an applied
-  migration with no file throws Error(''missing migration: <name>'');
-
-  an applied one whose checksum differs from the file throws Error(''checksum mismatch: <name>''); a file
-  not applied whose number is lower than the highest applied number throws Error(''out of order: <name>'').
-
-  For the last three, report the lowest numbered offender. Return the names still to run, in order.
+  OBJECTIVE: Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null deletes)
+  on top of the snapshot (JSON object, may be absent), write the new snapshot atomically, then empty the
+  log.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement pendingMigrations(files, applied) to choose the database migrations to run after restoring
-  a backup.
+- 'Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null deletes) on top
+  of the snapshot (JSON object, may be absent), write the new snapshot atomically, then empty the log.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `pendingMigrations`. It must make `pendingMigrations([{name:'10_idx.sql',checksum:'c'},{name:'9_col.sql',checksum:'b'},{na...`
-  give `["9_col.sql", "10_idx.sql"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'applies the
+  log'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement pendingMigrations(files, applied) to choose the database migrations to run after restoring
-    a backup.
-
-    files is an array of {name, checksum} where name looks like ''<number>_<description>.sql''; other
-    names are ignored. applied is an array of {name, checksum} already recorded in the database.
-
-    Order migrations by their number compared numerically (''10_x.sql'' comes after ''9_x.sql'').
-
-    Check in ...'
+    Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null deletes) on
+    top of the snapshot (JSON object, may be absent), write the new snapshot atomically, then empty the
+    log.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''applies the log'' does this:
 
-    pendingMigrations([{name:''10_idx.sql'',checksum:''c''},{name:''9_col.sql'',checksum:''b''},{name:''1_init.sql'',checksum:''a''},{name:''README.md'',checksum:''z''}],
-    [{name:''1_init.sql'',checksum:''a''}])
-
-    should give ["9_col.sql", "10_idx.sql"]'
+    fs.writeFileSync(''s'', ''{"a":1,"b":2}''); fs.writeFileSync(''l'', ''{"k":"a","v":null}\n{"k":"c","v":0}\n'');
+    await m.compact(''l'', ''s''); eq(JSON.parse(fs.readFileSync(''s'', ''utf8'')), { b: 2, c: 0 }); eq(fs.readFileSync(''l'',
+    ''utf8''), '''');'
 - order: 3
   cost: 25
-  content: '`pendingMigrations` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Return the names still to run, in order.'
+  content: "Fill in the TODO on line 16 of app.js, starting here:\n  await fs.writeFile(snapshotFile,\
+    \ JSON.stringify(state));\n  undefined /* TODO */\nThe checks to satisfy are 'applies the log', 'safe\
+    \ on failure'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    list.forEach((f, i) => { if (i && num(f.name) === num(list[i - 1].name)) throw new Error(''duplicate
-    version: '' + num(f.name)); });'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction pendingMigrations(files, applied) {\n  const num\
-    \ = n => Number(n.split('_')[0]);\n  const list = files.filter(f => /^\\d+_.+\\.sql$/.test(f.name)).sort((a,\
-    \ b) => num(a.name) - num(b.name));\n  list.forEach((f, i) => { if (i && num(f.name) === num(list[i\
-    \ - 1].name)) throw new Error('duplicate version: ' + num(f.name)); });\n  const byName = new Map(list.map(f\
-    \ => [f.name, f]));\n  const done = [...applied].sort((a, b) => num(a.name) - num(b.name));\n  for\
-    \ (const a of done) if (!byName.has(a.name)) throw new Error('missing migration: ' + a.name);\n  for\
-    \ (const a of done) if (byName.get(a.name).checksum !== a.checksum) throw new Error('checksum mismatch:\
-    \ ' + a.name);\n  const top = done.length ? num(done[done.length - 1].name) : -Infinity;\n  const\
-    \ names = new Set(done.map(a => a.name));\n  const pending = list.filter(f => !names.has(f.name));\n\
-    \  for (const f of pending) if (num(f.name) < top) throw new Error('out of order: ' + f.name);\n \
-    \ return pending.map(f => f.name);\n}"
-summary: 'Node: work out which migrations to run: write pendingMigrations so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\n\nasync function compact(logFile,\
+    \ snapshotFile) {\n  let state = {};\n  try {\n    state = JSON.parse(await fs.readFile(snapshotFile,\
+    \ 'utf8'));\n  } catch (e) {\n    if (e.code !== 'ENOENT') throw e;\n  }\n  for (const line of (await\
+    \ fs.readFile(logFile, 'utf8')).split('\\n').filter(Boolean)) {\n    const { k, v } = JSON.parse(line);\n\
+    \    if (v === null) delete state[k];\n    else state[k] = v;\n  }\n  await fs.writeFile(snapshotFile\
+    \ + '.tmp', JSON.stringify(state));\n  await fs.rename(snapshotFile + '.tmp', snapshotFile);\n  await\
+    \ fs.writeFile(logFile, '');\n}\n\nmodule.exports = { compact };"
+summary: 'Node Database: snapshot and compact: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -102,8 +74,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement pendingMigrations(files, applied) to choose the database migrations to run after restoring
-  a backup.
+- 'Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null deletes) on top
+  of the snapshot (JSON object, may be absent), write the new snapshot atomically, then empty the log.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -124,88 +96,58 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: work out which migrations to run'
-  description: Implement pendingMigrations(files, applied) to choose the database migrations to run after
-    restoring a backup.
+  title: 'Node Database: snapshot and compact'
+  description: 'Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null
+    deletes) on top of the snapshot (JSON object, may be absent), write the new snapshot atomically, then
+    empty the log.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement pendingMigrations(files, applied) to choose the database migrations to run
-    after restoring a backup.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export async compact(logFile, snapshotFile): apply log lines ({"k":..,"v":..}; v null
+    deletes) on top of the snapshot (JSON object, may be absent), write the new snapshot atomically, then
+    empty the log.
 
-    files is an array of {name, checksum} where name looks like ''<number>_<description>.sql''; other
-    names are ignored. applied is an array of {name, checksum} already recorded in the database.
 
-    Order migrations by their number compared numerically (''10_x.sql'' comes after ''9_x.sql'').
-
-    Check in this order: two files with the same number throw Error(''duplicate version: <n>''); an applied
-    migration with no file throws Error(''missing migration: <name>'');
-
-    an applied one whose checksum differs from the file throws Error(''checksum mismatch: <name>''); a
-    file not applied whose number is lower than the highest applied number throws Error(''out of order:
-    <name>'').
-
-    For the last three, report the lowest numbered offender. Return the names still to run, in order.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function pendingMigrations(files, applied) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\n\nasync function compact(logFile, snapshotFile) {\n\
+      \  let state = {};\n  try {\n    state = JSON.parse(await fs.readFile(snapshotFile, 'utf8'));\n\
+      \  } catch (e) {\n    if (e.code !== 'ENOENT') throw e;\n  }\n  for (const line of (await fs.readFile(logFile,\
+      \ 'utf8')).split('\\n').filter(Boolean)) {\n    const { k, v } = JSON.parse(line);\n    if (!v)\
+      \ delete state[k];\n    else state[k] = v;\n  }\n  await fs.writeFile(snapshotFile, JSON.stringify(state));\n\
+      \  undefined /* TODO */\n}\n\nmodule.exports = { compact };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(pendingMigrations([{name:'10_idx.sql',checksum:'c'},{name:'9_col.sql',checksum:'b'},{name:'1_init.sql',checksum:'a'},{name:'README.md',checksum:'z'}],
-      [{name:'1_init.sql',checksum:'a'}])); assert(__eq(__got, (["9_col.sql", "10_idx.sql"])), 'got '
-      + JSON.stringify(__got));
+  - name: applies the log
+    code: 'fs.writeFileSync(''s'', ''{"a":1,"b":2}''); fs.writeFileSync(''l'', ''{"k":"a","v":null}\n{"k":"c","v":0}\n'');
+      await m.compact(''l'', ''s''); eq(JSON.parse(fs.readFileSync(''s'', ''utf8'')), { b: 2, c: 0 });
+      eq(fs.readFileSync(''l'', ''utf8''), '''');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(pendingMigrations([{name:'1_a.sql',checksum:'a'}], [{name:'1_a.sql',checksum:'a'}]));
-      assert(__eq(__got, ([])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return pendingMigrations([{name:''2_a.sql'',checksum:''a''},{name:''02_b.sql'',checksum:''b''}],
-      [])}catch(e){return ''error:''+e.message}})()); assert(__eq(__got, ("error:duplicate version: 2")),
-      ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return pendingMigrations([], [{name:''3_x.sql'',checksum:''a''},{name:''2_y.sql'',checksum:''a''}])}catch(e){return
-      ''error:''+e.message}})()); assert(__eq(__got, ("error:missing migration: 2_y.sql")), ''got '' +
-      JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return pendingMigrations([{name:''1_a.sql'',checksum:''new''}], [{name:''1_a.sql'',checksum:''old''}])}catch(e){return
-      ''error:''+e.message}})()); assert(__eq(__got, ("error:checksum mismatch: 1_a.sql")), ''got '' +
-      JSON.stringify(__got));'
-  - name: case 6
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return pendingMigrations([{name:''1_a.sql'',checksum:''a''},{name:''2_b.sql'',checksum:''b''}],
-      [{name:''2_b.sql'',checksum:''b''}])}catch(e){return ''error:''+e.message}})()); assert(__eq(__got,
-      ("error:out of order: 1_a.sql")), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction pendingMigrations(files, applied) {\n\
-  \  const num = n => Number(n.split('_')[0]);\n  const list = files.filter(f => /^\\d+_.+\\.sql$/.test(f.name)).sort((a,\
-  \ b) => num(a.name) - num(b.name));\n  list.forEach((f, i) => { if (i && num(f.name) === num(list[i\
-  \ - 1].name)) throw new Error('duplicate version: ' + num(f.name)); });\n  const byName = new Map(list.map(f\
-  \ => [f.name, f]));\n  const done = [...applied].sort((a, b) => num(a.name) - num(b.name));\n  for (const\
-  \ a of done) if (!byName.has(a.name)) throw new Error('missing migration: ' + a.name);\n  for (const\
-  \ a of done) if (byName.get(a.name).checksum !== a.checksum) throw new Error('checksum mismatch: ' +\
-  \ a.name);\n  const top = done.length ? num(done[done.length - 1].name) : -Infinity;\n  const names\
-  \ = new Set(done.map(a => a.name));\n  const pending = list.filter(f => !names.has(f.name));\n  for\
-  \ (const f of pending) if (num(f.name) < top) throw new Error('out of order: ' + f.name);\n  return\
-  \ pending.map(f => f.name);\n}"
+  - name: safe on failure
+    code: fs.writeFileSync('s', '{"a":1}'); fs.writeFileSync('l', '{"k":"b","v":2}\nbroken\n'); await
+      rejects(m.compact('l', 's')); eq(fs.readFileSync('s', 'utf8'), '{"a":1}'); assert(fs.readFileSync('l',
+      'utf8').includes('broken'), 'log kept'); const names = []; const real = fs.promises.rename; fs.promises.rename
+      = (a, b) => { names.push(b); return real(a, b); }; fs.writeFileSync('l', ''); await m.compact('l',
+      's'); eq(names, ['s']);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

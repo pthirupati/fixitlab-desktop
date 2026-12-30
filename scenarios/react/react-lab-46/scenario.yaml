@@ -1,30 +1,20 @@
-title: 'Networking: share identical in-flight requests (plain JavaScript)'
+title: 'Networking: share identical in-flight requests'
 slug: react-lab-46
 technology: react
 category: Fix
-description: 'CONTEXT: Ticket: Networking: share identical in-flight requests (plain JavaScript).
+description: 'CONTEXT: Ticket: Networking: share identical in-flight requests.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createDeduper` that gives wrong results
-  or misses cases. It must make `(()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const
-  f=state...` give `[1, ["u"], ["a1", "b1"], []]`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''one request for both''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createDeduper(fetcher) so that components asking for the same data at once make one request.
-
-  fetcher(key) returns a thenable. It returns { request(key, onData, onError), inFlight() }. While a key
-  is loading, further requests
-
-  only subscribe; request returns an unsubscribe function for that subscription. When the thenable settles,
-  call the handlers of the
-
-  remaining subscribers in order and forget the key (success or failure), so the next request fetches
-  again. inFlight() lists
-
-  loading keys.
+  OBJECTIVE: Export createDeduper(fetcher): get(key) returns the same promise while one is pending and
+  starts afresh after it settles. Default Pair({ get }) renders two <Name id="1"> components that each
+  show get(id).
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,119 +29,77 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createDeduper(fetcher) so that components asking for the same data at once make one request.
+- 'Export createDeduper(fetcher): get(key) returns the same promise while one is pending and starts afresh
+  after it settles. Default Pair({ get }) renders two <Name id="1"> components that each show get(id).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createDeduper` that gives wrong results or misses cases.
-  It must make `(()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state...`
-  give `[1, ["u"], ["a1", "b1"], []]`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'one request
+  for both'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createDeduper(fetcher) so that components asking for the same data at once make one request.
-
-    fetcher(key) returns a thenable. It returns { request(key, onData, onError), inFlight() }. While a
-    key is loading, further requests
-
-    only subscribe; request returns an unsubscribe function for that subscription. When the thenable settles,
-    call the handlers of the
-
-    remaining subscribers in order and ...'
+    Export createDeduper(fetcher): get(key) returns the same promise while one is pending and starts afresh
+    after it settles. Default Pair({ get }) renders two <Name id="1"> components that each show get(id).'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''one request for both'' does this:
 
-    (()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b; if(f)
-    f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)}; const
-    p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p, re'
+    let calls = 0; const get = m.createDeduper(async (id) => { calls++; return ''user '' + id; }); const
+    s = await render(<App get={get} />); await waitFor(() => eq(s.getAllByText(''user 1'').length, 2));
+    eq(calls, 1);'
 - order: 3
   cost: 25
-  content: '`createDeduper` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: inFlight() lists loading keys.'
+  content: 'Compare each line of App.jsx with the rules in the task: nothing is missing, something is
+    wrong. The checks to satisfy are ''one request for both'', ''fetches again after settling''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    fetcher(key).then((data) => finish(0, data), (error) => finish(1, error));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createDeduper(fetcher) {\n  const loading = new\
-    \ Map();\n  return {\n    request(key, onData, onError) {\n      const subscriber = [onData, onError];\n\
-    \      let subscribers = loading.get(key);\n      const first = !subscribers;\n      if (first) loading.set(key,\
-    \ (subscribers = new Set()));\n      subscribers.add(subscriber);\n      if (first) {\n        const\
-    \ finish = (index, value) => {\n          loading.delete(key);\n          subscribers.forEach((s)\
-    \ => s[index] && s[index](value));\n        };\n        fetcher(key).then((data) => finish(0, data),\
-    \ (error) => finish(1, error));\n      }\n      return () => subscribers.delete(subscriber);\n   \
-    \ },\n    inFlight() { return [...loading.keys()]; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useState, useEffect } from 'react';\n\nexport function\
+    \ createDeduper(fetcher) {\n  const pending = new Map();\n  return (key) => {\n    if (pending.has(key))\
+    \ return pending.get(key);\n    const promise = fetcher(key).finally(() => pending.delete(key));\n\
+    \    pending.set(key, promise);\n    return promise;\n  };\n}\n\nfunction Name({ id, get }) {\n  const\
+    \ [name, setName] = useState('...');\n  useEffect(() => {\n    get(id).then(setName);\n  }, [id, get]);\n\
+    \  return <p>{name}</p>;\n}\n\nexport default function Pair({ get }) {\n  return <div><Name id=\"\
+    1\" get={get} /><Name id=\"1\" get={get} /></div>;\n}"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: App.jsx
   kind: fix
-  instructions: 'Fix createDeduper(fetcher) so that components asking for the same data at once make one
-    request.
+  instructions: 'Export createDeduper(fetcher): get(key) returns the same promise while one is pending
+    and starts afresh after it settles. Default Pair({ get }) renders two <Name id="1"> components that
+    each show get(id).
 
-    fetcher(key) returns a thenable. It returns { request(key, onData, onError), inFlight() }. While a
-    key is loading, further requests
 
-    only subscribe; request returns an unsubscribe function for that subscription. When the thenable settles,
-    call the handlers of the
-
-    remaining subscribers in order and forget the key (success or failure), so the next request fetches
-    again. inFlight() lists
-
-    loading keys.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createDeduper(fetcher) {\n  const cache = {};\n  return {\n    request(key, onData,\
-      \ onError) {\n      cache[key] = cache[key] || fetcher(key);\n      cache[key].then(onData);\n \
-      \     return () => {};\n    },\n    inFlight() { return Object.keys(cache); },\n  };\n}\n"
+  - path: App.jsx
+    content: "import { useState, useEffect } from 'react';\n\nexport function createDeduper(fetcher) {\n\
+      \  const pending = new Map();\n  return (key) => {\n    if (false) return pending.get(key);\n  \
+      \  const promise = fetcher(key).finally(() => null);\n    pending.set(key, promise);\n    return\
+      \ promise;\n  };\n}\n\nfunction Name({ id, get }) {\n  const [name, setName] = useState('...');\n\
+      \  useEffect(() => {\n    get(id).then(setName);\n  }, [id, get]);\n  return <p>{name}</p>;\n}\n\
+      \nexport default function Pair({ get }) {\n  return <div><Name id=\"1\" get={get} /><Name id=\"\
+      1\" get={get} /></div>;\n}\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const d=defer(); let n=0; const x=createDeduper(()=>{n++;
-      return d.promise}); const got=[]; x.request('u',v=>got.push('a'+v)); x.request('u',v=>got.push('b'+v));
-      const f=x.inFlight(); d.resolve(1); return [n, f, got, x.inFlight()]})()); assert(__eq(__got, ([1,
-      ["u"], ["a1", "b1"], []])), 'got ' + JSON.stringify(__got));
+  - name: one request for both
+    code: let calls = 0; const get = m.createDeduper(async (id) => { calls++; return 'user ' + id; });
+      const s = await render(<App get={get} />); await waitFor(() => eq(s.getAllByText('user 1').length,
+      2)); eq(calls, 1);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const d=defer(); const x=createDeduper(()=>d.promise);
-      const got=[]; const off=x.request('u',()=>got.push('a')); x.request('u',()=>got.push('b')); off();
-      d.resolve(1); return got})()); assert(__eq(__got, (["b"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const d=defer(); const x=createDeduper(()=>d.promise);
-      const got=[]; x.request('u',()=>got.push('ok'),e=>got.push(e)); d.reject('500'); return [got, x.inFlight()]})());
-      assert(__eq(__got, ([["500"], []])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const x=createDeduper(k=>({then(ok){ok(k+(++n))}})); const got=[]; x.request('k',v=>got.push(v));
-      x.request('k',v=>got.push(v)); return got})()); assert(__eq(__got, (["k1", "k2"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const x=createDeduper(()=>{n++; return {then(){}}}); x.request('a',()=>{});
-      x.request('b',()=>{}); x.request('constructor',()=>{}); return [n, x.inFlight()]})()); assert(__eq(__got,
-      ([3, ["a", "b", "constructor"]])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-summary: 'Networking: share identical in-flight requests (plain JavaScript): write createDeduper so every
-  check passes.'
+  - name: fetches again after settling
+    code: let calls = 0; const get = m.createDeduper(async () => ++calls); const [a, b] = await Promise.all([get('k'),
+      get('k')]); eq([a, b], [1, 1]); eq(await get('k'), 2); const bad = m.createDeduper(async () => {
+      calls++; throw new Error('x'); }); await rejects(bad('k')); await rejects(bad('k')); eq(calls, 4);
+  timeout: 15
+  runtime: react
+summary: 'Networking: share identical in-flight requests: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -162,7 +110,8 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Fix createDeduper(fetcher) so that components asking for the same data at once make one request.
+- 'Export createDeduper(fetcher): get(key) returns the same promise while one is pending and starts afresh
+  after it settles. Default Pair({ get }) renders two <Name id="1"> components that each show get(id).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -183,25 +132,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Networking: share identical in-flight requests (plain JavaScript)'
-  description: Fix createDeduper(fetcher) so that components asking for the same data at once make one
-    request.
+  title: 'Networking: share identical in-flight requests'
+  description: 'Export createDeduper(fetcher): get(key) returns the same promise while one is pending
+    and starts afresh after it settles. Default Pair({ get }) renders two <Name id="1"> components that
+    each show get(id).'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createDeduper(fetcher) {\n  const loading\
-  \ = new Map();\n  return {\n    request(key, onData, onError) {\n      const subscriber = [onData, onError];\n\
-  \      let subscribers = loading.get(key);\n      const first = !subscribers;\n      if (first) loading.set(key,\
-  \ (subscribers = new Set()));\n      subscribers.add(subscriber);\n      if (first) {\n        const\
-  \ finish = (index, value) => {\n          loading.delete(key);\n          subscribers.forEach((s) =>\
-  \ s[index] && s[index](value));\n        };\n        fetcher(key).then((data) => finish(0, data), (error)\
-  \ => finish(1, error));\n      }\n      return () => subscribers.delete(subscriber);\n    },\n    inFlight()\
-  \ { return [...loading.keys()]; },\n  };\n}"
+solution_explanation: ''

@@ -54,6 +54,7 @@ from typing import Any
 
 from django.conf import settings
 
+from apps.labs import jsrealm
 from common import learner_sandbox, sql_guard, wasm_sandbox
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,11 @@ AUTHORING_TO_RUNTIME = {
     "sh": "bash",
     "java": "java",
 }
+
+
+# ``coding_spec.runtime`` values that run on the JavaScript engine with a framework around the learner's module
+# (apps/labs/jsrealm): real React with JSX, or the in-memory Node APIs.
+FRAMEWORK_RUNTIMES = jsrealm.FRAMEWORKS
 
 
 def resolve_runtime(spec: dict | None, language_override: str | None = None) -> str:
@@ -177,6 +183,9 @@ def _compose_python_project(files: dict, entrypoint: str) -> str:
     return f"{_PY_PROJECT_LOADER}_install_project({sources!r}, {data!r})\n\n{text.get(entrypoint, '')}"
 
 
+MODULE_ENTRYPOINTS = ("App.jsx", "app.js")
+
+
 def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
     """Build gradeable source from a multi-file map.
 
@@ -185,6 +194,10 @@ def compose_user_code_from_files(files: dict, entrypoint: str = "") -> str:
     """
     if not isinstance(files, dict) or not files:
         return ""
+    # React and Node module labs are one module. Nothing is glued on: a draft of an earlier version of the lab
+    # (solution.js) that is still saved with the session must not end up in the program.
+    if entrypoint in MODULE_ENTRYPOINTS and isinstance(files.get(entrypoint), str):
+        return files[entrypoint]
     if _is_python_project(files):
         return _compose_python_project(files, entrypoint)
     parts: list[str] = []
@@ -295,6 +308,8 @@ class GradeResult:
 
 def language_runtime_available(language: str) -> bool:
     lang = (language or "").lower()
+    if lang in FRAMEWORK_RUNTIMES:
+        lang = "javascript"
     if lang in PYTHON_HOSTED_LANGUAGES:
         # python: the running interpreter. sql: stdlib sqlite3, same interpreter.
         return True
@@ -1381,6 +1396,11 @@ def grade_submission(
             ran=False, all_passed=False, needs_review=True,
             error=f"{lang} submissions need manual review — not auto-graded.",
         )
+    framework = lang if lang in FRAMEWORK_RUNTIMES else ""
+    if framework:
+        lang = "javascript"
+        # React takes a while to load under WebAssembly.
+        timeout = max(timeout, 15)
     if lang not in SUPPORTED_LANGUAGES:
         return GradeResult(
             ran=False, all_passed=False, needs_review=True,
@@ -1420,7 +1440,8 @@ def grade_submission(
             seal_lang = "python"
             argv_head = [sys.executable, "-I", "-B"]
         else:  # javascript
-            harness = _build_js_harness(user_code, tests, api_client=api_client, result_prefix=result_prefix)
+            harness = (jsrealm.build_harness(framework, user_code, tests, result_prefix) if framework
+                       else _build_js_harness(user_code, tests, api_client=api_client, result_prefix=result_prefix))
             script_name = "_runner.js"
             seal_lang = "javascript"
             # As an argument as well as NODE_OPTIONS: the packaged app's own binary ignores NODE_OPTIONS.

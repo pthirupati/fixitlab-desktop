@@ -1,30 +1,20 @@
-title: 'Logging: buffer client logs and flush in batches (plain JavaScript)'
+title: 'Logging: buffer client logs and flush in batches'
 slug: react-lab-43
 technology: react
 category: Fix
-description: 'CONTEXT: Ticket: Logging: buffer client logs and flush in batches (plain JavaScript).
+description: 'CONTEXT: Ticket: Logging: buffer client logs and flush in batches.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createLogBuffer` that gives wrong results
-  or misses cases. It must make `(()=>{const sent=[]; const b=createLogBuffer(x=>{sent.push(x.slice())},
-  2, 10); b.log(1...` give `[1, [[1, 2], [3]], 1, 0]`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''batches''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createLogBuffer(send, size, capacity) used to ship browser logs.
-
-  It returns { log(entry), flush(), dropped() }. log queues an entry and flushes when size entries are
-  queued. flush sends the oldest
-
-  entries, at most size at a time, with send(batch) until the queue is empty; if send returns false or
-  throws, keep that batch and
-
-  everything after it and stop. When the queue exceeds capacity, discard the oldest entries and count
-  them. flush on an empty queue
-
-  sends nothing and it returns the number of entries delivered.
+  OBJECTIVE: Export useLogger(send, size) returning log(line): collect lines and call send(batch) when
+  size is reached, and send what is left when the component unmounts. Default Clicker({ send }) logs "click
+  N" on "Click" with size 3.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,108 +29,77 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createLogBuffer(send, size, capacity) used to ship browser logs.
+- 'Export useLogger(send, size) returning log(line): collect lines and call send(batch) when size is reached,
+  and send what is left when the component unmounts. Default Clicker({ send }) logs "click N" on "Click"
+  with size 3.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createLogBuffer` that gives wrong results or misses
-  cases. It must make `(()=>{const sent=[]; const b=createLogBuffer(x=>{sent.push(x.slice())}, 2, 10);
-  b.log(1...` give `[1, [[1, 2], [3]], 1, 0]`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'batches';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createLogBuffer(send, size, capacity) used to ship browser logs.
-
-    It returns { log(entry), flush(), dropped() }. log queues an entry and flushes when size entries are
-    queued. flush sends the oldest
-
-    entries, at most size at a time, with send(batch) until the queue is empty; if send returns false
-    or throws, keep that batch and
-
-    everything after it and stop. When the queue exceeds capacity, ...'
+    Export useLogger(send, size) returning log(line): collect lines and call send(batch) when size is
+    reached, and send what is left when the component unmounts. Default Clicker({ send }) logs "click
+    N" on "Click" with size 3.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''batches'' does this:
 
-    (()=>{const sent=[]; const b=createLogBuffer(x=>{sent.push(x.slice())}, 2, 10); b.log(1); b.log(2);
-    b.log(3); const first=sent.length; const n=b.flush(); return [first, sent, n, b.flush()]})()
-
-    should give [1, [[1, 2], [3]], 1, 0]'
+    const got = []; const send = (b) => got.push(b.slice()); const s = await render(<App send={send} />);
+    for (let i = 0; i < 4; i++) await click(s.getByText(''Click'')); eq(got, [[''click 1'', ''click 2'',
+    ''click 3'']]);'
 - order: 3
   cost: 25
-  content: '`createLogBuffer` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: flush on an empty queue sends nothing and it returns the number of
-    entries delivered.'
+  content: "Fill in the TODO on line 8 of App.jsx, starting here:\n    send(buffer.current);\n    /* TODO\
+    \ */\nThe checks to satisfy are 'batches', 'flushes the rest on unmount'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { ok = send(batch) !== false; } catch (e) { ok = false; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createLogBuffer(send, size, capacity) {\n  const\
-    \ queue = [];\n  let lost = 0;\n  const flush = () => {\n    let delivered = 0;\n    while (queue.length)\
-    \ {\n      const batch = queue.slice(0, size);\n      let ok;\n      try { ok = send(batch) !== false;\
-    \ } catch (e) { ok = false; }\n      if (!ok) break;\n      queue.splice(0, batch.length);\n     \
-    \ delivered += batch.length;\n    }\n    return delivered;\n  };\n  return {\n    log(entry) {\n \
-    \     queue.push(entry);\n      while (queue.length > capacity) { queue.shift(); lost++; }\n     \
-    \ if (queue.length >= size) flush();\n    },\n    flush,\n    dropped() { return lost; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useRef, useEffect, useCallback } from 'react';\n\n\
+    export function useLogger(send, size) {\n  const buffer = useRef([]);\n  const flush = useCallback(()\
+    \ => {\n    if (!buffer.current.length) return;\n    send(buffer.current);\n    buffer.current = [];\n\
+    \  }, [send]);\n  useEffect(() => flush, [flush]);\n  return (line) => {\n    buffer.current.push(line);\n\
+    \    if (buffer.current.length >= size) flush();\n  };\n}\n\nexport default function Clicker({ send\
+    \ }) {\n  const log = useLogger(send, 3);\n  const n = useRef(0);\n  return <button onClick={() =>\
+    \ log('click ' + ++n.current)}>Click</button>;\n}"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: App.jsx
   kind: fix
-  instructions: 'Fix createLogBuffer(send, size, capacity) used to ship browser logs.
+  instructions: 'Export useLogger(send, size) returning log(line): collect lines and call send(batch)
+    when size is reached, and send what is left when the component unmounts. Default Clicker({ send })
+    logs "click N" on "Click" with size 3.
 
-    It returns { log(entry), flush(), dropped() }. log queues an entry and flushes when size entries are
-    queued. flush sends the oldest
 
-    entries, at most size at a time, with send(batch) until the queue is empty; if send returns false
-    or throws, keep that batch and
-
-    everything after it and stop. When the queue exceeds capacity, discard the oldest entries and count
-    them. flush on an empty queue
-
-    sends nothing and it returns the number of entries delivered.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createLogBuffer(send, size, capacity) {\n  const queue = [];\n  return {\n    log(entry)\
-      \ {\n      queue.push(entry);\n      send(queue);\n    },\n    flush() { return queue.length; },\n\
-      \    dropped() { return 0; },\n  };\n}\n"
+  - path: App.jsx
+    content: "import { useRef, useEffect, useCallback } from 'react';\n\nexport function useLogger(send,\
+      \ size) {\n  const buffer = useRef([]);\n  const flush = useCallback(() => {\n    if (!buffer.current.length)\
+      \ return;\n    send(buffer.current);\n    /* TODO */\n  }, [send]);\n  useEffect(() => undefined,\
+      \ [flush]);\n  return (line) => {\n    buffer.current.push(line);\n    if (true) flush();\n  };\n\
+      }\n\nexport default function Clicker({ send }) {\n  const log = useLogger(send, 3);\n  const n =\
+      \ useRef(0);\n  return <button onClick={() => log('click ' + ++n.current)}>Click</button>;\n}\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const sent=[]; const b=createLogBuffer(x=>{sent.push(x.slice())}, 2, 10); b.log(1);
-      b.log(2); b.log(3); const first=sent.length; const n=b.flush(); return [first, sent, n, b.flush()]})());
-      assert(__eq(__got, ([1, [[1, 2], [3]], 1, 0])), 'got ' + JSON.stringify(__got));
+  - name: batches
+    code: const got = []; const send = (b) => got.push(b.slice()); const s = await render(<App send={send}
+      />); for (let i = 0; i < 4; i++) await click(s.getByText('Click')); eq(got, [['click 1', 'click
+      2', 'click 3']]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let up=false; const sent=[]; const b=createLogBuffer(x=>{if(up) sent.push(x.slice());
-      return up}, 2, 3); [1,2,3,4,5].forEach(n=>b.log(n)); const d=b.dropped(); up=true; return [d, b.flush(),
-      sent]})()); assert(__eq(__got, ([2, 3, [[3, 4], [5]]])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const b=createLogBuffer(()=>{throw new Error('net')}, 1, 5); try{b.log('a');
-      return b.flush()}catch(e){return 'threw'}})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const b=createLogBuffer(()=>{n++}, 3, 9); b.flush(); b.log(1); return
-      n})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let calls=0; const b=createLogBuffer(()=>{calls++; return calls===1}, 2, 9);
-      b.log(1); b.log(2); b.log(3); b.log(4); return [calls, b.flush()]})()); assert(__eq(__got, ([2,
-      0])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-summary: 'Logging: buffer client logs and flush in batches (plain JavaScript): write createLogBuffer so
-  every check passes.'
+  - name: flushes the rest on unmount
+    code: const got = []; const send = (b) => got.push(b.slice()); const s = await render(<App send={send}
+      />); await click(s.getByText('Click')); eq(got, []); await s.unmount(); eq(got, [['click 1']]);
+  timeout: 15
+  runtime: react
+summary: 'Logging: buffer client logs and flush in batches: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -151,7 +110,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Fix createLogBuffer(send, size, capacity) used to ship browser logs.
+- 'Export useLogger(send, size) returning log(line): collect lines and call send(batch) when size is reached,
+  and send what is left when the component unmounts. Default Clicker({ send }) logs "click N" on "Click"
+  with size 3.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -172,23 +133,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Logging: buffer client logs and flush in batches (plain JavaScript)'
-  description: Fix createLogBuffer(send, size, capacity) used to ship browser logs.
+  title: 'Logging: buffer client logs and flush in batches'
+  description: 'Export useLogger(send, size) returning log(line): collect lines and call send(batch) when
+    size is reached, and send what is left when the component unmounts. Default Clicker({ send }) logs
+    "click N" on "Click" with size 3.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createLogBuffer(send, size, capacity)\
-  \ {\n  const queue = [];\n  let lost = 0;\n  const flush = () => {\n    let delivered = 0;\n    while\
-  \ (queue.length) {\n      const batch = queue.slice(0, size);\n      let ok;\n      try { ok = send(batch)\
-  \ !== false; } catch (e) { ok = false; }\n      if (!ok) break;\n      queue.splice(0, batch.length);\n\
-  \      delivered += batch.length;\n    }\n    return delivered;\n  };\n  return {\n    log(entry) {\n\
-  \      queue.push(entry);\n      while (queue.length > capacity) { queue.shift(); lost++; }\n      if\
-  \ (queue.length >= size) flush();\n    },\n    flush,\n    dropped() { return lost; },\n  };\n}"
+solution_explanation: ''

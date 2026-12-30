@@ -1,4 +1,4 @@
-title: 'Node: detect a worker crash loop'
+title: 'Node Workers: drain a queue on shutdown'
 slug: academy-nodejs-076-security-workers-8
 technology: nodejs
 category: Harden
@@ -11,76 +11,55 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: detect a worker crash loop.
+description: 'CONTEXT: Ticket: Node Workers: drain a queue on shutdown.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createRestartPolicy`. It must make
-  `(()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:nul...` give `["restart",
-  "restart", "give-up"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''finishes
+  queued work''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
-  respawn an exited worker.
-
-  It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code 0)
-  or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
-
-  Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
-  maxRestarts restarts remain recorded inside the window record this one and return ''restart''.
-
-  Else return ''give-up''. Once ''give-up'' has been returned, every later crash also returns ''give-up''.
+  OBJECTIVE: Export class Worker: push(job) returns false once stopping; start() processes jobs one at
+  a time; async stop() finishes the queued jobs and then resolves.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn an
-  exited worker.
+- 'Export class Worker: push(job) returns false once stopping; start() processes jobs one at a time; async
+  stop() finishes the queued jobs and then resolves.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `createRestartPolicy`. It must make `(()=>{const
-  f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:nul...` give `["restart", "restart",
-  "give-up"]`, among the other checks.
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'finishes queued work';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn
-    an exited worker.
-
-    It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code
-    0) or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
-
-    Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
-    ...'
+    Export class Worker: push(job) returns false once stopping; start() processes jobs one at a time;
+    async stop() finishes the queued jobs and then resolves.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''finishes queued work'' does this:
 
-    (()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:null,at}))})()
-
-    should give ["restart", "restart", "give-up"]'
+    const w = new m.Worker(); const done = []; const job = (n) => async () => { await wait(5); done.push(n);
+    }; w.push(job(1)); w.push(job(2)); const stopped = w.stop(); eq(w.push(job(3)), false); await stopped;
+    eq(done, [1, 2]);'
 - order: 3
   cost: 25
-  content: '`createRestartPolicy` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Once ''give-up'' has been returned, every later crash also returns
-    ''give-up''.'
+  content: "Fill in the TODO on line 7, 17, 23 of app.js, starting here:\n  push(job) {\n    /* TODO */\n\
+    The checks to satisfy are 'finishes queued work', 'restarts after idle'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (code === 0 || signal === ''SIGTERM'' || signal === ''SIGINT'') return ''stop'';'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createRestartPolicy(maxRestarts, windowMs) {\n\
-    \  let restarts = [], dead = false;\n  return ({ code, signal, at }) => {\n    if (code === 0 || signal\
-    \ === 'SIGTERM' || signal === 'SIGINT') return 'stop';\n    if (dead) return 'give-up';\n    restarts\
-    \ = restarts.filter(t => at - t < windowMs);\n    if (restarts.length < maxRestarts) { restarts.push(at);\
-    \ return 'restart'; }\n    dead = true;\n    return 'give-up';\n  };\n}"
-summary: 'Node: detect a worker crash loop: write createRestartPolicy so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nclass Worker {\n  jobs = [];\n  stopping = false;\n  running\
+    \ = null;\n\n  push(job) {\n    if (this.stopping) return false;\n    this.jobs.push(job);\n    this.start();\n\
+    \    return true;\n  }\n\n  start() {\n    if (this.running) return;\n    this.running = (async ()\
+    \ => {\n      while (this.jobs.length) await this.jobs.shift()();\n      this.running = null;\n  \
+    \  })();\n  }\n\n  async stop() {\n    this.stopping = true;\n    await this.running;\n  }\n}\n\n\
+    module.exports = { Worker };"
+summary: 'Node Workers: drain a queue on shutdown: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,8 +70,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should respawn an
-  exited worker.
+- 'Export class Worker: push(job) returns false once stopping; start() processes jobs one at a time; async
+  stop() finishes the queued jobs and then resolves.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -113,67 +92,52 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: detect a worker crash loop'
-  description: Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
-    respawn an exited worker.
+  title: 'Node Workers: drain a queue on shutdown'
+  description: 'Export class Worker: push(job) returns false once stopping; start() processes jobs one
+    at a time; async stop() finishes the queued jobs and then resolves.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: impl
-  instructions: 'Implement createRestartPolicy(maxRestarts, windowMs) to decide whether a supervisor should
-    respawn an exited worker.
+  instructions: 'Export class Worker: push(job) returns false once stopping; start() processes jobs one
+    at a time; async stop() finishes the queued jobs and then resolves.
 
-    It returns onExit(event) where event is {code, signal, at}. Return ''stop'' for a clean exit (code
-    0) or a deliberate one (signal ''SIGTERM'' or ''SIGINT''); these do not count as crashes.
 
-    Otherwise it is a crash: forget crashes that happened windowMs or more before at, and if fewer than
-    maxRestarts restarts remain recorded inside the window record this one and return ''restart''.
-
-    Else return ''give-up''. Once ''give-up'' has been returned, every later crash also returns ''give-up''.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createRestartPolicy(maxRestarts, windowMs) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "class Worker {\n  jobs = [];\n  stopping = false;\n  running = null;\n\n  push(job) {\n\
+      \    /* TODO */\n    this.jobs.push(job);\n    this.start();\n    return true;\n  }\n\n  start()\
+      \ {\n    if (this.running) return;\n    this.running = (async () => {\n      while (this.jobs.length)\
+      \ await this.jobs.shift()();\n      /* TODO */\n    })();\n  }\n\n  async stop() {\n    this.stopping\
+      \ = true;\n    /* TODO */\n  }\n}\n\nmodule.exports = { Worker };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const f=createRestartPolicy(2,1000);return [0,10,20].map(at=>f({code:1,signal:null,at}))})());
-      assert(__eq(__got, (["restart", "restart", "give-up"])), 'got ' + JSON.stringify(__got));
+  - name: finishes queued work
+    code: const w = new m.Worker(); const done = []; const job = (n) => async () => { await wait(5); done.push(n);
+      }; w.push(job(1)); w.push(job(2)); const stopped = w.stop(); eq(w.push(job(3)), false); await stopped;
+      eq(done, [1, 2]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const f=createRestartPolicy(1,1000);return [f({code:0,at:0}),f({code:null,signal:'SIGTERM',at:1}),f({code:null,signal:'SIGINT',at:2}),f({code:null,signal:'SIGKILL',at:3})]})());
-      assert(__eq(__got, (["stop", "stop", "stop", "restart"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const f=createRestartPolicy(1,1000);return [f({code:1,at:0}),f({code:1,at:1000}),f({code:1,at:2000})]})());
-      assert(__eq(__got, (["restart", "restart", "restart"])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const f=createRestartPolicy(1,100);return [f({code:1,at:0}),f({code:1,at:50}),f({code:1,at:5000}),f({code:0,at:5001})]})());
-      assert(__eq(__got, (["restart", "give-up", "give-up", "stop"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createRestartPolicy(0,100)({code:2,at:0})); assert(__eq(__got, ("give-up")), 'got '
-      + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createRestartPolicy(maxRestarts, windowMs)\
-  \ {\n  let restarts = [], dead = false;\n  return ({ code, signal, at }) => {\n    if (code === 0 ||\
-  \ signal === 'SIGTERM' || signal === 'SIGINT') return 'stop';\n    if (dead) return 'give-up';\n   \
-  \ restarts = restarts.filter(t => at - t < windowMs);\n    if (restarts.length < maxRestarts) { restarts.push(at);\
-  \ return 'restart'; }\n    dead = true;\n    return 'give-up';\n  };\n}"
+  - name: restarts after idle
+    code: const w = new m.Worker(); const done = []; w.push(async () => done.push('a')); await wait(10);
+      w.push(async () => done.push('b')); await wait(10); eq(done, ['a', 'b']); await w.stop();
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

@@ -1,4 +1,4 @@
-title: 'Node: stop open redirects after login'
+title: 'Node Security: stop path probes in an API'
 slug: academy-nodejs-037-automation-security-4
 technology: nodejs
 category: Harden
@@ -11,75 +11,54 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: stop open redirects after login.
+description: 'CONTEXT: Ticket: Node Security: stop path probes in an API.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `safeRedirect`. It must make `safeRedirect(''/account?tab=1'',
-  [''app.example.com''])` give `"/account?tab=1"`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''passes normal paths''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot send
-  users to an untrusted site.
-
-  Return target unchanged when it is a local path: it starts with a single ''/'', the second character
-  is neither ''/'' nor ''\'', and it contains no ''\'', CR or LF anywhere.
-
-  Return target unchanged when it parses with new URL(target), its protocol is ''https:'', it has no username
-  or password, and its hostname is exactly one of allowedHosts.
-
-  In every other case (including non-strings and unparsable values) return ''/''.
+  OBJECTIVE: Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a backslash,
+  or cannot be decoded; 414 when longer than 200 characters; otherwise call handler.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot send users to
-  an untrusted site.
+- 'Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a backslash, or
+  cannot be decoded; 414 when longer than 200 characters; otherwise call handler.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `safeRedirect`. It must make `safeRedirect('/account?tab=1',
-  ['app.example.com'])` give `"/account?tab=1"`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'passes normal
+  paths'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot send users
-    to an untrusted site.
-
-    Return target unchanged when it is a local path: it starts with a single ''/'', the second character
-    is neither ''/'' nor ''\'', and it contains no ''\'', CR or LF anywhere.
-
-    Return target unchanged when it parses with new URL(target), its protocol is ''https:'', it has no
-    username or ...'
+    Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a backslash, or
+    cannot be decoded; 414 when longer than 200 characters; otherwise call handler.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''passes normal paths'' does this:
 
-    safeRedirect(''/account?tab=1'', [''app.example.com''])
-
-    should give "/account?tab=1"'
+    const app = http.createServer(m.guard((q, r) => r.end(''ok''))); eq((await request(app, { path: ''/a/b.txt?x=1''
+    })).body, ''ok'');'
 - order: 3
   cost: 25
-  content: '`safeRedirect` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: In every other case (including non-strings and unparsable values) return
-    ''/''.'
+  content: "Fill in the TODO on line 7 of app.js, starting here:\n    };\n    if (undefined /* TODO */)\
+    \ return fail(414);\nThe checks to satisfy are 'passes normal paths', 'blocks probes'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (u.protocol === ''https:'' && !u.username && !u.password && allowedHosts.includes(u.hostname))
-    return target;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction safeRedirect(target, allowedHosts) {\n  if (typeof\
-    \ target !== 'string' || /[\\\\\\r\\n]/.test(target)) return '/';\n  if (target.startsWith('/')) return\
-    \ target.startsWith('//') ? '/' : target;\n  try {\n    const u = new URL(target);\n    if (u.protocol\
-    \ === 'https:' && !u.username && !u.password && allowedHosts.includes(u.hostname)) return target;\n\
-    \  } catch (e) { return '/'; }\n  return '/';\n}"
-summary: 'Node: stop open redirects after login: write safeRedirect so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction guard(handler) {\n  return (req, res) => {\n    const\
+    \ fail = (status) => {\n      res.statusCode = status;\n      res.end();\n    };\n    if (req.url.length\
+    \ > 200) return fail(414);\n    let decoded;\n    try {\n      decoded = decodeURIComponent(req.url);\n\
+    \    } catch {\n      return fail(400);\n    }\n    if (decoded.includes('..') || decoded.includes('\\\
+    0') || decoded.includes('\\\\')) return fail(400);\n    handler(req, res);\n  };\n}\n\nmodule.exports\
+    \ = { guard };"
+summary: 'Node Security: stop path probes in an API: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,8 +69,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot send users to
-  an untrusted site.
+- 'Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a backslash, or
+  cannot be decoded; 414 when longer than 200 characters; otherwise call handler.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -112,83 +91,52 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: stop open redirects after login'
-  description: Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot
-    send users to an untrusted site.
+  title: 'Node Security: stop path probes in an API'
+  description: 'Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a
+    backslash, or cannot be decoded; 414 when longer than 200 characters; otherwise call handler.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement safeRedirect(target, allowedHosts) to choose a redirect location that cannot
-    send users to an untrusted site.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export guard(handler): answer 400 when the decoded URL contains "..", a NUL byte or a
+    backslash, or cannot be decoded; 414 when longer than 200 characters; otherwise call handler.
 
-    Return target unchanged when it is a local path: it starts with a single ''/'', the second character
-    is neither ''/'' nor ''\'', and it contains no ''\'', CR or LF anywhere.
 
-    Return target unchanged when it parses with new URL(target), its protocol is ''https:'', it has no
-    username or password, and its hostname is exactly one of allowedHosts.
-
-    In every other case (including non-strings and unparsable values) return ''/''.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function safeRedirect(target, allowedHosts) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function guard(handler) {\n  return (req, res) => {\n    const fail = (status) => {\n  \
+      \    res.statusCode = status;\n      res.end();\n    };\n    if (undefined /* TODO */) return fail(414);\n\
+      \    let decoded;\n    try {\n      decoded = req.url;\n    } catch {\n      return handler(req,\
+      \ res);\n    }\n    if (decoded.includes('..') || decoded.includes('\\0') || decoded.includes('\\\
+      \\')) return fail(400);\n    handler(req, res);\n  };\n}\n\nmodule.exports = { guard };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('/account?tab=1', ['app.example.com'])); assert(__eq(__got, ("/account?tab=1")),
-      'got ' + JSON.stringify(__got));
+  - name: passes normal paths
+    code: 'const app = http.createServer(m.guard((q, r) => r.end(''ok''))); eq((await request(app, { path:
+      ''/a/b.txt?x=1'' })).body, ''ok'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('//evil.test/x', ['app.example.com'])); assert(__eq(__got, ("/")), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('/\\evil.test', ['app.example.com'])); assert(__eq(__got, ("/")), 'got
-      ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('https://app.example.com/home', ['app.example.com'])); assert(__eq(__got,
-      ("https://app.example.com/home")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('https://app.example.com.evil.test/', ['app.example.com'])); assert(__eq(__got,
-      ("/")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('https://app.example.com@evil.test/', ['app.example.com'])); assert(__eq(__got,
-      ("/")), 'got ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('http://app.example.com/', ['app.example.com'])); assert(__eq(__got, ("/")),
-      'got ' + JSON.stringify(__got));
-  - name: case 8
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect('javascript:alert(1)', ['app.example.com'])); assert(__eq(__got, ("/")),
-      'got ' + JSON.stringify(__got));
-  - name: case 9
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(safeRedirect(undefined, ['app.example.com'])); assert(__eq(__got, ("/")), 'got ' +
-      JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction safeRedirect(target, allowedHosts)\
-  \ {\n  if (typeof target !== 'string' || /[\\\\\\r\\n]/.test(target)) return '/';\n  if (target.startsWith('/'))\
-  \ return target.startsWith('//') ? '/' : target;\n  try {\n    const u = new URL(target);\n    if (u.protocol\
-  \ === 'https:' && !u.username && !u.password && allowedHosts.includes(u.hostname)) return target;\n\
-  \  } catch (e) { return '/'; }\n  return '/';\n}"
+  - name: blocks probes
+    code: 'const app = http.createServer(m.guard((q, r) => r.end(''ok''))); for (const path of [''/../etc'',
+      ''/%2e%2e/etc'', ''/a%00'', ''/a%5cb'', ''/%zz'']) eq((await request(app, { path })).status, 400,
+      path); eq((await request(app, { path: ''/'' + ''a''.repeat(200) })).status, 414);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

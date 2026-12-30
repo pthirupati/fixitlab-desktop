@@ -1,25 +1,20 @@
-title: 'Effects: abort requests on change and unmount (plain JavaScript)'
+title: 'Effects: abort requests on change and unmount'
 slug: react-fetch-abort
 technology: react
 category: Fix
-description: 'CONTEXT: Ticket: Effects: abort requests on change and unmount (plain JavaScript).
+description: 'CONTEXT: Ticket: Effects: abort requests on change and unmount.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createRequestScope` that gives wrong results
-  or misses cases. It must make `(()=>{const s=createRequestScope(); const a=s.start(''user''); const
-  b=s.start(''user''); r...` give `[true, false]`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''aborts the old request''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
-
-  It returns { start(key), unmount() }. start(key) returns a new signal and aborts the previous signal
-  of the same key (other keys
-
-  are not affected). unmount() aborts every signal still current. A start() after unmount() returns an
-  already aborted signal.
+  OBJECTIVE: Results({ query, search }) calls search(query, signal). Pass an AbortController signal, abort
+  it when the query changes or the component unmounts, and ignore the AbortError. Show the result, or
+  "Error" for other failures.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -34,94 +29,79 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
+- Results({ query, search }) calls search(query, signal). Pass an AbortController signal, abort it when
+  the query changes or the component unmounts, and ignore the AbortError. Show the result, or "Error"
+  for other failures.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createRequestScope` that gives wrong results or misses
-  cases. It must make `(()=>{const s=createRequestScope(); const a=s.start('user'); const b=s.start('user');
-  r...` give `[true, false]`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'aborts the
+  old request'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
-
-    It returns { start(key), unmount() }. start(key) returns a new signal and aborts the previous signal
-    of the same key (other keys
-
-    are not affected). unmount() aborts every signal still current. A start() after unmount() returns
-    an already aborted signal.'
+    Results({ query, search }) calls search(query, signal). Pass an AbortController signal, abort it when
+    the query changes or the component unmounts, and ignore the AbortError. Show the result, or "Error"
+    for other failures.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''aborts the old request'' does this:
 
-    (()=>{const s=createRequestScope(); const a=s.start(''user''); const b=s.start(''user''); return [a.aborted,
-    b.aborted]})()
-
-    should give [true, false]'
+    const calls = []; const search = (q, signal) => new Promise((ok, no) => { calls.push({ q, signal,
+    ok }); signal?.addEventListener(''abort'', () => no(Object.assign(new Error(''aborted''), { name:
+    ''AbortError'' }))); }); const s = await render(<App query="a" search={search} />); await s.rerender(<App
+    query="b" search={search} />); eq(calls[0].signal.aborted, true); eq(s.text(), ''Loading''); await
+    act(() => calls[1].ok(''B'')); eq(s.text(), ''B''); await s.unmount(); eq(calls[1].signal.aborted,
+    true);'
 - order: 3
   cost: 25
-  content: '`createRequestScope` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: A start() after unmount() returns an already aborted signal.'
+  content: 'Compare each line of App.jsx with the rules in the task: nothing is missing, something is
+    wrong. The checks to satisfy are ''aborts the old request'', ''other errors show''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (live.has(key)) live.get(key).abort();'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createRequestScope() {\n  const live = new Map();\n\
-    \  let gone = false;\n  return {\n    start(key) {\n      if (live.has(key)) live.get(key).abort();\n\
-    \      const controller = new AbortController();\n      if (gone) controller.abort();\n      else\
-    \ live.set(key, controller);\n      return controller.signal;\n    },\n    unmount() {\n      gone\
-    \ = true;\n      live.forEach((c) => c.abort());\n      live.clear();\n    },\n  };\n}"
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useState, useEffect } from 'react';\n\nexport default\
+    \ function Results({ query, search }) {\n  const [text, setText] = useState('Loading');\n  useEffect(()\
+    \ => {\n    const controller = new AbortController();\n    search(query, controller.signal).then(setText,\
+    \ (e) => {\n      if (e.name !== 'AbortError') setText('Error');\n    });\n    return () => controller.abort();\n\
+    \  }, [query, search]);\n  return <p>{text}</p>;\n}"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: App.jsx
   kind: fix
-  instructions: 'Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
+  instructions: 'Results({ query, search }) calls search(query, signal). Pass an AbortController signal,
+    abort it when the query changes or the component unmounts, and ignore the AbortError. Show the result,
+    or "Error" for other failures.
 
-    It returns { start(key), unmount() }. start(key) returns a new signal and aborts the previous signal
-    of the same key (other keys
 
-    are not affected). unmount() aborts every signal still current. A start() after unmount() returns
-    an already aborted signal.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createRequestScope() {\n  const controller = new AbortController();\n  return {\n\
-      \    start(key) { return controller.signal; },\n    unmount() {},\n  };\n}\n"
+  - path: App.jsx
+    content: "import { useState, useEffect } from 'react';\n\nexport default function Results({ query,\
+      \ search }) {\n  const [text, setText] = useState('Loading');\n  useEffect(() => {\n    const controller\
+      \ = new AbortController();\n    search(query, undefined).then(setText, (e) => {\n      setText('Error');\n\
+      \    });\n    return () => undefined;\n  }, [query, search]);\n  return <p>{text}</p>;\n}\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createRequestScope(); const a=s.start('user'); const b=s.start('user');
-      return [a.aborted, b.aborted]})()); assert(__eq(__got, ([true, false])), 'got ' + JSON.stringify(__got));
+  - name: aborts the old request
+    code: 'const calls = []; const search = (q, signal) => new Promise((ok, no) => { calls.push({ q, signal,
+      ok }); signal?.addEventListener(''abort'', () => no(Object.assign(new Error(''aborted''), { name:
+      ''AbortError'' }))); }); const s = await render(<App query="a" search={search} />); await s.rerender(<App
+      query="b" search={search} />); eq(calls[0].signal.aborted, true); eq(s.text(), ''Loading''); await
+      act(() => calls[1].ok(''B'')); eq(s.text(), ''B''); await s.unmount(); eq(calls[1].signal.aborted,
+      true);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createRequestScope(); const a=s.start('user'); s.start('posts'); return
-      a.aborted})()); assert(__eq(__got, (false)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createRequestScope(); const a=s.start('a'), b=s.start('b'); s.unmount();
-      return [a.aborted, b.aborted]})()); assert(__eq(__got, ([true, true])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createRequestScope(); s.unmount(); return s.start('a').aborted})());
-      assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createRequestScope(); let n=0; s.start('a').addEventListener('abort',()=>n++);
-      s.start('a'); s.start('a'); s.unmount(); return n})()); assert(__eq(__got, (1)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-summary: 'Effects: abort requests on change and unmount (plain JavaScript): write createRequestScope so
-  every check passes.'
+  - name: other errors show
+    code: const s = await render(<App query="x" search={async () => { throw new Error('500'); }} />);
+      await waitFor(() => eq(s.text(), 'Error'));
+  timeout: 15
+  runtime: react
+summary: 'Effects: abort requests on change and unmount: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -132,7 +112,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
+- Results({ query, search }) calls search(query, signal). Pass an AbortController signal, abort it when
+  the query changes or the component unmounts, and ignore the AbortError. Show the result, or "Error"
+  for other failures.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -153,21 +135,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Effects: abort requests on change and unmount (plain JavaScript)'
-  description: Fix createRequestScope() which gives each effect an AbortSignal for its fetch.
+  title: 'Effects: abort requests on change and unmount'
+  description: Results({ query, search }) calls search(query, signal). Pass an AbortController signal,
+    abort it when the query changes or the component unmounts, and ignore the AbortError. Show the result,
+    or "Error" for other failures.
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createRequestScope() {\n  const live\
-  \ = new Map();\n  let gone = false;\n  return {\n    start(key) {\n      if (live.has(key)) live.get(key).abort();\n\
-  \      const controller = new AbortController();\n      if (gone) controller.abort();\n      else live.set(key,\
-  \ controller);\n      return controller.signal;\n    },\n    unmount() {\n      gone = true;\n     \
-  \ live.forEach((c) => c.abort());\n      live.clear();\n    },\n  };\n}"
+solution_explanation: ''

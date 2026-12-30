@@ -5,29 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: enforce the body size limit in bytes.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createBodyCollector` that gives wrong
-  results or misses cases. It must make `(()=>{const c=createBodyCollector(7); const ok=c.push(''{"a":1}'');
-  return [ok, c.end()]})()` give `[true, {"status": 200, "body": {"a": 1}}]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''counts bytes''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid
-  payloads pass and oversized ones stop early.
-
-  The limit counts UTF-8 bytes, not characters, and a body of exactly limitBytes is allowed.
-
-  contentLength is the Content-Length header string or undefined. It returns {push(chunk), end()} where
-  chunk is a string.
-
-  push returns true while the body is acceptable and false once it is too large; if contentLength already
-  exceeds the limit the very
-
-  first push returns false. Once rejected, stay rejected and keep nothing.
-
-  end() returns {status: 413} when rejected, {status: 400} when the joined text is not valid JSON, otherwise
-  {status: 200, body}.
+  OBJECTIVE: Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES (not
+  characters) answers 413; invalid JSON 400.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -42,111 +28,74 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid payloads pass
-  and oversized ones stop early.
+- 'Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES (not characters)
+  answers 413; invalid JSON 400.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createBodyCollector` that gives wrong results or misses
-  cases. It must make `(()=>{const c=createBodyCollector(7); const ok=c.push(''{"a":1}''); return [ok,
-  c.end()]})()` give `[true, {"status": 200, "body": {"a": 1}}]`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'counts bytes';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid payloads
-    pass and oversized ones stop early.
-
-    The limit counts UTF-8 bytes, not characters, and a body of exactly limitBytes is allowed.
-
-    contentLength is the Content-Length header string or undefined. It returns {push(chunk), end()} where
-    chunk is a string.
-
-    push returns true while the body is acceptable and ...'
+    Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES (not characters)
+    answers 413; invalid JSON 400.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''counts bytes'' does this:
 
-    (()=>{const c=createBodyCollector(7); const ok=c.push(''{"a":1}''); return [ok, c.end()]})()
-
-    should give [true, {"status": 200, "body": {"a": 1}}]'
+    const app = m.createServer(10); eq((await request(app, { method: ''POST'', body: ''"abcdefgh"'' })).status,
+    200); eq((await request(app, { method: ''POST'', body: ''"ééééé"'' })).status, 413);'
 - order: 3
   cost: 25
-  content: '`createBodyCollector` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: end() returns {status: 413} when rejected, {status: 400} when the
-    joined text is not valid JSON, otherwise {status: 200, body}.'
+  content: "Fill in the TODO on line 19 of app.js, starting here:\n      } catch {\n        /* TODO */\n\
+    The checks to satisfy are 'counts bytes', 'bad JSON'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { return { status: 200, body: JSON.parse(parts.join('''')) }; } catch (e) { return { status: 400
-    }; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createBodyCollector(limitBytes, contentLength)\
-    \ {\n  let parts = [];\n  let size = 0;\n  let rejected = contentLength !== undefined && Number(contentLength)\
-    \ > limitBytes;\n  return {\n    push(chunk) {\n      size += Buffer.byteLength(chunk, 'utf8');\n\
-    \      if (size > limitBytes) rejected = true;\n      if (rejected) parts = [];\n      else parts.push(chunk);\n\
-    \      return !rejected;\n    },\n    end() {\n      if (rejected) return { status: 413 };\n     \
-    \ try { return { status: 200, body: JSON.parse(parts.join('')) }; } catch (e) { return { status: 400\
-    \ }; }\n    },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction createServer(limit)\
+    \ {\n  return http.createServer((req, res) => {\n    const chunks = [];\n    let size = 0;\n    req.on('data',\
+    \ (chunk) => {\n      size += chunk.length;\n      chunks.push(chunk);\n    });\n    req.on('end',\
+    \ () => {\n      if (size > limit) {\n        res.statusCode = 413;\n        return res.end();\n \
+    \     }\n      try {\n        res.end(JSON.stringify(JSON.parse(Buffer.concat(chunks).toString('utf8'))));\n\
+    \      } catch {\n        res.statusCode = 400;\n        res.end();\n      }\n    });\n  });\n}\n\n\
+    module.exports = { createServer };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid
-    payloads pass and oversized ones stop early.
+  instructions: 'Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES
+    (not characters) answers 413; invalid JSON 400.
 
-    The limit counts UTF-8 bytes, not characters, and a body of exactly limitBytes is allowed.
 
-    contentLength is the Content-Length header string or undefined. It returns {push(chunk), end()} where
-    chunk is a string.
-
-    push returns true while the body is acceptable and false once it is too large; if contentLength already
-    exceeds the limit the very
-
-    first push returns false. Once rejected, stay rejected and keep nothing.
-
-    end() returns {status: 413} when rejected, {status: 400} when the joined text is not valid JSON, otherwise
-    {status: 200, body}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createBodyCollector(limitBytes, contentLength) {\n  let text = '';\n  return {\n\
-      \    push(chunk) { text += chunk; return text.length < limitBytes; },\n    end() { return { status:\
-      \ 200, body: JSON.parse(text) }; },\n  };\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction createServer(limit) {\n  return http.createServer((req,\
+      \ res) => {\n    const chunks = [];\n    let size = 0;\n    req.on('data', (chunk) => {\n      size\
+      \ += chunk.toString().length;\n      chunks.push(chunk);\n    });\n    req.on('end', () => {\n \
+      \     if (size > limit) {\n        res.statusCode = 413;\n        return res.end();\n      }\n \
+      \     try {\n        res.end(JSON.stringify(JSON.parse(chunks.join(''))));\n      } catch {\n  \
+      \      /* TODO */\n        res.end();\n      }\n    });\n  });\n}\n\nmodule.exports = { createServer\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(7); const ok=c.push(''{"a":1}''); return [ok, c.end()]})());
-      assert(__eq(__got, ([true, {"status": 200, "body": {"a": 1}}])), ''got '' + JSON.stringify(__got));'
+  - name: counts bytes
+    code: 'const app = m.createServer(10); eq((await request(app, { method: ''POST'', body: ''"abcdefgh"''
+      })).status, 200); eq((await request(app, { method: ''POST'', body: ''"ééééé"'' })).status, 413);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(8); const ok=c.push(''"\u20ac\u20ac\u20ac"''); return
-      [ok, c.end()]})()); assert(__eq(__got, ([false, {"status": 413}])), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(100, ''5000''); return [c.push(''{''), c.end()]})());
-      assert(__eq(__got, ([false, {"status": 413}])), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(5); return [c.push('[1,2,'), c.push('3]'), c.push(''),
-      c.end().status]})()); assert(__eq(__got, ([true, false, false, 413])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(50); c.push(''{"a":''); return c.end()})()); assert(__eq(__got,
-      ({"status": 400})), ''got '' + JSON.stringify(__got));'
-  - name: case 6
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const c=createBodyCollector(50, ''9''); c.push(''[1,''); c.push(''2]''); return
-      c.end()})()); assert(__eq(__got, ({"status": 200, "body": [1, 2]})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: enforce the body size limit in bytes: write createBodyCollector so every check passes.'
+  - name: bad JSON
+    code: 'eq((await request(m.createServer(100), { method: ''POST'', body: ''{'' })).status, 400); eq((await
+      request(m.createServer(100), { method: ''POST'', body: ''{"a":"é"}'' })).json(), { a: ''é'' });'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: enforce the body size limit in bytes: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -157,8 +106,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid payloads pass
-  and oversized ones stop early.
+- 'Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES (not characters)
+  answers 413; invalid JSON 400.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -180,23 +129,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: enforce the body size limit in bytes'
-  description: Fix createBodyCollector(limitBytes, contentLength) used by the JSON parser so large valid
-    payloads pass and oversized ones stop early.
+  description: 'Export createServer(limit): POST a JSON body and get it echoed. More than `limit` BYTES
+    (not characters) answers 413; invalid JSON 400.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createBodyCollector(limitBytes, contentLength)\
-  \ {\n  let parts = [];\n  let size = 0;\n  let rejected = contentLength !== undefined && Number(contentLength)\
-  \ > limitBytes;\n  return {\n    push(chunk) {\n      size += Buffer.byteLength(chunk, 'utf8');\n  \
-  \    if (size > limitBytes) rejected = true;\n      if (rejected) parts = [];\n      else parts.push(chunk);\n\
-  \      return !rejected;\n    },\n    end() {\n      if (rejected) return { status: 413 };\n      try\
-  \ { return { status: 200, body: JSON.parse(parts.join('')) }; } catch (e) { return { status: 400 };\
-  \ }\n    },\n  };\n}"
+solution_explanation: ''

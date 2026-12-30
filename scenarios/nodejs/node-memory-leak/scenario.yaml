@@ -5,25 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: stop leaking listeners while waiting for an event.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `waitForEvent` that gives wrong results
-  or misses cases. It must make `(()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const
-  e={on(n,f){li...` give `[[1], 0, 0]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''resolves and cleans up''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
-
-  emitter has the Node EventEmitter methods (on, once, removeListener, emit, listenerCount). done(err,
-  value) must be called exactly once: with (null, value) on the first name event, or with
-
-  (error) on the first ''error'' event, whichever happens first. After either outcome both listeners you
-  added are removed.
-
-  Return a cancel() function that removes both listeners and guarantees done is never called afterwards.
-
-  Listeners added by other code must stay.
+  OBJECTIVE: Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject
+  "timeout". Either way no listener or timer may be left behind.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -38,130 +28,69 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
+- 'Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject "timeout".
+  Either way no listener or timer may be left behind.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `waitForEvent` that gives wrong results or misses cases.
-  It must make `(()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){li...`
-  give `[[1], 0, 0]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'resolves
+  and cleans up'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
-
-    emitter has the Node EventEmitter methods (on, once, removeListener, emit, listenerCount). done(err,
-    value) must be called exactly once: with (null, value) on the first name event, or with
-
-    (error) on the first ''error'' event, whichever happens first. After either outcome both listeners
-    you added are removed.
-
-    Return a ...'
+    Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject "timeout".
+    Either way no listener or timer may be left behind.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''resolves and cleans up'' does this:
 
-    (()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-    return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-    once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, remove'
+    const e = new events(); const p = m.waitFor(e, ''done'', 50); e.emit(''done'', 7); eq(await p, 7);
+    eq(e.listenerCount(''done''), 0);'
 - order: 3
   cost: 25
-  content: '`waitForEvent` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: Listeners added by other code must stay.'
+  content: "Fill in the TODO on line 4, 8 of app.js, starting here:\n    const onEvent = (value) => {\n\
+    \      /* TODO */\nThe checks to satisfy are 'resolves and cleans up', 'timeout leaves nothing'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    emitter.removeListener(''error'', onError);'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction waitForEvent(emitter, name, done) {\n  const cancel\
-    \ = () => {\n    emitter.removeListener(name, onValue);\n    emitter.removeListener('error', onError);\n\
-    \  };\n  function onValue(value) { cancel(); done(null, value); }\n  function onError(err) { cancel();\
-    \ done(err); }\n  emitter.on(name, onValue);\n  emitter.on('error', onError);\n  return cancel;\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction waitFor(emitter, name, ms) {\n  return new Promise((resolve,\
+    \ reject) => {\n    const onEvent = (value) => {\n      clearTimeout(timer);\n      resolve(value);\n\
+    \    };\n    const timer = setTimeout(() => {\n      emitter.off(name, onEvent);\n      reject(new\
+    \ Error('timeout'));\n    }, ms);\n    emitter.once(name, onEvent);\n  });\n}\n\nmodule.exports =\
+    \ { waitFor };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
+  instructions: 'Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject
+    "timeout". Either way no listener or timer may be left behind.
 
-    emitter has the Node EventEmitter methods (on, once, removeListener, emit, listenerCount). done(err,
-    value) must be called exactly once: with (null, value) on the first name event, or with
 
-    (error) on the first ''error'' event, whichever happens first. After either outcome both listeners
-    you added are removed.
-
-    Return a cancel() function that removes both listeners and guarantees done is never called afterwards.
-
-    Listeners added by other code must stay.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function waitForEvent(emitter, name, done) {\n  emitter.on(name, (value) => done(null, value));\n\
-      \  emitter.on('error', (err) => done(err));\n  return () => emitter.removeAllListeners(name);\n\
-      }\n"
+  - path: app.js
+    content: "function waitFor(emitter, name, ms) {\n  return new Promise((resolve, reject) => {\n   \
+      \ const onEvent = (value) => {\n      /* TODO */\n      resolve(value);\n    };\n    const timer\
+      \ = setTimeout(() => {\n      /* TODO */\n      reject(new Error('timeout'));\n    }, ms);\n   \
+      \ emitter.on(name, onEvent);\n  });\n}\n\nmodule.exports = { waitFor };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-      return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-      once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, removeListener(n,f){const
-      l=list(n); const i=l.findIndex(x=>x===f||x.listener===f); if(i>=0) l.splice(i,1); return e}, off(n,f){return
-      e.removeListener(n,f)}, removeAllListeners(n){m[n]=[]; return e}, listenerCount(n){return list(n).length},
-      emit(n,...a){const l=list(n).slice(); if(!l.length && n==='error') throw a[0]; l.forEach(f=>f(...a));
-      return l.length>0}}; return e}; const e=emitter(), got=[]; waitForEvent(e,'ready',(err,v)=>got.push(v));
-      e.emit('ready',1); e.emit('ready',2); return [got, e.listenerCount('ready'), e.listenerCount('error')]})());
-      assert(__eq(__got, ([[1], 0, 0])), 'got ' + JSON.stringify(__got));
+  - name: resolves and cleans up
+    code: const e = new events(); const p = m.waitFor(e, 'done', 50); e.emit('done', 7); eq(await p, 7);
+      eq(e.listenerCount('done'), 0);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-      return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-      once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, removeListener(n,f){const
-      l=list(n); const i=l.findIndex(x=>x===f||x.listener===f); if(i>=0) l.splice(i,1); return e}, off(n,f){return
-      e.removeListener(n,f)}, removeAllListeners(n){m[n]=[]; return e}, listenerCount(n){return list(n).length},
-      emit(n,...a){const l=list(n).slice(); if(!l.length && n==='error') throw a[0]; l.forEach(f=>f(...a));
-      return l.length>0}}; return e}; const e=emitter(), got=[]; e.on('error',()=>{}); waitForEvent(e,'ready',(err,v)=>got.push(err?err.message:v));
-      e.emit('error',new Error('down')); e.emit('ready',1); return [got, e.listenerCount('ready'), e.listenerCount('error')]})());
-      assert(__eq(__got, ([["down"], 0, 1])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-      return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-      once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, removeListener(n,f){const
-      l=list(n); const i=l.findIndex(x=>x===f||x.listener===f); if(i>=0) l.splice(i,1); return e}, off(n,f){return
-      e.removeListener(n,f)}, removeAllListeners(n){m[n]=[]; return e}, listenerCount(n){return list(n).length},
-      emit(n,...a){const l=list(n).slice(); if(!l.length && n==='error') throw a[0]; l.forEach(f=>f(...a));
-      return l.length>0}}; return e}; const e=emitter(); let n=0; const c=waitForEvent(e,'ready',()=>n++);
-      c(); e.emit('ready',1); return [n, e.listenerCount('ready'), e.listenerCount('error')]})()); assert(__eq(__got,
-      ([0, 0, 0])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-      return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-      once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, removeListener(n,f){const
-      l=list(n); const i=l.findIndex(x=>x===f||x.listener===f); if(i>=0) l.splice(i,1); return e}, off(n,f){return
-      e.removeListener(n,f)}, removeAllListeners(n){m[n]=[]; return e}, listenerCount(n){return list(n).length},
-      emit(n,...a){const l=list(n).slice(); if(!l.length && n==='error') throw a[0]; l.forEach(f=>f(...a));
-      return l.length>0}}; return e}; const e=emitter(); e.on('ready',()=>{}); waitForEvent(e,'ready',()=>{})();
-      return e.listenerCount('ready')})()); assert(__eq(__got, (1)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const emitter=()=>{const m={}; const list=n=>m[n]||(m[n]=[]); const e={on(n,f){list(n).push(f);
-      return e}, addListener(n,f){return e.on(n,f)}, prependListener(n,f){list(n).unshift(f); return e},
-      once(n,f){const w=(...a)=>{e.removeListener(n,w); f(...a)}; w.listener=f; return e.on(n,w)}, removeListener(n,f){const
-      l=list(n); const i=l.findIndex(x=>x===f||x.listener===f); if(i>=0) l.splice(i,1); return e}, off(n,f){return
-      e.removeListener(n,f)}, removeAllListeners(n){m[n]=[]; return e}, listenerCount(n){return list(n).length},
-      emit(n,...a){const l=list(n).slice(); if(!l.length && n==='error') throw a[0]; l.forEach(f=>f(...a));
-      return l.length>0}}; return e}; const e=emitter(); for(let i=0;i<50;i++){waitForEvent(e,'tick',()=>{});
-      e.emit('tick',i)} return e.listenerCount('error')})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: stop leaking listeners while waiting for an event: write waitForEvent so every check passes.'
+  - name: timeout leaves nothing
+    code: const e = new events(); for (let i = 0; i < 12; i++) await rejects(m.waitFor(e, 'done', 1),
+      /timeout/); eq(e.listenerCount('done'), 0);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: stop leaking listeners while waiting for an event: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -172,7 +101,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
+- 'Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject "timeout".
+  Either way no listener or timer may be left behind.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -194,20 +124,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: stop leaking listeners while waiting for an event'
-  description: Fix waitForEvent(emitter, name, done) so repeated waits do not pile up listeners.
+  description: 'Export waitFor(emitter, name, ms): resolve with the next `name` event''s value, or reject
+    "timeout". Either way no listener or timer may be left behind.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction waitForEvent(emitter, name, done) {\n\
-  \  const cancel = () => {\n    emitter.removeListener(name, onValue);\n    emitter.removeListener('error',\
-  \ onError);\n  };\n  function onValue(value) { cancel(); done(null, value); }\n  function onError(err)\
-  \ { cancel(); done(err); }\n  emitter.on(name, onValue);\n  emitter.on('error', onError);\n  return\
-  \ cancel;\n}"
+solution_explanation: ''

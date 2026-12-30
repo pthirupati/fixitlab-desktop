@@ -1,4 +1,4 @@
-title: 'Node: validate messages sent between workers'
+title: 'Node Workers: retry failed jobs'
 slug: academy-nodejs-056-security-workers-6
 technology: nodejs
 category: Harden
@@ -11,80 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: validate messages sent between workers.
+description: 'CONTEXT: Ticket: Node Workers: retry failed jobs.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `handleMessage`. It must make `handleMessage(''{"type":"sum","version":1,"data":[2,3]}'',
-  {sum:d=>d[0]+d[1]})` give `{"ok": true, "result": 5}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''retries
+  then succeeds''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to registered
-  worker handlers.
-
-  raw is a string. Return {ok: false, error} with these errors, checked in order: ''too large'' when raw.length
-  > 1024; ''bad json'' when it does not parse;
-
-  ''bad shape'' unless it is a plain object with a string type and an integer version equal to 1; ''unknown
-  type'' unless type is an own property of handlers whose value is a function.
-
-  Otherwise call handlers[type](data) with the message''s data property (null when absent) and return
-  {ok: true, result}.
-
-  If the handler throws, return {ok: false, error: ''handler failed''} and do not leak its message.
+  OBJECTIVE: Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying
+  until it succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns
+  a promise that always resolves.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to registered worker
-  handlers.
+- 'Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying until it
+  succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns a promise
+  that always resolves.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `handleMessage`. It must make `handleMessage(''{"type":"sum","version":1,"data":[2,3]}'',
-  {sum:d=>d[0]+d[1]})` give `{"ok": true, "result": 5}`, among the other checks.'
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'retries then succeeds';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to registered
-    worker handlers.
-
-    raw is a string. Return {ok: false, error} with these errors, checked in order: ''too large'' when
-    raw.length > 1024; ''bad json'' when it does not parse;
-
-    ''bad shape'' unless it is a plain object with a string type and an integer version equal to 1; ''unknown
-    type'' unless type is an own ...'
+    Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying until it
+    succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns a
+    promise that always resolves.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''retries then succeeds'' does this:
 
-    handleMessage(''{"type":"sum","version":1,"data":[2,3]}'', {sum:d=>d[0]+d[1]})
-
-    should give {"ok": true, "result": 5}'
+    const q = new m.RetryQueue(); const got = []; q.on(''retry'', (n) => got.push(''r'' + n)).on(''done'',
+    (v) => got.push(v)).on(''dead'', () => got.push(''dead'')); await q.add(async (n) => { if (n < 3)
+    throw new Error(); return ''ok'' + n; }, 5); eq(got, [''r1'', ''r2'', ''ok3'']);'
 - order: 3
   cost: 25
-  content: '`handleMessage` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: If the handler throws, return {ok: false, error: ''handler failed''} and
-    do not leak its message.'
+  content: "Fill in the TODO on line 9, 11 of app.js, starting here:\n        this.emit('done', result);\n\
+    \        /* TODO */\nThe checks to satisfy are 'retries then succeeds', 'gives up'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { return { ok: true, result: handlers[m.type](m.data === undefined ? null : m.data) }; } catch
-    (e) { return fail(''handler failed''); }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction handleMessage(raw, handlers) {\n  const fail =\
-    \ error => ({ ok: false, error });\n  if (raw.length > 1024) return fail('too large');\n  let m;\n\
-    \  try { m = JSON.parse(raw); } catch (e) { return fail('bad json'); }\n  if (!m || typeof m !== 'object'\
-    \ || Array.isArray(m) || typeof m.type !== 'string' || m.version !== 1) return fail('bad shape');\n\
-    \  if (!Object.prototype.hasOwnProperty.call(handlers, m.type) || typeof handlers[m.type] !== 'function')\
-    \ return fail('unknown type');\n  try { return { ok: true, result: handlers[m.type](m.data === undefined\
-    \ ? null : m.data) }; } catch (e) { return fail('handler failed'); }\n}"
-summary: 'Node: validate messages sent between workers: write handleMessage so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nclass RetryQueue\
+    \ extends EventEmitter {\n  async add(job, attempts = 3) {\n    for (let n = 1; n <= attempts; n++)\
+    \ {\n      try {\n        const result = await job(n);\n        this.emit('done', result);\n     \
+    \   return;\n      } catch (e) {\n        if (n === attempts) this.emit('dead', e);\n        else\
+    \ this.emit('retry', n);\n      }\n    }\n  }\n}\n\nmodule.exports = { RetryQueue };"
+summary: 'Node Workers: retry failed jobs: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -95,8 +72,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to registered worker
-  handlers.
+- 'Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying until it
+  succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns a promise
+  that always resolves.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -117,78 +95,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: validate messages sent between workers'
-  description: Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to
-    registered worker handlers.
+  title: 'Node Workers: retry failed jobs'
+  description: 'Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying
+    until it succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns
+    a promise that always resolves.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: impl
-  instructions: 'Implement handleMessage(raw, handlers) to dispatch messages from an untrusted queue to
-    registered worker handlers.
+  instructions: 'Export class RetryQueue extends EventEmitter: add(job, attempts) runs async job, retrying
+    until it succeeds or attempts are used; emit "retry"(n), then "done"(result) or "dead"(err). add returns
+    a promise that always resolves.
 
-    raw is a string. Return {ok: false, error} with these errors, checked in order: ''too large'' when
-    raw.length > 1024; ''bad json'' when it does not parse;
 
-    ''bad shape'' unless it is a plain object with a string type and an integer version equal to 1; ''unknown
-    type'' unless type is an own property of handlers whose value is a function.
-
-    Otherwise call handlers[type](data) with the message''s data property (null when absent) and return
-    {ok: true, result}.
-
-    If the handler throws, return {ok: false, error: ''handler failed''} and do not leak its message.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function handleMessage(raw, handlers) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nclass RetryQueue extends EventEmitter {\n\
+      \  async add(job, attempts = 3) {\n    for (let n = 1; n <= attempts; n++) {\n      try {\n    \
+      \    const result = await job(n);\n        this.emit('done', result);\n        /* TODO */\n    \
+      \  } catch (e) {\n        if (undefined /* TODO */) this.emit('dead', e);\n        else this.emit('retry',\
+      \ n);\n      }\n    }\n  }\n}\n\nmodule.exports = { RetryQueue };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(handleMessage(''{"type":"sum","version":1,"data":[2,3]}'', {sum:d=>d[0]+d[1]})); assert(__eq(__got,
-      ({"ok": true, "result": 5})), ''got '' + JSON.stringify(__got));'
+  - name: retries then succeeds
+    code: const q = new m.RetryQueue(); const got = []; q.on('retry', (n) => got.push('r' + n)).on('done',
+      (v) => got.push(v)).on('dead', () => got.push('dead')); await q.add(async (n) => { if (n < 3) throw
+      new Error(); return 'ok' + n; }, 5); eq(got, ['r1', 'r2', 'ok3']);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(handleMessage(''{"type":"ping","version":1}'', {ping:d=>d})); assert(__eq(__got, ({"ok":
-      true, "result": null})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['{', 'null', '[]', '{"type":1,"version":1}', '{"type":"a","version":"1"}'].map(r=>handleMessage(r,{a:()=>1}).error));
-      assert(__eq(__got, (["bad json", "bad shape", "bad shape", "bad shape", "bad shape"])), 'got ' +
-      JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['constructor','toString','__proto__','x'].map(t=>handleMessage(JSON.stringify({type:t,version:1}),{x:5}).error));
-      assert(__eq(__got, (["unknown type", "unknown type", "unknown type", "unknown type"])), 'got ' +
-      JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(handleMessage('x'.repeat(1025), {}).error); assert(__eq(__got, ("too large")), 'got
-      ' + JSON.stringify(__got));
-  - name: case 6
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(handleMessage(''{"type":"a","version":1}'', {a:()=>{throw new Error(''secret dsn'')}}));
-      assert(__eq(__got, ({"ok": false, "error": "handler failed"})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction handleMessage(raw, handlers) {\n  const\
-  \ fail = error => ({ ok: false, error });\n  if (raw.length > 1024) return fail('too large');\n  let\
-  \ m;\n  try { m = JSON.parse(raw); } catch (e) { return fail('bad json'); }\n  if (!m || typeof m !==\
-  \ 'object' || Array.isArray(m) || typeof m.type !== 'string' || m.version !== 1) return fail('bad shape');\n\
-  \  if (!Object.prototype.hasOwnProperty.call(handlers, m.type) || typeof handlers[m.type] !== 'function')\
-  \ return fail('unknown type');\n  try { return { ok: true, result: handlers[m.type](m.data === undefined\
-  \ ? null : m.data) }; } catch (e) { return fail('handler failed'); }\n}"
+  - name: gives up
+    code: const q = new m.RetryQueue(); const got = []; let calls = 0; q.on('retry', () => got.push('r')).on('dead',
+      (e) => got.push(e.message)); await q.add(async () => { calls++; throw new Error('nope'); }, 2);
+      eq([got, calls], [['r', 'nope'], 2]);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

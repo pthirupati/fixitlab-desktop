@@ -5,24 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: schedule runs without drift.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `nextRun` that gives wrong results or misses
-  cases. It must make `nextRun(1000, 100, 1234, 1000)` give `{"at": 1300, "missed": 2}`, among the other
-  checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''does not drift''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay on its
-  grid.
-
-  Runs belong at startMs, startMs + intervalMs, startMs + 2 * intervalMs, and so on. lastRunMs is the
-  grid time of the last run or null.
-
-  Return {at, missed}. at is the first grid time that is not before nowMs and is after lastRunMs. missed
-  is the number of grid
-
-  times after lastRunMs (from startMs when null) that are before nowMs, which will not be run.
+  OBJECTIVE: Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs
+  (compensating for slow tasks, never running two at once; skip missed slots). Return stop().
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -37,95 +28,74 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay on its grid.
+- 'Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs (compensating
+  for slow tasks, never running two at once; skip missed slots). Return stop().'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `nextRun` that gives wrong results or misses cases.
-  It must make `nextRun(1000, 100, 1234, 1000)` give `{"at": 1300, "missed": 2}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'does not
+  drift'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay on its grid.
-
-    Runs belong at startMs, startMs + intervalMs, startMs + 2 * intervalMs, and so on. lastRunMs is the
-    grid time of the last run or null.
-
-    Return {at, missed}. at is the first grid time that is not before nowMs and is after lastRunMs. missed
-    is the number of grid
-
-    times after lastRunMs (from startMs when ...'
+    Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs (compensating
+    for slow tasks, never running two at once; skip missed slots). Return stop().'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''does not drift'' does this:
 
-    nextRun(1000, 100, 1234, 1000)
-
-    should give {"at": 1300, "missed": 2}'
+    const t0 = Date.now(); const at = []; const stop = m.every(40, async (n) => { at.push([n, Date.now()
+    - t0]); await wait(25); }); await wait(225); stop(); eq(at.map((a) => a[0]), [1, 2, 3, 4, 5]); assert(at[4][1]
+    < 230, ''drifted: '' + at[4][1]);'
 - order: 3
   cost: 25
-  content: '`nextRun` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: missed is the number of grid times after lastRunMs (from startMs when null)
-    that are before nowMs, which will not be run.'
+  content: "Fill in the TODO on line 16 of app.js, starting here:\n  return () => {\n    /* TODO */\n\
+    The checks to satisfy are 'does not drift', 'skips missed slots and stops'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const first = lastRunMs === null ? 0 : (lastRunMs - startMs) / intervalMs + 1;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction nextRun(startMs, intervalMs, nowMs, lastRunMs)\
-    \ {\n  const first = lastRunMs === null ? 0 : (lastRunMs - startMs) / intervalMs + 1;\n  const due\
-    \ = Math.max(0, Math.ceil((nowMs - startMs) / intervalMs));\n  const slot = Math.max(first, due);\n\
-    \  return { at: startMs + slot * intervalMs, missed: slot - first };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction every(intervalMs, task) {\n  const start = Date.now();\n\
+    \  let timer;\n  let stopped = false;\n  let n = 0;\n  const plan = () => {\n    const elapsed = Date.now()\
+    \ - start;\n    n = Math.max(n + 1, Math.floor(elapsed / intervalMs) + 1);\n    timer = setTimeout(async\
+    \ () => {\n      await task(n);\n      if (!stopped) plan();\n    }, Math.max(0, start + n * intervalMs\
+    \ - Date.now()));\n  };\n  plan();\n  return () => {\n    stopped = true;\n    clearTimeout(timer);\n\
+    \  };\n}\n\nmodule.exports = { every };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay
-    on its grid.
+  instructions: 'Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs
+    (compensating for slow tasks, never running two at once; skip missed slots). Return stop().
 
-    Runs belong at startMs, startMs + intervalMs, startMs + 2 * intervalMs, and so on. lastRunMs is the
-    grid time of the last run or null.
 
-    Return {at, missed}. at is the first grid time that is not before nowMs and is after lastRunMs. missed
-    is the number of grid
-
-    times after lastRunMs (from startMs when null) that are before nowMs, which will not be run.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function nextRun(startMs, intervalMs, nowMs, lastRunMs) {\n  return { at: nowMs + intervalMs,\
-      \ missed: 0 };\n}\n"
+  - path: app.js
+    content: "function every(intervalMs, task) {\n  const start = Date.now();\n  let timer;\n  let stopped\
+      \ = false;\n  let n = 0;\n  const plan = () => {\n    const elapsed = Date.now() - start;\n    n\
+      \ = Math.max(n + 1, 0);\n    timer = setTimeout(async () => {\n      await task(n);\n      if (!stopped)\
+      \ plan();\n    }, intervalMs);\n  };\n  plan();\n  return () => {\n    /* TODO */\n    clearTimeout(timer);\n\
+      \  };\n}\n\nmodule.exports = { every };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextRun(1000, 100, 1234, 1000)); assert(__eq(__got, ({"at": 1300, "missed": 2})), ''got
-      '' + JSON.stringify(__got));'
+  - name: does not drift
+    code: 'const t0 = Date.now(); const at = []; const stop = m.every(40, async (n) => { at.push([n, Date.now()
+      - t0]); await wait(25); }); await wait(225); stop(); eq(at.map((a) => a[0]), [1, 2, 3, 4, 5]); assert(at[4][1]
+      < 230, ''drifted: '' + at[4][1]);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextRun(1000, 100, 500, null)); assert(__eq(__got, ({"at": 1000, "missed": 0})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextRun(1000, 100, 1200, 1100)); assert(__eq(__got, ({"at": 1200, "missed": 0})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextRun(1000, 100, 1200, 1200)); assert(__eq(__got, ({"at": 1300, "missed": 0})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextRun(0, 60, 601, null)); assert(__eq(__got, ({"at": 660, "missed": 11})), ''got
-      '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: schedule runs without drift: write nextRun so every check passes.'
+  - name: skips missed slots and stops
+    code: const got = []; let live = 0; const stop = m.every(20, async (n) => { assert(++live === 1, 'overlap');
+      got.push(n); await wait(50); live--; }); await wait(105); stop(); const count = got.length; await
+      wait(80); eq(got.length, count); eq(got.slice(0, 2), [1, 4]);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: schedule runs without drift: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -136,7 +106,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay on its grid.
+- 'Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs (compensating
+  for slow tasks, never running two at once; skip missed slots). Return stop().'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -158,20 +129,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: schedule runs without drift'
-  description: Fix nextRun(startMs, intervalMs, nowMs, lastRunMs) for a periodic job that must stay on
-    its grid.
+  description: 'Export every(intervalMs, task): call task(n) for n = 1, 2, ... at start + n * intervalMs
+    (compensating for slow tasks, never running two at once; skip missed slots). Return stop().'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction nextRun(startMs, intervalMs, nowMs,\
-  \ lastRunMs) {\n  const first = lastRunMs === null ? 0 : (lastRunMs - startMs) / intervalMs + 1;\n \
-  \ const due = Math.max(0, Math.ceil((nowMs - startMs) / intervalMs));\n  const slot = Math.max(first,\
-  \ due);\n  return { at: startMs + slot * intervalMs, missed: slot - first };\n}"
+solution_explanation: ''

@@ -5,27 +5,16 @@ category: Build
 description: 'CONTEXT: Ticket: Node: run shutdown hooks in order, once.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createShutdownManager` that gives wrong
-  results or misses cases. It must make `(()=>{const m=createShutdownManager(); m.register(''db'',()=>{});
-  m.register(''http'',()=>{...` give `{"closed": ["http", "db"], "failed": []}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''reverse order, awaited''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createShutdownManager() so SIGTERM closes resources safely.
-
-  It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
-
-  shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A hook
-  that throws must not stop
-
-  the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
-  message], ...]}.
-
-  Calling shutdown() again must not run any hook and returns the same result object as the first call.
-
-  register() after shutdown has started throws Error(''shutting down'').
+  OBJECTIVE: Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse registration
+  order, continues past failures, then calls proc.exit(1) if any failed else proc.exit(0). SIGTERM and
+  SIGINT trigger it; it runs only once.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -40,105 +29,80 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createShutdownManager() so SIGTERM closes resources safely.
+- 'Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse registration order,
+  continues past failures, then calls proc.exit(1) if any failed else proc.exit(0). SIGTERM and SIGINT
+  trigger it; it runs only once.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createShutdownManager` that gives wrong results or
-  misses cases. It must make `(()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{...`
-  give `{"closed": ["http", "db"], "failed": []}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'reverse order,
+  awaited'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createShutdownManager() so SIGTERM closes resources safely.
-
-    It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
-
-    shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A
-    hook that throws must not stop
-
-    the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
-    message], ...'
+    Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse registration
+    order, continues past failures, then calls proc.exit(1) if any failed else proc.exit(0). SIGTERM and
+    SIGINT trigger it; it runs only once.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''reverse order, awaited'' does this:
 
-    (()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{}); return
-    m.shutdown()})()
-
-    should give {"closed": ["http", "db"], "failed": []}'
+    const p = new events(); const log = []; p.exit = (c) => log.push(''exit'' + c); const s = m.createShutdown(p);
+    s.add(''db'', async () => log.push(''db'')); s.add(''server'', async () => { await wait(5); log.push(''server'');
+    }); p.emit(''SIGTERM''); p.emit(''SIGINT''); await s.run(); await wait(10); eq(log, [''server'', ''db'',
+    ''exit0'']);'
 - order: 3
   cost: 25
-  content: '`createShutdownManager` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: register() after shutdown has started throws Error(''shutting down'').'
+  content: "Fill in the TODO on line 5, 12 of app.js, starting here:\n  const run = () => {\n    /* TODO\
+    \ */\nThe checks to satisfy are 'reverse order, awaited', 'survives failures'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]); }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createShutdownManager() {\n  const hooks = [];\n\
-    \  let result = null;\n  return {\n    register(name, fn) {\n      if (result) throw new Error('shutting\
-    \ down');\n      hooks.push({ name, fn });\n    },\n    shutdown() {\n      if (result) return result;\n\
-    \      result = { closed: [], failed: [] };\n      for (const h of hooks.slice().reverse()) {\n  \
-    \      try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]);\
-    \ }\n      }\n      return result;\n    },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction createShutdown(proc) {\n  const hooks = [];\n  let\
+    \ running = null;\n  const run = () => {\n    if (running) return running;\n    running = (async ()\
+    \ => {\n      let code = 0;\n      for (const hook of [...hooks].reverse()) {\n        try {\n   \
+    \       await hook.fn();\n        } catch {\n          code = 1;\n        }\n      }\n      proc.exit(code);\n\
+    \    })();\n    return running;\n  };\n  proc.on('SIGTERM', run);\n  proc.on('SIGINT', run);\n  return\
+    \ { add: (name, fn) => hooks.push({ name, fn }), run };\n}\n\nmodule.exports = { createShutdown };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createShutdownManager() so SIGTERM closes resources safely.
+  instructions: 'Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse
+    registration order, continues past failures, then calls proc.exit(1) if any failed else proc.exit(0).
+    SIGTERM and SIGINT trigger it; it runs only once.
 
-    It returns {register(name, fn), shutdown()}. register adds a synchronous cleanup hook.
 
-    shutdown() runs the hooks in reverse registration order (the last opened resource closes first). A
-    hook that throws must not stop
-
-    the remaining ones. It returns {closed: [names that succeeded, in run order], failed: [[name, error
-    message], ...]}.
-
-    Calling shutdown() again must not run any hook and returns the same result object as the first call.
-
-    register() after shutdown has started throws Error(''shutting down'').
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createShutdownManager() {\n  const hooks = [];\n  return {\n    register(name,\
-      \ fn) { hooks.push({ name, fn }); },\n    shutdown() {\n      const closed = [];\n      for (const\
-      \ h of hooks) { h.fn(); closed.push(h.name); }\n      return { closed, failed: [] };\n    },\n \
-      \ };\n}\n"
+  - path: app.js
+    content: "function createShutdown(proc) {\n  const hooks = [];\n  let running = null;\n  const run\
+      \ = () => {\n    /* TODO */\n    running = (async () => {\n      let code = 0;\n      for (const\
+      \ hook of hooks) {\n        try {\n          await hook.fn();\n        } catch {\n          /* TODO\
+      \ */\n        }\n      }\n      proc.exit(code);\n    })();\n    return running;\n  };\n  proc.on('SIGTERM',\
+      \ run);\n  proc.on('SIGINT', run);\n  return { add: (name, fn) => hooks.push({ name, fn }), run\
+      \ };\n}\n\nmodule.exports = { createShutdown };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const m=createShutdownManager(); m.register(''db'',()=>{}); m.register(''http'',()=>{});
-      return m.shutdown()})()); assert(__eq(__got, ({"closed": ["http", "db"], "failed": []})), ''got
-      '' + JSON.stringify(__got));'
+  - name: reverse order, awaited
+    code: const p = new events(); const log = []; p.exit = (c) => log.push('exit' + c); const s = m.createShutdown(p);
+      s.add('db', async () => log.push('db')); s.add('server', async () => { await wait(5); log.push('server');
+      }); p.emit('SIGTERM'); p.emit('SIGINT'); await s.run(); await wait(10); eq(log, ['server', 'db',
+      'exit0']);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const m=createShutdownManager(); m.register(''a'',()=>{}); m.register(''b'',()=>{throw
-      new Error(''boom'')}); m.register(''c'',()=>{}); return m.shutdown()})()); assert(__eq(__got, ({"closed":
-      ["c", "a"], "failed": [["b", "boom"]]})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const m=createShutdownManager(); m.register('a',()=>{n++}); const x=m.shutdown(),
-      y=m.shutdown(); return [n, x===y]})()); assert(__eq(__got, ([1, true])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const m=createShutdownManager(); m.shutdown(); try{m.register('z',()=>{}); return
-      'accepted'}catch(e){return e.message}})()); assert(__eq(__got, ("shutting down")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const m=createShutdownManager(); return m.shutdown()})()); assert(__eq(__got,
-      ({"closed": [], "failed": []})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: run shutdown hooks in order, once: write createShutdownManager so every check passes.'
+  - name: survives failures
+    code: const p = new events(); const log = []; p.exit = (c) => log.push(c); const s = m.createShutdown(p);
+      s.add('a', () => log.push('a')); s.add('b', () => { throw new Error(); }); await s.run(); eq(log,
+      ['a', 1]);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: run shutdown hooks in order, once: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -149,7 +113,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createShutdownManager() so SIGTERM closes resources safely.
+- 'Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse registration order,
+  continues past failures, then calls proc.exit(1) if any failed else proc.exit(0). SIGTERM and SIGINT
+  trigger it; it runs only once.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -171,21 +137,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: run shutdown hooks in order, once'
-  description: Fix createShutdownManager() so SIGTERM closes resources safely.
+  description: 'Export createShutdown(proc): { add(name, fn), run() }. run() awaits hooks in reverse registration
+    order, continues past failures, then calls proc.exit(1) if any failed else proc.exit(0). SIGTERM and
+    SIGINT trigger it; it runs only once.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createShutdownManager() {\n  const\
-  \ hooks = [];\n  let result = null;\n  return {\n    register(name, fn) {\n      if (result) throw new\
-  \ Error('shutting down');\n      hooks.push({ name, fn });\n    },\n    shutdown() {\n      if (result)\
-  \ return result;\n      result = { closed: [], failed: [] };\n      for (const h of hooks.slice().reverse())\
-  \ {\n        try { h.fn(); result.closed.push(h.name); } catch (e) { result.failed.push([h.name, e.message]);\
-  \ }\n      }\n      return result;\n    },\n  };\n}"
+solution_explanation: ''

@@ -5,30 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: keep one leader with expiring leases.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createLeaderLease` that gives wrong results
-  or misses cases. It must make `(()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''),
-  b=l.acquire...` give `[{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {...`, among
-  the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''one holder''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
-
-  It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
-  acquire time plus ttlMs.
-
-  acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
-  it returns
-
-  {leader: true, term}. Otherwise {leader: false, term}. term is a fencing number that starts at 0 and
-  grows by 1 every time
-
-  leadership is newly taken (not on renewal). release(id) ends the lease only when id is the current live
-  leader and returns whether
-
-  it did. leader() returns the live leader id or null.
+  OBJECTIVE: Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease: create
+  it, renew its own, or take over an expired one; false while another''s is current. The file is JSON
+  { id, expires }. release(file, id) removes only its own.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -43,108 +29,83 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+- 'Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease: create it, renew
+  its own, or take over an expired one; false while another''s is current. The file is JSON { id, expires
+  }. release(file, id) removes only its own.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createLeaderLease` that gives wrong results or misses
-  cases. It must make `(()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire...`
-  give `[{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {...`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'one holder';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
-
-    It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
-    acquire time plus ttlMs.
-
-    acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
-    it returns
-
-    {leader: true, term}. Otherwise {leader: false, term}. term is a fencing ...'
+    Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease: create it, renew
+    its own, or take over an expired one; false while another''s is current. The file is JSON { id, expires
+    }. release(file, id) removes only its own.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''one holder'' does this:
 
-    (()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire(''b'');
-    t=10; return [a, b, l.leader(), l.acquire(''b'')]})()
-
-    should give [{"leader": true, "term": 1}, {"leader": false, "term": 1}, null, {"leader": true, "term":
-    2}]'
+    eq(await Promise.all([m.tryAcquire(''l'', ''a'', 100, 0), m.tryAcquire(''l'', ''b'', 100, 0)]), [true,
+    false]); eq(await m.tryAcquire(''l'', ''a'', 100, 50), true); eq(await m.tryAcquire(''l'', ''b'',
+    100, 149), false); eq(await m.tryAcquire(''l'', ''b'', 100, 150), true);'
 - order: 3
   cost: 25
-  content: '`createLeaderLease` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: leader() returns the live leader id or null.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.
+    The checks to satisfy are ''one holder'', ''release own only''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (current !== null && current !== id) return { leader: false, term };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createLeaderLease(ttlMs, now) {\n  let owner =\
-    \ null, until = 0, term = 0;\n  const live = () => (owner !== null && now() < until ? owner : null);\n\
-    \  return {\n    acquire(id) {\n      const current = live();\n      if (current !== null && current\
-    \ !== id) return { leader: false, term };\n      if (current === null) { owner = id; term++; }\n \
-    \     until = now() + ttlMs;\n      return { leader: true, term };\n    },\n    release(id) {\n  \
-    \    if (live() !== id) return false;\n      owner = null;\n      return true;\n    },\n    leader:\
-    \ live,\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\n\nasync function read(file)\
+    \ {\n  try {\n    return JSON.parse(await fs.readFile(file, 'utf8'));\n  } catch (e) {\n    if (e.code\
+    \ !== 'ENOENT') throw e;\n    return null;\n  }\n}\n\nasync function tryAcquire(file, id, ttlMs, now\
+    \ = Date.now()) {\n  const lease = JSON.stringify({ id, expires: now + ttlMs });\n  try {\n    await\
+    \ fs.writeFile(file, lease, { flag: 'wx' });\n    return true;\n  } catch (e) {\n    if (e.code !==\
+    \ 'EEXIST') throw e;\n  }\n  const current = await read(file);\n  if (current && current.id !== id\
+    \ && current.expires > now) return false;\n  await fs.writeFile(file, lease);\n  return true;\n}\n\
+    \nasync function release(file, id) {\n  const current = await read(file);\n  if (current && current.id\
+    \ === id) await fs.unlink(file);\n}\n\nmodule.exports = { tryAcquire, release };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+  instructions: 'Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease:
+    create it, renew its own, or take over an expired one; false while another''s is current. The file
+    is JSON { id, expires }. release(file, id) removes only its own.
 
-    It returns {acquire(id), release(id), leader()}. A lease expires at the moment now() reaches the last
-    acquire time plus ttlMs.
 
-    acquire(id) succeeds when there is no live leader, or id is already the leader (which renews the lease);
-    it returns
-
-    {leader: true, term}. Otherwise {leader: false, term}. term is a fencing number that starts at 0 and
-    grows by 1 every time
-
-    leadership is newly taken (not on renewal). release(id) ends the lease only when id is the current
-    live leader and returns whether
-
-    it did. leader() returns the live leader id or null.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createLeaderLease(ttlMs, now) {\n  let owner = null;\n  return {\n    acquire(id)\
-      \ {\n      if (!owner) owner = id;\n      return { leader: owner === id, term: 1 };\n    },\n  \
-      \  release(id) { owner = null; return true; },\n    leader() { return owner; },\n  };\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\n\nasync function read(file) {\n  try {\n    return JSON.parse(await\
+      \ fs.readFile(file, 'utf8'));\n  } catch (e) {\n    if (e.code !== 'ENOENT') throw e;\n    return\
+      \ null;\n  }\n}\n\nasync function tryAcquire(file, id, ttlMs, now = Date.now()) {\n  const lease\
+      \ = JSON.stringify({ id, expires: now + ttlMs });\n  try {\n    await fs.writeFile(file, lease,\
+      \ { flag: 'w' });\n    return true;\n  } catch (e) {\n    if (e.code !== 'EEXIST') throw e;\n  }\n\
+      \  const current = await read(file);\n  if (current && current.id !== id) return false;\n  await\
+      \ fs.writeFile(file, lease);\n  return true;\n}\n\nasync function release(file, id) {\n  const current\
+      \ = await read(file);\n  if (current) await fs.unlink(file);\n}\n\nmodule.exports = { tryAcquire,\
+      \ release };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const l=createLeaderLease(10,()=>t); const a=l.acquire(''a''), b=l.acquire(''b'');
-      t=10; return [a, b, l.leader(), l.acquire(''b'')]})()); assert(__eq(__got, ([{"leader": true, "term":
-      1}, {"leader": false, "term": 1}, null, {"leader": true, "term": 2}])), ''got '' + JSON.stringify(__got));'
+  - name: one holder
+    code: eq(await Promise.all([m.tryAcquire('l', 'a', 100, 0), m.tryAcquire('l', 'b', 100, 0)]), [true,
+      false]); eq(await m.tryAcquire('l', 'a', 100, 50), true); eq(await m.tryAcquire('l', 'b', 100, 149),
+      false); eq(await m.tryAcquire('l', 'b', 100, 150), true);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const l=createLeaderLease(10,()=>t); l.acquire(''a''); t=8; const r=l.acquire(''a'');
-      t=17; return [r, l.leader()]})()); assert(__eq(__got, ([{"leader": true, "term": 1}, "a"])), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const l=createLeaderLease(10,()=>0); l.acquire('a'); return [l.release('b'),
-      l.leader(), l.release('a'), l.leader()]})()); assert(__eq(__got, ([false, "a", true, null])), 'got
-      ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const l=createLeaderLease(5,()=>t); l.acquire('a'); t=5; return [l.release('a'),
-      l.acquire('a').term]})()); assert(__eq(__got, ([false, 2])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createLeaderLease(5,()=>0).leader()); assert(__eq(__got, (null)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: keep one leader with expiring leases: write createLeaderLease so every check passes.'
+  - name: release own only
+    code: await m.tryAcquire('l', 'a', 100, 0); await m.release('l', 'b'); eq(fs.existsSync('l'), true);
+      await m.release('l', 'a'); eq(fs.existsSync('l'), false); await m.release('l', 'a');
+  timeout: 15
+  runtime: node-api
+summary: 'Node: keep one leader with expiring leases: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -155,7 +116,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+- 'Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease: create it, renew
+  its own, or take over an expired one; false while another''s is current. The file is JSON { id, expires
+  }. release(file, id) removes only its own.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -177,22 +140,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: keep one leader with expiring leases'
-  description: Fix createLeaderLease(ttlMs, now) so only one instance runs the scheduled jobs.
+  description: 'Export async tryAcquire(file, id, ttlMs, now): resolve true when id holds the lease: create
+    it, renew its own, or take over an expired one; false while another''s is current. The file is JSON
+    { id, expires }. release(file, id) removes only its own.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createLeaderLease(ttlMs, now) {\n \
-  \ let owner = null, until = 0, term = 0;\n  const live = () => (owner !== null && now() < until ? owner\
-  \ : null);\n  return {\n    acquire(id) {\n      const current = live();\n      if (current !== null\
-  \ && current !== id) return { leader: false, term };\n      if (current === null) { owner = id; term++;\
-  \ }\n      until = now() + ttlMs;\n      return { leader: true, term };\n    },\n    release(id) {\n\
-  \      if (live() !== id) return false;\n      owner = null;\n      return true;\n    },\n    leader:\
-  \ live,\n  };\n}"
+solution_explanation: ''

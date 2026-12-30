@@ -5,26 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: validate the claims of a signed token.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `checkClaims` that gives wrong results
-  or misses cases. It must make `checkClaims({iss:''evil'',aud:''api'',exp:200}, {issuer:''auth'',audience:''api'',now:100,skew:0})`
-  give `"issuer"`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''accepts''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix checkClaims(claims, options) which runs after the token signature has been verified.
-
-  options is {issuer, audience, now, skew}; times are in seconds. Return ''ok'' or the first failing reason,
-  checked in this order:
-
-  ''issuer'' when claims.iss differs; ''audience'' when claims.aud (a string or an array of strings) does
-  not include options.audience
-
-  exactly; ''expired'' when claims.exp is not a number or now >= exp + skew; ''not yet valid'' when claims.nbf
-  is present and
-
-  now + skew < nbf.
+  OBJECTIVE: Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return the
+  claims, or throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now) or "wrong
+  audience" (aud string or array).
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,107 +29,88 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix checkClaims(claims, options) which runs after the token signature has been verified.
+- 'Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return the claims, or
+  throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now) or "wrong audience"
+  (aud string or array).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `checkClaims` that gives wrong results or misses cases.
-  It must make `checkClaims({iss:'evil',aud:'api',exp:200}, {issuer:'auth',audience:'api',now:100,skew:0})`
-  give `"issuer"`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'accepts';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix checkClaims(claims, options) which runs after the token signature has been verified.
-
-    options is {issuer, audience, now, skew}; times are in seconds. Return ''ok'' or the first failing
-    reason, checked in this order:
-
-    ''issuer'' when claims.iss differs; ''audience'' when claims.aud (a string or an array of strings)
-    does not include options.audience
-
-    exactly; ''expired'' when claims.exp is not a number or ...'
+    Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return the claims,
+    or throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now) or "wrong audience"
+    (aud string or array).'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''accepts'' does this:
 
-    checkClaims({iss:''evil'',aud:''api'',exp:200}, {issuer:''auth'',audience:''api'',now:100,skew:0})
-
-    should give "issuer"'
+    const sign = (c) => { const b = Buffer.from(JSON.stringify(c)).toString(''base64url''); return b +
+    ''.'' + crypto.createHmac(''sha256'', ''k'').update(b).digest(''hex''); }; eq(m.verify(sign({ sub:
+    ''a'', aud: [''api'', ''web''], exp: 200 }), ''k'', { audience: ''api'', now: 100 }).sub, ''a'');'
 - order: 3
   cost: 25
-  content: '`checkClaims` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: Return ''ok'' or the first failing reason, checked in this order: ''issuer''
-    when claims.iss differs; ''audience'' when claims.aud (a string or an array of strings) does not include
-    options.audience exactly; ''expired'' when claims.exp is not a number or now >= exp + skew; ''not
-    yet valid'' when claims.nbf is present and now + skew < nbf.'
+  content: "Fill in the TODO on line 12 of app.js, starting here:\n  if (claims.exp < 0) throw new Error('expired');\n\
+    \  if (undefined /* TODO */) throw new Error('not yet valid');\nThe checks to satisfy are 'accepts',\
+    \ 'rejects'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (typeof claims.exp !== ''number'' || now >= claims.exp + skew) return ''expired'';'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction checkClaims(claims, options) {\n  const { issuer,\
-    \ audience, now, skew } = options;\n  if (claims.iss !== issuer) return 'issuer';\n  if (![].concat(claims.aud).includes(audience))\
-    \ return 'audience';\n  if (typeof claims.exp !== 'number' || now >= claims.exp + skew) return 'expired';\n\
-    \  if (claims.nbf !== undefined && now + skew < claims.nbf) return 'not yet valid';\n  return 'ok';\n\
-    }"
+  cost: 45
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\n\nfunction verify(token,\
+    \ secret, { audience, now = Math.floor(Date.now() / 1000) }) {\n  const [body, mac, extra] = String(token).split('.');\n\
+    \  const expected = crypto.createHmac('sha256', secret).update(body || '').digest('hex');\n  const\
+    \ given = Buffer.from(mac || '');\n  if (extra !== undefined || given.length !== expected.length ||\
+    \ !crypto.timingSafeEqual(given, Buffer.from(expected))) {\n    throw new Error('bad signature');\n\
+    \  }\n  const claims = JSON.parse(Buffer.from(body, 'base64url').toString());\n  if (typeof claims.exp\
+    \ !== 'number' || claims.exp <= now) throw new Error('expired');\n  if (claims.nbf > now) throw new\
+    \ Error('not yet valid');\n  if (![].concat(claims.aud).includes(audience)) throw new Error('wrong\
+    \ audience');\n  return claims;\n}\n\nmodule.exports = { verify };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix checkClaims(claims, options) which runs after the token signature has been verified.
+  instructions: 'Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return
+    the claims, or throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now)
+    or "wrong audience" (aud string or array).
 
-    options is {issuer, audience, now, skew}; times are in seconds. Return ''ok'' or the first failing
-    reason, checked in this order:
 
-    ''issuer'' when claims.iss differs; ''audience'' when claims.aud (a string or an array of strings)
-    does not include options.audience
-
-    exactly; ''expired'' when claims.exp is not a number or now >= exp + skew; ''not yet valid'' when
-    claims.nbf is present and
-
-    now + skew < nbf.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function checkClaims(claims, options) {\n  if (claims.exp < options.now) return 'expired';\n\
-      \  if (claims.aud && !claims.aud.includes(options.audience)) return 'audience';\n  return 'ok';\n\
-      }\n"
+  - path: app.js
+    content: "const crypto = require('crypto');\n\nfunction verify(token, secret, { audience, now = Math.floor(Date.now()\
+      \ / 1000) }) {\n  const [body, mac, extra] = String(token).split('.');\n  const expected = crypto.createHmac('sha256',\
+      \ secret).update(body || '').digest('hex');\n  const given = Buffer.from(mac || '');\n  if (extra\
+      \ !== undefined || given.length !== expected.length || !crypto.timingSafeEqual(given, Buffer.from(expected)))\
+      \ {\n    throw new Error('bad signature');\n  }\n  const claims = JSON.parse(Buffer.from(body, 'base64url').toString());\n\
+      \  if (claims.exp < 0) throw new Error('expired');\n  if (undefined /* TODO */) throw new Error('not\
+      \ yet valid');\n  if (![].concat(claims.aud).join().includes(audience)) throw new Error('wrong audience');\n\
+      \  return claims;\n}\n\nmodule.exports = { verify };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(checkClaims({iss:'evil',aud:'api',exp:200}, {issuer:'auth',audience:'api',now:100,skew:0}));
-      assert(__eq(__got, ("issuer")), 'got ' + JSON.stringify(__got));
+  - name: accepts
+    code: 'const sign = (c) => { const b = Buffer.from(JSON.stringify(c)).toString(''base64url''); return
+      b + ''.'' + crypto.createHmac(''sha256'', ''k'').update(b).digest(''hex''); }; eq(m.verify(sign({
+      sub: ''a'', aud: [''api'', ''web''], exp: 200 }), ''k'', { audience: ''api'', now: 100 }).sub, ''a'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(checkClaims({iss:'auth',aud:'api-admin',exp:200}, {issuer:'auth',audience:'api',now:100,skew:0}));
-      assert(__eq(__got, ("audience")), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(checkClaims({iss:'auth',exp:200}, {issuer:'auth',audience:'api',now:100,skew:0}));
-      assert(__eq(__got, ("audience")), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['x', {iss:'auth',aud:['web','api']}, {iss:'auth',aud:'api',exp:'999'}].slice(1).map(c=>checkClaims(c,
-      {issuer:'auth',audience:'api',now:100,skew:0}))); assert(__eq(__got, (["expired", "expired"])),
-      'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([99,100,129,130].map(now=>checkClaims({iss:'a',aud:'b',exp:100}, {issuer:'a',audience:'b',now,skew:30})));
-      assert(__eq(__got, (["ok", "ok", "ok", "expired"])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([69,70].map(now=>checkClaims({iss:'a',aud:['b'],exp:500,nbf:100}, {issuer:'a',audience:'b',now,skew:30})));
-      assert(__eq(__got, (["not yet valid", "ok"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: validate the claims of a signed token: write checkClaims so every check passes.'
+  - name: rejects
+    code: 'const sign = (c, k = ''k'') => { const b = Buffer.from(JSON.stringify(c)).toString(''base64url'');
+      return b + ''.'' + crypto.createHmac(''sha256'', k).update(b).digest(''hex''); }; const o = { audience:
+      ''api'', now: 100 }; const bad = async (t, re) => rejects(async () => m.verify(t, ''k'', o), re);
+      await bad(sign({ aud: ''api'', exp: 200 }, ''x''), /bad signature/); await bad(sign({ aud: ''api'',
+      exp: 100 }), /expired/); await bad(sign({ aud: ''api'' }), /expired/); await bad(sign({ aud: ''api'',
+      exp: 200, nbf: 101 }), /not yet/); await bad(sign({ aud: ''api-admin'', exp: 200 }), /audience/);
+      await bad(''abc'', /bad signature/);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: validate the claims of a signed token: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -150,7 +121,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix checkClaims(claims, options) which runs after the token signature has been verified.
+- 'Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return the claims, or
+  throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now) or "wrong audience"
+  (aud string or array).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -172,20 +145,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: validate the claims of a signed token'
-  description: Fix checkClaims(claims, options) which runs after the token signature has been verified.
+  description: 'Export verify(token, secret, { audience, now }) for "base64url(JSON).hmacHex": return
+    the claims, or throw "bad signature", "expired" (exp seconds <= now), "not yet valid" (nbf > now)
+    or "wrong audience" (aud string or array).'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction checkClaims(claims, options) {\n  const\
-  \ { issuer, audience, now, skew } = options;\n  if (claims.iss !== issuer) return 'issuer';\n  if (![].concat(claims.aud).includes(audience))\
-  \ return 'audience';\n  if (typeof claims.exp !== 'number' || now >= claims.exp + skew) return 'expired';\n\
-  \  if (claims.nbf !== undefined && now + skew < claims.nbf) return 'not yet valid';\n  return 'ok';\n\
-  }"
+solution_explanation: ''

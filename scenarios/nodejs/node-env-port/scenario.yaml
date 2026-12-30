@@ -5,28 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: bind where the container health check can reach.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `startServer` that gives wrong results
-  or misses cases. It must make `startServer({listen:()=>true}, {PORT:''8080''})` give `{"host": "0.0.0.0",
-  "port": 8080}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''defaults''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix startServer(server, env) so the app listens on the port and interface the platform expects.
-
-  server.listen(port, host) returns true when it bound and false when the port is taken.
-
-  host is env.HOST, or ''0.0.0.0'' when unset (never default to localhost: the health check comes from
-  outside the container).
-
-  When env.PORT is a non-empty string the platform chose the port: try only Number(env.PORT) and throw
-  Error(''port in use'') if it is taken.
-
-  When PORT is unset or empty, try 3000, 3001, ... up to 3009 and throw Error(''no free port'') if all
-  are taken.
-
-  Return {host, port} of the successful bind.
+  OBJECTIVE: Export start(env) returning a promise of a listening http.Server: port env.PORT (default
+  3000), host env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only
+  socket). GET /health answers "ok".
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -41,104 +29,71 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix startServer(server, env) so the app listens on the port and interface the platform expects.
+- 'Export start(env) returning a promise of a listening http.Server: port env.PORT (default 3000), host
+  env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only socket). GET
+  /health answers "ok".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `startServer` that gives wrong results or misses cases.
-  It must make `startServer({listen:()=>true}, {PORT:''8080''})` give `{"host": "0.0.0.0", "port": 8080}`,
-  among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'defaults';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix startServer(server, env) so the app listens on the port and interface the platform expects.
-
-    server.listen(port, host) returns true when it bound and false when the port is taken.
-
-    host is env.HOST, or ''0.0.0.0'' when unset (never default to localhost: the health check comes from
-    outside the container).
-
-    When env.PORT is a non-empty string the platform chose the port: try only Number(env.PORT) ...'
+    Export start(env) returning a promise of a listening http.Server: port env.PORT (default 3000), host
+    env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only socket).
+    GET /health answers "ok".'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''defaults'' does this:
 
-    startServer({listen:()=>true}, {PORT:''8080''})
-
-    should give {"host": "0.0.0.0", "port": 8080}'
+    const s = await m.start({}); eq([s.address().port, s.address().address], [3000, ''0.0.0.0'']); eq((await
+    request(s, { path: ''/health'' })).body, ''ok''); s.close();'
 - order: 3
   cost: 25
-  content: '`startServer` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: Return {host, port} of the successful bind.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.
+    The checks to satisfy are ''defaults'', ''honours the environment''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!server.listen(port, host)) throw new Error(''port in use'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction startServer(server, env) {\n  const host = env.HOST\
-    \ || '0.0.0.0';\n  if (env.PORT) {\n    const port = Number(env.PORT);\n    if (!server.listen(port,\
-    \ host)) throw new Error('port in use');\n    return { host, port };\n  }\n  for (let port = 3000;\
-    \ port <= 3009; port++) {\n    if (server.listen(port, host)) return { host, port };\n  }\n  throw\
-    \ new Error('no free port');\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction start(env = process.env)\
+    \ {\n  const server = http.createServer((req, res) => res.end(req.url === '/health' ? 'ok' : ''));\n\
+    \  const port = Number(env.PORT || 3000);\n  const host = env.HOST || '0.0.0.0';\n  return new Promise((resolve)\
+    \ => server.listen(port, host, () => resolve(server)));\n}\n\nmodule.exports = { start };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix startServer(server, env) so the app listens on the port and interface the platform
-    expects.
+  instructions: 'Export start(env) returning a promise of a listening http.Server: port env.PORT (default
+    3000), host env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only
+    socket). GET /health answers "ok".
 
-    server.listen(port, host) returns true when it bound and false when the port is taken.
 
-    host is env.HOST, or ''0.0.0.0'' when unset (never default to localhost: the health check comes from
-    outside the container).
-
-    When env.PORT is a non-empty string the platform chose the port: try only Number(env.PORT) and throw
-    Error(''port in use'') if it is taken.
-
-    When PORT is unset or empty, try 3000, 3001, ... up to 3009 and throw Error(''no free port'') if all
-    are taken.
-
-    Return {host, port} of the successful bind.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function startServer(server, env) {\n  server.listen(3000, 'localhost');\n  return { host:\
-      \ 'localhost', port: 3000 };\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction start(env = process.env) {\n  const server = http.createServer((req,\
+      \ res) => res.end(req.url === '/health' ? 'ok' : ''));\n  const port = 3000;\n  const host = '127.0.0.1';\n\
+      \  return new Promise((resolve) => server.listen(port, host, () => resolve(server)));\n}\n\nmodule.exports\
+      \ = { start };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(startServer({listen:()=>true}, {PORT:''8080''})); assert(__eq(__got, ({"host": "0.0.0.0",
-      "port": 8080})), ''got '' + JSON.stringify(__got));'
+  - name: defaults
+    code: 'const s = await m.start({}); eq([s.address().port, s.address().address], [3000, ''0.0.0.0'']);
+      eq((await request(s, { path: ''/health'' })).body, ''ok''); s.close();'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(startServer({listen:()=>true}, {})); assert(__eq(__got, ({"host": "0.0.0.0", "port":
-      3000})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(startServer({listen:(p)=>p===3002}, {PORT:''''})); assert(__eq(__got, ({"host": "0.0.0.0",
-      "port": 3002})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return startServer({listen:(p)=>p===3000}, {PORT:'8080'})}catch(e){return
-      'error:'+e.message}})()); assert(__eq(__got, ("error:port in use")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return startServer({listen:()=>false}, {})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:no free port")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const seen=[]; startServer({listen:(p,h)=>{seen.push([p,h]);return true}}, {HOST:'::',
-      PORT:'5000'}); return seen})()); assert(__eq(__got, ([[5000, "::"]])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: bind where the container health check can reach: write startServer so every check passes.'
+  - name: honours the environment
+    code: process.env.PORT = '8123'; process.env.HOST = '::'; const s = await m.start(); eq([s.address().port,
+      s.address().address], [8123, '::']); s.close();
+  timeout: 15
+  runtime: node-api
+summary: 'Node: bind where the container health check can reach: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -149,7 +104,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix startServer(server, env) so the app listens on the port and interface the platform expects.
+- 'Export start(env) returning a promise of a listening http.Server: port env.PORT (default 3000), host
+  env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only socket). GET
+  /health answers "ok".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -171,21 +128,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: bind where the container health check can reach'
-  description: Fix startServer(server, env) so the app listens on the port and interface the platform
-    expects.
+  description: 'Export start(env) returning a promise of a listening http.Server: port env.PORT (default
+    3000), host env.HOST (default "0.0.0.0", since a container health check cannot reach a loopback-only
+    socket). GET /health answers "ok".'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction startServer(server, env) {\n  const\
-  \ host = env.HOST || '0.0.0.0';\n  if (env.PORT) {\n    const port = Number(env.PORT);\n    if (!server.listen(port,\
-  \ host)) throw new Error('port in use');\n    return { host, port };\n  }\n  for (let port = 3000; port\
-  \ <= 3009; port++) {\n    if (server.listen(port, host)) return { host, port };\n  }\n  throw new Error('no\
-  \ free port');\n}"
+solution_explanation: ''

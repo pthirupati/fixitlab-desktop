@@ -18,7 +18,7 @@ export const TECH_CATALOG = [
   { name: 'Security', slug: 'security', color: '#ec6a5e', tag: 'Hardening & CTF', description: 'Hunt misconfigurations, capture flags, and harden vulnerable systems.' },
   { name: 'Ansible', slug: 'ansible', color: '#ef6f5a', tag: 'Automation labs', description: 'Author and debug playbooks, inventories, and idempotent automation.' },
   { name: 'Python', slug: 'python', color: '#5fd0e0', tag: 'Coding IDE', description: 'Solve real coding and scripting tasks in a browser IDE with auto-validation.' },
-  { name: 'Java', slug: 'java', color: '#f7a23b', tag: 'Coding IDE', description: 'Build, debug, and test Java code in a full browser IDE with instant checks.' },
+  { name: 'Java', slug: 'java', color: '#f7a23b', tag: 'Concepts in JavaScript', description: 'Java service concepts, written and graded in JavaScript. No Java compiler or JVM.' },
   { name: 'Shell Scripting', slug: 'shell-script', color: '#56e0b0', tag: 'Bash labs', description: 'Write robust Bash — parsing, loops, traps, and production-grade scripts.' },
   { name: 'Web Servers', slug: 'html', color: '#f579dd', tag: 'Web & IDE preview', description: 'Configure Nginx and web stacks — virtual hosts, TLS, and reverse proxies.' },
   { name: 'DevOps', slug: 'devops', color: '#b266e0', tag: 'CI/CD pipeline sim', description: 'Practice CI/CD, infrastructure-as-code, and end-to-end delivery pipelines.' },

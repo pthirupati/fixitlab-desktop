@@ -1,4 +1,4 @@
-title: 'Node: serialize errors with their causes'
+title: 'Node Logging: propagate a request id'
 slug: academy-nodejs-034-troubleshoot-logging-4
 technology: nodejs
 category: Fix
@@ -11,80 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: serialize errors with their causes.
+description: 'CONTEXT: Ticket: Node Logging: propagate a request id.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `serializeError`. It must make `(()=>{const
-  e=new TypeError(''bad'');e.stack=''l1\nl2\nl3\nl4'';return serializeError(e)})()` give `{"name": "TypeError",
-  "message": "bad", "stack": ["l1", "l2", "l3"]}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''keeps a good id''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement serializeError(err) to fix error logs that show only {}.
-
-  For an Error instance return {name, message, stack} where stack is the first 3 lines of err.stack (lines
-  split on ''\n''; use [] when there is no stack).
-
-  Also copy code when err has a code property that is not undefined. When err.cause is not undefined add
-  cause, serialized with the same rules;
-
-  if a cause was already serialized earlier in the chain, use the string ''[Circular]'' instead.
-
-  A value that is not an Error (thrown strings, numbers, objects) becomes {name: ''NonError'', message:
-  String(value), stack: []}.
+  OBJECTIVE: Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+  else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes JSON
+  { requestId, message }.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement serializeError(err) to fix error logs that show only {}.
+- 'Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+  else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes JSON
+  { requestId, message }.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `serializeError`. It must make `(()=>{const e=new
-  TypeError(''bad'');e.stack=''l1\nl2\nl3\nl4'';return serializeError(e)})()` give `{"name": "TypeError",
-  "message": "bad", "stack": ["l1", "l2", "l3"]}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'keeps a good
+  id'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement serializeError(err) to fix error logs that show only {}.
-
-    For an Error instance return {name, message, stack} where stack is the first 3 lines of err.stack
-    (lines split on ''\n''; use [] when there is no stack).
-
-    Also copy code when err has a code property that is not undefined. When err.cause is not undefined
-    add cause, serialized with the same rules;
-
-    if a cause was already serialized ...'
+    Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+    else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes
+    JSON { requestId, message }.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''keeps a good id'' does this:
 
-    (()=>{const e=new TypeError(''bad'');e.stack=''l1\nl2\nl3\nl4'';return serializeError(e)})()
-
-    should give {"name": "TypeError", "message": "bad", "stack": ["l1", "l2", "l3"]}'
+    const out = []; const app = http.createServer(m.withRequestId((q, r) => { q.log(''hit''); r.end();
+    }, (l) => out.push(JSON.parse(l)))); const r = await request(app, { headers: { ''X-Request-Id'': ''abc-1''
+    } }); eq(r.headers[''x-request-id''], ''abc-1''); eq(out, [{ requestId: ''abc-1'', message: ''hit''
+    }]);'
 - order: 3
   cost: 25
-  content: '`serializeError` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: A value that is not an Error (thrown strings, numbers, objects) becomes
-    {name: ''NonError'', message: String(value), stack: []}.'
+  content: "Fill in the TODO on line 8 of app.js, starting here:\n    res.setHeader('X-Request-Id', id);\n\
+    \    /* TODO */\nThe checks to satisfy are 'keeps a good id', 'replaces a bad id'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const out = { name: e.name, message: e.message, stack: e.stack ? e.stack.split(''\n'').slice(0, 3)
-    : [] };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction serializeError(err) {\n  const seen = new Set();\n\
-    \  const walk = e => {\n    if (!(e instanceof Error)) return { name: 'NonError', message: String(e),\
-    \ stack: [] };\n    if (seen.has(e)) return '[Circular]';\n    seen.add(e);\n    const out = { name:\
-    \ e.name, message: e.message, stack: e.stack ? e.stack.split('\\n').slice(0, 3) : [] };\n    if (e.code\
-    \ !== undefined) out.code = e.code;\n    if (e.cause !== undefined) out.cause = walk(e.cause);\n \
-    \   return out;\n  };\n  return walk(err);\n}"
-summary: 'Node: serialize errors with their causes: write serializeError so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\n\nfunction withRequestId(handler,\
+    \ write) {\n  return (req, res) => {\n    const given = req.headers['x-request-id'];\n    const id\
+    \ = given && /^[A-Za-z0-9-]{1,64}$/.test(given) ? given : crypto.randomUUID();\n    res.setHeader('X-Request-Id',\
+    \ id);\n    req.log = (message) => write(JSON.stringify({ requestId: id, message }));\n    handler(req,\
+    \ res);\n  };\n}\n\nmodule.exports = { withRequestId };"
+summary: 'Node Logging: propagate a request id: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -95,7 +73,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement serializeError(err) to fix error logs that show only {}.
+- 'Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+  else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes JSON
+  { requestId, message }.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -116,76 +96,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: serialize errors with their causes'
-  description: Implement serializeError(err) to fix error logs that show only {}.
+  title: 'Node Logging: propagate a request id'
+  description: 'Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+    else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes
+    JSON { requestId, message }.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement serializeError(err) to fix error logs that show only {}.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export withRequestId(handler, write): take the X-Request-Id header if it matches [A-Za-z0-9-]{1,64},
+    else crypto.randomUUID(); set it on the response, and give handler a req.log(message) that writes
+    JSON { requestId, message }.
 
-    For an Error instance return {name, message, stack} where stack is the first 3 lines of err.stack
-    (lines split on ''\n''; use [] when there is no stack).
 
-    Also copy code when err has a code property that is not undefined. When err.cause is not undefined
-    add cause, serialized with the same rules;
-
-    if a cause was already serialized earlier in the chain, use the string ''[Circular]'' instead.
-
-    A value that is not an Error (thrown strings, numbers, objects) becomes {name: ''NonError'', message:
-    String(value), stack: []}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function serializeError(err) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const crypto = require('crypto');\n\nfunction withRequestId(handler, write) {\n  return\
+      \ (req, res) => {\n    const given = req.headers['x-request-id'];\n    const id = given ? given\
+      \ : crypto.randomUUID();\n    res.setHeader('X-Request-Id', id);\n    /* TODO */\n    handler(req,\
+      \ res);\n  };\n}\n\nmodule.exports = { withRequestId };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const e=new TypeError(''bad'');e.stack=''l1\nl2\nl3\nl4'';return serializeError(e)})());
-      assert(__eq(__got, ({"name": "TypeError", "message": "bad", "stack": ["l1", "l2", "l3"]})), ''got
-      '' + JSON.stringify(__got));'
+  - name: keeps a good id
+    code: 'const out = []; const app = http.createServer(m.withRequestId((q, r) => { q.log(''hit''); r.end();
+      }, (l) => out.push(JSON.parse(l)))); const r = await request(app, { headers: { ''X-Request-Id'':
+      ''abc-1'' } }); eq(r.headers[''x-request-id''], ''abc-1''); eq(out, [{ requestId: ''abc-1'', message:
+      ''hit'' }]);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=new Error(''connect'');a.code=''ECONNREFUSED'';a.stack='''';const b=new
-      Error(''query'',{cause:a});b.stack=''s'';return serializeError(b)})()); assert(__eq(__got, ({"name":
-      "Error", "message": "query", "stack": ["s"], "cause": {"name": "Error", "message": "connect", "stack":
-      [], "code": "ECONNREFUSED"}})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(serializeError(''oops'')); assert(__eq(__got, ({"name": "NonError", "message": "oops",
-      "stack": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const e=new Error(''x'',{cause:''timeout''});e.stack=''s'';return serializeError(e).cause})());
-      assert(__eq(__got, ({"name": "NonError", "message": "timeout", "stack": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=new Error('a'),b=new Error('b');a.cause=b;b.cause=a;return serializeError(a).cause.cause})());
-      assert(__eq(__got, ("[Circular]")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(Object.keys(serializeError(new Error('m'))).sort()); assert(__eq(__got, (["message",
-      "name", "stack"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction serializeError(err) {\n  const seen\
-  \ = new Set();\n  const walk = e => {\n    if (!(e instanceof Error)) return { name: 'NonError', message:\
-  \ String(e), stack: [] };\n    if (seen.has(e)) return '[Circular]';\n    seen.add(e);\n    const out\
-  \ = { name: e.name, message: e.message, stack: e.stack ? e.stack.split('\\n').slice(0, 3) : [] };\n\
-  \    if (e.code !== undefined) out.code = e.code;\n    if (e.cause !== undefined) out.cause = walk(e.cause);\n\
-  \    return out;\n  };\n  return walk(err);\n}"
+  - name: replaces a bad id
+    code: 'const app = http.createServer(m.withRequestId((q, r) => r.end(), () => {})); const a = (await
+      request(app, { headers: { ''X-Request-Id'': ''x" injected'' } })).headers[''x-request-id'']; const
+      b = (await request(app, {})).headers[''x-request-id'']; assert(/^[0-9a-f-]{36}$/.test(a), a); assert(a
+      !== b, ''ids must differ'');'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

@@ -1,4 +1,4 @@
-title: 'Node: roll back a failed transaction'
+title: 'Node Database: recover from a write ahead log'
 slug: academy-nodejs-039-backup-database-4
 technology: nodejs
 category: Fix
@@ -11,79 +11,55 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: roll back a failed transaction.
+description: 'CONTEXT: Ticket: Node Database: recover from a write ahead log.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `withTransaction`. It must make `(()=>{const
-  log=[];const c={query:s=>log.push(s),release:()=>log.push(''release'')};const...` give `[5, ["BEGIN",
-  "UPDATE", "COMMIT", "release"]]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''replays operations''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement withTransaction(client, work) so that a failed data migration never leaves partial
-  writes.
-
-  client has query(sql) and release(). Run query(''BEGIN''), then work(client), then query(''COMMIT''),
-  and return what work returned.
-
-  If BEGIN succeeded and work or COMMIT throws, run query(''ROLLBACK'') and rethrow the original error,
-  even when ROLLBACK itself throws.
-
-  client.release() must be called exactly once in every path, including when BEGIN fails (in which case
-  work, COMMIT and ROLLBACK are not run).
-
-  Everything is synchronous.
+  OBJECTIVE: Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log)
+  rebuilding the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement withTransaction(client, work) so that a failed data migration never leaves partial writes.
+- Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log) rebuilding
+  the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `withTransaction`. It must make `(()=>{const log=[];const
-  c={query:s=>log.push(s),release:()=>log.push('release')};const...` give `[5, ["BEGIN", "UPDATE", "COMMIT",
-  "release"]]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'replays operations';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement withTransaction(client, work) so that a failed data migration never leaves partial writes.
-
-    client has query(sql) and release(). Run query(''BEGIN''), then work(client), then query(''COMMIT''),
-    and return what work returned.
-
-    If BEGIN succeeded and work or COMMIT throws, run query(''ROLLBACK'') and rethrow the original error,
-    even when ROLLBACK itself throws.
-
-    client.release() must be called ...'
+    Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log) rebuilding
+    the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''replays operations'' does this:
 
-    (()=>{const log=[];const c={query:s=>log.push(s),release:()=>log.push(''release'')};const r=withTransaction(c,cl=>{cl.query(''UPDATE'');return
-    5});return [r,log]})()
-
-    should give [5, ["BEGIN", "UPDATE", "COMMIT", "release"]]'
+    m.append(''w'', { set: [''a'', 1] }); m.append(''w'', { set: [''b'', 2] }); m.append(''w'', { del:
+    ''a'' }); eq(m.recover(''w''), { b: 2 }); eq(m.recover(''none''), {});'
 - order: 3
   cost: 25
-  content: '`withTransaction` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Everything is synchronous.'
+  content: "Fill in the TODO on line 15 of app.js, starting here:\n    if (op.set) state[op.set[0]] =\
+    \ op.set[1];\n    else undefined /* TODO */\nThe checks to satisfy are 'replays operations', 'ignores\
+    \ only a torn tail'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { client.query(''ROLLBACK''); } catch (ignored) { /* keep the original error */ }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction withTransaction(client, work) {\n  try {\n   \
-    \ client.query('BEGIN');\n    try {\n      const result = work(client);\n      client.query('COMMIT');\n\
-    \      return result;\n    } catch (e) {\n      try { client.query('ROLLBACK'); } catch (ignored)\
-    \ { /* keep the original error */ }\n      throw e;\n    }\n  } finally {\n    client.release();\n\
-    \  }\n}"
-summary: 'Node: roll back a failed transaction: write withTransaction so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\n\nfunction append(log, op) {\n  fs.appendFileSync(log,\
+    \ JSON.stringify(op) + '\\n');\n}\n\nfunction recover(log) {\n  if (!fs.existsSync(log)) return {};\n\
+    \  const lines = fs.readFileSync(log, 'utf8').split('\\n');\n  const tail = lines.pop();\n  const\
+    \ state = {};\n  for (const line of lines) {\n    const op = JSON.parse(line);\n    if (op.set) state[op.set[0]]\
+    \ = op.set[1];\n    else delete state[op.del];\n  }\n  return state;\n}\n\nmodule.exports = { append,\
+    \ recover };"
+summary: 'Node Database: recover from a write ahead log: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,7 +70,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement withTransaction(client, work) so that a failed data migration never leaves partial writes.
+- Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log) rebuilding
+  the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -115,74 +92,51 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: roll back a failed transaction'
-  description: Implement withTransaction(client, work) so that a failed data migration never leaves partial
-    writes.
+  title: 'Node Database: recover from a write ahead log'
+  description: Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log)
+    rebuilding the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement withTransaction(client, work) so that a failed data migration never leaves
-    partial writes.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export append(log, op) writing one JSON line per op ({set:[k,v]} or {del:k}) and recover(log)
+    rebuilding the object. A torn last line (crash mid-write) is ignored; a bad line anywhere else throws.
 
-    client has query(sql) and release(). Run query(''BEGIN''), then work(client), then query(''COMMIT''),
-    and return what work returned.
 
-    If BEGIN succeeded and work or COMMIT throws, run query(''ROLLBACK'') and rethrow the original error,
-    even when ROLLBACK itself throws.
-
-    client.release() must be called exactly once in every path, including when BEGIN fails (in which case
-    work, COMMIT and ROLLBACK are not run).
-
-    Everything is synchronous.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function withTransaction(client, work) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\n\nfunction append(log, op) {\n  fs.appendFileSync(log, JSON.stringify(op));\n\
+      }\n\nfunction recover(log) {\n  if (!fs.existsSync(log)) return {};\n  const lines = fs.readFileSync(log,\
+      \ 'utf8').split('\\n');\n  const tail = lines.pop();\n  const state = {};\n  for (const line of\
+      \ lines) {\n    const op = JSON.parse(line);\n    if (op.set) state[op.set[0]] = op.set[1];\n  \
+      \  else undefined /* TODO */\n  }\n  return state;\n}\n\nmodule.exports = { append, recover };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[];const c={query:s=>log.push(s),release:()=>log.push('release')};const
-      r=withTransaction(c,cl=>{cl.query('UPDATE');return 5});return [r,log]})()); assert(__eq(__got, ([5,
-      ["BEGIN", "UPDATE", "COMMIT", "release"]])), 'got ' + JSON.stringify(__got));
+  - name: replays operations
+    code: 'm.append(''w'', { set: [''a'', 1] }); m.append(''w'', { set: [''b'', 2] }); m.append(''w'',
+      { del: ''a'' }); eq(m.recover(''w''), { b: 2 }); eq(m.recover(''none''), {});'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[];const c={query:s=>log.push(s),release:()=>log.push('release')};try{withTransaction(c,()=>{throw
-      new Error('dup')})}catch(e){log.push(e.message)}return log})()); assert(__eq(__got, (["BEGIN", "ROLLBACK",
-      "release", "dup"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[];const c={query:s=>{log.push(s);if(s==='COMMIT')throw new Error('serialize')},release:()=>log.push('release')};try{withTransaction(c,()=>1)}catch(e){log.push(e.message)}return
-      log})()); assert(__eq(__got, (["BEGIN", "COMMIT", "ROLLBACK", "release", "serialize"])), 'got '
-      + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[];const c={query:s=>{log.push(s);if(s==='ROLLBACK')throw new Error('gone')},release:()=>log.push('release')};try{withTransaction(c,()=>{throw
-      new Error('first')})}catch(e){log.push(e.message)}return log})()); assert(__eq(__got, (["BEGIN",
-      "ROLLBACK", "release", "first"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[];const c={query:s=>{log.push(s);throw new Error('no conn')},release:()=>log.push('release')};try{withTransaction(c,()=>log.push('work'))}catch(e){log.push(e.message)}return
-      log})()); assert(__eq(__got, (["BEGIN", "release", "no conn"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction withTransaction(client, work) {\n \
-  \ try {\n    client.query('BEGIN');\n    try {\n      const result = work(client);\n      client.query('COMMIT');\n\
-  \      return result;\n    } catch (e) {\n      try { client.query('ROLLBACK'); } catch (ignored) {\
-  \ /* keep the original error */ }\n      throw e;\n    }\n  } finally {\n    client.release();\n  }\n\
-  }"
+  - name: ignores only a torn tail
+    code: 'm.append(''w'', { set: [''a'', 1] }); fs.appendFileSync(''w'', ''{"set":["b"''); eq(m.recover(''w''),
+      { a: 1 }); fs.writeFileSync(''bad'', ''oops\n{"set":["a",1]}\n''); await rejects(async () => m.recover(''bad''));'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

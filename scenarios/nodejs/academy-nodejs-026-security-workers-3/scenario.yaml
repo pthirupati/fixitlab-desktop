@@ -1,4 +1,4 @@
-title: 'Node: decide between retry and dead letter'
+title: 'Node Workers: a fixed size pool'
 slug: academy-nodejs-026-security-workers-3
 technology: nodejs
 category: Harden
@@ -11,78 +11,56 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: decide between retry and dead letter.
+description: 'CONTEXT: Ticket: Node Workers: a fixed size pool.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `nextJobAction`. It must make `nextJobAction({id:1,attempts:3},
-  {name:''Error''}, {maxAttempts:5,baseMs:100,maxMs:10000,...` give `{"action": "retry", "delayMs": 400}`,
-  among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''limits and orders''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement nextJobAction(job, error, options) to stop a poison message from being retried
-  for ever.
-
-  job is {id, attempts} where attempts counts the runs made so far including the one that just failed.
-  error is {name, message}. options is {maxAttempts, baseMs, maxMs, fatal}, where fatal lists error names
-  that can never succeed.
-
-  Return {action: ''dead-letter'', reason: ''fatal''} when error.name is in fatal; else {action: ''dead-letter'',
-  reason: ''exhausted''} when attempts >= maxAttempts;
-
-  else {action: ''retry'', delayMs} where delayMs is baseMs doubled for every attempt after the first,
-  capped at maxMs.
+  OBJECTIVE: Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task).
+  At most `size` run at once, waiting tasks start in order, and a failing task rejects only its own promise.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement nextJobAction(job, error, options) to stop a poison message from being retried for ever.
+- Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task). At most
+  `size` run at once, waiting tasks start in order, and a failing task rejects only its own promise.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `nextJobAction`. It must make `nextJobAction({id:1,attempts:3},
-  {name:''Error''}, {maxAttempts:5,baseMs:100,maxMs:10000,...` give `{"action": "retry", "delayMs": 400}`,
-  among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'limits and
+  orders'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement nextJobAction(job, error, options) to stop a poison message from being retried for ever.
-
-    job is {id, attempts} where attempts counts the runs made so far including the one that just failed.
-    error is {name, message}. options is {maxAttempts, baseMs, maxMs, fatal}, where fatal lists error
-    names that can never succeed.
-
-    Return {action: ''dead-letter'', reason: ''fatal''} when error.name is in ...'
+    Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task). At
+    most `size` run at once, waiting tasks start in order, and a failing task rejects only its own promise.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''limits and orders'' does this:
 
-    nextJobAction({id:1,attempts:3}, {name:''Error''}, {maxAttempts:5,baseMs:100,maxMs:10000,fatal:[]})
-
-    should give {"action": "retry", "delayMs": 400}'
+    let live = 0, peak = 0; const started = []; const p = new m.Pool(2, async (n) => { started.push(n);
+    peak = Math.max(peak, ++live); await wait(4); live--; return n * 2; }); eq(await Promise.all([1, 2,
+    3, 4, 5].map((n) => p.run(n))), [2, 4, 6, 8, 10]); eq([peak, started], [2, [1, 2, 3, 4, 5]]);'
 - order: 3
   cost: 25
-  content: '`nextJobAction` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: Return {action: ''dead-letter'', reason: ''fatal''} when error.name is
-    in fatal; else {action: ''dead-letter'', reason: ''exhausted''} when attempts >= maxAttempts; else
-    {action: ''retry'', delayMs} where delayMs is baseMs doubled for every attempt after the first, capped
-    at maxMs.'
+  content: "Fill in the TODO on line 25 of app.js, starting here:\n        this.busy--;\n        /* TODO\
+    \ */\nThe checks to satisfy are 'limits and orders', 'survives failures'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    return { action: ''retry'', delayMs: Math.min(options.maxMs, options.baseMs * 2 ** (job.attempts -
-    1)) };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction nextJobAction(job, error, options) {\n  if (options.fatal.includes(error.name))\
-    \ return { action: 'dead-letter', reason: 'fatal' };\n  if (job.attempts >= options.maxAttempts) return\
-    \ { action: 'dead-letter', reason: 'exhausted' };\n  return { action: 'retry', delayMs: Math.min(options.maxMs,\
-    \ options.baseMs * 2 ** (job.attempts - 1)) };\n}"
-summary: 'Node: decide between retry and dead letter: write nextJobAction so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nclass Pool {\n  constructor(size, work) {\n    this.size = size;\n\
+    \    this.work = work;\n    this.busy = 0;\n    this.waiting = [];\n  }\n\n  run(task) {\n    return\
+    \ new Promise((resolve, reject) => {\n      this.waiting.push({ task, resolve, reject });\n      this.next();\n\
+    \    });\n  }\n\n  next() {\n    if (this.busy >= this.size || !this.waiting.length) return;\n   \
+    \ const { task, resolve, reject } = this.waiting.shift();\n    this.busy++;\n    Promise.resolve()\n\
+    \      .then(() => this.work(task))\n      .then(resolve, reject)\n      .finally(() => {\n      \
+    \  this.busy--;\n        this.next();\n      });\n  }\n}\n\nmodule.exports = { Pool };"
+summary: 'Node Workers: a fixed size pool: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -93,7 +71,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement nextJobAction(job, error, options) to stop a poison message from being retried for ever.
+- Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task). At most
+  `size` run at once, waiting tasks start in order, and a failing task rejects only its own promise.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -114,73 +93,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: decide between retry and dead letter'
-  description: Implement nextJobAction(job, error, options) to stop a poison message from being retried
-    for ever.
+  title: 'Node Workers: a fixed size pool'
+  description: Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task).
+    At most `size` run at once, waiting tasks start in order, and a failing task rejects only its own
+    promise.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement nextJobAction(job, error, options) to stop a poison message from being retried
-    for ever.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export class Pool { constructor(size, work) ... run(task) } returning a promise of work(task).
+    At most `size` run at once, waiting tasks start in order, and a failing task rejects only its own
+    promise.
 
-    job is {id, attempts} where attempts counts the runs made so far including the one that just failed.
-    error is {name, message}. options is {maxAttempts, baseMs, maxMs, fatal}, where fatal lists error
-    names that can never succeed.
 
-    Return {action: ''dead-letter'', reason: ''fatal''} when error.name is in fatal; else {action: ''dead-letter'',
-    reason: ''exhausted''} when attempts >= maxAttempts;
-
-    else {action: ''retry'', delayMs} where delayMs is baseMs doubled for every attempt after the first,
-    capped at maxMs.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function nextJobAction(job, error, options) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "class Pool {\n  constructor(size, work) {\n    this.size = size;\n    this.work = work;\n\
+      \    this.busy = 0;\n    this.waiting = [];\n  }\n\n  run(task) {\n    return new Promise((resolve,\
+      \ reject) => {\n      this.waiting.push({ task, resolve, reject });\n      this.next();\n    });\n\
+      \  }\n\n  next() {\n    if (this.busy >= this.size || !this.waiting.length) return;\n    const {\
+      \ task, resolve, reject } = this.waiting.shift();\n    this.busy++;\n    Promise.resolve()\n   \
+      \   .then(() => this.work(task))\n      .then(resolve, reject)\n      .then(() => {\n        this.busy--;\n\
+      \        /* TODO */\n      });\n  }\n}\n\nmodule.exports = { Pool };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:3}, {name:''Error''}, {maxAttempts:5,baseMs:100,maxMs:10000,fatal:[]}));
-      assert(__eq(__got, ({"action": "retry", "delayMs": 400})), ''got '' + JSON.stringify(__got));'
+  - name: limits and orders
+    code: let live = 0, peak = 0; const started = []; const p = new m.Pool(2, async (n) => { started.push(n);
+      peak = Math.max(peak, ++live); await wait(4); live--; return n * 2; }); eq(await Promise.all([1,
+      2, 3, 4, 5].map((n) => p.run(n))), [2, 4, 6, 8, 10]); eq([peak, started], [2, [1, 2, 3, 4, 5]]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:1}, {name:'Error'}, {maxAttempts:5,baseMs:100,maxMs:10000,fatal:[]}).delayMs);
-      assert(__eq(__got, (100)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:9}, {name:'Error'}, {maxAttempts:20,baseMs:100,maxMs:5000,fatal:[]}).delayMs);
-      assert(__eq(__got, (5000)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:5}, {name:''Error''}, {maxAttempts:5,baseMs:1,maxMs:9,fatal:[]}));
-      assert(__eq(__got, ({"action": "dead-letter", "reason": "exhausted"})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:1}, {name:''ValidationError''}, {maxAttempts:5,baseMs:1,maxMs:9,fatal:[''ValidationError'']}));
-      assert(__eq(__got, ({"action": "dead-letter", "reason": "fatal"})), ''got '' + JSON.stringify(__got));'
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(nextJobAction({id:1,attempts:5}, {name:'X'}, {maxAttempts:5,baseMs:1,maxMs:9,fatal:['X']}).reason);
-      assert(__eq(__got, ("fatal")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction nextJobAction(job, error, options)\
-  \ {\n  if (options.fatal.includes(error.name)) return { action: 'dead-letter', reason: 'fatal' };\n\
-  \  if (job.attempts >= options.maxAttempts) return { action: 'dead-letter', reason: 'exhausted' };\n\
-  \  return { action: 'retry', delayMs: Math.min(options.maxMs, options.baseMs * 2 ** (job.attempts -\
-  \ 1)) };\n}"
+  - name: survives failures
+    code: const p = new m.Pool(1, async (n) => { if (n === 1) throw new Error('one'); return n; }); const
+      a = p.run(1), b = p.run(2); await rejects(a, /one/); eq(await b, 2);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

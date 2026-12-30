@@ -5,26 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: pause the producer until drain.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `pump` that gives wrong results or misses
-  cases. It must make `(()=>{const log=[]; let wake=null; pump([''a'',''b'',''c''], {write:c=>{log.push(c);
-  return c...` give `[["a", "b"], ["a", "b", "c", "end", 3]]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''respects
+  the buffer''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix pump(chunks, sink, done) so a slow destination is not flooded.
-
-  chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full; sink.once(''drain'',
-  fn) calls fn
-
-  when there is room again. After a write returns false, write nothing more until drain fires, then continue
-  with the next chunk
-
-  (the refused chunk was already queued, so never write it twice). When every chunk has been written and
-  no drain is outstanding,
-
-  call sink.end() once and then done(number of chunks).
+  OBJECTIVE: Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever
+  write() returns false; resolve after end() finishes, reject if the stream errors.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,105 +28,72 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix pump(chunks, sink, done) so a slow destination is not flooded.
+- 'Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever write() returns
+  false; resolve after end() finishes, reject if the stream errors.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `pump` that gives wrong results or misses cases. It
-  must make `(()=>{const log=[]; let wake=null; pump(['a','b','c'], {write:c=>{log.push(c); return c...`
-  give `[["a", "b"], ["a", "b", "c", "end", 3]]`, among the other checks.
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'respects the buffer';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix pump(chunks, sink, done) so a slow destination is not flooded.
-
-    chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full;
-    sink.once(''drain'', fn) calls fn
-
-    when there is room again. After a write returns false, write nothing more until drain fires, then
-    continue with the next chunk
-
-    (the refused chunk was already queued, so never write it twice). When every ...'
+    Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever write() returns
+    false; resolve after end() finishes, reject if the stream errors.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''respects the buffer'' does this:
 
-    (()=>{const log=[]; let wake=null; pump([''a'',''b'',''c''], {write:c=>{log.push(c); return c!==''b''},
-    once:(e,f)=>{wake=f}, end:()=>log.push(''end'')}, n=>log.push(n)); const before=log.slice(); wake();
-    return [before, log]})()
-
-    should give [["a", "b"], ["a", "b", "c", "end", 3]]'
+    const got = []; let peak = 0; const w = new stream.Writable({ highWaterMark: 4, write(c, e, cb) {
+    peak = Math.max(peak, this.writableLength); setTimeout(() => { got.push(String(c)); cb(); }, 2); }
+    }); await m.writeAll(w, [''aaa'', ''bbb'', ''ccc'', ''ddd'']); eq(got.join(''''), ''aaabbbcccddd'');
+    assert(peak <= 6, ''buffered '' + peak);'
 - order: 3
   cost: 25
-  content: '`pump` already runs but is wrong: find what disagrees with the task and fix it. One rule that
-    is easy to miss: When every chunk has been written and no drain is outstanding, call sink.end() once
-    and then done(number of chunks).'
+  content: "Fill in the TODO on line 5, 8 of app.js, starting here:\n  for (const chunk of chunks) {\n\
+    \    if (!writable.write(chunk)) undefined /* TODO */\nThe checks to satisfy are 'respects the buffer',\
+    \ 'surfaces errors'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!sink.write(chunks[i++])) return sink.once(''drain'', next);'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction pump(chunks, sink, done) {\n  let i = 0;\n  (function\
-    \ next() {\n    while (i < chunks.length) {\n      if (!sink.write(chunks[i++])) return sink.once('drain',\
-    \ next);\n    }\n    sink.end();\n    done(chunks.length);\n  })();\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst { once } = require('events');\n\nasync function writeAll(writable,\
+    \ chunks) {\n  for (const chunk of chunks) {\n    if (!writable.write(chunk)) await once(writable,\
+    \ 'drain');\n  }\n  writable.end();\n  await once(writable, 'finish');\n}\n\nmodule.exports = { writeAll\
+    \ };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: fix
-  instructions: 'Fix pump(chunks, sink, done) so a slow destination is not flooded.
+  entrypoint: app.js
+  kind: impl
+  instructions: 'Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever
+    write() returns false; resolve after end() finishes, reject if the stream errors.
 
-    chunks is an array. sink.write(chunk) queues the chunk and returns false when its buffer is full;
-    sink.once(''drain'', fn) calls fn
 
-    when there is room again. After a write returns false, write nothing more until drain fires, then
-    continue with the next chunk
-
-    (the refused chunk was already queued, so never write it twice). When every chunk has been written
-    and no drain is outstanding,
-
-    call sink.end() once and then done(number of chunks).
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function pump(chunks, sink, done) {\n  for (const chunk of chunks) sink.write(chunk);\n\
-      \  sink.end();\n  done(chunks.length);\n}\n"
+  - path: app.js
+    content: "const { once } = require('events');\n\nasync function writeAll(writable, chunks) {\n  for\
+      \ (const chunk of chunks) {\n    if (!writable.write(chunk)) undefined /* TODO */\n  }\n  writable.end();\n\
+      \  /* TODO */\n}\n\nmodule.exports = { writeAll };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[]; let wake=null; pump(['a','b','c'], {write:c=>{log.push(c); return
-      c!=='b'}, once:(e,f)=>{wake=f}, end:()=>log.push('end')}, n=>log.push(n)); const before=log.slice();
-      wake(); return [before, log]})()); assert(__eq(__got, ([["a", "b"], ["a", "b", "c", "end", 3]])),
-      'got ' + JSON.stringify(__got));
+  - name: respects the buffer
+    code: 'const got = []; let peak = 0; const w = new stream.Writable({ highWaterMark: 4, write(c, e,
+      cb) { peak = Math.max(peak, this.writableLength); setTimeout(() => { got.push(String(c)); cb();
+      }, 2); } }); await m.writeAll(w, [''aaa'', ''bbb'', ''ccc'', ''ddd'']); eq(got.join(''''), ''aaabbbcccddd'');
+      assert(peak <= 6, ''buffered '' + peak);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[]; pump([1,2], {write:c=>{log.push(c); return true}, once:()=>{},
-      end:()=>log.push('end')}, n=>log.push('done:'+n)); return log})()); assert(__eq(__got, ([1, 2, "end",
-      "done:2"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[], q=[]; pump(['x','y'], {write:c=>{log.push(c); return false}, once:(e,f)=>q.push(e,
-      f), end:()=>log.push('end')}, ()=>{}); const a=log.slice(); q[1](); const b=log.slice(); q[3]();
-      return [a, b, log, q[0]]})()); assert(__eq(__got, ([["x"], ["x", "y"], ["x", "y", "end"], "drain"])),
-      'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let waiting=[], n=0, ended=0; pump([1,2,3,4,5], {write:()=>{n++; return false},
-      once:(e,f)=>waiting.push(f), end:()=>ended++}, ()=>{}); while(waiting.length) waiting.shift()();
-      return [n, ended]})()); assert(__eq(__got, ([5, 1])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const log=[]; pump([], {write:()=>true, once:()=>{}, end:()=>log.push('end')},
-      n=>log.push(n)); return log})()); assert(__eq(__got, (["end", 0])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: pause the producer until drain: write pump so every check passes.'
+  - name: surfaces errors
+    code: 'const w = new stream.Writable({ highWaterMark: 1, write(c, e, cb) { cb(new Error(''disk full''));
+      } }); await rejects(m.writeAll(w, [''a'', ''b'']), /disk full/);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: pause the producer until drain: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -148,7 +104,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix pump(chunks, sink, done) so a slow destination is not flooded.
+- 'Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever write() returns
+  false; resolve after end() finishes, reject if the stream errors.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -170,18 +127,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: pause the producer until drain'
-  description: Fix pump(chunks, sink, done) so a slow destination is not flooded.
+  description: 'Export async writeAll(writable, chunks): write every chunk, waiting for "drain" whenever
+    write() returns false; resolve after end() finishes, reject if the stream errors.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction pump(chunks, sink, done) {\n  let i\
-  \ = 0;\n  (function next() {\n    while (i < chunks.length) {\n      if (!sink.write(chunks[i++])) return\
-  \ sink.once('drain', next);\n    }\n    sink.end();\n    done(chunks.length);\n  })();\n}"
+solution_explanation: ''

@@ -1,31 +1,20 @@
-title: 'Authentication: refresh an expired token once (plain JavaScript)'
+title: 'Authentication: refresh an expired token once'
 slug: react-lab-36
 technology: react
 category: Fix
-description: 'CONTEXT: Ticket: Authentication: refresh an expired token once (plain JavaScript).
+description: 'CONTEXT: Ticket: Authentication: refresh an expired token once.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createRefresher` that gives wrong results
-  or misses cases. It must make `(()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const
-  f=state...` give `[1, ["aT", "bT"], "T"]`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''retries with the new token''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createRefresher(refresh) so that many requests failing with 401 cause only one token
-  refresh.
-
-  refresh() returns a thenable resolving to a token string. It returns { run(onToken, onError), token()
-  }.
-
-  While a refresh is in flight, further run calls only wait for it. When it settles call each waiter''s
-  onToken(token) or
-
-  onError(error) in the order they asked. The next run after it settled starts a new refresh. token()
-  returns the last successful
-
-  token or null; a failure sets it back to null.
+  OBJECTIVE: Export createClient(send, refresh): client.get(url) calls send(url, token); on { status:
+  401 } it refreshes the token and retries once. Concurrent 401s share one refresh. Default Profile({
+  client }) shows the body of get(''/me'').
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -40,124 +29,83 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createRefresher(refresh) so that many requests failing with 401 cause only one token refresh.
+- 'Export createClient(send, refresh): client.get(url) calls send(url, token); on { status: 401 } it refreshes
+  the token and retries once. Concurrent 401s share one refresh. Default Profile({ client }) shows the
+  body of get(''/me'').'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createRefresher` that gives wrong results or misses
-  cases. It must make `(()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const
-  f=state...` give `[1, ["aT", "bT"], "T"]`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'retries
+  with the new token'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createRefresher(refresh) so that many requests failing with 401 cause only one token refresh.
-
-    refresh() returns a thenable resolving to a token string. It returns { run(onToken, onError), token()
-    }.
-
-    While a refresh is in flight, further run calls only wait for it. When it settles call each waiter''s
-    onToken(token) or
-
-    onError(error) in the order they asked. The next run after it settled starts ...'
+    Export createClient(send, refresh): client.get(url) calls send(url, token); on { status: 401 } it
+    refreshes the token and retries once. Concurrent 401s share one refresh. Default Profile({ client
+    }) shows the body of get(''/me'').'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''retries with the new token'' does this:
 
-    (()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b; if(f)
-    f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)}; const
-    p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p, re'
+    const send = async (u, t) => (t === ''new'' ? { status: 200, body: ''Ada'' } : { status: 401 }); const
+    s = await render(<App client={m.createClient(send, async () => ''new'')} />); await waitFor(() =>
+    eq(s.text(), ''Ada''));'
 - order: 3
   cost: 25
-  content: '`createRefresher` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: token() returns the last successful token or null; a failure sets it
-    back to null.'
+  content: 'Compare each line of App.jsx with the rules in the task: nothing is missing, something is
+    wrong. The checks to satisfy are ''retries with the new token'', ''one refresh for many calls, one
+    retry''.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (waiting) { waiting.push([onToken, onError]); return; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createRefresher(refresh) {\n  let token = null,\
-    \ waiting = null;\n  return {\n    run(onToken, onError) {\n      if (waiting) { waiting.push([onToken,\
-    \ onError]); return; }\n      waiting = [[onToken, onError]];\n      const finish = (index, value)\
-    \ => {\n        const list = waiting;\n        waiting = null;\n        list.forEach((handlers) =>\
-    \ handlers[index](value));\n      };\n      refresh().then(\n        (value) => { token = value; finish(0,\
-    \ value); },\n        (error) => { token = null; finish(1, error); });\n    },\n    token() { return\
-    \ token; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useState, useEffect } from 'react';\n\nexport function\
+    \ createClient(send, refresh) {\n  let token = 'old';\n  let pending = null;\n  return {\n    async\
+    \ get(url) {\n      let res = await send(url, token);\n      if (res.status === 401) {\n        pending\
+    \ = pending || refresh().finally(() => { pending = null; });\n        token = await pending;\n   \
+    \     res = await send(url, token);\n      }\n      return res;\n    },\n  };\n}\n\nexport default\
+    \ function Profile({ client }) {\n  const [body, setBody] = useState('Loading');\n  useEffect(() =>\
+    \ {\n    client.get('/me').then((r) => setBody(r.status === 200 ? r.body : 'Sign in again'));\n  },\
+    \ [client]);\n  return <p>{body}</p>;\n}"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: App.jsx
   kind: fix
-  instructions: 'Fix createRefresher(refresh) so that many requests failing with 401 cause only one token
-    refresh.
+  instructions: 'Export createClient(send, refresh): client.get(url) calls send(url, token); on { status:
+    401 } it refreshes the token and retries once. Concurrent 401s share one refresh. Default Profile({
+    client }) shows the body of get(''/me'').
 
-    refresh() returns a thenable resolving to a token string. It returns { run(onToken, onError), token()
-    }.
 
-    While a refresh is in flight, further run calls only wait for it. When it settles call each waiter''s
-    onToken(token) or
-
-    onError(error) in the order they asked. The next run after it settled starts a new refresh. token()
-    returns the last successful
-
-    token or null; a failure sets it back to null.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createRefresher(refresh) {\n  let token = null;\n  return {\n    run(onToken, onError)\
-      \ {\n      refresh().then((value) => { token = value; onToken(value); });\n    },\n    token() {\
-      \ return token; },\n  };\n}\n"
+  - path: App.jsx
+    content: "import { useState, useEffect } from 'react';\n\nexport function createClient(send, refresh)\
+      \ {\n  let token = 'old';\n  let pending = null;\n  return {\n    async get(url) {\n      let res\
+      \ = await send(url, token);\n      if (res.status === 401) {\n        token = await refresh();\n\
+      \        res = res;\n      }\n      return res;\n    },\n  };\n}\n\nexport default function Profile({\
+      \ client }) {\n  const [body, setBody] = useState('Loading');\n  useEffect(() => {\n    client.get('/me').then((r)\
+      \ => setBody(r.status === 200 ? r.body : 'Sign in again'));\n  }, [client]);\n  return <p>{body}</p>;\n\
+      }\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const d=defer(); let n=0; const r=createRefresher(()=>{n++;
-      return d.promise}); const got=[]; r.run(t=>got.push('a'+t)); r.run(t=>got.push('b'+t)); d.resolve('T');
-      return [n, got, r.token()]})()); assert(__eq(__got, ([1, ["aT", "bT"], "T"])), 'got ' + JSON.stringify(__got));
+  - name: retries with the new token
+    code: 'const send = async (u, t) => (t === ''new'' ? { status: 200, body: ''Ada'' } : { status: 401
+      }); const s = await render(<App client={m.createClient(send, async () => ''new'')} />); await waitFor(()
+      => eq(s.text(), ''Ada''));'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const d=defer(); const r=createRefresher(()=>d.promise);
-      const got=[]; r.run(()=>got.push('ok'), e=>got.push('1'+e)); r.run(()=>{}, e=>got.push('2'+e));
-      d.reject('denied'); return [got, r.token()]})()); assert(__eq(__got, ([["1denied", "2denied"], null])),
-      'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; let n=0; const ds=[]; const r=createRefresher(()=>{n++;
-      const d=defer(); ds.push(d); return d.promise}); r.run(()=>{},()=>{}); ds[0].resolve('1'); r.run(()=>{},()=>{});
-      return n})()); assert(__eq(__got, (2)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const r=createRefresher(()=>({then(ok){ok('t'+(++n))}})); const got=[];
-      r.run(t=>got.push(t)); r.run(t=>got.push(t)); return got})()); assert(__eq(__got, (["t1", "t2"])),
-      'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const defer=()=>{let ok,no,state; const cbs=[]; const run=([a,b])=>{const f=state[0]?a:b;
-      if(f) f(state[1])}; const settle=(s,v)=>{if(state) return; state=[s,v]; cbs.splice(0).forEach(run)};
-      const p={then(a,b){const c=[a,b]; if(state) run(c); else cbs.push(c); return p}}; return {promise:p,
-      resolve:v=>settle(true,v), reject:e=>settle(false,e)}}; const ds=[]; const r=createRefresher(()=>{const
-      d=defer(); ds.push(d); return d.promise}); const got=[]; r.run(()=>r.run(t=>got.push(t),()=>{}),
-      ()=>{}); ds[0].resolve('x'); if(ds[1]) ds[1].resolve('y'); return [ds.length, got]})()); assert(__eq(__got,
-      ([2, ["y"]])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-summary: 'Authentication: refresh an expired token once (plain JavaScript): write createRefresher so every
-  check passes.'
+  - name: one refresh for many calls, one retry
+    code: 'let refreshes = 0, sends = 0; const client = m.createClient(async (u, t) => { sends++; return
+      t === ''new'' ? { status: 200 } : { status: 401 }; }, async () => { refreshes++; return ''new'';
+      }); await Promise.all([client.get(''/a''), client.get(''/b''), client.get(''/c'')]); eq([refreshes,
+      sends], [1, 6]); const bad = m.createClient(async () => ({ status: 401 }), async () => ''x''); eq((await
+      bad.get(''/a'')).status, 401);'
+  timeout: 15
+  runtime: react
+summary: 'Authentication: refresh an expired token once: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -168,7 +116,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Fix createRefresher(refresh) so that many requests failing with 401 cause only one token refresh.
+- 'Export createClient(send, refresh): client.get(url) calls send(url, token); on { status: 401 } it refreshes
+  the token and retries once. Concurrent 401s share one refresh. Default Profile({ client }) shows the
+  body of get(''/me'').'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -189,23 +139,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Authentication: refresh an expired token once (plain JavaScript)'
-  description: Fix createRefresher(refresh) so that many requests failing with 401 cause only one token
-    refresh.
+  title: 'Authentication: refresh an expired token once'
+  description: 'Export createClient(send, refresh): client.get(url) calls send(url, token); on { status:
+    401 } it refreshes the token and retries once. Concurrent 401s share one refresh. Default Profile({
+    client }) shows the body of get(''/me'').'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createRefresher(refresh) {\n  let token\
-  \ = null, waiting = null;\n  return {\n    run(onToken, onError) {\n      if (waiting) { waiting.push([onToken,\
-  \ onError]); return; }\n      waiting = [[onToken, onError]];\n      const finish = (index, value) =>\
-  \ {\n        const list = waiting;\n        waiting = null;\n        list.forEach((handlers) => handlers[index](value));\n\
-  \      };\n      refresh().then(\n        (value) => { token = value; finish(0, value); },\n       \
-  \ (error) => { token = null; finish(1, error); });\n    },\n    token() { return token; },\n  };\n}"
+solution_explanation: ''

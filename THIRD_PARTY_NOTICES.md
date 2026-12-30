@@ -166,6 +166,15 @@ The models marked "downloaded" are not in the installer; the app fetches them wh
 |---|---|---|
 | Mermaid | MIT | Self-hosted in `site/vendor/` |
 
+## Running React and Node coding labs
+
+Bundled by `tools/js_vendor` into `backend/apps/labs/jsrealm/*.bundle.js`, which run inside the learner-code sandbox.
+
+| Component | Version | License |
+|---|---|---|
+| React, react-test-renderer, react-is, react-shallow-renderer, scheduler (Meta Platforms, Inc.) | 18.3.1 | MIT |
+| Sucrase and its libraries (Alec Larson and contributors) | 3.35.0 | MIT |
+
 ## Running learner code without a system sandbox
 
 On Windows and Linux installers (not macOS). Downloaded at build time by `packaging/fetch_wasm.py`, pinned and checked

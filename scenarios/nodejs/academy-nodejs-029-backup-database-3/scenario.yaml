@@ -1,4 +1,4 @@
-title: 'Node: generate an upsert statement'
+title: 'Node Database: run schema migrations once'
 slug: academy-nodejs-029-backup-database-3
 technology: nodejs
 category: Fix
@@ -11,86 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: generate an upsert statement.
+description: 'CONTEXT: Ticket: Node Database: run schema migrations once.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `buildUpsert`. It must make `buildUpsert(''users'',
-  {id:1, email:''a@b.c'', name:''A''}, [''id''])` give `{"text": "INSERT INTO users (id, email, name)
-  VALUES ($1, $2, $3) O...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''applies once in order''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe
-  to run twice.
-
-  Return {text, values}. Columns are the keys of row in order. text is:
-
-  INSERT INTO table (c1, c2) VALUES ($1, $2) ON CONFLICT (k1, k2) DO UPDATE SET c2 = EXCLUDED.c2
-
-  where SET lists every non-conflict column, separated by '', ''. When every column is a conflict key
-  end with ''DO NOTHING'' instead.
-
-  table and all column names must match [a-z_][a-z0-9_]*, else throw Error(''invalid identifier: <name>'')
-  (table first, then columns in order).
-
-  Throw Error(''missing conflict key: <key>'') when a conflict key is not a column of row, and Error(''no
-  conflict keys'') when conflictKeys is empty.
+  OBJECTIVE: Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in id order,
+  those not listed in stateFile (a JSON array), saving after each success; stop on the first failure.
+  Return the ids applied this time.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe to run twice.
+- Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in id order, those
+  not listed in stateFile (a JSON array), saving after each success; stop on the first failure. Return
+  the ids applied this time.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `buildUpsert`. It must make `buildUpsert(''users'',
-  {id:1, email:''a@b.c'', name:''A''}, [''id''])` give `{"text": "INSERT INTO users (id, email, name)
-  VALUES ($1, $2, $3) O...`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'applies once
+  in order'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe to run twice.
-
-    Return {text, values}. Columns are the keys of row in order. text is:
-
-    INSERT INTO table (c1, c2) VALUES ($1, $2) ON CONFLICT (k1, k2) DO UPDATE SET c2 = EXCLUDED.c2
-
-    where SET lists every non-conflict column, separated by '', ''. When every column is a conflict key
-    end with ''DO NOTHING'' ...'
+    Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in id order, those
+    not listed in stateFile (a JSON array), saving after each success; stop on the first failure. Return
+    the ids applied this time.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''applies once in order'' does this:
 
-    buildUpsert(''users'', {id:1, email:''a@b.c'', name:''A''}, [''id''])
-
-    should give {"text": "INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO
-    UPDATE SET email = EXCLUDED.email, name = EXCLUDED.name", "values": [1, "a@b.c", "A"]}'
+    const ran = []; const list = [10, 2, 1].map((id) => ({ id, up: async () => ran.push(id) })); eq(await
+    m.migrate(''state.json'', list), [1, 2, 10]); eq(await m.migrate(''state.json'', list), []); eq(ran,
+    [1, 2, 10]);'
 - order: 3
   cost: 25
-  content: '`buildUpsert` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: Throw Error(''missing conflict key: <key>'') when a conflict key is not
-    a column of row, and Error(''no conflict keys'') when conflictKeys is empty.'
+  content: "Fill in the TODO on line 12, 16 of app.js, starting here:\n  for (const m of [...migrations].sort((a,\
+    \ b) => 0)) {\n    /* TODO */\nThe checks to satisfy are 'applies once in order', 'remembers progress\
+    \ on failure'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const text = ''INSERT INTO '' + table + '' ('' + cols.join('', '') + '') VALUES ('' + cols.map((c,
-    i) => ''$'' + (i + 1)).join('', '') +'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction buildUpsert(table, row, conflictKeys) {\n  const\
-    \ cols = Object.keys(row);\n  for (const name of [table, ...cols]) if (!/^[a-z_][a-z0-9_]*$/.test(name))\
-    \ throw new Error('invalid identifier: ' + name);\n  if (!conflictKeys.length) throw new Error('no\
-    \ conflict keys');\n  for (const k of conflictKeys) if (!cols.includes(k)) throw new Error('missing\
-    \ conflict key: ' + k);\n  const sets = cols.filter(c => !conflictKeys.includes(c)).map(c => c + '\
-    \ = EXCLUDED.' + c);\n  const text = 'INSERT INTO ' + table + ' (' + cols.join(', ') + ') VALUES ('\
-    \ + cols.map((c, i) => '$' + (i + 1)).join(', ') +\n    ') ON CONFLICT (' + conflictKeys.join(', ')\
-    \ + ') DO ' + (sets.length ? 'UPDATE SET ' + sets.join(', ') : 'NOTHING');\n  return { text, values:\
-    \ cols.map(c => row[c]) };\n}"
-summary: 'Node: generate an upsert statement: write buildUpsert so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\n\nasync function migrate(stateFile,\
+    \ migrations) {\n  let done = [];\n  try {\n    done = JSON.parse(await fs.readFile(stateFile, 'utf8'));\n\
+    \  } catch (e) {\n    if (e.code !== 'ENOENT') throw e;\n  }\n  const applied = [];\n  for (const\
+    \ m of [...migrations].sort((a, b) => a.id - b.id)) {\n    if (done.includes(m.id)) continue;\n  \
+    \  await m.up();\n    done.push(m.id);\n    applied.push(m.id);\n    await fs.writeFile(stateFile,\
+    \ JSON.stringify(done));\n  }\n  return applied;\n}\n\nmodule.exports = { migrate };"
+summary: 'Node Database: run schema migrations once: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -101,7 +74,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe to run twice.
+- Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in id order, those
+  not listed in stateFile (a JSON array), saving after each success; stop on the first failure. Return
+  the ids applied this time.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -122,82 +97,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: generate an upsert statement'
-  description: Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe
-    to run twice.
+  title: 'Node Database: run schema migrations once'
+  description: Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in id
+    order, those not listed in stateFile (a JSON array), saving after each success; stop on the first
+    failure. Return the ids applied this time.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement buildUpsert(table, row, conflictKeys) to make a PostgreSQL restore script safe
-    to run twice.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export async migrate(stateFile, migrations) where migrations = [{ id, up }]. Run, in
+    id order, those not listed in stateFile (a JSON array), saving after each success; stop on the first
+    failure. Return the ids applied this time.
 
-    Return {text, values}. Columns are the keys of row in order. text is:
 
-    INSERT INTO table (c1, c2) VALUES ($1, $2) ON CONFLICT (k1, k2) DO UPDATE SET c2 = EXCLUDED.c2
-
-    where SET lists every non-conflict column, separated by '', ''. When every column is a conflict key
-    end with ''DO NOTHING'' instead.
-
-    table and all column names must match [a-z_][a-z0-9_]*, else throw Error(''invalid identifier: <name>'')
-    (table first, then columns in order).
-
-    Throw Error(''missing conflict key: <key>'') when a conflict key is not a column of row, and Error(''no
-    conflict keys'') when conflictKeys is empty.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function buildUpsert(table, row, conflictKeys) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\n\nasync function migrate(stateFile, migrations) {\n\
+      \  let done = [];\n  try {\n    done = JSON.parse(await fs.readFile(stateFile, 'utf8'));\n  } catch\
+      \ (e) {\n    if (e.code !== 'ENOENT') throw e;\n  }\n  const applied = [];\n  for (const m of [...migrations].sort((a,\
+      \ b) => 0)) {\n    /* TODO */\n    await m.up();\n    done.push(m.id);\n    applied.push(m.id);\n\
+      \    /* TODO */\n  }\n  return applied;\n}\n\nmodule.exports = { migrate };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUpsert(''users'', {id:1, email:''a@b.c'', name:''A''}, [''id''])); assert(__eq(__got,
-      ({"text": "INSERT INTO users (id, email, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET
-      email = EXCLUDED.email, name = EXCLUDED.name", "values": [1, "a@b.c", "A"]})), ''got '' + JSON.stringify(__got));'
+  - name: applies once in order
+    code: 'const ran = []; const list = [10, 2, 1].map((id) => ({ id, up: async () => ran.push(id) }));
+      eq(await m.migrate(''state.json'', list), [1, 2, 10]); eq(await m.migrate(''state.json'', list),
+      []); eq(ran, [1, 2, 10]);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildUpsert('tags', {post_id:2, tag:'x'}, ['post_id','tag']).text); assert(__eq(__got,
-      ("INSERT INTO tags (post_id, tag) VALUES ($1, $2) ON CONFLICT (post_id, tag) DO NOTHING")), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUpsert(''users;--'', {id:1}, [''id''])}catch(e){return ''error:''+e.message}})());
-      assert(__eq(__got, ("error:invalid identifier: users;--")), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUpsert(''t'', {''a b'':1}, [''a b''])}catch(e){return ''error:''+e.message}})());
-      assert(__eq(__got, ("error:invalid identifier: a b")), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUpsert(''t'', {a:1}, [''id''])}catch(e){return ''error:''+e.message}})());
-      assert(__eq(__got, ("error:missing conflict key: id")), ''got '' + JSON.stringify(__got));'
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildUpsert('t', {a:1}, [])}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:no conflict keys")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction buildUpsert(table, row, conflictKeys)\
-  \ {\n  const cols = Object.keys(row);\n  for (const name of [table, ...cols]) if (!/^[a-z_][a-z0-9_]*$/.test(name))\
-  \ throw new Error('invalid identifier: ' + name);\n  if (!conflictKeys.length) throw new Error('no conflict\
-  \ keys');\n  for (const k of conflictKeys) if (!cols.includes(k)) throw new Error('missing conflict\
-  \ key: ' + k);\n  const sets = cols.filter(c => !conflictKeys.includes(c)).map(c => c + ' = EXCLUDED.'\
-  \ + c);\n  const text = 'INSERT INTO ' + table + ' (' + cols.join(', ') + ') VALUES (' + cols.map((c,\
-  \ i) => '$' + (i + 1)).join(', ') +\n    ') ON CONFLICT (' + conflictKeys.join(', ') + ') DO ' + (sets.length\
-  \ ? 'UPDATE SET ' + sets.join(', ') : 'NOTHING');\n  return { text, values: cols.map(c => row[c]) };\n\
-  }"
+  - name: remembers progress on failure
+    code: 'let ok = false; const list = [{ id: 1, up: async () => {} }, { id: 2, up: async () => { if
+      (!ok) throw new Error(''two''); } }, { id: 3, up: async () => {} }]; await rejects(m.migrate(''s.json'',
+      list), /two/); eq(JSON.parse(fs.readFileSync(''s.json'', ''utf8'')), [1]); ok = true; eq(await m.migrate(''s.json'',
+      list), [2, 3]);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

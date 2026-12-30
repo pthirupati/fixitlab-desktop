@@ -5,26 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: aggregate metrics from cluster workers.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createMetricsAggregator` that gives wrong
-  results or misses cases. It must make `(()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:5,error...`
-  give `{"requests": 12, "errors": 1, "workers": 2}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''sums'';
+  Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createMetricsAggregator() in the primary process of a clustered app.
-
-  It returns {onMessage(workerId, message), onExit(workerId), totals()}. Workers periodically send
-
-  {type: ''metrics'', requests, errors}, where the numbers are running totals for that worker process.
-  Messages of any other type are
-
-  ignored. totals() returns {requests, errors, workers}: the sum over all workers, including the last
-  values reported by workers that
-
-  have exited, and workers = the number of live workers that have reported. A worker id can be reused
-  after it exits.
+  OBJECTIVE: Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg). Send
+  { type: "metrics" }, collect one "message" { type: "metrics", requests, errors } from each, and resolve
+  the totals plus `missing` (workers that did not answer in time). Leave no listeners behind.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,108 +29,83 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createMetricsAggregator() in the primary process of a clustered app.
+- 'Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg). Send { type: "metrics"
+  }, collect one "message" { type: "metrics", requests, errors } from each, and resolve the totals plus
+  `missing` (workers that did not answer in time). Leave no listeners behind.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createMetricsAggregator` that gives wrong results
-  or misses cases. It must make `(()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:5,error...`
-  give `{"requests": 12, "errors": 1, "workers": 2}`, among the other checks.'
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'sums'; Check Solution
+  runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createMetricsAggregator() in the primary process of a clustered app.
-
-    It returns {onMessage(workerId, message), onExit(workerId), totals()}. Workers periodically send
-
-    {type: ''metrics'', requests, errors}, where the numbers are running totals for that worker process.
-    Messages of any other type are
-
-    ignored. totals() returns {requests, errors, workers}: the sum over all workers, including the last
-    ...'
+    Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg). Send { type:
+    "metrics" }, collect one "message" { type: "metrics", requests, errors } from each, and resolve the
+    totals plus `missing` (workers that did not answer in time). Leave no listeners behind.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''sums'' does this:
 
-    (()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:5,errors:1}); a.onMessage(1,{type:''metrics'',requests:9,errors:1});
-    a.onMessage(2,{type:''metrics'',requests:3,errors:0}); return a.totals()})()
-
-    should give {"requests": 12, "errors": 1, "workers": 2}'
+    const make = (r, e) => { const w = new events(); w.send = () => setTimeout(() => { w.emit(''message'',
+    { type: ''log'' }); w.emit(''message'', { type: ''metrics'', requests: r, errors: e }); }, 2); return
+    w; }; const list = [make(5, 1), make(7, 0)]; eq(await m.aggregate(list, 100), { requests: 12, errors:
+    1, missing: 0 }); eq(list[0].listenerCount(''message''), 0);'
 - order: 3
   cost: 25
-  content: '`createMetricsAggregator` already runs but is wrong: find what disagrees with the task and
-    fix it. One rule that is easy to miss: A worker id can be reused after it exits.'
+  content: "Fill in the TODO on line 4, 9, 19 of app.js, starting here:\n    const onMessage = (msg) =>\
+    \ {\n      /* TODO */\nThe checks to satisfy are 'sums', 'missing workers'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (last) { requests += last.requests; errors += last.errors; live.delete(workerId); }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createMetricsAggregator() {\n  const live = new\
-    \ Map();\n  let requests = 0, errors = 0;\n  return {\n    onMessage(workerId, message) {\n      if\
-    \ (message && message.type === 'metrics') live.set(workerId, message);\n    },\n    onExit(workerId)\
-    \ {\n      const last = live.get(workerId);\n      if (last) { requests += last.requests; errors +=\
-    \ last.errors; live.delete(workerId); }\n    },\n    totals() {\n      let r = requests, e = errors;\n\
-    \      for (const m of live.values()) { r += m.requests; e += m.errors; }\n      return { requests:\
-    \ r, errors: e, workers: live.size };\n    },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nasync function aggregate(workers, timeoutMs) {\n  const answers\
+    \ = await Promise.all(workers.map((worker) => new Promise((resolve) => {\n    const onMessage = (msg)\
+    \ => {\n      if (msg.type !== 'metrics') return;\n      done(msg);\n    };\n    const done = (value)\
+    \ => {\n      clearTimeout(timer);\n      worker.off('message', onMessage);\n      resolve(value);\n\
+    \    };\n    const timer = setTimeout(() => done(null), timeoutMs);\n    worker.on('message', onMessage);\n\
+    \    worker.send({ type: 'metrics' });\n  })));\n  return answers.reduce((t, a) => {\n    if (!a)\
+    \ t.missing++;\n    else {\n      t.requests += a.requests;\n      t.errors += a.errors;\n    }\n\
+    \    return t;\n  }, { requests: 0, errors: 0, missing: 0 });\n}\n\nmodule.exports = { aggregate };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: fix
-  instructions: 'Fix createMetricsAggregator() in the primary process of a clustered app.
+  entrypoint: app.js
+  kind: impl
+  instructions: 'Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg).
+    Send { type: "metrics" }, collect one "message" { type: "metrics", requests, errors } from each, and
+    resolve the totals plus `missing` (workers that did not answer in time). Leave no listeners behind.
 
-    It returns {onMessage(workerId, message), onExit(workerId), totals()}. Workers periodically send
 
-    {type: ''metrics'', requests, errors}, where the numbers are running totals for that worker process.
-    Messages of any other type are
-
-    ignored. totals() returns {requests, errors, workers}: the sum over all workers, including the last
-    values reported by workers that
-
-    have exited, and workers = the number of live workers that have reported. A worker id can be reused
-    after it exits.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createMetricsAggregator() {\n  let requests = 0, errors = 0, workers = 0;\n  return\
-      \ {\n    onMessage(workerId, message) { requests += message.requests; errors += message.errors;\
-      \ workers++; },\n    onExit(workerId) {},\n    totals() { return { requests, errors, workers };\
-      \ },\n  };\n}\n"
+  - path: app.js
+    content: "async function aggregate(workers, timeoutMs) {\n  const answers = await Promise.all(workers.map((worker)\
+      \ => new Promise((resolve) => {\n    const onMessage = (msg) => {\n      /* TODO */\n      done(msg);\n\
+      \    };\n    const done = (value) => {\n      clearTimeout(timer);\n      /* TODO */\n      resolve(value);\n\
+      \    };\n    const timer = setTimeout(() => done(null), timeoutMs);\n    worker.on('message', onMessage);\n\
+      \    worker.send({ type: 'metrics' });\n  })));\n  return answers.reduce((t, a) => {\n    if (!a)\
+      \ t.missing++;\n    else {\n      t.requests += undefined /* TODO */;\n      t.errors += a.errors;\n\
+      \    }\n    return t;\n  }, { requests: 0, errors: 0, missing: 0 });\n}\n\nmodule.exports = { aggregate\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:5,errors:1});
-      a.onMessage(1,{type:''metrics'',requests:9,errors:1}); a.onMessage(2,{type:''metrics'',requests:3,errors:0});
-      return a.totals()})()); assert(__eq(__got, ({"requests": 12, "errors": 1, "workers": 2})), ''got
-      '' + JSON.stringify(__got));'
+  - name: sums
+    code: 'const make = (r, e) => { const w = new events(); w.send = () => setTimeout(() => { w.emit(''message'',
+      { type: ''log'' }); w.emit(''message'', { type: ''metrics'', requests: r, errors: e }); }, 2); return
+      w; }; const list = [make(5, 1), make(7, 0)]; eq(await m.aggregate(list, 100), { requests: 12, errors:
+      1, missing: 0 }); eq(list[0].listenerCount(''message''), 0);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:4,errors:2});
-      a.onExit(1); return a.totals()})()); assert(__eq(__got, ({"requests": 4, "errors": 2, "workers":
-      0})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''metrics'',requests:4,errors:0});
-      a.onExit(1); a.onExit(1); a.onMessage(1,{type:''metrics'',requests:1,errors:1}); return a.totals()})());
-      assert(__eq(__got, ({"requests": 5, "errors": 1, "workers": 1})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createMetricsAggregator(); a.onMessage(1,{type:''online''}); a.onExit(7);
-      return a.totals()})()); assert(__eq(__got, ({"requests": 0, "errors": 0, "workers": 0})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const a=createMetricsAggregator(); return a.totals()})()); assert(__eq(__got,
-      ({"requests": 0, "errors": 0, "workers": 0})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: aggregate metrics from cluster workers: write createMetricsAggregator so every check passes.'
+  - name: missing workers
+    code: 'const silent = new events(); silent.send = () => {}; eq(await m.aggregate([silent], 10), {
+      requests: 0, errors: 0, missing: 1 }); eq(silent.listenerCount(''message''), 0);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: aggregate metrics from cluster workers: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -151,7 +116,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createMetricsAggregator() in the primary process of a clustered app.
+- 'Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg). Send { type: "metrics"
+  }, collect one "message" { type: "metrics", requests, errors } from each, and resolve the totals plus
+  `missing` (workers that did not answer in time). Leave no listeners behind.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -173,22 +140,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: aggregate metrics from cluster workers'
-  description: Fix createMetricsAggregator() in the primary process of a clustered app.
+  description: 'Export aggregate(workers, timeoutMs): each worker is an EventEmitter with send(msg). Send
+    { type: "metrics" }, collect one "message" { type: "metrics", requests, errors } from each, and resolve
+    the totals plus `missing` (workers that did not answer in time). Leave no listeners behind.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createMetricsAggregator() {\n  const\
-  \ live = new Map();\n  let requests = 0, errors = 0;\n  return {\n    onMessage(workerId, message) {\n\
-  \      if (message && message.type === 'metrics') live.set(workerId, message);\n    },\n    onExit(workerId)\
-  \ {\n      const last = live.get(workerId);\n      if (last) { requests += last.requests; errors +=\
-  \ last.errors; live.delete(workerId); }\n    },\n    totals() {\n      let r = requests, e = errors;\n\
-  \      for (const m of live.values()) { r += m.requests; e += m.errors; }\n      return { requests:\
-  \ r, errors: e, workers: live.size };\n    },\n  };\n}"
+solution_explanation: ''

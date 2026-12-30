@@ -1,34 +1,20 @@
-title: 'Node: lock out repeated failed logins'
+title: 'Node: lock out failed logins'
 slug: nodejs-lab-48
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Ticket: Node: lock out repeated failed logins.
+description: 'CONTEXT: Ticket: Node: lock out failed logins.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createLoginGuard` that gives wrong results
-  or misses cases. It must make `(()=>{let t=0; const g=createLoginGuard(3,1000,5000,()=>t); g.fail(''bob'');
-  g.fail('' Bob...` give `[{"allowed": false, "retryInMs": 4000}, {"allowed": true, "retryInM...`, among
-  the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''locks then releases''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
-
-  It returns {check(user), fail(user), succeed(user)}. User names are compared ignoring case and surrounding
-  spaces.
-
-  When a user collects maxFailures failures within windowMs (a failure windowMs old or older no longer
-  counts), the account is locked
-
-  for lockMs from that failure. check returns {allowed, retryInMs}: while locked {allowed: false, retryInMs:
-  time left}, otherwise
-
-  {allowed: true, retryInMs: 0}. Failures reported while locked do not extend the lock. succeed clears
-  the user''s failures.
-
-  After a lock ends counting starts from zero.
+  OBJECTIVE: Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed" or "locked".
+  After max consecutive failures the user (case insensitive) is locked for lockMs, even with the right
+  password; emit "locked"(user) once.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -43,110 +29,83 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
+- 'Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed" or "locked". After
+  max consecutive failures the user (case insensitive) is locked for lockMs, even with the right password;
+  emit "locked"(user) once.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createLoginGuard` that gives wrong results or misses
-  cases. It must make `(()=>{let t=0; const g=createLoginGuard(3,1000,5000,()=>t); g.fail(''bob''); g.fail(''
-  Bob...` give `[{"allowed": false, "retryInMs": 4000}, {"allowed": true, "retryInM...`, among the other
-  checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'locks then
+  releases'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
-
-    It returns {check(user), fail(user), succeed(user)}. User names are compared ignoring case and surrounding
-    spaces.
-
-    When a user collects maxFailures failures within windowMs (a failure windowMs old or older no longer
-    counts), the account is locked
-
-    for lockMs from that failure. check returns {allowed, ...'
+    Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed" or "locked".
+    After max consecutive failures the user (case insensitive) is locked for lockMs, even with the right
+    password; emit "locked"(user) once.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''locks then releases'' does this:
 
-    (()=>{let t=0; const g=createLoginGuard(3,1000,5000,()=>t); g.fail(''bob''); g.fail('' Bob ''); g.fail(''BOB'');
-    t=1000; return [g.check(''bob''), g.check(''amy'')]})()
-
-    should give [{"allowed": false, "retryInMs": 4000}, {"allowed": true, "retryInMs": 0}]'
+    let t = 0; const l = m.createLockout({ max: 3, lockMs: 100, now: () => t }); const got = []; l.on(''locked'',
+    (u) => got.push(u)); eq([l.attempt(''Ann'', false), l.attempt(''ann'', false), l.attempt(''ANN'',
+    false), l.attempt(''ann'', true)], [''failed'', ''failed'', ''locked'', ''locked'']); t = 100; eq(l.attempt(''ann'',
+    true), ''ok''); eq(got, [''ann'']);'
 - order: 3
   cost: 25
-  content: '`createLoginGuard` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: After a lock ends counting starts from zero.'
+  content: "Fill in the TODO on line 10, 12 of app.js, starting here:\n    users.set(user, state);\n \
+    \   if (undefined /* TODO */) return 'locked';\nThe checks to satisfy are 'locks then releases', 'success\
+    \ resets'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    return left > 0 ? { allowed: false, retryInMs: left } : { allowed: true, retryInMs: 0 };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createLoginGuard(maxFailures, windowMs, lockMs,\
-    \ now) {\n  const users = new Map();\n  const state = (user) => {\n    const key = user.trim().toLowerCase();\n\
-    \    let s = users.get(key);\n    if (!s) users.set(key, (s = { failures: [], until: 0 }));\n    return\
-    \ s;\n  };\n  return {\n    check(user) {\n      const left = state(user).until - now();\n      return\
-    \ left > 0 ? { allowed: false, retryInMs: left } : { allowed: true, retryInMs: 0 };\n    },\n    fail(user)\
-    \ {\n      const s = state(user), t = now();\n      if (t < s.until) return;\n      s.failures = s.failures.filter((at)\
-    \ => t - at < windowMs);\n      s.failures.push(t);\n      if (s.failures.length >= maxFailures) {\
-    \ s.until = t + lockMs; s.failures = []; }\n    },\n    succeed(user) { state(user).failures = [];\
-    \ },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nfunction createLockout({\
+    \ max, lockMs, now = Date.now }) {\n  const users = new Map();\n  const events = new EventEmitter();\n\
+    \  events.attempt = (name, ok) => {\n    const user = name.toLowerCase();\n    const state = users.get(user)\
+    \ || { fails: 0, until: 0 };\n    users.set(user, state);\n    if (now() < state.until) return 'locked';\n\
+    \    if (ok) {\n      state.fails = 0;\n      return 'ok';\n    }\n    if (++state.fails >= max) {\n\
+    \      state.until = now() + lockMs;\n      state.fails = 0;\n      events.emit('locked', user);\n\
+    \      return 'locked';\n    }\n    return 'failed';\n  };\n  return events;\n}\n\nmodule.exports\
+    \ = { createLockout };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
+  instructions: 'Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed"
+    or "locked". After max consecutive failures the user (case insensitive) is locked for lockMs, even
+    with the right password; emit "locked"(user) once.
 
-    It returns {check(user), fail(user), succeed(user)}. User names are compared ignoring case and surrounding
-    spaces.
 
-    When a user collects maxFailures failures within windowMs (a failure windowMs old or older no longer
-    counts), the account is locked
-
-    for lockMs from that failure. check returns {allowed, retryInMs}: while locked {allowed: false, retryInMs:
-    time left}, otherwise
-
-    {allowed: true, retryInMs: 0}. Failures reported while locked do not extend the lock. succeed clears
-    the user''s failures.
-
-    After a lock ends counting starts from zero.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createLoginGuard(maxFailures, windowMs, lockMs, now) {\n  let failures = 0;\n \
-      \ return {\n    check(user) { return { allowed: failures < maxFailures, retryInMs: 0 }; },\n   \
-      \ fail(user) { failures++; },\n    succeed(user) {},\n  };\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nfunction createLockout({ max, lockMs, now\
+      \ = Date.now }) {\n  const users = new Map();\n  const events = new EventEmitter();\n  events.attempt\
+      \ = (name, ok) => {\n    const user = name;\n    const state = users.get(user) || { fails: 0, until:\
+      \ 0 };\n    users.set(user, state);\n    if (undefined /* TODO */) return 'locked';\n    if (ok)\
+      \ {\n      /* TODO */\n      return 'ok';\n    }\n    if (++state.fails >= max) {\n      state.until\
+      \ = now() + lockMs;\n      state.fails = 0;\n      events.emit('locked', user);\n      return 'locked';\n\
+      \    }\n    return 'failed';\n  };\n  return events;\n}\n\nmodule.exports = { createLockout };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const g=createLoginGuard(3,1000,5000,()=>t); g.fail(''bob''); g.fail(''
-      Bob ''); g.fail(''BOB''); t=1000; return [g.check(''bob''), g.check(''amy'')]})()); assert(__eq(__got,
-      ([{"allowed": false, "retryInMs": 4000}, {"allowed": true, "retryInMs": 0}])), ''got '' + JSON.stringify(__got));'
+  - name: locks then releases
+    code: 'let t = 0; const l = m.createLockout({ max: 3, lockMs: 100, now: () => t }); const got = [];
+      l.on(''locked'', (u) => got.push(u)); eq([l.attempt(''Ann'', false), l.attempt(''ann'', false),
+      l.attempt(''ANN'', false), l.attempt(''ann'', true)], [''failed'', ''failed'', ''locked'', ''locked'']);
+      t = 100; eq(l.attempt(''ann'', true), ''ok''); eq(got, [''ann'']);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const g=createLoginGuard(2,100,500,()=>t); g.fail('a'); t=100; g.fail('a');
-      return g.check('a').allowed})()); assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const g=createLoginGuard(1,100,500,()=>t); g.fail(''a''); t=400; g.fail(''a'');
-      t=500; return g.check(''a'')})()); assert(__eq(__got, ({"allowed": true, "retryInMs": 0})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const g=createLoginGuard(2,100,500,()=>0); g.fail('a'); g.succeed('a'); g.fail('a');
-      return g.check('a').allowed})()); assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0; const g=createLoginGuard(2,10000,100,()=>t); g.fail('a'); g.fail('a');
-      t=100; g.fail('a'); return g.check('a').allowed})()); assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: lock out repeated failed logins: write createLoginGuard so every check passes.'
+  - name: success resets
+    code: 'const l = m.createLockout({ max: 2, lockMs: 100, now: () => 0 }); eq([l.attempt(''b'', false),
+      l.attempt(''b'', true), l.attempt(''b'', false)], [''failed'', ''ok'', ''failed'']);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: lock out failed logins: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -157,7 +116,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
+- 'Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed" or "locked". After
+  max consecutive failures the user (case insensitive) is locked for lockMs, even with the right password;
+  emit "locked"(user) once.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -178,25 +139,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: lock out repeated failed logins'
-  description: Fix createLoginGuard(maxFailures, windowMs, lockMs, now) to slow down password guessing.
+  title: 'Node: lock out failed logins'
+  description: 'Export createLockout({ max, lockMs, now }): attempt(user, ok) returns "ok", "failed" or
+    "locked". After max consecutive failures the user (case insensitive) is locked for lockMs, even with
+    the right password; emit "locked"(user) once.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createLoginGuard(maxFailures, windowMs,\
-  \ lockMs, now) {\n  const users = new Map();\n  const state = (user) => {\n    const key = user.trim().toLowerCase();\n\
-  \    let s = users.get(key);\n    if (!s) users.set(key, (s = { failures: [], until: 0 }));\n    return\
-  \ s;\n  };\n  return {\n    check(user) {\n      const left = state(user).until - now();\n      return\
-  \ left > 0 ? { allowed: false, retryInMs: left } : { allowed: true, retryInMs: 0 };\n    },\n    fail(user)\
-  \ {\n      const s = state(user), t = now();\n      if (t < s.until) return;\n      s.failures = s.failures.filter((at)\
-  \ => t - at < windowMs);\n      s.failures.push(t);\n      if (s.failures.length >= maxFailures) { s.until\
-  \ = t + lockMs; s.failures = []; }\n    },\n    succeed(user) { state(user).failures = []; },\n  };\n\
-  }"
+solution_explanation: ''

@@ -2,10 +2,21 @@ title: Fix the Swallowed Error in try/catch
 slug: nodejs-fix-async-await-error-handling
 technology: nodejs
 category: Fix
-description: "CONTEXT: Ticket: Fix the Swallowed Error in try/catch.\n\nTASK: Fix safeCall(fn): it must
-  ALWAYS return a result object (never throw).\n  success: { ok: true,  value: <fn's return value> }\n
-  \ failure: { ok: false, error: <thrown error's .message> }\nThe current version has no try/catch, so
-  a throwing fn makes safeCall throw too."
+description: 'CONTEXT: Ticket: Fix the Swallowed Error in try/catch.
+
+
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
+
+
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''reads'';
+  Check Solution runs the rest.
+
+
+  OBJECTIVE: Export async readJson(file) returning { ok: true, value } or { ok: false, error: message
+  }. It must never reject, for a missing file or for bad JSON.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: easy
 scenario_type: fix
 lab_mode: simulation
@@ -17,116 +28,69 @@ max_score: 100
 is_free: true
 dual_terminal: false
 objectives:
-- See that a throwing fn makes safeCall throw instead of returning an error object
-- Wrap the call in try/catch so both outcomes become a returned value
-- Return {ok:true,value} on success and {ok:false,error} on failure
-initial_state: safeCall(fn) should run fn and ALWAYS return a result object — {ok:true, value} on success
-  or {ok:false, error} (the thrown error's message) on failure. The current code calls fn() with no try/catch,
-  so when fn throws the error escapes and safeCall throws too instead of returning the error object. Add
-  the try/catch so a throw becomes a value.
-solution_explanation: "This is the \"Result object\" pattern at the heart of robust async/await error
-  handling: instead of letting an exception propagate, you catch it and hand the caller a settled value
-  that says whether it worked. Without a try/catch, a throw from fn() bubbles straight out of safeCall,
-  so every caller would need its own try/catch. Wrapping the call converts a throw into { ok: false, error
-  }, while the happy path returns { ok: true, value }. (In real async code you would mark the function
-  async and `await fn()` inside the same try/catch — the structure is identical.)\n\nReference solution
-  (solution.js):\nfunction safeCall(fn) {\n  try {\n    const value = fn();\n    return { ok: true, value
-  };\n  } catch (e) {\n    return { ok: false, error: e.message };\n  }\n}"
+- 'Export async readJson(file) returning { ok: true, value } or { ok: false, error: message }. It must
+  never reject, for a missing file or for bad JSON.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'reads'; Check Solution
+  runs the rest.
+solution_explanation: ''
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: fix
-  instructions: "Fix safeCall(fn): it must ALWAYS return a result object (never throw).\n  success: {
-    ok: true,  value: <fn's return value> }\n  failure: { ok: false, error: <thrown error's .message>
-    }\nThe current version has no try/catch, so a throwing fn makes safeCall throw too.\nClick Run to
-    try it, then Check Solution to grade against all tests.\n"
+  entrypoint: app.js
+  kind: impl
+  instructions: 'Export async readJson(file) returning { ok: true, value } or { ok: false, error: message
+    }. It must never reject, for a missing file or for bad JSON.
+
+
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.js
-    content: "function safeCall(fn) {\n  // bug: no try/catch — if fn throws, the error escapes and safeCall
-      throws too,\n  // instead of returning an { ok: false, error } object.\n  const value = fn();\n
-      \ return { ok: true, value };\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\n\nasync function readJson(file) {\n  try {\n    const text =\
+      \ /* TODO */fs.promises.readFile(file, 'utf8');\n    return { ok: true, value: JSON.parse(text)\
+      \ };\n  } catch (e) {\n    return { ok: false, error: e.message };\n  }\n}\n\nmodule.exports = {\
+      \ readJson };\n"
     readonly: false
   visible_tests:
-  - name: success wraps the value
-    code: 'const r = safeCall(() => 5);
-
-      assert(JSON.stringify(r) === JSON.stringify({ ok: true, value: 5 }), JSON.stringify(r));
-
-      '
-  - name: failure becomes a returned error object
-    code: 'const r = safeCall(() => { throw new Error(''boom''); });
-
-      assert(r.ok === false && r.error === ''boom'', JSON.stringify(r));
-
-      '
+  - name: reads
+    code: 'fs.writeFileSync(''a.json'', ''{"n":1}''); eq(await m.readJson(''a.json''), { ok: true, value:
+      { n: 1 } });'
   hidden_tests:
-  - name: never throws on a throwing fn
-    code: 'let threw = false; let r = null;
-
-      try { r = safeCall(() => { throw new Error(''nope''); }); }
-
-      catch (e) { threw = true; }
-
-      assert(threw === false, ''safeCall must not throw — it must return a result object'');
-
-      assert(r.ok === false, ''expected ok:false, got '' + JSON.stringify(r));
-
-      '
-  - name: preserves object values
-    code: 'const r = safeCall(() => ({ a: 1 }));
-
-      assert(r.ok === true && r.value.a === 1, JSON.stringify(r));
-
-      '
-  - name: error message comes from the thrown error
-    code: 'const r = safeCall(() => { throw new Error(''disk full''); });
-
-      assert(r.error === ''disk full'', JSON.stringify(r));
-
-      '
-  - name: ok flag is a boolean true on success
-    code: 'const r = safeCall(() => 1);
-
-      assert(r.ok === true, JSON.stringify(r));
-
-      '
-  - name: falsy return values still succeed
-    code: 'const r = safeCall(() => 0);
-
-      assert(r.ok === true && r.value === 0, JSON.stringify(r));
-
-      '
-  timeout: 8
+  - name: never rejects
+    code: const a = await m.readJson('missing.json'); eq(a.ok, false); assert(a.error.includes('ENOENT'),
+      a.error); fs.writeFileSync('b.json', 'x'); eq((await m.readJson('b.json')).ok, false);
+  timeout: 15
+  runtime: node-api
 hints:
 - order: 1
   cost: 0
-  content: "Read the task closely:\nFix safeCall(fn): it must ALWAYS return a result object (never throw).\n
-    \ success: { ok: true,  value: <fn's return value> }\n  failure: { ok: false, error: <thrown error's
-    .message> }\nThe current version has no try/catch, so a throwing fn makes safeCall throw too."
+  content: 'Read the task closely:
+
+    Export async readJson(file) returning { ok: true, value } or { ok: false, error: message }. It must
+    never reject, for a missing file or for bad JSON.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''reads'' does this:
 
-    const r = safeCall(() => 5);
-
-    assert(JSON.stringify(r) === JSON.stringify({ ok: true, value: 5 }), JSON.stringify(r));'
+    fs.writeFileSync(''a.json'', ''{"n":1}''); eq(await m.readJson(''a.json''), { ok: true, value: { n:
+    1 } });'
 - order: 3
   cost: 25
-  content: '`safeCall` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: success: { ok: true, value: <fn''s return value> } failure: { ok: false, error:
-    <thrown error''s .message> } The current version has no try/catch, so a throwing fn makes safeCall
-    throw too. Hidden checks also cover: never throws on a throwing fn, preserves object values, error
-    message comes from the thrown error.'
+  content: "Fill in the TODO on line 5 of app.js, starting here:\n  try {\n    const text = /* TODO */fs.promises.readFile(file,\
+    \ 'utf8');\nThe checks to satisfy are 'reads', 'never rejects'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    return { ok: false, error: e.message };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction safeCall(fn) {\n  try {\n    const value = fn();\n
-    \   return { ok: true, value };\n  } catch (e) {\n    return { ok: false, error: e.message };\n  }\n}"
-summary: Complete the fix the swallowed error in try/catch nodejs lab and verify success with the checker
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\n\nasync function readJson(file) {\n\
+    \  try {\n    const text = await fs.promises.readFile(file, 'utf8');\n    return { ok: true, value:\
+    \ JSON.parse(text) };\n  } catch (e) {\n    return { ok: false, error: e.message };\n  }\n}\n\nmodule.exports\
+    \ = { readJson };"
+summary: 'Fix the Swallowed Error in try/catch: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -137,9 +101,10 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- See that a throwing fn makes safeCall throw instead of returning an error object
-- Wrap the call in try/catch so both outcomes become a returned value
-- Return {ok:true,value} on success and {ok:false,error} on failure
+- 'Export async readJson(file) returning { ok: true, value } or { ok: false, error: message }. It must
+  never reject, for a missing file or for bad JSON.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -159,17 +124,16 @@ environment:
 tasks:
 - id: task_1
   title: Fix the Swallowed Error in try/catch
-  description: Restore healthy behavior for Fix the Swallowed Error in try/catch by investigating the
-    failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  description: 'Export async readJson(file) returning { ok: true, value } or { ok: false, error: message
+    }. It must never reject, for a missing file or for bad JSON.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals

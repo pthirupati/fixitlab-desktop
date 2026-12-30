@@ -5,26 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: detect missed and failed backups.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `backupGaps` that gives wrong results or
-  misses cases. It must make `backupGaps([{at:300,ok:true,bytes:5},{at:100,ok:true,bytes:5},{at:200,ok:false,bytes:5}...`
-  give `[{"from": 100, "to": 300}]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''finds problems''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
-
-  runs is an unordered array of {at, ok, bytes}. A run is good only when ok is true and bytes is greater
-  than 0.
-
-  A gap is any stretch between two consecutive good runs, or between the last good run and nowMs, longer
-  than everyMs + graceMs.
-
-  Return an array of {from, to} in time order (to is nowMs for the final one). With no good run at all
-  return
-
-  [{from: null, to: nowMs}].
+  OBJECTIVE: Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes }. Return
+  sorted problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,105 +28,82 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
+- 'Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes }. Return sorted
+  problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `backupGaps` that gives wrong results or misses cases.
-  It must make `backupGaps([{at:300,ok:true,bytes:5},{at:100,ok:true,bytes:5},{at:200,ok:false,bytes:5}...`
-  give `[{"from": 100, "to": 300}]`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'finds problems';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
-
-    runs is an unordered array of {at, ok, bytes}. A run is good only when ok is true and bytes is greater
-    than 0.
-
-    A gap is any stretch between two consecutive good runs, or between the last good run and nowMs, longer
-    than everyMs + graceMs.
-
-    Return an array of {from, to} in time order (to is nowMs for the final one). With no ...'
+    Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes }. Return sorted
+    problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''finds problems'' does this:
 
-    backupGaps([{at:300,ok:true,bytes:5},{at:100,ok:true,bytes:5},{at:200,ok:false,bytes:5}], 100, 10,
-    350)
-
-    should give [{"from": 100, "to": 300}]'
+    fs.mkdirSync(''b''); const put = (n, o) => fs.writeFileSync(''b/'' + n + ''.status.json'', JSON.stringify(o));
+    put(''a'', { at: 1000, ok: true, bytes: 5 }); put(''f'', { at: 1000, ok: false, bytes: 0 }); put(''e'',
+    { at: 1000, ok: true, bytes: 0 }); put(''s'', { at: 1, ok: true, bytes: 5 }); fs.writeFileSync(''b/u.status.json'',
+    ''{''); fs.writeFileSync(''b/readme'', ''x''); eq(m.check(''b'', 100, 1050), [''e: empty'', ''f: failed'',
+    ''s: stale'', ''u: unreadable'']);'
 - order: 3
   cost: 25
-  content: '`backupGaps` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: With no good run at all return [{from: null, to: nowMs}].'
+  content: "Fill in the TODO on line 6, 12 of app.js, starting here:\n  const problems = [];\n  for (const\
+    \ file of fs.readdirSync(dir).filter((f) => undefined /* TODO */)) {\nThe checks to satisfy are 'finds\
+    \ problems', 'healthy'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (points[i] - points[i - 1] > everyMs + graceMs) gaps.push({ from: points[i - 1], to: points[i]
-    });'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction backupGaps(runs, everyMs, graceMs, nowMs) {\n\
-    \  const good = runs.filter((r) => r.ok && r.bytes > 0).map((r) => r.at).sort((a, b) => a - b);\n\
-    \  if (!good.length) return [{ from: null, to: nowMs }];\n  const points = [...good, nowMs];\n  const\
-    \ gaps = [];\n  for (let i = 1; i < points.length; i++) {\n    if (points[i] - points[i - 1] > everyMs\
-    \ + graceMs) gaps.push({ from: points[i - 1], to: points[i] });\n  }\n  return gaps;\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\nconst path = require('path');\n\n\
+    function check(dir, maxAgeMs, now = Date.now()) {\n  const problems = [];\n  for (const file of fs.readdirSync(dir).filter((f)\
+    \ => f.endsWith('.status.json'))) {\n    const db = file.slice(0, -'.status.json'.length);\n    let\
+    \ status;\n    try {\n      status = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));\n\
+    \    } catch {\n      problems.push(db + ': unreadable');\n      continue;\n    }\n    if (!status.ok)\
+    \ problems.push(db + ': failed');\n    else if (!status.bytes) problems.push(db + ': empty');\n  \
+    \  else if (now - status.at > maxAgeMs) problems.push(db + ': stale');\n  }\n  return problems.sort();\n\
+    }\n\nmodule.exports = { check };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
+  instructions: 'Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes
+    }. Return sorted problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).
 
-    runs is an unordered array of {at, ok, bytes}. A run is good only when ok is true and bytes is greater
-    than 0.
 
-    A gap is any stretch between two consecutive good runs, or between the last good run and nowMs, longer
-    than everyMs + graceMs.
-
-    Return an array of {from, to} in time order (to is nowMs for the final one). With no good run at all
-    return
-
-    [{from: null, to: nowMs}].
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function backupGaps(runs, everyMs, graceMs, nowMs) {\n  const gaps = [];\n  for (let i =\
-      \ 1; i < runs.length; i++) {\n    if (runs[i].at - runs[i - 1].at > everyMs) gaps.push({ from: runs[i\
-      \ - 1].at, to: runs[i].at });\n  }\n  return gaps;\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\nconst path = require('path');\n\nfunction check(dir, maxAgeMs,\
+      \ now = Date.now()) {\n  const problems = [];\n  for (const file of fs.readdirSync(dir).filter((f)\
+      \ => undefined /* TODO */)) {\n    const db = file.slice(0, -'.status.json'.length);\n    let status;\n\
+      \    try {\n      status = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));\n    } catch\
+      \ {\n      /* TODO */\n      continue;\n    }\n    if (!status.ok) problems.push(db + ': failed');\n\
+      \    else if (false) problems.push(db + ': empty');\n    else if (status.at > maxAgeMs) problems.push(db\
+      \ + ': stale');\n  }\n  return problems.sort();\n}\n\nmodule.exports = { check };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([{at:300,ok:true,bytes:5},{at:100,ok:true,bytes:5},{at:200,ok:false,bytes:5}],
-      100, 10, 350)); assert(__eq(__got, ([{"from": 100, "to": 300}])), ''got '' + JSON.stringify(__got));'
+  - name: finds problems
+    code: 'fs.mkdirSync(''b''); const put = (n, o) => fs.writeFileSync(''b/'' + n + ''.status.json'',
+      JSON.stringify(o)); put(''a'', { at: 1000, ok: true, bytes: 5 }); put(''f'', { at: 1000, ok: false,
+      bytes: 0 }); put(''e'', { at: 1000, ok: true, bytes: 0 }); put(''s'', { at: 1, ok: true, bytes:
+      5 }); fs.writeFileSync(''b/u.status.json'', ''{''); fs.writeFileSync(''b/readme'', ''x''); eq(m.check(''b'',
+      100, 1050), [''e: empty'', ''f: failed'', ''s: stale'', ''u: unreadable'']);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([{at:100,ok:true,bytes:5}], 100, 10, 500)); assert(__eq(__got, ([{"from":
-      100, "to": 500}])), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([{at:100,ok:true,bytes:5},{at:205,ok:true,bytes:5}], 100, 10, 250)); assert(__eq(__got,
-      ([])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([{at:100,ok:true,bytes:0}], 100, 10, 120)); assert(__eq(__got, ([{"from":
-      null, "to": 120}])), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([], 1, 0, 9)); assert(__eq(__got, ([{"from": null, "to": 9}])), ''got ''
-      + JSON.stringify(__got));'
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(backupGaps([{at:9,ok:true,bytes:1},{at:1000,ok:true,bytes:1},{at:90,ok:true,bytes:1}],
-      100, 0, 2000).map(g=>g.from)); assert(__eq(__got, ([90, 1000])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: detect missed and failed backups: write backupGaps so every check passes.'
+  - name: healthy
+    code: 'fs.mkdirSync(''b''); fs.writeFileSync(''b/a.status.json'', JSON.stringify({ at: Date.now(),
+      ok: true, bytes: 1 })); eq(m.check(''b'', 60000), []);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: detect missed and failed backups: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -148,7 +114,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
+- 'Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes }. Return sorted
+  problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -170,20 +137,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: detect missed and failed backups'
-  description: Fix backupGaps(runs, everyMs, graceMs, nowMs) used by the backup monitor.
+  description: 'Export check(dir, maxAgeMs, now): dir holds "<db>.status.json" files { at, ok, bytes }.
+    Return sorted problems "db: failed", "db: empty", "db: stale" or "db: unreadable" (first that applies).'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction backupGaps(runs, everyMs, graceMs,\
-  \ nowMs) {\n  const good = runs.filter((r) => r.ok && r.bytes > 0).map((r) => r.at).sort((a, b) => a\
-  \ - b);\n  if (!good.length) return [{ from: null, to: nowMs }];\n  const points = [...good, nowMs];\n\
-  \  const gaps = [];\n  for (let i = 1; i < points.length; i++) {\n    if (points[i] - points[i - 1]\
-  \ > everyMs + graceMs) gaps.push({ from: points[i - 1], to: points[i] });\n  }\n  return gaps;\n}"
+solution_explanation: ''

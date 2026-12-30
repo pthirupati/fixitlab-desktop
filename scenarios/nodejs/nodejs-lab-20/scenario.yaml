@@ -5,23 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: select files for an incremental backup.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `diffManifest` that gives wrong results
-  or misses cases. It must make `diffManifest({a:{size:1,mtime:1,sha:''x''},b:{size:2,mtime:1,sha:''y''},c:{size:3,mtime:1,s...`
-  give `{"added": ["d"], "changed": ["b"], "deleted": ["c"], "bytes": 12}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''only newer files''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix diffManifest(previous, current) so incremental backups miss nothing.
-
-  Both arguments map a path to {size, mtime, sha}. Return {added, changed, deleted, bytes}: added paths
-  exist only in current,
-
-  deleted only in previous, and changed exist in both with a different sha (a different mtime or size
-  alone is not a change).
-
-  Each list is sorted. bytes is the total current size of the added and changed files.
+  OBJECTIVE: Export async incremental(src, dest, since): copy files under src (recursively, keeping paths)
+  whose mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -36,100 +28,80 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix diffManifest(previous, current) so incremental backups miss nothing.
+- 'Export async incremental(src, dest, since): copy files under src (recursively, keeping paths) whose
+  mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `diffManifest` that gives wrong results or misses cases.
-  It must make `diffManifest({a:{size:1,mtime:1,sha:''x''},b:{size:2,mtime:1,sha:''y''},c:{size:3,mtime:1,s...`
-  give `{"added": ["d"], "changed": ["b"], "deleted": ["c"], "bytes": 12}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'only newer
+  files'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix diffManifest(previous, current) so incremental backups miss nothing.
-
-    Both arguments map a path to {size, mtime, sha}. Return {added, changed, deleted, bytes}: added paths
-    exist only in current,
-
-    deleted only in previous, and changed exist in both with a different sha (a different mtime or size
-    alone is not a change).
-
-    Each list is sorted. bytes is the total current size of the added and changed ...'
+    Export async incremental(src, dest, since): copy files under src (recursively, keeping paths) whose
+    mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''only newer files'' does this:
 
-    diffManifest({a:{size:1,mtime:1,sha:''x''},b:{size:2,mtime:1,sha:''y''},c:{size:3,mtime:1,sha:''z''}},
-    {a:{size:1,mtime:9,sha:''x''},b:{size:5,mtime:1,sha:''q''},d:{size:7,mtime:1,sha:''w''}})
-
-    should give {"added": ["d"], "changed": ["b"], "deleted": ["c"], "bytes": 12}'
+    fs.mkdirSync(''s/a/b'', { recursive: true }); for (const f of [''s/old'', ''s/a/new'', ''s/a/b/deep''])
+    fs.writeFileSync(f, f); fs.utimesSync(''s/old'', 1000, new Date(1000)); eq(await m.incremental(''s'',
+    ''d'', 5000), [''a/b/deep'', ''a/new'']); eq(fs.readFileSync(''d/a/b/deep'', ''utf8''), ''s/a/b/deep'');
+    eq(fs.existsSync(''d/old''), false);'
 - order: 3
   cost: 25
-  content: '`diffManifest` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: bytes is the total current size of the added and changed files.'
+  content: "Fill in the TODO on line 9, 11 of app.js, starting here:\n      const child = path.join(rel,\
+    \ e.name);\n      if (e.isDirectory()) undefined /* TODO */\nThe checks to satisfy are 'only newer\
+    \ files', 'nothing to do'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const changed = Object.keys(current).filter((p) => has(previous, p) && previous[p].sha !== current[p].sha).sort();'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction diffManifest(previous, current) {\n  const has\
-    \ = (o, k) => Object.prototype.hasOwnProperty.call(o, k);\n  const added = Object.keys(current).filter((p)\
-    \ => !has(previous, p)).sort();\n  const changed = Object.keys(current).filter((p) => has(previous,\
-    \ p) && previous[p].sha !== current[p].sha).sort();\n  const deleted = Object.keys(previous).filter((p)\
-    \ => !has(current, p)).sort();\n  const bytes = [...added, ...changed].reduce((n, p) => n + current[p].size,\
-    \ 0);\n  return { added, changed, deleted, bytes };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\nconst path = require('path');\n\
+    \nasync function incremental(src, dest, since) {\n  const copied = [];\n  const walk = async (rel)\
+    \ => {\n    for (const e of await fs.readdir(path.join(src, rel), { withFileTypes: true })) {\n  \
+    \    const child = path.join(rel, e.name);\n      if (e.isDirectory()) await walk(child);\n      else\
+    \ if ((await fs.stat(path.join(src, child))).mtimeMs > since) {\n        await fs.mkdir(path.join(dest,\
+    \ rel), { recursive: true });\n        await fs.copyFile(path.join(src, child), path.join(dest, child));\n\
+    \        copied.push(child);\n      }\n    }\n  };\n  await walk('');\n  return copied.sort();\n}\n\
+    \nmodule.exports = { incremental };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix diffManifest(previous, current) so incremental backups miss nothing.
+  instructions: 'Export async incremental(src, dest, since): copy files under src (recursively, keeping
+    paths) whose mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.
 
-    Both arguments map a path to {size, mtime, sha}. Return {added, changed, deleted, bytes}: added paths
-    exist only in current,
 
-    deleted only in previous, and changed exist in both with a different sha (a different mtime or size
-    alone is not a change).
-
-    Each list is sorted. bytes is the total current size of the added and changed files.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function diffManifest(previous, current) {\n  const changed = Object.keys(current).filter((p)\
-      \ => previous[p] && previous[p].mtime !== current[p].mtime);\n  return { added: [], changed, deleted:\
-      \ [], bytes: 0 };\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\nconst path = require('path');\n\nasync function incremental(src,\
+      \ dest, since) {\n  const copied = [];\n  const walk = async (rel) => {\n    for (const e of await\
+      \ fs.readdir(path.join(src, rel), { withFileTypes: true })) {\n      const child = path.join(rel,\
+      \ e.name);\n      if (e.isDirectory()) undefined /* TODO */\n      else if (true) {\n        /*\
+      \ TODO */\n        await fs.copyFile(path.join(src, child), path.join(dest, child));\n        copied.push(child);\n\
+      \      }\n    }\n  };\n  await walk('');\n  return copied.sort();\n}\n\nmodule.exports = { incremental\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(diffManifest({a:{size:1,mtime:1,sha:''x''},b:{size:2,mtime:1,sha:''y''},c:{size:3,mtime:1,sha:''z''}},
-      {a:{size:1,mtime:9,sha:''x''},b:{size:5,mtime:1,sha:''q''},d:{size:7,mtime:1,sha:''w''}})); assert(__eq(__got,
-      ({"added": ["d"], "changed": ["b"], "deleted": ["c"], "bytes": 12})), ''got '' + JSON.stringify(__got));'
+  - name: only newer files
+    code: 'fs.mkdirSync(''s/a/b'', { recursive: true }); for (const f of [''s/old'', ''s/a/new'', ''s/a/b/deep''])
+      fs.writeFileSync(f, f); fs.utimesSync(''s/old'', 1000, new Date(1000)); eq(await m.incremental(''s'',
+      ''d'', 5000), [''a/b/deep'', ''a/new'']); eq(fs.readFileSync(''d/a/b/deep'', ''utf8''), ''s/a/b/deep'');
+      eq(fs.existsSync(''d/old''), false);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(diffManifest({}, {z:{size:4,mtime:1,sha:''1''},a:{size:6,mtime:1,sha:''2''}})); assert(__eq(__got,
-      ({"added": ["a", "z"], "changed": [], "deleted": [], "bytes": 10})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(diffManifest({b:{size:1,mtime:1,sha:''1''},a:{size:1,mtime:1,sha:''1''}}, {})); assert(__eq(__got,
-      ({"added": [], "changed": [], "deleted": ["a", "b"], "bytes": 0})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(diffManifest({}, {})); assert(__eq(__got, ({"added": [], "changed": [], "deleted":
-      [], "bytes": 0})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(diffManifest({constructor:{size:1,mtime:1,sha:''1''}}, {toString:{size:2,mtime:1,sha:''2''}}));
-      assert(__eq(__got, ({"added": ["toString"], "changed": [], "deleted": ["constructor"], "bytes":
-      2})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: select files for an incremental backup: write diffManifest so every check passes.'
+  - name: nothing to do
+    code: fs.mkdirSync('s'); fs.writeFileSync('s/f', ''); eq(await m.incremental('s', 'd', Date.now()
+      + 10000), []);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: select files for an incremental backup: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -140,7 +112,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix diffManifest(previous, current) so incremental backups miss nothing.
+- 'Export async incremental(src, dest, since): copy files under src (recursively, keeping paths) whose
+  mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -162,21 +135,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: select files for an incremental backup'
-  description: Fix diffManifest(previous, current) so incremental backups miss nothing.
+  description: 'Export async incremental(src, dest, since): copy files under src (recursively, keeping
+    paths) whose mtime is newer than `since` (ms) into dest; resolve the sorted relative paths copied.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction diffManifest(previous, current) {\n\
-  \  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);\n  const added = Object.keys(current).filter((p)\
-  \ => !has(previous, p)).sort();\n  const changed = Object.keys(current).filter((p) => has(previous,\
-  \ p) && previous[p].sha !== current[p].sha).sort();\n  const deleted = Object.keys(previous).filter((p)\
-  \ => !has(current, p)).sort();\n  const bytes = [...added, ...changed].reduce((n, p) => n + current[p].size,\
-  \ 0);\n  return { added, changed, deleted, bytes };\n}"
+solution_explanation: ''

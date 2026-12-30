@@ -41,7 +41,8 @@ data and AI, PeopleSoft, FDE). The probes that are kept as tests are in `backend
 | python | a script reads or writes outside the current directory | The script runs in a sandbox holding a copy of the current directory only; it gets the file system's own error, never a silent success |
 | python | `requests` to a server started inside the lab | The program runs in a sandbox with no network; the call raises and says to use `curl` |
 | python, nodejs | `python3 -m http.server`, `node`, `npm` in the lab terminal | No server process or Node runtime in the terminal; they report that they are unsupported or not found |
-| nodejs, javascript, java | Java and Node labs | Graded in the code editor as JavaScript functions; no JVM is simulated |
+| java | Java labs | Written and graded as JavaScript; no Java compiler or JVM ships (too large, and none runs in the WebAssembly sandbox used on Windows). The labs say so |
+| nodejs, react | Code editor labs | Real React and in-memory versions of the Node modules inside the JavaScript sandbox; no browser DOM, real network, real disk or npm packages |
 | devsecops-supplychain, devops | test steps inside the pipeline model | Tests are not executed there, only parsed; the lab states that the pipeline is a model |
 | devops | `git clone` of any URL in the plain terminal | No remote hosts are modelled for it; the CI/CD labs have a real repository model |
 | prometheus, grafana | older ungraded labs for faults with no console repair | No shipped scenario uses them; their check now says they cannot be completed |

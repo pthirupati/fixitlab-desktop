@@ -1,4 +1,4 @@
-title: 'Node: parse NDJSON arriving in chunks'
+title: 'Node Streams: parse NDJSON'
 slug: academy-nodejs-025-production-streams-3
 technology: nodejs
 category: Project
@@ -11,71 +11,61 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: parse NDJSON arriving in chunks.
+description: 'CONTEXT: Ticket: Node Streams: parse NDJSON.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `parseNdjson`. It must make `parseNdjson([''{"a":1}\n{"b"'',
-  '':2}\n''])` give `{"records": [{"a": 1}, {"b": 2}], "errors": []}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''sums a file''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at arbitrary
-  points.
-
-  chunks is an array of strings; records are separated by ''\n'' and may span several chunks. The last
-  record may lack a newline.
-
-  Return {records, errors}: records holds the parsed values in order; errors holds {line} for every non-blank
-  line that is not valid JSON, where line is its 1-based line number (blank lines are skipped but still
-  counted).
-
-  One bad line must not stop the import.
+  OBJECTIVE: Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+  skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+  of every record in a file.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at arbitrary points.
+- 'Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+  skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+  of every record in a file.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `parseNdjson`. It must make `parseNdjson([''{"a":1}\n{"b"'',
-  '':2}\n''])` give `{"records": [{"a": 1}, {"b": 2}], "errors": []}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'sums a file';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at arbitrary points.
-
-    chunks is an array of strings; records are separated by ''\n'' and may span several chunks. The last
-    record may lack a newline.
-
-    Return {records, errors}: records holds the parsed values in order; errors holds {line} for every
-    non-blank line that is not valid JSON, where line is its 1-based line ...'
+    Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+    skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+    of every record in a file.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''sums a file'' does this:
 
-    parseNdjson([''{"a":1}\n{"b"'', '':2}\n''])
-
-    should give {"records": [{"a": 1}, {"b": 2}], "errors": []}'
+    fs.writeFileSync(''d.ndjson'', ''{"n":1}\n\n{"n":2}\n{"n":39}''); eq(await m.sum(''d.ndjson''), 42);'
 - order: 3
   cost: 25
-  content: '`parseNdjson` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: One bad line must not stop the import.'
+  content: "Fill in the TODO on line 30, 42 of app.js, starting here:\n      try {\n        /* TODO */\n\
+    The checks to satisfy are 'sums a file', 'reports the bad line'."
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { records.push(JSON.parse(text)); } catch (e) { errors.push({ line: i + 1 }); }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction parseNdjson(chunks) {\n  const records = [], errors\
-    \ = [];\n  chunks.join('').split('\\n').forEach((text, i) => {\n    if (!text.trim()) return;\n  \
-    \  try { records.push(JSON.parse(text)); } catch (e) { errors.push({ line: i + 1 }); }\n  });\n  return\
-    \ { records, errors };\n}"
-summary: 'Node: parse NDJSON arriving in chunks: write parseNdjson so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\nconst { Transform } = require('stream');\n\
+    \nfunction ndjson() {\n  let rest = '';\n  let number = 0;\n  const take = (stream, line) => {\n \
+    \   number++;\n    if (!line.trim()) return;\n    try {\n      stream.push(JSON.parse(line));\n  \
+    \  } catch (e) {\n      throw new Error('line ' + number + ': ' + e.message);\n    }\n  };\n  return\
+    \ new Transform({\n    readableObjectMode: true,\n    transform(chunk, enc, done) {\n      const parts\
+    \ = (rest + chunk).split('\\n');\n      rest = parts.pop();\n      try {\n        for (const p of\
+    \ parts) take(this, p);\n        done();\n      } catch (e) {\n        done(e);\n      }\n    },\n\
+    \    flush(done) {\n      try {\n        take(this, rest);\n        done();\n      } catch (e) {\n\
+    \        done(e);\n      }\n    },\n  });\n}\n\nasync function sum(file) {\n  const parser = fs.createReadStream(file,\
+    \ { highWaterMark: 7 }).pipe(ndjson());\n  let total = 0;\n  for await (const record of parser) total\
+    \ += record.n;\n  return total;\n}\n\nmodule.exports = { ndjson, sum };"
+summary: 'Node Streams: parse NDJSON: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,7 +76,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at arbitrary points.
+- 'Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+  skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+  of every record in a file.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -107,70 +99,58 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: parse NDJSON arriving in chunks'
-  description: Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at arbitrary
-    points.
+  title: 'Node Streams: parse NDJSON'
+  description: 'Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+    skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+    of every record in a file.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement parseNdjson(chunks) to import newline-delimited JSON that arrives split at
-    arbitrary points.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export ndjson() returning a Transform that turns bytes into one object per line (readableObjectMode),
+    skipping blank lines, failing with "line N: ..." on bad JSON, and async sum(file) adding the "n" field
+    of every record in a file.
 
-    chunks is an array of strings; records are separated by ''\n'' and may span several chunks. The last
-    record may lack a newline.
 
-    Return {records, errors}: records holds the parsed values in order; errors holds {line} for every
-    non-blank line that is not valid JSON, where line is its 1-based line number (blank lines are skipped
-    but still counted).
-
-    One bad line must not stop the import.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function parseNdjson(chunks) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\nconst { Transform } = require('stream');\n\nfunction ndjson()\
+      \ {\n  let rest = '';\n  let number = 0;\n  const take = (stream, line) => {\n    number++;\n  \
+      \  if (!line.trim()) return;\n    try {\n      stream.push(JSON.parse(line));\n    } catch (e) {\n\
+      \      throw new Error('line ' + number + ': ' + e.message);\n    }\n  };\n  return new Transform({\n\
+      \    readableObjectMode: true,\n    transform(chunk, enc, done) {\n      const parts = (rest + chunk).split('\\\
+      n');\n      rest = parts.pop();\n      try {\n        for (const p of parts) take(this, p);\n  \
+      \      done();\n      } catch (e) {\n        done();\n      }\n    },\n    flush(done) {\n     \
+      \ try {\n        /* TODO */\n        done();\n      } catch (e) {\n        done(e);\n      }\n \
+      \   },\n  });\n}\n\nasync function sum(file) {\n  const parser = fs.createReadStream(file, { highWaterMark:\
+      \ 7 }).pipe(ndjson());\n  let total = 0;\n  for await (const record of parser) undefined /* TODO\
+      \ */\n  return total;\n}\n\nmodule.exports = { ndjson, sum };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([''{"a":1}\n{"b"'', '':2}\n''])); assert(__eq(__got, ({"records": [{"a":
-      1}, {"b": 2}], "errors": []})), ''got '' + JSON.stringify(__got));'
+  - name: sums a file
+    code: fs.writeFileSync('d.ndjson', '{"n":1}\n\n{"n":2}\n{"n":39}'); eq(await m.sum('d.ndjson'), 42);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([''1\nnope\n\n'', ''3\n{''])); assert(__eq(__got, ({"records": [1, 3],
-      "errors": [{"line": 2}, {"line": 5}]})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([''[1,'', ''2]''])); assert(__eq(__got, ({"records": [[1, 2]], "errors":
-      []})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([''{"s":"a\\nb"}\r\n''])); assert(__eq(__got, ({"records": [{"s": "a\nb"}],
-      "errors": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([])); assert(__eq(__got, ({"records": [], "errors": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 6
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(parseNdjson([''nul'', ''l\nfalse''])); assert(__eq(__got, ({"records": [null, false],
-      "errors": []})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction parseNdjson(chunks) {\n  const records\
-  \ = [], errors = [];\n  chunks.join('').split('\\n').forEach((text, i) => {\n    if (!text.trim()) return;\n\
-  \    try { records.push(JSON.parse(text)); } catch (e) { errors.push({ line: i + 1 }); }\n  });\n  return\
-  \ { records, errors };\n}"
+  - name: reports the bad line
+    code: const t = m.ndjson(); t.on('data', () => {}); const failed = events.once(t, 'error'); t.end('{}\n{oops\n');
+      const [e] = await failed; assert(/^line 2:/.test(e.message), e.message);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''
