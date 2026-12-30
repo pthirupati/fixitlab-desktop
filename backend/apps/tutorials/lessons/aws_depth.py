@@ -519,6 +519,7 @@ AWS_LEAK = lesson(
      task("user", "Remove the attacker's user", "Delete support-temp and its key.", _rogue_gone,
           ["aws iam list-access-keys --user-name support-temp",
            f"aws iam delete-access-key --user-name support-temp --access-key-id {_ROGUE_KEY}",
+           "aws iam detach-user-policy --user-name support-temp --policy-arn arn:aws:iam::aws:policy/AdministratorAccess",
            "aws iam delete-user --user-name support-temp"],
           ["A user cannot be deleted while it has access keys."]),
      task("server", "Remove the attacker's server", "Find the instance the events name and terminate it, and only it.", _miner_gone,
