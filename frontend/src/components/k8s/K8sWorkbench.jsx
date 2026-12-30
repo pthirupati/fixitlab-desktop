@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { Terminal, FileCode, Play, Save, Download, FilePlus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { k8sApi } from '../../api/k8s'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import { wordCompleter } from '../terminal/lineEditing'
 
 export const KINDS = ['Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'HorizontalPodAutoscaler', 'Service', 'Endpoints', 'ConfigMap', 'Secret',
   'Ingress', 'NetworkPolicy', 'PersistentVolumeClaim', 'Role', 'RoleBinding', 'ServiceAccount', 'ResourceQuota', 'LimitRange', 'PodDisruptionBudget',
@@ -21,7 +23,6 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
   const [lines, setLines] = useState([{ kind: 'out', text: 'Lab terminal. kubectl, ssh <node> <command> and ls/cat for manifest files. Type help for the list.' }])
   const [input, setInput] = useState('')
   const [history, setHistory] = useState([])
-  const [hIdx, setHIdx] = useState(-1)
   const [busy, setBusy] = useState(false)
   const endRef = useRef(null)
 
@@ -32,7 +33,6 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
     if (!text.trim() || busy) return
     setBusy(true)
     setHistory((h) => [...h, text])
-    setHIdx(-1)
     setInput('')
     const echoed = text.split('\n')
     setLines((ls) => [...ls, ...echoed.map((l, i) => ({ kind: 'cmd', text: (i === 0 ? '$ ' : '> ') + l }))])
@@ -52,19 +52,22 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
     }
   }
 
+  const terminalKeys = useTerminalKeys({
+    value: input,
+    setValue: setInput,
+    history,
+    complete: wordCompleter(['kubectl', 'get', 'describe', 'logs', 'apply', 'delete', 'edit', 'exec', 'rollout', 'scale', 'create', 'explain', 'top', 'pods', 'deployments', 'services', 'nodes', 'events', 'namespaces', 'configmaps', 'secrets', 'ingress', 'clear']),
+    onList: (found) => setLines((ls) => [...ls, { kind: 'out', text: found.join('  ') }]),
+    onCancel: (typed) => setLines((ls) => [...ls, { kind: 'cmd', text: `$ ${typed}^C` }]),
+    onClear: () => setLines([]),
+  })
+
   const onKeyDown = (e) => {
+    if (terminalKeys.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       if (heredocOpen(input)) return // let the newline through
       e.preventDefault()
       submit()
-    } else if (e.key === 'ArrowUp' && !input.includes('\n')) {
-      e.preventDefault()
-      const i = hIdx < 0 ? history.length - 1 : Math.max(0, hIdx - 1)
-      if (history[i] !== undefined) { setHIdx(i); setInput(history[i]) }
-    } else if (e.key === 'ArrowDown' && !input.includes('\n')) {
-      e.preventDefault()
-      const i = hIdx + 1
-      if (hIdx >= 0 && i < history.length) { setHIdx(i); setInput(history[i]) } else { setHIdx(-1); setInput('') }
     }
   }
 

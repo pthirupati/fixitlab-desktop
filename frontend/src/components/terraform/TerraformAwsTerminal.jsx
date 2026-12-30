@@ -4,6 +4,9 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { runAwsCommand, runTerraformCommand } from '../../utils/terraformAwsBridge'
+import { xtermLineEditor } from '../terminal/xtermLineEditor'
+import { wordCompleter } from '../terminal/lineEditing'
+import { shellWords } from '../vmware/shellSyntax'
 
 /**
  * In-lab CloudShell for the Terraform workspace IDE.
@@ -19,7 +22,6 @@ import { runAwsCommand, runTerraformCommand } from '../../utils/terraformAwsBrid
  */
 export default function TerraformAwsTerminal({ filesRef }) {
   const containerRef = useRef(null)
-  const stateRef = useRef({ line: '', cursor: 0, history: [], histIdx: -1 })
 
   useEffect(() => {
     if (!containerRef.current) return undefined
@@ -44,25 +46,19 @@ export default function TerraformAwsTerminal({ filesRef }) {
     term.writeln('')
 
     const PROMPT = '\x1b[38;5;214m[cloudshell-user@ip-10-0-0-12 terraform]$\x1b[0m '
-    const st = stateRef.current
-    const prompt = () => term.write(`\r\n${PROMPT}`)
-    prompt()
-
-    const redraw = () => {
-      term.write('\r\x1b[K')
-      term.write(PROMPT + st.line)
-    }
+    term.write(`\r\n${PROMPT}`)
+    const history = []
 
     const runLine = (raw) => {
       const line = raw.trim()
       if (!line) return
-      st.history.push(line)
+      history.push(line)
       let lines = []
       if (line === 'clear') { term.write('\x1b[2J\x1b[H'); return }
       if (line === 'aws' || line.startsWith('aws ')) {
-        lines = runAwsCommand(line.split(/\s+/).slice(1))
+        lines = runAwsCommand(shellWords(line).slice(1))
       } else if (line === 'terraform' || line.startsWith('terraform ')) {
-        lines = runTerraformCommand(line.split(/\s+/).slice(1), filesRef?.current || {})
+        lines = runTerraformCommand(shellWords(line).slice(1), filesRef?.current || {})
       } else if (line === 'ls') {
         lines = Object.keys(filesRef?.current || {}).sort()
       } else if (line === 'help') {
@@ -74,57 +70,12 @@ export default function TerraformAwsTerminal({ filesRef }) {
       lines.forEach((l) => term.writeln(l))
     }
 
-    const submit = () => {
-      const line = st.line
-      term.write('\r\n')
-      st.line = ''
-      st.cursor = 0
-      st.histIdx = -1
-      runLine(line)
-      prompt()
-    }
-
-    const onData = (data) => {
-      const code = data.charCodeAt(0)
-      if (data === '\x03') { term.write('^C'); st.line = ''; st.cursor = 0; prompt(); return }
-      if (data === '\r') { submit(); return }
-      if (data === '\x7f') {
-        if (st.cursor > 0) {
-          st.line = st.line.slice(0, st.cursor - 1) + st.line.slice(st.cursor)
-          st.cursor -= 1
-          redraw()
-          if (st.cursor < st.line.length) term.write(`\x1b[${st.line.length - st.cursor}D`)
-        }
-        return
-      }
-      if (data === '\x1b[A') {
-        if (st.history.length) {
-          if (st.histIdx === -1) st.histIdx = st.history.length
-          st.histIdx = Math.max(0, st.histIdx - 1)
-          st.line = st.history[st.histIdx] || ''
-          st.cursor = st.line.length
-          redraw()
-        }
-        return
-      }
-      if (data === '\x1b[B') {
-        if (st.histIdx !== -1) {
-          st.histIdx += 1
-          if (st.histIdx >= st.history.length) { st.histIdx = -1; st.line = '' } else st.line = st.history[st.histIdx]
-          st.cursor = st.line.length
-          redraw()
-        }
-        return
-      }
-      if (data === '\x1b[D') { if (st.cursor > 0) { st.cursor -= 1; term.write('\x1b[D') } return }
-      if (data === '\x1b[C') { if (st.cursor < st.line.length) { st.cursor += 1; term.write('\x1b[C') } return }
-      if (code >= 32 && code !== 127) {
-        st.line = st.line.slice(0, st.cursor) + data + st.line.slice(st.cursor)
-        st.cursor += data.length
-        if (st.cursor === st.line.length) term.write(data)
-        else { redraw(); term.write(`\x1b[${st.line.length - st.cursor}D`) }
-      }
-    }
+    const onData = xtermLineEditor(term, {
+      prompt: () => PROMPT,
+      history: () => history,
+      complete: wordCompleter(['terraform', 'aws', 'ls', 'clear', 'help', 'init', 'plan', 'apply', 'destroy', 'validate', 'fmt', 'output', 'state', 'ec2', 's3', 'describe-instances']),
+      run: runLine,
+    })
     const disp = term.onData(onData)
 
     const ro = new ResizeObserver(() => { try { fit.fit() } catch { /* noop */ } })

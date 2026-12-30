@@ -3,6 +3,7 @@ import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTer
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import { ViNanoEditor } from './VmwareConsole'
 import { capLines } from '../../utils/capLines'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
 
 /**
  * Interactive SSH terminal. The SSH button opens this; it logs into the guest
@@ -145,6 +146,29 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
     append(result.lines)
   }, [append, ip, streamChunks])
 
+  const runLines = (lines) => {
+    for (const line of lines) {
+      append(`${shell.prompt()} ${line}`)
+      const result = shell.run(line)
+      handleResult(result)
+      // Anything that takes over the screen or asks a question ends the pasted block.
+      if (result?.editor || result?.confirm || result?.stream || result?.exit || result?.reboot || result?.poweroff) break
+    }
+    setHistIdx(-1)
+  }
+
+  const terminalKeys = useTerminalKeys({
+    value: cmd,
+    setValue: setCmd,
+    history: shell?.history,
+    complete: shell?.complete,
+    onList: (found) => append([`${shell.prompt()} ${cmd}`, found.join('  ')]),
+    onCancel: (line) => append(`${shell.prompt()} ${line}^C`),
+    onClear: () => setLines([]),
+    onEOF: () => runLines(['exit']),
+    onLines: runLines,
+  })
+
   const onKeyDown = (e) => {
     // Own the keyboard while focused (esp. Escape) so the simulator's document
     // listener doesn't close this terminal mid-session.
@@ -171,11 +195,16 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
       }
       return
     }
-    if (busy) { e.preventDefault(); return }
+    if (busy) {
+      e.preventDefault()
+      if (e.ctrlKey && e.key.toLowerCase() === 'c') { clearTimers(); setBusy(false); append('^C') }
+      return
+    }
     if (confirm) {
       if (e.key === 'Enter') { e.preventDefault(); resolveConfirm(confirmInput) }
       return
     }
+    if (phase === 'shell' && terminalKeys.onKeyDown(e)) return
     if (e.key === 'Enter') {
       e.preventDefault()
       const raw = cmd
@@ -191,19 +220,6 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
       handleResult(result)
       setCmd('')
       setHistIdx(-1)
-    } else if (e.key === 'ArrowUp') {
-      e.preventDefault()
-      const h = shell.history
-      if (!h.length) return
-      const next = histIdx < 0 ? h.length - 1 : Math.max(0, histIdx - 1)
-      setHistIdx(next)
-      setCmd(h[next])
-    } else if (e.key === 'ArrowDown') {
-      e.preventDefault()
-      if (histIdx < 0) return
-      const next = histIdx + 1
-      if (next >= shell.history.length) { setHistIdx(-1); setCmd('') }
-      else { setHistIdx(next); setCmd(shell.history[next]) }
     }
   }
 
@@ -329,7 +345,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
           {phase === 'shell' && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
+              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
             </div>
           )}
 

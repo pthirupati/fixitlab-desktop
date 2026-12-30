@@ -2,6 +2,7 @@
 // Windows simulation shells so SSH sessions behave like real lab terminals.
 import { createLinuxShell } from '../../vmware/linuxShell'
 import { createWindowsShell } from '../../vmware/windowsShell'
+import { shellWords } from '../../vmware/shellSyntax'
 import { getInstanceType } from '../lib/instanceTypes'
 import { defaultUser } from './vfs'
 import { awsCli } from './awscli'
@@ -89,6 +90,7 @@ export function createEc2SimShell(instance, opts = {}) {
       workloadLabel: WORKLOAD_LABELS.windows,
       prompt: () => win.prompt(),
       history: win.history,
+      complete: (before) => ({ partial: before.split(/\s+/).pop(), candidates: [] }),
       run(rawLine, onWrite) {
         const line = rawLine.trim()
         if (!line) return
@@ -127,6 +129,7 @@ export function createEc2SimShell(instance, opts = {}) {
     workloadLabel: WORKLOAD_LABELS[workload] || WORKLOAD_LABELS.linux,
     prompt: () => linux.prompt(),
     history: linux.history,
+    complete: linux.complete,
     saveFile: linux.saveFile?.bind(linux),
     readFile: linux.readFile?.bind(linux),
     run(rawLine, onWrite) {
@@ -137,7 +140,7 @@ export function createEc2SimShell(instance, opts = {}) {
 
       // Keep AWS CLI in the EC2 context (linuxShell does not implement `aws`).
       if (line === 'aws' || line.startsWith('aws ')) {
-        const tokens = line.split(/\s+/)
+        const tokens = shellWords(line)
         const args = tokens.slice(1)
         const result = awsCli(args, store, { region: instance.region })
         result.split('\n').forEach((row) => onWrite(`${row}\r\n`))
@@ -147,7 +150,7 @@ export function createEc2SimShell(instance, opts = {}) {
 
       // Terraform — operates on the same AWS store (linuxShell has no `terraform`).
       if (line === 'terraform' || line.startsWith('terraform ')) {
-        const args = line.split(/\s+/).slice(1)
+        const args = shellWords(line).slice(1)
         writeLines(onWrite, terraform.run(args))
         linux.history.push(line)
         return

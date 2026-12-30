@@ -5,6 +5,7 @@ import { createTerraform } from './terraformSim'
 import { createEc2SimShell } from './ec2SimBridge'
 import { defaultUser } from './vfs'
 import { findInstanceByHost, instanceAllowsInbound } from './sgReachability'
+import { shellWords } from '../../vmware/shellSyntax'
 
 function writeLines(onWrite, lines) {
   ;(lines || []).forEach((line) => onWrite(`${line}\r\n`))
@@ -90,6 +91,7 @@ export function createCloudShellShell(opts = {}) {
     workloadLabel: 'AWS CloudShell',
     prompt: () => (nested ? nested.prompt() : linux.prompt()),
     history: linux.history,
+    complete: linux.complete,
     saveFile: linux.saveFile?.bind(linux),
     readFile: linux.readFile?.bind(linux),
     run(rawLine, onWrite) {
@@ -108,7 +110,7 @@ export function createCloudShellShell(opts = {}) {
       }
 
       if (line === 'aws' || line.startsWith('aws ')) {
-        const args = line.split(/\s+/).slice(1)
+        const args = shellWords(line).slice(1)
         const result = awsCli(args, store, { region })
         result.split('\n').forEach((row) => onWrite(`${row}\r\n`))
         linux.history.push(line)
@@ -116,7 +118,7 @@ export function createCloudShellShell(opts = {}) {
       }
 
       if (line === 'terraform' || line.startsWith('terraform ')) {
-        const args = line.split(/\s+/).slice(1)
+        const args = shellWords(line).slice(1)
         writeLines(onWrite, terraform.run(args))
         linux.history.push(line)
         return

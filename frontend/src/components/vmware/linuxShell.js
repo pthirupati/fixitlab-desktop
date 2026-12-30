@@ -3601,9 +3601,32 @@ export function createLinuxShell(vm, opts = {}) {
     return { lines: out.length ? out : [''], prompt: prompt(), sideEffect, exitCode: cmdExit }
   }
 
+  const COMMANDS = ('cat cd chmod chown clear cp curl cut date df dig dmesg dnf du echo exit find firewall-cmd free grep head help history hostname ' +
+    'hostnamectl id ip journalctl kill less ln ls lsblk man mkdir more mount mv nano netstat ping ps pwd rm rmdir rpm sed ss ssh ' +
+    'sudo systemctl tail tar tee top touch umount uname uptime vi vim wc which whoami').split(' ')
+
+  // Tab: command names for the first word, file names after it.
+  const complete = (before) => {
+    const partial = before.split(/\s+/).pop()
+    const first = !/\S\s/.test(before.replace(/^.*[|;&]\s*/, '').replace(/^\s*sudo\s+/, ''))
+    if (first && !partial.includes('/')) return { partial, candidates: COMMANDS.filter((c) => c.startsWith(partial)) }
+    const slash = partial.lastIndexOf('/')
+    const dir = partial.slice(0, slash + 1)
+    const name = partial.slice(slash + 1)
+    const node = vfs.resolveNode(abs(dir || '.'))
+    const names = node?.type === 'dir' ? Object.keys(node.children) : []
+    return {
+      partial,
+      candidates: names
+        .filter((n) => n.startsWith(name) && (name.startsWith('.') || !n.startsWith('.')))
+        .map((n) => `${dir}${n.replace(/ /g, '\\ ')}${node.children[n].type === 'dir' ? '/' : ''}`),
+    }
+  }
+
   return {
     run,
     prompt,
+    complete,
     history,
     saveFile,
     readFile,

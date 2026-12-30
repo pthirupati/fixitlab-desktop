@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { FixitPanel } from '../design'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import { wordCompleter } from '../terminal/lineEditing'
 
 /**
  * Line-based terminal of one lesson machine. `draft` lets the lesson text put a command on the input line;
@@ -8,7 +10,7 @@ import { FixitPanel } from '../design'
  */
 export default function LessonTerminal({ prompt, transcript, busy, draft, onRun, onReset }) {
   const [input, setInput] = useState('')
-  const [cursor, setCursor] = useState(null) // position in history while pressing up/down
+  const [cleared, setCleared] = useState(0) // entries hidden by `clear` or Ctrl+L
   const inputRef = useRef(null)
   const logRef = useRef(null)
 
@@ -23,25 +25,29 @@ export default function LessonTerminal({ prompt, transcript, busy, draft, onRun,
     if (log) log.scrollTop = log.scrollHeight
   }, [transcript])
 
+  const run = async (command) => {
+    // The lesson machine sends plain text, so clearing the screen is done here.
+    if (command === 'clear') { setCleared(transcript.length); return true }
+    return onRun(command)
+  }
+
   const submit = async (event) => {
     event.preventDefault()
     const command = input.trim()
     if (!command || busy) return
     setInput('')
-    setCursor(null)
-    const ok = await onRun(command)
+    const ok = await run(command)
     if (!ok) setInput(command)
   }
 
-  const recall = (event) => {
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
-    event.preventDefault()
-    const last = transcript.length
-    const from = cursor ?? last
-    const next = Math.max(0, Math.min(last, from + (event.key === 'ArrowUp' ? -1 : 1)))
-    setCursor(next)
-    setInput(transcript[next]?.cmd || '')
-  }
+  const terminalKeys = useTerminalKeys({
+    value: input,
+    setValue: setInput,
+    history: transcript.map((entry) => entry.cmd).filter(Boolean),
+    complete: wordCompleter([...new Set(transcript.flatMap((entry) => (entry.cmd || '').split(/\s+/)).filter(Boolean))]),
+    onClear: () => setCleared(transcript.length),
+    onLines: async (pasted) => { for (const line of pasted) if (!(await run(line.trim()))) break },
+  })
 
   return (
     <FixitPanel padding="p-0" className="overflow-hidden">
@@ -54,7 +60,7 @@ export default function LessonTerminal({ prompt, transcript, busy, draft, onRun,
       {/* Focusable so keyboard users can scroll long output. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <pre ref={logRef} role="log" aria-label="Terminal output" tabIndex={0} className="h-[360px] lg:h-[60vh] overflow-auto p-4 bg-surface-950/80 text-[13px] font-mono text-surface-200 whitespace-pre-wrap">
-        {transcript.map((entry, index) => (
+        {transcript.slice(cleared > transcript.length ? 0 : cleared).map((entry, index) => (
           <span key={index}>
             <span className="text-accent-cyan">{entry.prompt}</span>{entry.cmd}{'\n'}
             {entry.output ? `${entry.output}\n` : ''}
@@ -66,8 +72,8 @@ export default function LessonTerminal({ prompt, transcript, busy, draft, onRun,
         <input
           ref={inputRef}
           value={input}
-          onChange={(e) => { setInput(e.target.value); setCursor(null) }}
-          onKeyDown={recall}
+          onChange={(e) => setInput(e.target.value)}
+          {...terminalKeys}
           aria-label="Command"
           spellCheck={false}
           autoCapitalize="off"

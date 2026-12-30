@@ -33,6 +33,10 @@ export class Shell {
     return this._bridge.history
   }
 
+  complete(before) {
+    return this._bridge.complete?.(before) ?? { partial: before.split(/\s+/).pop(), candidates: [] }
+  }
+
   set onExit(fn) {
     this._onExit = fn
   }

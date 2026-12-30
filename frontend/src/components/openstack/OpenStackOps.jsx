@@ -3,6 +3,8 @@ import { Play } from 'lucide-react'
 import { openstackApi } from '../../api/openstack'
 import { SimDataTable, SimStatusBadge } from '../sim/shared'
 import { capLines } from '../../utils/capLines'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
+import { wordCompleter } from '../terminal/lineEditing'
 
 /* Operator tools for the graded OpenStack labs: a cloud shell (the `openstack` CLI, plus ping/ssh/curl from the
    management bastion), forms for every engine action a fix needs, and read-only admin views (compute services,
@@ -134,24 +136,31 @@ export function OpenStackShell({ sessionId, refresh, identity }) {
   const [line, setLine] = useState('')
   const [log, setLog] = useState([{ cmd: '', out: 'Cloud shell. Try: openstack help   (ping, ssh and curl run from the management bastion 203.0.113.10)', err: false }])
   const [hist, setHist] = useState([])
-  const [pos, setPos] = useState(-1)
   const end = useRef(null)
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [log])
-  const submit = async (e) => {
-    e.preventDefault()
-    const cmd = line.trim()
-    if (!cmd) return
+  const run = async (cmd) => {
     setLine('')
     setHist((h) => [cmd, ...h])
-    setPos(-1)
     const res = await openstackApi.cli(sessionId, /^(ping|ssh|curl|help)\b/.test(cmd) ? cmd : (cmd.startsWith('openstack') ? cmd : `openstack ${cmd}`))
     setLog((l) => capLines([...l, { cmd, out: (res.stdout || '') + (res.stderr ? `${res.stdout ? '\n' : ''}${res.stderr}` : '') || res.message || '', err: res.ok === false }]))
     refresh?.()
   }
-  const onKey = (e) => {
-    if (e.key === 'ArrowUp' && hist.length) { const n = Math.min(pos + 1, hist.length - 1); setPos(n); setLine(hist[n]); e.preventDefault() }
-    if (e.key === 'ArrowDown') { const n = pos - 1; setPos(n); setLine(n >= 0 ? hist[n] : ''); e.preventDefault() }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const cmd = line.trim()
+    if (cmd) await run(cmd)
   }
+  const terminalKeys = useTerminalKeys({
+    value: line,
+    setValue: setLine,
+    history: [...hist].reverse(),
+    complete: wordCompleter(['openstack', 'server', 'network', 'subnet', 'router', 'volume', 'image', 'flavor', 'keypair', 'security', 'group', 'rule', 'floating', 'ip', 'port', 'project', 'user', 'role', 'quota', 'list', 'show', 'create', 'delete', 'set', 'add', 'remove', 'start', 'stop', 'reboot', 'ping', 'ssh', 'curl', 'help']),
+    onList: (found) => setLog((l) => capLines([...l, { cmd: line, out: found.join('  ') }])),
+    onCancel: (typed) => setLog((l) => capLines([...l, { cmd: `${typed}^C`, out: '' }])),
+    onClear: () => setLog([]),
+    onLines: async (pasted) => { for (const cmd of pasted) await run(cmd.trim()) },
+  })
   return (
     <div className="space-y-2" data-testid="os-shell">
       <h2 className="text-lg font-semibold">Cloud shell</h2>
@@ -167,7 +176,7 @@ export function OpenStackShell({ sessionId, refresh, identity }) {
       </div>
       <form onSubmit={submit} className="flex gap-2">
         <input aria-label="Shell command" data-testid="os-shell-input" className="flex-1 border border-slate-300 rounded px-3 py-2 text-sm font-mono bg-white text-slate-900" value={line}
-          onChange={(e) => setLine(e.target.value)} onKeyDown={onKey} placeholder="openstack server list" autoComplete="off" spellCheck="false" />
+          onChange={(e) => setLine(e.target.value)} {...terminalKeys} placeholder="openstack server list" autoComplete="off" spellCheck="false" />
         <button type="submit" className="os-btn-primary px-3 py-2 text-sm inline-flex items-center gap-1" data-testid="os-shell-run"><Play size={14} /> Run</button>
       </form>
     </div>

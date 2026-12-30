@@ -4,6 +4,7 @@ import { createWindowsShell, WIN_BOOT_SEQUENCE, WIN_LOGIN_HINT } from './windows
 import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
 import { capLines } from '../../utils/capLines'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
 
 const LOGIN_HINT = 'Hint: root/root13 or labuser/labuser@123'
 const GRUB_TIMEOUT = 8 // seconds the GRUB menu counts down before auto-booting
@@ -406,7 +407,7 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
       // This guest's state lives in the engine: it decides what the command did and what it prints. Lines it does
       // not model are answered by the browser shell as before.
       setBusy(true)
-      Promise.resolve(onGuestAction({ action: 'guest_exec', vm_id: vm.id, command: raw, silent: true }))
+      return Promise.resolve(onGuestAction({ action: 'guest_exec', vm_id: vm.id, command: raw, silent: true }))
         .then((res) => {
           if (!res?.handled) { handleResult(shell.run(raw)); return }
           shell.history.push(raw)
@@ -415,7 +416,6 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
         })
         .catch(() => handleResult(shell.run(raw)))
         .finally(() => setBusy(false))
-      return
     }
     const result = shell.run(raw)
     handleResult(result)
@@ -505,6 +505,26 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
     }
   }, [append, confirm, streamChunks])
 
+  const runLines = async (lines) => {
+    for (const line of lines) {
+      append(`${shell.prompt()} ${line}`)
+      await runCmd(line)
+    }
+    setHistIdx(-1)
+  }
+
+  const terminalKeys = useTerminalKeys({
+    value: cmd,
+    setValue: setCmd,
+    history: shell?.history,
+    complete: shell?.complete,
+    onList: (found) => append([`${shell.prompt()} ${cmd}`, found.join('  ')]),
+    onCancel: (line) => append(`${shell.prompt()} ${line}^C`),
+    onClear: () => setLines([]),
+    onEOF: () => runLines(['exit']),
+    onLines: runLines,
+  })
+
   // ------------------------------------------------------------------ *
   // Keyboard for the terminal (login / grub / shell / confirm)
   // ------------------------------------------------------------------ *
@@ -556,32 +576,24 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
       }
       return
     }
-    if (busy) { e.preventDefault(); return } // ignore typing while streaming
+    if (busy) { // typing is ignored while output streams; Ctrl+C stops it
+      e.preventDefault()
+      if (e.ctrlKey && e.key.toLowerCase() === 'c') { clearTimers(); setBusy(false); append('^C') }
+      return
+    }
     // y/N confirmation
     if (confirm) {
       if (e.key === 'Enter') { e.preventDefault(); resolveConfirm(confirmInput) }
       return
     }
     if (phase === 'rescue' || phase === 'shell') {
+      if (terminalKeys.onKeyDown(e)) return
       if (e.key === 'Enter') {
         e.preventDefault()
         append(`${shell.prompt()} ${cmd}`)
         runCmd(cmd)
         setHistIdx(-1)
         setCmd('')
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault()
-        const h = shell.history
-        if (!h.length) return
-        const next = histIdx < 0 ? h.length - 1 : Math.max(0, histIdx - 1)
-        setHistIdx(next)
-        setCmd(h[next])
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        if (histIdx < 0) return
-        const next = histIdx + 1
-        if (next >= shell.history.length) { setHistIdx(-1); setCmd('') }
-        else { setHistIdx(next); setCmd(shell.history[next]) }
       }
     }
   }
@@ -689,14 +701,14 @@ export default function VmwareConsole({ vm, labSessionId, onClose, onGuestAction
           {(phase === 'shell' || phase === 'rescue') && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
+              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} onPaste={terminalKeys.onPaste} spellCheck={false} autoComplete="off" className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" />
             </div>
           )}
 
           {busy && (phase === 'shell' || phase === 'rescue') && <div className="text-[#8FA5B8] animate-pulse mt-1">…</div>}
 
           {/* hidden capture input keeps the keyboard with the console during boot/grub */}
-          {(phase === 'grub' || phase === 'post' || phase === 'booting') && (
+          {(phase === 'grub' || phase === 'post' || phase === 'booting' || (busy && (phase === 'shell' || phase === 'rescue'))) && (
             <input ref={inputRef} className="sr-only" onKeyDown={onKeyDown} autoFocus tabIndex={0} aria-hidden />
           )}
         </div>
