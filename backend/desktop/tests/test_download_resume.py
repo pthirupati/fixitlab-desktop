@@ -48,21 +48,7 @@ def _open(request, timeout):
 
 
 class OllamaDownloadTests(TestCase):
-    """The Ollama app download and its models are kept when a download stops part way."""
-
-    def test_the_app_download_continues_where_it_stopped(self):
-        seen = []
-        srv = Server({"/app": (200, ranged(DATA, drop_after=1000, seen=seen))})
-        self.addCleanup(srv.close)
-        dest = Path(_TMP) / "Ollama.zip"
-        with override_settings(DATA_DIR=Path(_TMP)), mock.patch.object(ollama, "_check_url"):
-            job = jobs.Job(id="t", kind="ollama")
-            with self.assertRaisesRegex(RuntimeError, "interrupted"):
-                ollama.download(srv.url + "/app", dest, job, "Downloading")
-            self.assertFalse(dest.exists())
-            ollama.download(srv.url + "/app", dest, job, "Downloading")
-        self.assertEqual(dest.read_bytes(), DATA)
-        self.assertEqual(seen, [None, "bytes=1000-"])
+    """Models are kept when a download stops part way (the server download: test_local_ai)."""
 
     def test_the_server_the_app_starts_keeps_unfinished_models(self):
         with mock.patch.object(ollama, "running", return_value=False), \

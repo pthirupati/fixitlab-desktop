@@ -19,7 +19,7 @@ export const desktopApi = {
   getSetup: () => http.get('/setup/').then((r) => r.data),
   saveSetup: (patch) => http.post('/setup/', patch).then((r) => r.data),
   ollamaStatus: () => http.get('/ollama/status/', { timeout: 20000 }).then((r) => r.data),
-  ollamaInstall: () => http.post('/ollama/install/').then((r) => r.data),
+  ollamaSetup: (model) => http.post('/ollama/setup/', { model }, { timeout: 30000 }).then((r) => r.data),
   ollamaStart: () => http.post('/ollama/start/', null, { timeout: 40000 }).then((r) => r.data),
   ollamaPull: (model) => http.post('/ollama/pull/', { model }).then((r) => r.data),
   downloads: () => http.get('/downloads/', { timeout: 30000 }).then((r) => r.data),

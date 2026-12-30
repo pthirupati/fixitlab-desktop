@@ -19,7 +19,8 @@ DEFAULTS = {
     "ollama_model": "",         # "" = none chosen yet
     "interview_llm": "auto",    # auto | ollama | builtin
     "downloaded_models": {},    # Ollama models THIS app downloaded: {name: digest}. Only these may be removed
-    "installed_tools": {},      # tools THIS app installed: {"ollama": "inode|folder"}. Only these may be removed
+    "installed_tools": {},      # tools an earlier version installed: {"ollama": "inode|folder"}. Only these may be removed
+    "ai_setup": "",             # "pending" = local AI was asked for and is not set up yet: carried on at start
     "offer_model_removal": True,  # ask after an interview whether to free the downloaded models
     "version_report": "",       # "" = not asked yet | yes | no. Only "yes" sends anything (version_report.py)
     "update_channel": "stable",
@@ -35,6 +36,7 @@ _ALLOWED = {
     "lab_runtime": {"auto", "docker", "simulation"},
     "interview_llm": {"auto", "ollama", "builtin"},
     "update_channel": {"stable", "beta"},
+    "ai_setup": {"", "pending"},
     "version_report": {"", "yes", "no"},
 }
 

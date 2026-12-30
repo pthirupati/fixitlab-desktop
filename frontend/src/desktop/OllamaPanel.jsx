@@ -2,11 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { desktopApi, waitForJob, openExternal, errMsg } from './api'
 import { ProgressBar, Spinner, Pill } from './ui'
 
+export const gigabytes = (bytes) => `${(bytes / 1e9).toFixed(1)} GB`
+
 /**
- * Walks the user to a working local model, one action at a time:
- *   not installed -> Install (or open download page) -> not running -> Start
- *   -> model missing -> Download (progress) -> ready.
- * Used by both the setup wizard and the Settings page. `onReady(model)` fires once ready.
+ * One button to a working local model: the server (unless there already is an Ollama) and the model are
+ * downloaded in the background, and carried on after a restart. No account and no other window.
+ * Used by Settings and the interview lobby. `onReady(model)` fires once ready.
  */
 export default function OllamaPanel({ recommendedModel, onReady }) {
   const [st, setSt] = useState(null)
@@ -36,7 +37,7 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
   const ready = !!st && st.running && !!installedAs
   useEffect(() => { if (ready) onReady?.(readyName) }, [ready, readyName, onReady])
 
-  const run = async (name, start) => {
+  const run = useCallback(async (name, start) => {
     setError(''); setBusy(name); setJob(null)
     try {
       const j = await start()
@@ -47,7 +48,30 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
     } finally {
       if (alive.current) { setBusy(''); setJob(null) }
     }
-  }
+  }, [refresh])
+
+  // A setup already under way (started by the first-run wizard, or before a restart): show its progress.
+  const followed = useRef('')
+  const running = st?.setup?.job?.state === 'running' ? st.setup.job : null
+  useEffect(() => {
+    if (!running || followed.current === running.id) return
+    followed.current = running.id
+    run('setup', () => Promise.resolve(running))
+  }, [running, run])
+
+  const setup = () => run('setup', async () => {
+    const started = await desktopApi.ollamaSetup(model)
+    followed.current = started?.id
+    return started
+  })
+  const replaceOldApp = () => run('replace', async () => {
+    const result = await desktopApi.removeFromAllDownloads(['tool:ollama'])
+    if (result.failed?.length) throw new Error(result.failed[0].error)
+    return desktopApi.ollamaSetup(model)
+  })
+
+  const plan = st?.setup?.plan
+  const total = plan ? (plan.server_bytes || 0) + (st.setup.model_bytes?.[model] || 0) : 0
 
   if (!st) return <p className="text-sm text-surface-400 flex items-center gap-2"><Spinner /> Checking for Ollama…</p>
 
@@ -63,13 +87,19 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
         )}
       </div>
 
-      {!st.installed && (
+      {!ready && !installedAs && model && plan?.possible !== false && st.can_auto_install !== false && (
+        <div className="space-y-1">
+          <button className="btn-primary text-sm" disabled={!!busy} onClick={setup}>
+            {st.installed ? `Download ${model}` : 'Set up local AI'}
+          </button>
+          <p className="text-xs text-surface-400 m-0">
+            Free, with no account or key.{total ? ` Downloads about ${gigabytes(total)} and carries on if you close the app.` : ''}
+          </p>
+        </div>
+      )}
+      {!ready && plan?.reason && <p className="text-xs text-amber-300 m-0">{plan.reason}</p>}
+      {!st.installed && st.can_auto_install === false && (
         <div className="flex flex-wrap gap-2">
-          {st.can_auto_install && (
-            <button className="btn-primary text-sm" disabled={!!busy} onClick={() => run('install', desktopApi.ollamaInstall)}>
-              Install Ollama automatically
-            </button>
-          )}
           <button className="btn-secondary text-sm" onClick={() => openExternal(st.download_page)}>Open download page</button>
           <button className="btn-secondary text-sm" disabled={!!busy} onClick={refresh}>I installed it, re-check</button>
         </div>
@@ -79,10 +109,14 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
           {busy === 'start' ? 'Starting…' : 'Start Ollama'}
         </button>
       )}
-      {st.running && model && !installedAs && (
-        <button className="btn-primary text-sm" disabled={!!busy} onClick={() => run('pull', () => desktopApi.ollamaPull(model))}>
-          Download {model}
-        </button>
+      {st.old_app && (
+        <div className="space-y-1">
+          <p className="text-xs text-surface-400 m-0">
+            An earlier version of FixItLab installed the full Ollama application, which asks you to sign in.
+            FixItLab no longer needs it. Downloaded models are kept.
+          </p>
+          <button className="btn-secondary text-sm" disabled={!!busy} onClick={replaceOldApp}>Replace it (removes the old application)</button>
+        </div>
       )}
 
       {model.startsWith('gemma') && (
@@ -95,15 +129,15 @@ export default function OllamaPanel({ recommendedModel, onReady }) {
       )}
 
       {busy && (
-        <ProgressBar
-          percent={job?.percent ?? 0}
-          label={job?.message || (busy === 'install' ? 'Installing Ollama…' : busy === 'pull' ? 'Downloading model…' : 'Working…')}
-        />
+        <ProgressBar percent={job?.percent ?? 0} label={job?.message || (busy === 'setup' ? 'Setting up local AI…' : 'Working…')} />
       )}
-      {busy === 'pull' && job?.id && (
+      {busy === 'setup' && job?.id && (
         <button className="btn-secondary text-sm" onClick={() => desktopApi.cancelJob(job.id).catch((e) => setError(errMsg(e)))}>Cancel download</button>
       )}
       {error && <p role="alert" className="text-sm text-amber-300 m-0">{error}</p>}
+      {!busy && st.setup?.pending && (
+        <p className="text-xs text-surface-400 m-0">Setup is not finished. It is tried again by itself; choose the built-in engine to stop it.</p>
+      )}
     </div>
   )
 }

@@ -97,7 +97,7 @@ def recommend(ram_gb: float | None, docker_running: bool) -> dict:
     if model:
         llm_reason = f"{model} fits in {ram_gb} GB RAM."
         if model.startswith("gemma"):
-            llm_reason += " Gemma is provided under Google's Gemma Terms of Use; it is only downloaded if you choose to."
+            llm_reason += " Gemma is provided under Google's Gemma Terms of Use; downloading it means you accept them."
         else:
             llm_reason += " This smaller model is only suitable for English interviews."
     else:
@@ -118,6 +118,8 @@ def probe() -> dict:
     ram = _ram_gb()
     docker = _docker()
     ollama = _ollama()
+    from .ollama import plan  # here: ollama imports this module
+
     return {
         "os": platform.system(),
         "os_version": platform.release(),
@@ -128,4 +130,5 @@ def probe() -> dict:
         "docker": docker,
         "ollama": ollama,
         "recommended": recommend(ram, docker["running"]),
+        "ai_plan": plan(),
     }

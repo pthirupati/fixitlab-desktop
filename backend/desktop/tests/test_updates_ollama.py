@@ -420,68 +420,6 @@ class OllamaTests(Base):
             prov = llm_pkg.get_provider(cfg)
             self.assertIsNone(llm_pkg.complete_guarded(prov, cfg, "sys", "user", "sess-1"))
 
-    @mock.patch("sys.platform", "darwin")
-    def test_install_is_noop_if_present_and_rejects_disallowed_hosts(self):
-        job = jobs.Job(id="i", kind="ollama-install")
-        with mock.patch.object(ollama, "find_binary", return_value="/usr/bin/ollama"):
-            ollama.install_ollama(job)
-        self.assertEqual(job.state, "done")
-        with mock.patch.dict(os.environ, {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": ""}):
-            with self.assertRaises(ValueError):
-                ollama._check_url("http://ollama.com/x")
-            with self.assertRaises(ValueError):
-                ollama._check_url("https://evil.example.com/Ollama.zip")
-            ollama._check_url("https://github.com/ollama/ollama/releases/download/v1/Ollama-darwin.zip")
-            ollama._check_url("https://release-assets.githubusercontent.com/x")
-            with self.assertRaises(ValueError):
-                ollama._check_url("https://notgithub.com/x")  # suffix match must respect the dot boundary
-
-    @mock.patch("sys.platform", "darwin")
-    def test_macos_install_into_user_applications_not_system(self):
-        z = make_zip({"Ollama.app/Contents/Resources/ollama": b"#!/bin/sh\n", "Ollama.app/Contents/Info.plist": b"x"})
-        srv = Server({"/Ollama-darwin.zip": (200, z)})
-        self.addCleanup(srv.close)
-        home = Path(tempfile.mkdtemp(prefix="fxl-home-"))
-        self.addCleanup(shutil.rmtree, home, True)
-        job = jobs.Job(id="i", kind="ollama-install")
-        calls = {"n": 0}
-
-        def fake_find():  # absent before install, present after
-            calls["n"] += 1
-            p = home / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama"
-            return str(p) if p.is_file() else None
-        ran = []
-
-        def fake_run(argv, **kwargs):  # stands in for ditto and codesign
-            ran.append(argv)
-            if argv[0].endswith("ditto"):
-                with zipfile.ZipFile(argv[-2]) as zf:
-                    zf.extractall(argv[-1])
-            return mock.Mock(returncode=0, stdout="", stderr="")
-
-        with mock.patch.object(Path, "home", return_value=home), mock.patch.object(ollama, "find_binary", side_effect=fake_find), \
-                mock.patch.object(ollama, "running", return_value=False), \
-                mock.patch("subprocess.run", side_effect=fake_run):
-            ollama.install_ollama(job, url=srv.url + "/Ollama-darwin.zip")
-        # signed with a certificate Apple issued, not merely signed
-        self.assertTrue(any(ollama._MAC_REQUIREMENT in argv for argv in ran))
-        self.assertIn(ollama.MAC_TEAM_ID, ollama._MAC_REQUIREMENT)
-        self.assertEqual(job.state, "done")
-        self.assertTrue((home / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama").is_file())
-
-    @mock.patch("sys.platform", "darwin")
-    def test_macos_install_rejects_zip_slip(self):
-        z = make_zip({"../../escape": b"x"})
-        srv = Server({"/o.zip": (200, z)})
-        self.addCleanup(srv.close)
-        home = Path(tempfile.mkdtemp(prefix="fxl-home-"))  # the installer creates ~/Applications first
-        self.addCleanup(shutil.rmtree, home, True)
-        with mock.patch.object(Path, "home", return_value=home), \
-                mock.patch.object(ollama, "find_binary", return_value=None), mock.patch.object(ollama, "running", return_value=False):
-            with self.assertRaisesRegex(RuntimeError, "Unsafe"):
-                ollama.install_ollama(jobs.Job(id="i", kind="k"), url=srv.url + "/o.zip")
-
-
 # --------------------------------------------------------------------------- #
 class JobsTests(TestCase):
     def setUp(self):
@@ -542,7 +480,7 @@ class ApiHardeningTests(Base):
 
     def test_all_new_endpoints_are_loopback_only(self):
         c = APIClient(REMOTE_ADDR="198.51.100.7")
-        for method, url in [("get", "/api/desktop/ollama/status/"), ("post", "/api/desktop/ollama/install/"),
+        for method, url in [("get", "/api/desktop/ollama/status/"), ("post", "/api/desktop/ollama/setup/"),
                             ("post", "/api/desktop/ollama/start/"), ("post", "/api/desktop/ollama/pull/"),
                             ("get", "/api/desktop/jobs/abc/"), ("get", "/api/desktop/updates/"),
                             ("post", "/api/desktop/updates/"), ("post", "/api/desktop/updates/install-pack/"),

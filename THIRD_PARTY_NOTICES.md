@@ -139,7 +139,8 @@ FixitLab source, content, or trademarks.
 | electron-builder | MIT | Packaging |
 | PyInstaller | GPL-2.0 with bootloader exception | Freezes the engine; the exception permits distributing the bundled app under any license |
 | psutil | BSD-3-Clause | Hardware probe |
-| Ollama | MIT | Optional, installed by the user's consent from ollama.com; not redistributed in this repo |
+| Ollama | MIT | Optional local AI server, downloaded at first setup (can be skipped) from Ollama's GitHub release; not redistributed. Its Windows and Linux builds contain NVIDIA's CUDA runtime under NVIDIA's terms (unpacked only where there is an NVIDIA card) |
+| python-zstandard | BSD-3-Clause | Linux only: unpacks that download |
 | Llama 3.2 (`llama3.2:3b`) | Llama 3.2 Community License | Optional, downloaded on demand by the user. "Built with Llama." Subject to Meta's Acceptable Use Policy |
 | Qwen2.5 (`qwen2.5:1.5b`) | Apache-2.0 | Optional, downloaded on demand |
 

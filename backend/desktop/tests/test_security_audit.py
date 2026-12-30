@@ -18,7 +18,7 @@ from django.db import connection
 from django.db.migrations.recorder import MigrationRecorder
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from desktop import config_store, jobs, lifecycle, ollama, run_server, self_update, updater, views, workspaces
+from desktop import config_store, jobs, lifecycle, ollama, ollama_server, run_server, self_update, updater, views, workspaces
 
 from .helpers import TEST_PUB_B64, Server, sign
 from .test_updates_ollama import make_zip
@@ -134,24 +134,19 @@ class ChildEnvironmentTests(_Data, SimpleTestCase):  # SEC-004
 class OllamaPublisherTests(SimpleTestCase):  # SEC-005
     def test_only_ollamas_own_windows_signature_is_accepted(self):
         good = "Valid\r\nCN=Ollama Inc., O=Ollama Inc., L=Palo Alto, S=California, C=US\r\n"
-        self.assertTrue(ollama._signed_by_ollama(good))
+        self.assertTrue(ollama_server._signed_by_ollama(good))
         for bad in ("Valid\nCN=Somebody, O=Somebody Else, C=US", "Valid\n", "",
                     "HashMismatch\nCN=Ollama Inc., O=Ollama Inc., C=US", "Valid\nCN=Ollama Inc., O=Evil, C=US"):
-            self.assertFalse(ollama._signed_by_ollama(bad), bad)
+            self.assertFalse(ollama_server._signed_by_ollama(bad), bad)
 
 
 class OllamaCancelTests(_Data, SimpleTestCase):  # REL-001
     def test_cancelling_mid_download_installs_nothing(self):
-        srv = Server({"/o.zip": (200, b"x" * (1024 * 1024))})
-        self.addCleanup(srv.close)
-        job = jobs.Job(id="c", kind="ollama-install", cancel_requested=True)
-        with mock.patch.dict(os.environ, {"FIXITLAB_ALLOW_INSECURE_TEST_URLS": "1"}), \
-                mock.patch.object(sys, "platform", "darwin"), mock.patch.object(ollama, "find_binary", return_value=None), \
-                mock.patch.object(ollama, "running", return_value=False), mock.patch.object(Path, "home", return_value=self.dir), \
-                mock.patch.object(ollama.subprocess, "run") as run:
-            with self.assertRaises(jobs.Cancelled):
-                ollama.install_ollama(job, url=srv.url + "/o.zip")
+        job = jobs.Job(id="c", kind="ai-setup", cancel_requested=True)
+        with mock.patch.object(ollama_server.subprocess, "run") as run, self.assertRaises(jobs.Cancelled):
+            ollama_server.install(job, lambda *a: None)
         run.assert_not_called()
+        self.assertEqual(ollama_server.installed(), {})
 
 
 class PackInstallTransactionTests(_Data, TestCase):  # REL-004

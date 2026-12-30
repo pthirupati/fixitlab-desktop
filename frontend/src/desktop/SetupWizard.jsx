@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
-import OllamaPanel from './OllamaPanel'
+import { gigabytes } from './OllamaPanel'
 import RestoreOnFirstRun from './RestoreOnFirstRun'
 import { FixitLogo } from '../components/design'
 
@@ -24,7 +24,8 @@ export default function SetupWizard({ onDone }) {
       setProbe(p)
       setLabRuntime(p.recommended.lab_runtime)
       setModel(p.recommended.ollama_model)
-      setLlm(p.recommended.ollama_model ? 'ollama' : 'builtin')
+      setLlm(p.ai_plan?.possible ? 'ollama' : 'builtin')
+      if (p.ai_plan?.possible) setModel(p.ai_plan.model)
     } catch (e) {
       setProbeError(errMsg(e, 'Could not check this computer. Safe defaults will be used.'))
       setProbe({ recommended: { lab_runtime: 'simulation', ollama_model: '' }, docker: {}, ollama: {} })
@@ -33,15 +34,16 @@ export default function SetupWizard({ onDone }) {
   }, [])
   useEffect(() => { runProbe() }, [runProbe])
 
-  // `quick` skips the model download step, so it must not switch on a model that is not there.
-  const finish = async (quick = false) => {
+  // With local AI chosen, finishing starts its download in the background (the server keeps at it).
+  const finish = async () => {
     setSaving(true); setSaveError('')
     try {
-      const local = !quick && llm === 'ollama' && !!model
+      const local = llm === 'ollama' && !!model
       await desktopApi.saveSetup({
         lab_runtime: labRuntime,
         interview_llm: local ? 'ollama' : 'builtin',
         ollama_model: local ? model : '',
+        ai_setup: local ? 'pending' : '',
         setup_complete: true,
       })
       onDone()
@@ -64,6 +66,13 @@ export default function SetupWizard({ onDone }) {
   const back = () => setStep((s) => Math.max(0, s - 1))
   const rec = probe?.recommended
   const dockerUp = !!probe?.docker?.running
+  const plan = probe?.ai_plan
+  const gemmaNote = model.startsWith('gemma') && (
+    <p className="text-xs text-surface-400 mt-1 mb-0">
+      {model} is provided under Google&apos;s Gemma Terms of Use; downloading it means you accept them.{' '}
+      <button type="button" className="text-indigo-300 underline" onClick={() => openExternal('https://ai.google.dev/gemma/terms')}>Read the terms</button>
+    </p>
+  )
 
   return (
     <div className="min-h-screen bg-surface-950 text-white flex items-center justify-center p-4">
@@ -88,6 +97,21 @@ export default function SetupWizard({ onDone }) {
                 <li>Your data stays on this machine.</li>
                 <li>The app goes online to check for new scenarios and updates. It reports its version only if you say yes.</li>
               </ul>
+              {plan?.possible && (
+                <div className="mt-4 rounded-lg border border-surface-700 px-3 py-2">
+                  <label className="flex items-start gap-2 text-sm text-surface-300">
+                    <input type="checkbox" className="mt-0.5" checked={llm === 'ollama'}
+                      onChange={(e) => setLlm(e.target.checked ? 'ollama' : 'builtin')} />
+                    <span>
+                      Set up local AI for mock interviews ({model}).{' '}
+                      {plan.total_bytes ? `Downloads about ${gigabytes(plan.total_bytes)} in the background.` : 'Already on this computer.'}{' '}
+                      Free, with no account or key. Untick to skip.
+                    </span>
+                  </label>
+                  {llm === 'ollama' && gemmaNote}
+                </div>
+              )}
+              {plan?.reason && <p className="text-xs text-amber-300 mt-3 mb-0">{plan.reason}</p>}
               <RestoreOnFirstRun />
             </section>
           )}
@@ -109,7 +133,7 @@ export default function SetupWizard({ onDone }) {
                   )}
                   <div className="flex flex-wrap gap-2 mt-4">
                     <Pill ok={dockerUp}>{dockerUp ? 'Docker running' : probe.docker?.installed ? 'Docker not running' : 'Docker not installed'}</Pill>
-                    <Pill ok={!!probe.ollama?.running}>{probe.ollama?.running ? 'Ollama running' : probe.ollama?.installed ? 'Ollama installed' : 'Ollama not installed'}</Pill>
+                    {probe.ollama?.installed && <Pill ok>{probe.ollama.running ? 'Ollama running' : 'Ollama installed'}</Pill>}
                   </div>
                   <p className="text-sm text-surface-300 mt-4 mb-0">{rec?.lab_runtime_reason}</p>
                   <p className="text-sm text-surface-300 mt-1 mb-0">{rec?.ollama_reason}</p>
@@ -149,17 +173,16 @@ export default function SetupWizard({ onDone }) {
               <h2 className="text-xl font-bold m-0">Mock interviews</h2>
               <div role="radiogroup" aria-label="Interview engine" className="space-y-2 mt-4">
                 <ChoiceCard selected={llm === 'builtin'} onClick={() => setLlm('builtin')}
-                  title="Built-in engine" badge={!rec?.ollama_model ? 'Recommended' : ''}>
+                  title="Built-in engine" badge={!plan?.possible ? 'Recommended' : ''}>
                   Works offline with no download. Rule-based follow-up questions and scoring.
                 </ChoiceCard>
-                <ChoiceCard selected={llm === 'ollama'} disabled={!rec?.ollama_model} onClick={() => setLlm('ollama')}
-                  title={`Local AI (${rec?.ollama_model || 'needs 4 GB+ RAM'})`} badge={rec?.ollama_model ? 'Recommended' : ''}>
-                  More natural interviewer wording using a free model that runs on this computer. One-time download. Nothing is sent online.
+                <ChoiceCard selected={llm === 'ollama'} disabled={!plan?.possible} onClick={() => setLlm('ollama')}
+                  title={`Local AI (${plan?.possible ? model : 'not available on this computer'})`} badge={plan?.possible ? 'Recommended' : ''}>
+                  More natural interviewer wording using a free model that runs on this computer. {plan?.total_bytes ? `About ${gigabytes(plan.total_bytes)}, downloaded once in the background. ` : ''}Nothing is sent online.
                 </ChoiceCard>
               </div>
-              {llm === 'ollama' && rec?.ollama_model && (
-                <div className="mt-4"><OllamaPanel recommendedModel={rec.ollama_model} onReady={setModel} /></div>
-              )}
+              {llm === 'ollama' && gemmaNote}
+              {plan?.reason && <p className="text-xs text-amber-300 mt-2 mb-0">{plan.reason}</p>}
               <p className="text-xs text-surface-500 mt-3 mb-0">You can change this any time in Settings. If the model is slow or unavailable, interviews fall back to the built-in engine.</p>
             </section>
           )}
@@ -169,7 +192,7 @@ export default function SetupWizard({ onDone }) {
               <h2 className="text-xl font-bold m-0">You are all set</h2>
               <ul className="text-sm text-surface-300 mt-4 space-y-1.5 list-disc pl-5">
                 <li>Labs: {labRuntime === 'docker' ? 'Docker containers' : 'built-in simulator'}</li>
-                <li>Interviews: {llm === 'ollama' && model ? `local AI (${model})` : 'built-in engine'}</li>
+                <li>Interviews: {llm === 'ollama' && model ? `local AI (${model}), set up in the background; the built-in engine until it is ready` : 'built-in engine'}</li>
                 <li>All labs, scenarios, tutorials and interviews are unlocked.</li>
               </ul>
               {saveError && <p role="alert" className="text-sm text-amber-300 mt-3">{saveError}</p>}
@@ -180,10 +203,10 @@ export default function SetupWizard({ onDone }) {
             <button className="btn-secondary text-sm" onClick={back} disabled={step === 0 || saving}>Back</button>
             {step < STEPS.length - 1
               ? <div className="flex items-center gap-2">
-                  {step === 0 && <button className="btn-primary text-sm" onClick={() => finish(true)} disabled={!probe || saving}>{probe ? (saving ? 'Setting up…' : 'Use recommended settings') : 'Checking your computer…'}</button>}
+                  {step === 0 && <button className="btn-primary text-sm" onClick={finish} disabled={!probe || saving}>{probe ? (saving ? 'Setting up…' : 'Use recommended settings') : 'Checking your computer…'}</button>}
                   <button className={step === 0 ? 'btn-secondary text-sm' : 'btn-primary text-sm'} onClick={next} disabled={step === 1 && !probe}>{step === 0 ? 'Customise' : 'Continue'}</button>
                 </div>
-              : <button className="btn-primary text-sm" onClick={() => finish()} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
+              : <button className="btn-primary text-sm" onClick={finish} disabled={saving}>{saving ? 'Saving…' : 'Start learning'}</button>}
           </div>
         </div>
       </main>
