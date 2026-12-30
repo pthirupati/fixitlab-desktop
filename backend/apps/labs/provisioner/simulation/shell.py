@@ -16,6 +16,8 @@ from .terminal_input import TerminalLineEditor
 
 logger = logging.getLogger(__name__)
 
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\r")
+
 
 def _to_crlf(text: str) -> str:
     """Normalize line endings to CRLF for a raw (no line-discipline) terminal.
@@ -142,6 +144,7 @@ class SimulationStreamHolder:
         self._continuation: list[str] = []   # lines typed so far of an unfinished command (PS2 "> ")
         self._out_q: queue.Queue[bytes] = queue.Queue()
         self._closed = False
+        self._at_line_start = True
         self._timeout = 60.0
         self._lock = threading.Lock()
         self.exec_id = f"sim-exec-{uuid.uuid4().hex[:12]}"
@@ -161,6 +164,12 @@ class SimulationStreamHolder:
     def _emit(self, text: str) -> None:
         if not self._closed:
             self._out_q.put(text.encode("utf-8", errors="replace"))
+            clear = text.rfind("\x1b[2J\x1b[H")
+            plain = _ANSI.sub("", text if clear < 0 else text[clear:])
+            if plain:
+                self._at_line_start = plain.endswith("\n")
+            elif clear >= 0:
+                self._at_line_start = True
 
     def _emit_prompt(self) -> None:
         if self._shell is not None:
@@ -168,10 +177,11 @@ class SimulationStreamHolder:
                 from . import shell_term
                 notes = shell_term.pop_notices(self._shell)
                 if notes:
-                    self._emit("\r\n" + _to_crlf(notes))
+                    self._emit(("" if self._at_line_start else "\r\n") + _to_crlf(notes))
             except Exception:  # noqa: BLE001 - job notices must never break the prompt
                 pass
-        self._emit(f"\r\n{self.prompt}")
+        # A new line only when the cursor is not already at the start of one, so no blank line precedes the prompt.
+        self._emit(("" if self._at_line_start else "\r\n") + self.prompt)
 
     # ---- foreground commands that hold the terminal (sleep, tail -f, watch ...)
     def _begin_fg(self, fg) -> None:

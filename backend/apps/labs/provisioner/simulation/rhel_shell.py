@@ -193,12 +193,12 @@ class RHELShell:
         u = self.state.current_user
         h = self.state.hostname
         cwd = self.state.cwd
-        if cwd.startswith("/home/" + u):
-            disp = "~" + cwd[len("/home/" + u):]
-        elif cwd == f"/home/{u}":
+        user = self.state.users.get(u)
+        # bash's \W, as in RHEL's default PS1: "~" at home, otherwise only the last directory name.
+        if cwd == (user.home if user else f"/home/{u}"):
             disp = "~"
         else:
-            disp = cwd
+            disp = cwd.rstrip("/").rsplit("/", 1)[-1] or "/"
         sym = "#" if u == "root" else "$"
         return f"[{u}@{h} {disp}]{sym} "
 
