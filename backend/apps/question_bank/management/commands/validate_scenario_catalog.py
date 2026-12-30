@@ -482,7 +482,7 @@ NO_ENTRYPOINT_LANGUAGES = {"text"}
 # Mirror apps.labs.code_exec.SUPPORTED_LANGUAGES + AUTHORING_TO_RUNTIME here so
 # the validator stays a pure-filesystem command (no Django load). Audit §Y2c:
 # ``language: html`` is legal because it resolves to the javascript runtime.
-EXECUTABLE_LANGUAGES = {"python", "javascript", "sql"}
+EXECUTABLE_LANGUAGES = {"python", "javascript", "sql", "react", "node-api"}
 AUTHORING_TO_RUNTIME = {
     "python": "python",
     "javascript": "javascript",
