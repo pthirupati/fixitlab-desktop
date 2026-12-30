@@ -244,7 +244,7 @@ def repair_refusal(env_id, host: str, component: str, floor: dict) -> str:
 
 
 def part_replaced(env_id, host: str, component: str) -> list[str]:
-    return _progress(env_id, host, lambda f: f["component"] == component and not f["replaced"], "replaced")
+    return _progress(env_id, host, lambda f: KINDS[f["kind"]]["component"] == component and not f["replaced"], "replaced")
 
 
 def reset_done(env_id, host: str, gpu: int | None = None) -> list[str]:
