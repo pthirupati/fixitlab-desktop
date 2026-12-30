@@ -283,19 +283,17 @@ export default function MainLayout() {
         {/* Labs and interview rooms need the height: no empty bar once the sidebar is visible. */}
         <header className={`sticky top-0 shrink-0 z-40 fx-topbar ${isFullscreenRoute ? '!min-h-0 min-[1100px]:hidden' : ''}`}>
           {/* Mobile toggle + banners */}
-          <div>
-            <div>
-              <div className={`min-[1100px]:hidden flex items-center gap-3 px-4 ${isFullscreenRoute ? 'py-0.5' : 'py-3'}`}>
+          {/* Under 1100px the menu button, logo and search share one row. */}
+          <div className="flex items-center">
+              <div className={`min-[1100px]:hidden shrink-0 flex items-center gap-2 sm:gap-3 pl-2 sm:pl-4 ${isFullscreenRoute ? 'py-0.5' : ''}`}>
                 <button type="button" onClick={() => setMobileOpen(!mobileOpen)} className="p-2 min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-surface-400" aria-label={mobileOpen ? 'Close menu' : 'Open menu'}>
                   {mobileOpen ? <X size={20} /> : <Menu size={20} />}
                 </button>
                 <FixitLogo to="/" size="sm" />
               </div>
-            </div>
-          </div>
 
           {!isFullscreenRoute && (
-            <div className="flex items-center gap-4 px-4 sm:px-7 h-[62px]" ref={searchRef}>
+            <div className="flex-1 min-w-0 flex items-center gap-4 px-4 sm:px-7 h-[62px]" ref={searchRef}>
               <div className="relative flex-1 max-w-[380px]">
                 <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none" />
                 <input
@@ -410,6 +408,7 @@ export default function MainLayout() {
               </div>
             </div>
           )}
+          </div>
         </header>
 
         <main id="main-content" className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden ${isFullscreenRoute ? 'p-0' : 'p-3 sm:p-6 min-[1100px]:p-8'}`} role="main">

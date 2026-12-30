@@ -577,7 +577,7 @@ export default function K8sConsole({
           </main>
           )}
           {graded && nav !== 'editor' && (
-            <section className="shrink-0 border-t border-slate-300 bg-white flex flex-col" style={{ height: dockShown ? 300 : 34 }} aria-label="Workbench">
+            <section className="shrink-0 border-t border-slate-300 bg-white flex flex-col" style={{ height: dockShown ? 'min(300px, 45%)' : 34 }} aria-label="Workbench">
               <div className="flex items-center gap-1 px-2 border-b border-slate-200 bg-slate-100 h-[34px] shrink-0">
                 <button type="button" className={`text-xs px-3 py-1 rounded ${dock === 'terminal' ? 'bg-white shadow font-semibold' : ''}`}
                   onClick={() => showDock('terminal')} data-testid="k8s-dock-terminal">kubectl terminal</button>

@@ -698,7 +698,7 @@ export default function TechnologyDetail() {
       )}
 
       {activeTab === 'scenarios' && (
-        <div className="grid lg:grid-cols-[1.6fr_1fr] gap-[22px] items-start">
+        <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-[22px] items-start">
           {tech.slug === 'aws' && (
             <ScrollReveal variant={fadeUp} className="lg:col-span-2">
               <div className="flex flex-wrap gap-2 items-center">
