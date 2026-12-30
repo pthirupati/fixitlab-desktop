@@ -154,7 +154,9 @@ class LabSession(models.Model):
         ]
 
     def save(self, *args, **kwargs):
-        if self.started_at and self.duration_limit:
+        if self.is_untimed:
+            self.expires_at = None
+        elif self.started_at and self.duration_limit:
             from datetime import timedelta
             self.expires_at = self.started_at + timedelta(seconds=self.duration_limit)
         super().save(*args, **kwargs)
@@ -163,8 +165,26 @@ class LabSession(models.Model):
         return f"{self.user} - {self.scenario.slug} ({self.status})"
 
     @property
+    def is_untimed(self):
+        """Desktop practice labs have no clock; a timed challenge or interview asks for one."""
+        return bool(getattr(settings, "FIXITLAB_UNTIMED_PRACTICE", False)) and not (self.metadata or {}).get("timed")
+
+    @property
+    def is_paused(self):
+        return self.status == "RUNNING" and bool((self.metadata or {}).get("paused_at"))
+
+    def elapsed_seconds(self) -> float:
+        """Time spent in the lab, not counting pauses."""
+        meta = self.metadata or {}
+        now = timezone.now()
+        away = float(meta.get("paused_seconds") or 0)
+        if meta.get("paused_at"):
+            away += now.timestamp() - float(meta["paused_at"])
+        return max(0.0, (now - self.started_at).total_seconds() - away)
+
+    @property
     def is_expired(self):
-        if self.status != "RUNNING":
+        if self.status != "RUNNING" or self.is_untimed:
             return False
         elapsed = (timezone.now() - self.started_at).total_seconds()
         return elapsed > self.duration_limit
@@ -173,6 +193,8 @@ class LabSession(models.Model):
     def time_remaining(self):
         if self.status != "RUNNING":
             return 0
+        if self.is_untimed:
+            return self.duration_limit  # never counts down
         elapsed = (timezone.now() - self.started_at).total_seconds()
         remaining = self.duration_limit - elapsed
         return max(0, int(remaining))

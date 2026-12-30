@@ -4,10 +4,9 @@ import { labApi } from '../api/labs'
 import {
   Star, Award, CheckCircle2,
   Download, Shield, Clock, FileText, Server, Monitor, Globe,
-  Database, Cpu, Loader2, Lock, AlertTriangle
+  Database, Cpu, Lock, AlertTriangle
 } from 'lucide-react'
 import { SkeletonCard } from '../components/Skeleton'
-import toast from 'react-hot-toast'
 import { interviewsApi } from '../api/interviews'
 import { ACHIEVEMENT_META } from '../utils/constants'
 import { PageHeader, FixitPanel } from '../components/design'
@@ -20,7 +19,6 @@ export default function Achievements() {
   const [eligibleTechs, setEligibleTechs] = useState([])
   const [loading, setLoading] = useState(true)
   const [interviewCerts, setInterviewCerts] = useState([])
-  const [downloading, setDownloading] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
@@ -45,39 +43,6 @@ export default function Achievements() {
 
   const earned = achievements.filter(a => a.earned)
   const locked = achievements.filter(a => !a.earned)
-
-  const handleDownloadCertificate = async (techSlug, techName) => {
-    setDownloading(techSlug)
-    try {
-      const certData = await labApi.getAchievementsCertificate(techSlug)
-
-      if (certData.error) {
-        toast.error(certData.error)
-        return
-      }
-
-      // Generate printable HTML certificate
-      const certHtml = generateCertificateHTML(certData)
-      const blob = new Blob([certHtml], { type: 'text/html' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `FixitLab_Certificate_${techName}_${certData.username}.html`
-      a.click()
-      URL.revokeObjectURL(url)
-      toast.success(`${techName} certificate downloaded!${IS_DESKTOP ? ' It is saved on this computer.' : ' A copy has also been sent to your email.'}`)
-    } catch (err) {
-      const msg = err?.response?.data?.error || 'Failed to generate certificate'
-      if (msg.includes('Complete all scenarios')) {
-        const remaining = err?.response?.data?.remaining || 0
-        toast.error(`Complete ${remaining} more scenario${remaining > 1 ? 's' : ''} in ${techName} to earn your certificate.`)
-      } else {
-        toast.error(msg)
-      }
-    } finally {
-      setDownloading(null)
-    }
-  }
 
   if (loading) return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -185,18 +150,12 @@ export default function Achievements() {
                   </div>
 
                   {isComplete ? (
-                    <button
-                      onClick={() => handleDownloadCertificate(tech.slug, tech.technology)}
-                      disabled={downloading === tech.slug}
+                    <AppLink
+                      to={`/certificate/technology/${tech.slug}`}
                       className="w-full py-2.5 rounded-lg font-semibold text-center bg-accent-green/10 text-accent-green border border-accent-green/20 hover:bg-accent-green/20 transition-all flex items-center justify-center gap-2 text-sm"
                     >
-                      {downloading === tech.slug ? (
-                        <Loader2 size={14} className="animate-spin" />
-                      ) : (
-                        <Download size={14} />
-                      )}
-                      Download Certificate
-                    </button>
+                      <Download size={14} /> View certificate
+                    </AppLink>
                   ) : (
                     <div className="w-full py-2.5 rounded-lg text-center bg-surface-800/50 text-surface-500 border border-surface-700/30 flex items-center justify-center gap-2 text-xs">
                       <Lock size={12} /> Complete all scenarios to unlock
@@ -233,7 +192,10 @@ export default function Achievements() {
                 <p className="text-xs text-surface-400 mt-2">
                   {cert.rounds_cleared} rounds · Score {Math.round(cert.overall_score)} · {new Date(cert.issued_at).toLocaleDateString()}
                 </p>
-                <div className="flex gap-2 mt-3">
+                <div className="flex gap-3 mt-3">
+                  <AppLink to={`/certificate/interview/${cert.certificate_id}`} className="text-xs text-indigo-400 hover:underline">
+                    View certificate
+                  </AppLink>
                   {!IS_DESKTOP && cert.linkedin_share_text && (
                     <a
                       href={`https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(`${window.location.origin}${cert.verify_url}`)}`}
@@ -326,62 +288,4 @@ export default function Achievements() {
       )}
     </div>
   )
-}
-
-function generateCertificateHTML(data) {
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>FixitLab Certificate - ${data.technology} - ${data.username}</title>
-<style>
-  @media print { body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: #0f172a; font-family: 'Segoe UI', system-ui, sans-serif; color: #e2e8f0; padding: 40px; }
-  .cert { max-width: 800px; margin: 0 auto; border: 3px solid #06b6d4; border-radius: 20px; padding: 60px 48px; background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%); position: relative; overflow: hidden; }
-  .cert::before { content: ''; position: absolute; top: -100px; right: -100px; width: 300px; height: 300px; background: radial-gradient(circle, rgba(6,182,212,0.08), transparent 70%); border-radius: 50%; }
-  .cert::after { content: ''; position: absolute; bottom: -80px; left: -80px; width: 250px; height: 250px; background: radial-gradient(circle, rgba(168,85,247,0.06), transparent 70%); border-radius: 50%; }
-  .logo { text-align: center; margin-bottom: 32px; }
-  .logo-box { display: inline-block; width: 56px; height: 56px; line-height: 56px; text-align: center; background: linear-gradient(135deg, #06b6d4, #4338ca); border-radius: 14px; font-size: 28px; font-weight: bold; color: white; box-shadow: 0 8px 32px rgba(6,182,212,0.3); }
-  h1 { text-align: center; font-size: 32px; background: linear-gradient(90deg, #06b6d4, #a855f7); -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin: 0 0 8px; }
-  .subtitle { text-align: center; font-size: 14px; color: #94a3b8; text-transform: uppercase; letter-spacing: 3px; margin-bottom: 40px; }
-  .user { text-align: center; font-size: 36px; font-weight: bold; color: white; margin: 24px 0 8px; }
-  .tech-badge { text-align: center; margin: 16px 0 32px; }
-  .tech-badge span { display: inline-block; padding: 8px 24px; background: rgba(6,182,212,0.1); border: 1px solid rgba(6,182,212,0.3); border-radius: 12px; font-size: 18px; font-weight: 600; color: #06b6d4; }
-  .stats { display: flex; justify-content: center; gap: 48px; margin: 32px 0; }
-  .stat { text-align: center; }
-  .stat-val { font-size: 32px; font-weight: bold; color: #06b6d4; }
-  .stat-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 4px; }
-  .completion { text-align: center; margin: 24px 0; padding: 16px; background: rgba(34,197,94,0.08); border: 1px solid rgba(34,197,94,0.2); border-radius: 12px; }
-  .completion-text { color: #22c55e; font-weight: 600; font-size: 16px; }
-  .footer { text-align: center; margin-top: 40px; font-size: 11px; color: #475569; border-top: 1px solid #334155; padding-top: 20px; line-height: 1.8; }
-  .verify-link { color: #06b6d4; text-decoration: none; }
-</style>
-</head>
-<body>
-<div class="cert">
-  <div class="logo"><span class="logo-box">F</span></div>
-  <h1>Practice Record</h1>
-  <div class="subtitle">FixitLab Technology Mastery</div>
-  <p style="text-align:center;color:#94a3b8;font-size:14px;">This records that</p>
-  <div class="user">${data.username}</div>
-  <p style="text-align:center;color:#64748b;font-size:13px;margin-bottom:8px;">${data.email}</p>
-  <p style="text-align:center;color:#94a3b8;font-size:14px;margin:16px 0;">has successfully completed all scenarios in</p>
-  <div class="tech-badge"><span>${data.technology}</span></div>
-  <div class="stats">
-    <div class="stat"><div class="stat-val">${data.scenarios_completed}</div><div class="stat-label">Scenarios Completed</div></div>
-    <div class="stat"><div class="stat-val">${data.total_scenarios || data.scenarios_completed}</div><div class="stat-label">Total Scenarios</div></div>
-    <div class="stat"><div class="stat-val">${data.total_score}</div><div class="stat-label">Total Score</div></div>
-  </div>
-  <div class="completion">
-    <div class="completion-text">${data.completion_percentage || 100}% Completion Achieved</div>
-  </div>
-  <div class="footer">
-    Certificate ID: <strong>${data.certificate_id}</strong><br>
-    Generated on ${new Date(data.generated_at).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}<br><br>
-    FixitLab practice record. Not an accredited qualification and not verifiable online.
-  </div>
-</div>
-</body>
-</html>`
 }

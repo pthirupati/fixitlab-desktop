@@ -683,6 +683,8 @@ class DockerProvisioner:
         """Stop and remove a container and its per-session network."""
         try:
             container = self.client.containers.get(container_id)
+            if container.status == "paused":  # a paused lab has to run again before it can be tidied up
+                container.unpause()
             # Extract session_id from labels if not provided
             if not session_id:
                 session_id = container.labels.get("fixitlab.session_id")

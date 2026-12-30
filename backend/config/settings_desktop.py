@@ -220,6 +220,8 @@ CELERY_TASK_REJECT_ON_WORKER_LOST = False
 MEDIA_ROOT = DATA_DIR / "media"
 STATIC_ROOT = DATA_DIR / "cache" / "staticfiles"
 SERVE_MEDIA = True
+# Practice labs have no time limit here: nothing is being billed, and closing the app must not lose work.
+FIXITLAB_UNTIMED_PRACTICE = True
 SCENARIO_PACKS_DIR = DATA_DIR / "scenario_packs"
 # Bundled scenario source (read by seed_scenarios and the admin sync helpers).
 SCENARIOS_DIR = os.environ.get("FIXITLAB_SCENARIOS_DIR") or str(

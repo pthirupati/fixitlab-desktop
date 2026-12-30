@@ -38,6 +38,8 @@ def cleanup_expired_labs():
         status="RUNNING", expires_at__lte=now
     ).select_related("scenario", "user").iterator(chunk_size=200)
     for session in sessions_with_expiry:
+        if session.is_untimed:  # started before practice labs lost their time limit
+            continue
         logger.info(f"Terminating expired session {session.id} (provider: {session.provider})")
         resource_id = session.container_id or session.instance_id
         if resource_id:

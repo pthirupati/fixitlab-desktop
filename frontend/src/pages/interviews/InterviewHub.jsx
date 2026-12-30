@@ -1,3 +1,4 @@
+import { IS_DESKTOP } from '../../desktop/env'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { interviewsApi } from '../../api/interviews'
@@ -191,8 +192,8 @@ export default function InterviewHub() {
         <div className="flex items-start gap-3">
           <Trophy className="text-emerald-400 shrink-0 mt-0.5" size={18} />
           <p className="text-xs text-surface-400 leading-relaxed">
-            Clear all rounds to earn a verifiable <strong className="text-surface-200">FIXIT-INT</strong> certificate
-            you can share on LinkedIn. Round 1: 45 min technical · Round 2: 30 min manager · Round 3: 20 min HR.
+            Clear all rounds to earn a <strong className="text-surface-200">FIXIT-INT</strong>{' '}
+            {IS_DESKTOP ? 'practice certificate you can view and print.' : 'certificate you can verify and share on LinkedIn.'} Round 1: 45 min technical · Round 2: 30 min manager · Round 3: 20 min HR.
           </p>
         </div>
       </div>

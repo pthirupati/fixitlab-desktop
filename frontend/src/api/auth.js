@@ -173,8 +173,8 @@ export const authApi = {
     return data
   },
 
-  async getLabHistory() {
-    const { data } = await api.get('/labs/history/')
+  async getLabHistory(params) {
+    const { data } = await api.get('/labs/history/', params ? { params } : undefined)
     return data
   },
 

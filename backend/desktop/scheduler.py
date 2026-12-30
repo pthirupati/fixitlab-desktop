@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 
 from celery.schedules import maybe_schedule
 
-from desktop import housekeeping, version_report
+from desktop import auto_backup, housekeeping, version_report
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +111,7 @@ class DesktopScheduler:
             try:
                 self.run_startup_tasks()
                 self._pool.submit(version_report.maybe_send)
+                self._pool.submit(auto_backup.run_if_due)
             except Exception:
                 logger.exception("Startup tasks could not be queued")
         cleaned = time.monotonic()
@@ -121,6 +122,7 @@ class DesktopScheduler:
                     cleaned = time.monotonic()
                     self._pool.submit(housekeeping.run)
                     self._pool.submit(version_report.maybe_send)  # sends nothing unless opted in and due
+                    self._pool.submit(auto_backup.run_if_due)  # weekly; cheap when not due
             except Exception:
                 logger.exception("Scheduler tick failed")
 
