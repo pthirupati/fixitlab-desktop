@@ -74,7 +74,8 @@ def _attach_gateway(state, payload):
 
 def _detach_volume(state, payload):
     vol = _one(state, "volumes", payload.get("volume_id"), payload.get("id"))
-    if vol and not vol.get("attachedTo"):
+    # The console sends the detach a second time through its bridge to the lab machine, so only the API is refused.
+    if payload.get("api") and vol and not vol.get("attachedTo"):
         return _no(f"IncorrectState: Volume '{vol['id']}' is in the '{vol.get('state') or 'available'}' state.")
     return None
 

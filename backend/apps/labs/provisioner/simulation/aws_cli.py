@@ -1109,7 +1109,7 @@ OPERATIONS: dict[tuple[str, str], object] = {
     ("ec2", "delete-subnet"): _simple("delete_subnet", lambda c: {"subnet_id": c.one("subnet-id", True)}, "DependencyViolation"),
     ("ec2", "create-volume"): _create("create_volume", "volumes", lambda c: {"az": c.one("availability-zone", True), "size": c.one("size", default="" if c.one("snapshot-id") else "8"), "volume_type": c.one("volume-type"), "encrypted": "encrypted" in c.params, "snapshot_id": c.one("snapshot-id")}, None, "VolumeId"),
     ("ec2", "attach-volume"): _simple("attach_volume", lambda c: {"volume_id": c.one("volume-id", True), "instance_id": c.one("instance-id", True), "device": c.one("device", True)}),
-    ("ec2", "detach-volume"): _simple("detach_volume", lambda c: {"volume_id": c.one("volume-id", True)}),
+    ("ec2", "detach-volume"): _simple("detach_volume", lambda c: {"volume_id": c.one("volume-id", True), "api": True}),
     ("ec2", "delete-volume"): _simple("delete_volume", lambda c: {"volume_id": c.one("volume-id", True)}, "VolumeInUse"),
     ("ec2", "create-snapshot"): _create("create_snapshot", "snapshots", lambda c: {"volume_id": c.one("volume-id", True), "description": c.one("description")}, None, "SnapshotId"),
     ("ec2", "delete-snapshot"): _simple("delete_snapshot", lambda c: {"snapshot_id": c.one("snapshot-id", True)}, "InvalidSnapshot.InUse"),

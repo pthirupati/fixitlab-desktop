@@ -124,7 +124,7 @@ class ConsoleEngineTests(Base):
         other = next(i for i in state["instances"] if i["id"] != root["attachedTo"])
         self.refused("VolumeInUse", "attach_volume", volume_id=root["id"], instance_id=other["id"])
         spare = self.act("create_volume", az="us-east-1a", size=8)["volume_id"]
-        self.refused("IncorrectState", "detach_volume", volume_id=spare)
+        self.refused("IncorrectState", "detach_volume", volume_id=spare, api=True)
         ami = self.act("create_image", instance_id=other["id"], name="held")
         snap = next(a for a in self.state()["amis"] if a["name"] == "held")["snapshotIds"]
         self.assertTrue(ami["ok"] and snap)
