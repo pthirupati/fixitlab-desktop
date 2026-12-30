@@ -81,7 +81,7 @@ export function useTerminalKeys({ value, setValue, history = [], complete, onLis
     const input = e.target
     const lines = (value.slice(0, input.selectionStart ?? value.length) + text).split(/\r\n|\r|\n/)
     const rest = lines.pop()
-    setValue(rest)
+    setValue(rest + value.slice(input.selectionEnd ?? value.length))
     onLines(lines.filter((l) => l.trim()))
   }
 
