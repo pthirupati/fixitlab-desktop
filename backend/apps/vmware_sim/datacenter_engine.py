@@ -1134,6 +1134,9 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     state["hardware_catalog"]["cable_catalog"] = CABLE_CATALOG
     from apps.vmware_sim import datacenter_ai_hall as ai_hall
     _sync_plant_to_hall(state, ai_hall.ensure(state))
+    if not state.get("support_graded"):
+        from apps.vmware_sim.gpu_fleet import events as gpu_events
+        gpu_events.sync_sel(state)
     _save(session_id, entry)
     _sync_identity(session_id, state)
     state_copy = copy.deepcopy(state)

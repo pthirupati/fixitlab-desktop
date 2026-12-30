@@ -174,3 +174,40 @@ class FloorGpuKubernetesTests(SimStoreTestCase):
         self.assertEqual(look(), ("7", "Failed"))
         floor("healthy")
         self.assertEqual(look(), ("8", "Failed"))
+
+
+class FloorGpuEventTests(SimStoreTestCase):
+    def test_one_floor_fault_reaches_the_bmc_log_the_node_and_the_metrics(self):
+        from apps.vmware_sim.gpu_fleet import events
+
+        sid = str(self._session().id)
+        slug = "k8s-gpu-feature-discovery-scheduling"
+        k8s_engine.get_state(sid, slug)
+        dc.get_state(sid)
+        stored = dc._load(sid)
+        server = next(s for s in stored["state"]["servers"] if s["hostname"] == "gpu-node-01")
+        server["components"]["gpu"] = "healthy"
+        for card in server["hardware"]["gpus"]:
+            card["status"] = "healthy"
+        dc._save(sid, stored)
+
+        def samples(name, **labels):
+            return [m["value"] for m in events.metrics(sid)
+                    if m["name"] == name and all(m["labels"].get(k) == v for k, v in labels.items())]
+
+        def node_gpus():
+            k8s_engine.get_state(sid, slug)
+            return samples("kube_node_status_allocatable", node="gpu-worker-1", resource="nvidia_com_gpu")
+
+        self.assertEqual(node_gpus(), [8])
+        dc.apply_action(sid, "inject_failure", {"preset": "gpu", "asset_id": "srv-r03-u08", "unit_id": "GPU2"})
+        sel = next(s for s in dc.get_state(sid)["state"]["servers"] if s["id"] == "srv-r03-u08")["bmc"]["sel"]
+        self.assertIn("GPU2: device not responding", sel[0]["message"])
+        self.assertEqual(node_gpus(), [7])
+        self.assertEqual(samples("DCGM_FI_DEV_XID_ERRORS", gpu="2", Hostname="gpu-node-01"), [79])
+        self.assertEqual(samples("DCGM_FI_DEV_XID_ERRORS", gpu="0", Hostname="gpu-node-01"), [0])
+        self.assertEqual(samples("DCGM_FI_DEV_COUNT", Hostname="gpu-node-01"), [3])
+        dc.apply_action(sid, "replace_gpu", {"asset_id": "srv-r03-u08", "unit_id": "GPU2"})
+        self.assertEqual(node_gpus(), [8])
+        sel = next(s for s in dc.get_state(sid)["state"]["servers"] if s["id"] == "srv-r03-u08")["bmc"]["sel"]
+        self.assertEqual(sel[0]["message"], "GPU2: device present and healthy")
