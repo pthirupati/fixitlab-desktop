@@ -198,7 +198,7 @@ def in_service(env_id, host: str) -> str:
     """Why the machine is still carrying work, or "" when it is drained: the cluster node on it cordoned and empty,
     the ESXi host in maintenance mode with no powered-on VM."""
     host = host_of(host)
-    cluster = _state_of(env_id, "k8s")
+    cluster = _state_of(env_id, "kubernetes")
     if cluster.get("graded"):
         from apps.vmware_sim import k8s_ctl as C
         from apps.vmware_sim import k8s_model as M
@@ -246,7 +246,7 @@ def repair_refusal(env_id, host: str, component: str, floor: dict) -> str:
 
 
 def part_replaced(env_id, host: str, component: str) -> list[str]:
-    return _progress(env_id, host, lambda f: f["component"] == component and not f["replaced"], "replaced")
+    return _progress(env_id, host, lambda f: KINDS[f["kind"]]["component"] == component and not f["replaced"], "replaced")
 
 
 def reset_done(env_id, host: str, gpu: int | None = None) -> list[str]:
