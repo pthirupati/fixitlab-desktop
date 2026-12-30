@@ -32,6 +32,9 @@ test('every screen opens without an error', async ({ page }) => {
     await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => {}) // some screens keep polling
     if (await skip.isVisible()) await skip.click()
     await expect(page.getByText('Loading...', { exact: true })).toHaveCount(0)
+    // A lazy screen can still be blank when the network goes quiet: give it time before calling it empty.
+    await expect.poll(async () => (await page.locator('body').innerText()).trim().length, { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(20).catch(() => {})
     const text = await page.locator('body').innerText()
     if (text.trim().length < 20) problems.push(`${route}: the screen is empty`)
     for (const bad of ['Something went wrong', 'Lab environment error', 'Page not found']) {
