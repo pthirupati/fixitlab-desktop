@@ -983,7 +983,7 @@ Error: ... Source image rejected: A signature was required, but no signature exi
 == example Generate an SBOM and search it
 ```bash
 $ podman save -o api.tar registry.example.com/team/api:1.4
-$ syft oci-archive:api.tar -o spdx-json=api.spdx.json
+$ syft docker-archive:api.tar -o spdx-json=api.spdx.json
 ...
 $ jq -r '.packages[] | select(.name=="openssl") | "\(.name) \(.versionInfo)"' api.spdx.json
 openssl 3.3.2-r0

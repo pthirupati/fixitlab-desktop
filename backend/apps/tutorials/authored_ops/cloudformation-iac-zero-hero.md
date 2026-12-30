@@ -730,7 +730,7 @@ It also gives one place to see which accounts have the current baseline and whic
 == how
 The StackSet lives in an administrator account. There are two permission models. Self-managed uses roles you create: an administration role in the administrator account that assumes an execution role in each target. Service-managed uses trusted access with Organizations; AWS creates the roles, targets are organisational units, and auto-deployment is available. Service-managed StackSets do not deploy stack instances into the management account.
 
-Operations are asynchronous. Preferences set how many accounts run at once (`MaxConcurrent`), how many failures are tolerated per region (`FailureTolerance`) and whether regions run one after another or in parallel. An instance is CURRENT, OUTDATED or INOPERABLE.
+Operations are asynchronous. Preferences set how many accounts run at once (`MaxConcurrentCount` or `MaxConcurrentPercentage`), how many failures are tolerated per region (`FailureToleranceCount` or `FailureTolerancePercentage`) and whether regions run one after another or in parallel. An instance is CURRENT, OUTDATED or INOPERABLE.
 
 | | Self-managed | Service-managed |
 |---|---|---|

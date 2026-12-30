@@ -910,7 +910,7 @@ class Command(BaseCommand):
             self.stdout.write(f"  + expanded {len(catalog)} tutorials from course_catalog")
         except Exception as exc:
             self.stderr.write(f"  ! could not expand course_catalog: {exc}")
-        from apps.tutorials import authored_ops
+        from apps.tutorials import authored_ops, depth_notes
         from apps.tutorials.notes_code import apply_written, lesson_for
         from apps.tutorials.notes_dev import add_notes, new_course_specs
 
@@ -977,6 +977,7 @@ class Command(BaseCommand):
                     ]
                     if not written:
                         rows = apply_enrichment(spec["slug"], spec.get("title", ""), rows)
+                rows = depth_notes.apply(spec["slug"], rows)
                 TutorialSection.objects.bulk_create(
                     [TutorialSection(tutorial=obj, order=i, **row) for i, row in enumerate(rows)]
                 )
