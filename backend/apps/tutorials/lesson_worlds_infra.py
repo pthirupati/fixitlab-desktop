@@ -213,7 +213,12 @@ class InfraOpenStackConsole(OpenStackConsole):
         engine._save(self.sid, {"scenario_slug": "", "state": state})  # noqa: SLF001
 
     def data(self) -> dict:
-        return self.engine._load(self.sid)["state"]  # noqa: SLF001
+        from apps.vmware_sim import openstack_world
+
+        entry = self.engine._load(self.sid)  # noqa: SLF001
+        if openstack_world.settle(entry["state"]):  # run() has already made pending transitions due
+            self.engine._save(self.sid, entry)  # noqa: SLF001
+        return entry["state"]
 
     def tasks(self):
         return [] if self.engine._load(self.sid) else None  # noqa: SLF001

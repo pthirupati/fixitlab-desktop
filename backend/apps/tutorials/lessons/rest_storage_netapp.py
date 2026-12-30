@@ -141,7 +141,7 @@ LUN = _ontap(
 
 
 # =========================================================================== intermediate 1: thin provisioning
-@world("storage-netapp-thin-provisioning")
+@world("storage-netapp-thin-provisioning-and-autosize")
 def _thin_world(state):
     _cluster(state, _vol("vol_archive", 300, 30), _vol("vol_logs", 100, 90), aggr1_used=850)
     for aggr in state["aggregates"]:

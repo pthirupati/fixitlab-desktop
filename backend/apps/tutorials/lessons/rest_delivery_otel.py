@@ -199,7 +199,7 @@ A1 = L(
              "otelcol validate --config collector.yaml", r"otelcol\s+validate", how="It refuses: not used in any receiver pipeline.", ok_codes=(1,)),
         _apply_task("in", "Receive from the connector", "Add spanmetrics to the metrics receivers (next to otlp) and apply.",
                     _telemetry(_span_metrics, "Prometheus has no call counts from spans yet."),
-                    ["sed -i '/metrics:/,/exporters:/ s|receivers: \\[otlp\\]|receivers: [otlp, spanmetrics]|' collector.yaml"],
+                    ["sed -i '/^    metrics:/,/exporters:/ s|receivers: \\[otlp\\]|receivers: [otlp, spanmetrics]|' collector.yaml"],
                     ["Only the metrics pipeline changes."]),
         step("query", "Read the metrics", "Find the call counter.", "backend metrics calls", r"backend\s+metrics\s+calls", how="One series per span name."),
     ],
