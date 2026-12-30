@@ -265,7 +265,9 @@ AWS_EBS = lesson(
      task("data", "Create it in the right zone", "Create an encrypted 100 GiB volume in us-east-1a and attach it as /dev/sdf.", _data_volume,
           ["aws ec2 create-volume --availability-zone us-east-1a --size 100 --volume-type gp3 --encrypted",
            f"aws ec2 attach-volume --volume-id {_NEW_VOLUME} --instance-id {_DB} --device /dev/sdf"],
-          ["Create with --availability-zone us-east-1a, then attach the new volume id."])),
+          ["Create with --availability-zone us-east-1a, then attach the new volume id."],
+          how="On a real account, attach the VolumeId that create-volume printed. Picking the first available volume in the zone, "
+              "as the shortcut command here does, can attach an old disk that holds someone else's data.")),
     ("Why did the spare volume not attach?",
      ["It was too small", "It is in a different availability zone", "It was not encrypted", "The name was taken"], 1,
      "EBS volumes are bound to a zone."),

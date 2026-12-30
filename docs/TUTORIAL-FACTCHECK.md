@@ -65,14 +65,36 @@ checks passed, and the `apps.tutorials` tests passed (run 52718274801).
 - MAAS: https://github.com/canonical/maas (`src/maasserver/api`)
 - gcloud: https://docs.cloud.google.com/sdk/gcloud/reference/functions/describe
 
+## Second pass (30 December 2026)
+
+| Files | What was done | Changed |
+|---|---|---|
+| `enrichments` GPU and AI infrastructure files, `deep_dives.py`, `track_tutorials.py`, `quiz_bank.py` | Read in full; reviewed from knowledge | Nothing |
+| `notes_dev` Argo CD, Helm, GitHub Actions, GitLab, Jenkins, nginx | Read in full; reviewed from knowledge, GitHub OIDC subject checked in docs | `curl -g` on two Jenkins URLs that contain `[]` |
+| `authored_ops` containerd, Podman, OpenShift, Prometheus, Loki, Packer, Pulumi, CloudFormation | Main text read (diagram, practice, at-work and takeaway parts skipped); reviewed from knowledge | Podman: `syft docker-archive:` for a `podman save` file. CloudFormation: StackSet preference names |
+| NVIDIA and `maas` command lines | Searched and reviewed from knowledge | Nothing |
+
+Sources: https://docs.podman.io/en/latest/markdown/podman-save.1.html,
+https://github.com/anchore/syft/wiki/supported-sources,
+https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackSetOperationPreferences.html,
+https://curl.se/docs/manpage.html#-g, https://docs.github.com/en/actions/reference/security/oidc
+
+Sample output in `notes_dev` is now labelled "Illustrative output" when the lesson is loaded, except for
+the sessions CI runs (`notes_dev/__init__.py`).
+
+Unconfirmed and left as written: the Prometheus flags example shows retention `15d` (the flag may report
+`0s` unless set); the Podman port-in-use message names `rootlessport`, which applies to custom networks.
+
+A second round corrected the DHCP boot option numbers, `maas` command forms and Terraform resources, the
+NCCL variable name, the External Secrets API version, `cosign verify`, VyOS 1.4 syntax (including OSPF area
+assignment) and the TensorRT-LLM flow.
+
 ## Not verified
 
 Inside the checked technologies:
 
-- Sample output in `notes_dev` that is not listed under "Run in CI" was written by hand, was not
-  captured from a system and is not all labelled as such (MongoDB, Redis cluster, Sentinel,
-  replication and monitoring, Spring, Maven, React, Next.js, Playwright, npm).
-- MongoDB `notes_dev` sessions are not run. Spring, JUnit, JPA and Maven snippets are not compiled.
+- Framework and multi-server code in `notes_dev` (Spring, JUnit, JPA, Maven, Next.js, Celery, MongoDB
+  sessions, cluster code) is not compiled or run. Its output is labelled illustrative, not verified.
 - `notes_code` prose and examples without output for MongoDB, Redis, Java and frontend.
 - Commvault `cvping`, `qlist storagepolicy` and plain `commvault status`/`restart`: no vendor page
   found that states them in this form.
@@ -81,8 +103,14 @@ Inside the checked technologies:
 
 Not looked at:
 
-- `notes_dev` for every other course, and all of `authored_ops`.
-- `enrichments` other than those in the table (Linux, Windows, networking, Cisco, containers,
-  Terraform, OpenStack, NetApp, Nmap, Wireshark, AI and data centre tracks), and the prose of the
-  GPU and cloud ones.
-- `lessons/`, `quiz_bank.py`, `track_tutorials.py`, `deep_dives.py` and the management command data.
+- `notes_dev` courses not named above, and `authored_ops` Bitbucket, cybersecurity, ELK, simulation,
+  GitHub Actions CI, GitLab pipelines, Grafana, guides, IAM, Jaeger, SIEM and Tempo. Quizzes of the Loki,
+  Packer, Pulumi and CloudFormation lessons.
+- `enrichments` other than those in the tables (Linux, Windows, networking, Cisco, containers,
+  Terraform, OpenStack, NetApp, Nmap, Wireshark, Kubernetes), and the prose of the cloud ones.
+- `lessons/` prose and quizzes, `course_diagrams.py` and the management command data.
+- Most of `depth_notes/` (about 60,000 words added to clear the depth gaps) was written from knowledge. Only
+  a few points were checked in documentation, nothing was executed, and no second reader has compared it.
+  Check first: PeopleSoft log names and cache behaviour, Helm and Argo CD details, Jenkins agent flags and the
+  linter endpoint, MySQL semi-sync names, sizing defaults in the OpenTelemetry lessons, and sample output
+  layouts for RouterOS, VyOS, NVIDIA and BMC tools.

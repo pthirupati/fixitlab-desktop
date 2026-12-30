@@ -15,7 +15,7 @@ flowchart LR
 - **Workspace** — The directory on an agent where a job's files are checked out and built, which may persist between builds.
 == example
 ```bash
-$ curl -s -u "$USER:$TOKEN" 'https://ci.example.com/computer/api/json?tree=computer[displayName,offline]'
+$ curl -sg -u "$USER:$TOKEN" 'https://ci.example.com/computer/api/json?tree=computer[displayName,offline]'
 {"_class":"hudson.model.ComputerSet","computer":[{"_class":"...","displayName":"Built-In Node","offline":false}]}
 ```
 
@@ -503,7 +503,7 @@ jenkins:
   systemMessage: "Managed by code. UI changes are overwritten."
   numExecutors: 0
 $ export CASC_JENKINS_CONFIG=/var/jenkins_home/jenkins.yaml
-$ curl -s -u "$USER:$TOKEN" 'https://ci.example.com/queue/api/json?tree=items[why]'
+$ curl -sg -u "$USER:$TOKEN" 'https://ci.example.com/queue/api/json?tree=items[why]'
 {"_class":"hudson.model.Queue","items":[]}
 ```
 

@@ -17,6 +17,7 @@ import ProgressRing from '../../components/tutorials/design/ProgressRing'
 import { accentVars } from '../../components/tutorials/design/techTheme'
 import { tutorialPlaygroundHref } from '../../utils/playgroundLinks'
 import { getLocalTutorialProgress, markLocalSection, progressPct, setLocalTutorialProgress } from '../../utils/tutorialProgress'
+import { shellSession, withoutRepeatedHeading } from './lessonText'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
 import { safeHref, safeImgSrc } from '../../utils/safeUrl'
 
@@ -149,12 +150,9 @@ function parseBlocks(text) {
       i++
       if (lang.toLowerCase() === 'mermaid') {
         blocks.push({ type: 'mermaid', chart: buf.join('\n') })
-      } else if (['bash', 'shell', 'sh', 'powershell'].includes(lang.toLowerCase()) && buf.some((l) => /^(\$|#|>)\s+/.test(l.trim()))) {
-        const firstCommand = buf.find((l) => /^(\$|#|>)\s+/.test(l.trim())) || ''
-        const output = buf.filter((l) => !/^(\$|#|>)\s+/.test(l.trim())).join('\n')
-        blocks.push({ type: 'shell', code: buf.join('\n'), command: firstCommand.replace(/^(\$|#|>)\s+/, ''), output, lang })
       } else {
-        blocks.push({ type: 'code', code: buf.join('\n'), lang })
+        const session = ['bash', 'shell', 'sh', 'powershell'].includes(lang.toLowerCase()) ? shellSession(buf) : null
+        blocks.push(session ? { type: 'shell', ...session } : { type: 'code', code: buf.join('\n'), lang })
       }
       continue
     }
@@ -214,8 +212,9 @@ function parseBlocks(text) {
     // Ordered list
     if (/^\s*\d+\.\s+/.test(line)) {
       const items = []
+      const start = Number(trimmed.match(/^\d+/)[0])
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+\.\s+/, '')); i++ }
-      blocks.push({ type: 'ol', items })
+      blocks.push({ type: 'ol', items, start })
       continue
     }
 
@@ -292,21 +291,34 @@ function CodeBlock({ code, language, caption, labSlug }) {
   )
 }
 
-function ShellBlock({ code, command, output, labSlug }) {
+function ShellBlock({ rows, copyText, labSlug }) {
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(copyText)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    } catch { /* clipboard unavailable */ }
+  }
   return (
     <figure className="tutorial-shell-block">
       <div className="tutorial-shell-command">
-        <span className="tutorial-shell-prompt">$</span>
-        <code>{command || code}</code>
+        <span className="tutorial-code-lang">terminal</span>
         {labSlug && (
           <Link to={`/scenarios/${labSlug}`} className="tutorial-shell-run">
             Run in lab
           </Link>
         )}
+        <button type="button" onClick={copy} className={`tutorial-code-copy ${labSlug ? '' : 'ml-auto'}`}>
+          {copied ? <Check size={12} className="text-accent-green" /> : <Copy size={12} />}
+          {copied ? 'Copied' : 'Copy commands'}
+        </button>
       </div>
-      {output && (
-        <pre className="tutorial-shell-output">{output}</pre>
-      )}
+      <pre className="tutorial-shell-output">
+        {rows.map((r, i) => (
+          <span key={i} className={r.command ? 'block tutorial-shell-prompt' : 'block'}>{r.text || ' '}</span>
+        ))}
+      </pre>
     </figure>
   )
 }
@@ -372,7 +384,7 @@ function Body({ text, labSlug, topic }) {
           case 'code':
             return <CodeBlock key={i} code={b.code} language={b.lang} labSlug={labSlug} />
           case 'shell':
-            return <ShellBlock key={i} code={b.code} command={b.command} output={b.output} labSlug={labSlug} />
+            return <ShellBlock key={i} rows={b.rows} copyText={b.copyText} labSlug={labSlug} />
           case 'hr':
             return <hr key={i} className="border-surface-800 my-2" />
           case 'heading': {
@@ -411,7 +423,7 @@ function Body({ text, labSlug, topic }) {
             )
           case 'ol':
             return (
-              <ol key={i} className="list-decimal pl-5 space-y-2 text-surface-300">
+              <ol key={i} start={b.start} className="list-decimal pl-5 space-y-2 text-surface-300">
                 {b.items.map((it, j) => <li key={j} className="leading-relaxed">{formatInline(it)}</li>)}
               </ol>
             )
@@ -862,7 +874,7 @@ export default function TutorialDetail() {
                           <span className="tutorial-section-badge">{PHASES[phaseIdx].label}</span>
                         </div>
                       </div>
-                      <Body text={s.body} labSlug={tutorial.scenario_slug || linkedScenario?.slug} topic={tutorial.topic} />
+                      <Body text={withoutRepeatedHeading(s.body, s.heading)} labSlug={tutorial.scenario_slug || linkedScenario?.slug} topic={tutorial.topic} />
                       {s.code && <CodeBlock code={s.code} language={s.code_language} caption={s.code_caption} labSlug={tutorial.scenario_slug || linkedScenario?.slug} />}
                       {s.quiz && (
                         <TutorialQuiz

@@ -37,6 +37,42 @@ _PLACES = {
 }
 
 
+# Sample output in these files was written by hand, not captured. It is labelled when a lesson is loaded,
+# except for the sessions tools/check_notes_dev_examples.py runs and compares.
+SAMPLE_LABEL = "Illustrative output (not captured from a live system):"
+_BLOCK = re.compile(r"(?ms)^```([\w+-]*)[ \t]*\n(.*?)^```[ \t]*$")
+_PROMPT = re.compile(r"^(?:\$ |> |\.\.\.|\[[^\]]+\][^>\n]*> |[\w.:=\[\]()-]+[>#] )")
+_REDIS = "127.0.0.1:6379> "
+
+
+def shows_output(lang: str, code: str) -> bool:
+    """A session: at least one prompt line and something printed."""
+    lines = code.rstrip().split("\n")
+    return lang != "mermaid" and any(_PROMPT.match(x) for x in lines) and any(
+        x.strip() and not _PROMPT.match(x) and not x.startswith(("#", " ", "\t")) for x in lines)
+
+
+def is_run_in_ci(course: str, code: str) -> bool:
+    """The same choice tools/check_notes_dev_examples.py makes."""
+    lines = code.rstrip().split("\n")
+    if course == "frontend-web-zero-hero":
+        return "$ npx tsc --pretty false" in lines
+    return (course == "redis-caching-zero-hero" and lines[0].startswith(_REDIS)
+            and not any(x.startswith(("$ ", "10.0.0.", _REDIS + "INFO", _REDIS + "SLOWLOG", _REDIS + "CONFIG REWRITE"))
+                        for x in lines))
+
+
+def label_samples(course: str, text: str) -> str:
+    def mark(block: re.Match) -> str:
+        before = text[:block.start()].rstrip().rsplit("\n\n", 1)[-1].lower()
+        if (not shows_output(block[1], block[2]) or is_run_in_ci(course, block[2])
+                or "illustrative" in before or "not captured" in before):
+            return block[0]
+        return f"{SAMPLE_LABEL}\n\n{block[0]}"
+
+    return _BLOCK.sub(mark, text)
+
+
 def practice_text(symptoms) -> str:
     """The Practice & assess body: this module's own failures, to reproduce and diagnose."""
     listed = "\n".join(f"- {symptom}" for symptom in symptoms)
@@ -70,7 +106,8 @@ def _parse(path: Path) -> tuple[dict, dict[int, dict]]:
         first, _, rest = chunk.partition("\n")
         number, _, title = first.partition(" ")
         pieces = re.split(r"(?m)^== (\w+)[ \t]*\n", rest)
-        lesson = {name: body.strip() for name, body in zip(pieces[1::2], pieces[2::2])}
+        lesson = {name: body.strip() if name == "quiz" else label_samples(path.stem, body.strip())
+                  for name, body in zip(pieces[1::2], pieces[2::2])}
         lesson["title"] = title.strip()
         lesson["quiz"] = _parse_quiz(lesson.get("quiz", ""))
         if int(number) in lessons:
