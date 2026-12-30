@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 
 vi.mock('../../../api/client', () => ({ default: { post: vi.fn() } }))
 
@@ -14,6 +14,8 @@ const signIn = (name) => {
   fireEvent.change(screen.getByLabelText('Directory account name'), { target: { value: name } })
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
 }
+
+afterEach(cleanup)
 
 describe('DirectoryAccountSignIn', () => {
   beforeEach(() => { sessionStorage.clear(); api.post.mockReset() })
@@ -58,7 +60,7 @@ describe('DirectoryAccountSignIn', () => {
 
   it('renders nothing without a lab session', () => {
     const { container } = render(<DirectoryAccountSignIn console="gcp" sessionId="" />)
-    expect(container).toBeEmptyDOMElement()
+    expect(container.innerHTML).toBe('')
   })
 })
 
