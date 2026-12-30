@@ -58,9 +58,11 @@ def _action_add_disk(session_id: str, params: dict) -> ActionOutcome:
             result={},
             resolve=False,
         )
-    from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
+    dev = _through_vcenter("team_add_disk", session_id, size_gb, requires_reboot)
+    if not dev:
+        from apps.labs.provisioner.simulation.vmware_bridge import record_pending_disk
 
-    dev = record_pending_disk(session_id, size_gb=size_gb, requires_reboot=requires_reboot)
+        dev = record_pending_disk(session_id, size_gb=size_gb, requires_reboot=requires_reboot)
     reveal = (
         "reboot the server"
         if requires_reboot
@@ -89,9 +91,10 @@ def _action_add_nic(session_id: str, params: dict) -> ActionOutcome:
             result={},
             resolve=False,
         )
-    from apps.labs.provisioner.simulation.vmware_bridge import record_pending_nic
+    if not _through_vcenter("team_add_nic", session_id, ip):
+        from apps.labs.provisioner.simulation.vmware_bridge import record_pending_nic
 
-    record_pending_nic(session_id, ip=ip)
+        record_pending_nic(session_id, ip=ip)
     note = (
         f"Network team: attached a virtual NIC pre-provisioned with **{ip}**. "
         f"Bring it up on the guest (a rescan / `ip link set ... up`) to see the new interface."
@@ -104,24 +107,39 @@ def _action_add_nic(session_id: str, params: dict) -> ActionOutcome:
     )
 
 
-def _action_open_port(session_id: str, params: dict) -> ActionOutcome:
-    """Network/Security team opens a firewall port on the upstream device.
+def _through_vcenter(function: str, session_id: str, *args):
+    """Do the hardware change in vCenter, so it is in its inventory too. A falsy result: vCenter could not, and the
+    caller tells the guest alone."""
+    try:
+        from apps.vmware_sim import engine as vcenter
 
-    Modeled as an advisory action (the upstream firewall is outside the guest);
-    it records the opened port so the scenario/validation can reference it.
-    """
+        return getattr(vcenter, function)(session_id, *args)
+    except Exception:  # the ticket must still be fulfilled
+        logger.warning("ITSM: could not do %s in vCenter for %s", function, session_id, exc_info=True)
+        return None
+
+
+def _action_open_port(session_id: str, params: dict) -> ActionOutcome:
+    """Network/Security team opens a port: in the cloud rules or distributed firewall that guard the lab's server,
+    where the environment has them. The upstream firewall itself is outside the simulation."""
     port = params.get("port")
     proto = (params.get("proto") or "tcp").lower()
     if not port:
         return ActionOutcome(ok=False, note="No port specified for the firewall request.", result={}, resolve=False)
+    opened = []
+    if session_id:
+        from .firewall import open_port
+
+        opened = open_port(session_id, int(port), proto)
+    where = f" Rule added in: {', '.join(opened)}." if opened else ""
     note = (
-        f"Network team: opened **{proto}/{port}** on the upstream firewall toward this host. "
+        f"Network team: opened **{proto}/{port}** on the upstream firewall toward this host.{where} "
         f"Re-test connectivity from the server."
     )
     return ActionOutcome(
         ok=True,
         note=note,
-        result={"port": int(port), "proto": proto},
+        result={"port": int(port), "proto": proto, "opened_in": opened},
         parent_note=f"Firewall request fulfilled — {proto}/{port} opened upstream.",
     )
 
@@ -137,8 +155,12 @@ def _action_restore_file(session_id: str, params: dict) -> ActionOutcome:
             result={},
             resolve=False,
         )
-    placed = _write_file_into_session(session_id, path, content)
-    if not placed:
+    body = content if content is not None else "# restored from backup\n"
+    if not _write_file_into_session(session_id, path, body):
+        # Kept with the lab: the terminal lays the file down at its next rescan or reboot, also after a restart.
+        from apps.labs.provisioner.simulation.commvault_bridge import record_restore_files
+
+        record_restore_files(session_id, [path], client="itsm", contents={path: body})
         return ActionOutcome(
             ok=True,
             note=(
@@ -147,7 +169,6 @@ def _action_restore_file(session_id: str, params: dict) -> ActionOutcome:
             ),
             result={"path": path, "staged": True},
             parent_note=f"Backup restore staged for {path}.",
-            resolve=True,
         )
     note = f"Backup team: restored **{path}** from backup. Verify with `cat {path}` on the server."
     return ActionOutcome(
@@ -158,31 +179,19 @@ def _action_restore_file(session_id: str, params: dict) -> ActionOutcome:
     )
 
 
-def _write_file_into_session(session_id: str, path: str, content) -> bool:
-    """Best-effort: write a file into the live simulation FS for this session.
-
-    Returns True if the engine was live and the file was placed; False if the
-    engine is not in this worker's memory (the restore is then 'staged' and the
-    operator is told it lands after a rescan/reboot — keeping fail-closed sanity).
-    """
+def _write_file_into_session(session_id: str, path: str, body: str) -> bool:
+    """Write the file into the live terminal of this session. False when there is none in this process."""
     try:
         from apps.labs.provisioner.simulation.ops_state import get_simulation_engine_for_session
+
+        engine = get_simulation_engine_for_session(str(session_id))
+        writer = getattr(getattr(getattr(engine, "shell", None), "state", None), "write_file", None)
+        if not callable(writer):
+            return False
+        writer(path, body)
+        return True
     except Exception:
         return False
-    engine = get_simulation_engine_for_session(str(session_id))
-    state = getattr(getattr(engine, "shell", None), "state", None)
-    if state is None:
-        return False
-    body = content if content is not None else "# restored from backup\n"
-    # The RHEL sim exposes write_file(path, content) over its virtual filesystem.
-    writer = getattr(state, "write_file", None)
-    if callable(writer):
-        try:
-            writer(path, body)
-            return True
-        except Exception:
-            return False
-    return False
 
 
 # Registry: action_kind → (handler, default short_description, target team).

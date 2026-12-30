@@ -10,17 +10,22 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import re
 
 from django.http import JsonResponse
 
 from apps.labs.provisioner.simulation import company_env, sim_store
 
-from . import company_net, company_roles
+from . import company_net, company_roles, fabric_k8s
+
+logger = logging.getLogger(__name__)
 
 LOGINS = "console_logins"
 # console -> the company machine its service runs on.
 HOSTED = {app: host for app, (host, _, _) in company_net.APPS.items() if app != "prompt"}
+# Consoles that manage a daemon on a company machine: only that machine being down stops them (no name or HTTP service).
+DAEMONS = {"docker": "app-prod-01"}
 _READS = re.compile(r"^(login|logout|sign_?in|sign_?out|select|view|list|get|show|describe|refresh|search|filter|inspect)")
 
 sim_store.register(LOGINS, prefix=LOGINS, ttl=4 * 3600)
@@ -87,6 +92,10 @@ def guard(view, console: str):
         unreachable = company_net.reach(env_id, console) if host else ""
         if unreachable:
             return _refuse(f"{console} runs on {host}, which cannot be reached: {unreachable}", 503)
+        daemon = DAEMONS.get(console)
+        down = company_env.outage(env_id, daemon) if daemon else None
+        if down:
+            return _refuse(f"Cannot connect to the Docker daemon on {daemon}: {down['reason']}", 503)
         response = view(request, *args, **kwargs)
         if signing_in and company_env.directory_user(env_id, user):
             # A console with no sign-in of its own still takes a directory account.
@@ -101,9 +110,20 @@ def guard(view, console: str):
 
             publish_event(str(env_id), "service.action", {"engine": console, "kind": "service", "name": host,
                                                           "status": action, "previous": ""})
+        if console in fabric_k8s.SOURCES and not signing_in and response.status_code == 200 and not _READS.match(action):
+            fabric_k8s.note_deploy(env_id, console)
+            _mirror(env_id)
         return response
 
     return gated
+
+
+def _mirror(env_id) -> bool:
+    try:
+        return fabric_k8s.mirror(env_id)
+    except Exception:  # a console must not fail because another could not be brought up to date
+        logger.warning("could not mirror deployments of %s to the cluster", env_id, exc_info=True)
+        return False
 
 
 def access_lists(view, console: str):
@@ -112,8 +132,13 @@ def access_lists(view, console: str):
     @functools.wraps(view)
     def listed(request, *args, **kwargs):
         response = view(request, *args, **kwargs)
-        if request.method == "GET" and response.status_code == 200 and company_roles.project(kwargs.get("session_id"), console):
-            response = view(request, *args, **kwargs)
+        if request.method == "GET" and response.status_code == 200:
+            env_id = kwargs.get("session_id")
+            changed = company_roles.project(env_id, console)
+            if console == "k8s":
+                changed = _mirror(env_id) or changed
+            if changed:
+                response = view(request, *args, **kwargs)
         return response
 
     return listed

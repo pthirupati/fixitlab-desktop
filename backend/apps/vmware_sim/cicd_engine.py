@@ -759,4 +759,10 @@ def validate_cicd_task(session_id: str, scenario_slug: str, task_id: str) -> tup
     return (True, "Task complete") if task["done"] else (False, task["detail"] or "Not done yet")
 
 
-sim_store.register("cicd", prefix="cicd_session", ttl=SESSION_TTL, drop=drop_session)
+def _resources(entry: dict) -> list[dict]:
+    from . import fabric_k8s
+
+    return fabric_k8s.resources("cicd", entry)
+
+
+sim_store.register("cicd", prefix="cicd_session", ttl=SESSION_TTL, resources=_resources, drop=drop_session)

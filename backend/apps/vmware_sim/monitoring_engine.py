@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import math
 import random
 import re
@@ -34,6 +35,8 @@ from . import monitoring_graded
 from . import company_net
 from .monitoring_labs import LABS
 from .monitoring_v2_facades import apply_v2_action, ensure_v2
+
+logger = logging.getLogger(__name__)
 
 SESSION_TTL = 7200  # 2-hour TTL matching VMware/K8s/Docker sessions
 
@@ -87,6 +90,11 @@ def _seeded(label: str, base: float, spread: float, t: float, period: float = 30
     return round(base + wobble + jitter, 4)
 
 
+# metric -> the GPU field behind it
+_DCGM_METRICS = {"DCGM_FI_DEV_GPU_TEMP": "temp", "DCGM_FI_DEV_POWER_USAGE": "power", "DCGM_FI_DEV_GPU_UTIL": "util",
+                 "DCGM_FI_DEV_FB_USED": "fb_used", "DCGM_FI_DEV_ECC_DBE_VOL_TOTAL": "ecc_dbe"}
+
+
 _EXPORTER_PREFIXES = ("node_", "process_", "go_", "prometheus_", "http_", "promhttp_", "probe_", "scrape_", "grafana_", "kube_",
                       "container_", "pg_", "mysql_", "redis_", "nginx_", "haproxy_", "jvm_", "alertmanager_", "loki_", "tempo_")
 
@@ -131,7 +139,13 @@ def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
     if metric in no_data_metrics:
         return []  # scenario: this metric returns no data
 
-    if metric == "up":
+    if metric in _DCGM_METRICS:
+        for exporter in broken.get("dcgm") or []:
+            for g in exporter["gpus"] if exporter["up"] else []:
+                if _DCGM_METRICS[metric] in g:
+                    emit({"instance": exporter["instance"], "job": "dcgm-exporter", "Hostname": exporter["host"],
+                          "gpu": str(g["gpu"]), "modelName": g["model"]}, g[_DCGM_METRICS[metric]])
+    elif metric == "up":
         dependency = broken.get("dependency_down") or []
         down = set(broken.get("targets_down") or []) | {d["instance"] for d in dependency}
         for d in dependency:
@@ -141,6 +155,8 @@ def _series_for_metric(metric: str, broken: dict, t: float) -> list[dict]:
             for inst in instances:
                 val = 0 if inst in down else 1
                 emit({"job": job, "instance": inst}, val)
+        for exporter in broken.get("dcgm") or []:
+            emit({"job": "dcgm-exporter", "instance": exporter["instance"]}, 1 if exporter["up"] else 0)
         # Targets the learner added: the scrape result, so an unreachable one is up == 0.
         for extra in broken.get("added_targets") or []:
             emit({"job": extra["job"], "instance": extra["instance"]}, 1 if extra["up"] else 0)
@@ -574,6 +590,34 @@ def eval_promql(query: str, broken: dict, t: float | None = None) -> dict:
     return {"status": "success", "data": {"resultType": "vector", "result": result}}
 
 
+MAX_RANGE_POINTS = 500
+
+
+def eval_promql_range(query: str, broken: dict, start=None, end=None, step=None) -> dict:
+    """``query`` evaluated at every step from ``start`` to ``end`` (Unix seconds; the last hour in 24 points when not
+    given), as a matrix. Each point is the same evaluator at that time."""
+    def number(value, default: float) -> float:
+        try:
+            found = float(value)
+        except (TypeError, ValueError):
+            return _duration_seconds(value, default) if value else default
+        return found if math.isfinite(found) else default
+
+    end = number(end, _now())
+    start = min(number(start, end - 3600.0), end)
+    step = max(number(step, (end - start) / 24.0), 1.0, (end - start) / MAX_RANGE_POINTS)
+    series: dict[str, dict] = {}
+    for i in range(int((end - start) // step) + 1):
+        t = start + i * step
+        instant = eval_promql(query, broken, t)
+        if instant.get("status") != "success":
+            return instant
+        for row in instant["data"]["result"]:
+            key = json.dumps(row["metric"], sort_keys=True)
+            series.setdefault(key, {"metric": row["metric"], "values": []})["values"].append([t, row["value"][1]])
+    return {"status": "success", "data": {"resultType": "matrix", "result": list(series.values())}}
+
+
 def prometheus_http_api(url_or_path: str, broken: dict | None = None) -> tuple[int, dict]:
     """Prometheus HTTP API surface for curl teaching labs (audit Y3 residual).
 
@@ -604,15 +648,8 @@ def prometheus_http_api(url_or_path: str, broken: dict | None = None) -> tuple[i
         return 200, eval_promql(expr, broken)
 
     if norm.endswith("/api/v1/query_range"):
-        # Teaching stub: same samples as instant, shaped as a one-point matrix.
-        instant = eval_promql(expr, broken)
-        if instant.get("status") != "success":
-            return 200, instant
-        matrix = []
-        for row in instant.get("data", {}).get("result") or []:
-            ts, val = row.get("value") or [0, "0"]
-            matrix.append({"metric": row.get("metric") or {}, "values": [[ts, val]]})
-        return 200, {"status": "success", "data": {"resultType": "matrix", "result": matrix}}
+        first = lambda key: (qs.get(key) or [None])[0]  # noqa: E731
+        return 200, eval_promql_range(expr, broken, first("start"), first("end"), first("step"))
 
     if norm.endswith("/-/healthy") or norm.endswith("/-/ready"):
         return 200, {"status": "success"}
@@ -1149,25 +1186,42 @@ def _discover(state: dict, session_id: str) -> bool:
 
 
 def _follow_dependencies(state: dict, session_id: str) -> bool:
-    """Scrape targets on a machine that another console of this lab reports down go DOWN, and come back when it does.
+    """Scrape targets on a machine that *went* down in this environment go DOWN, and come back when it does.
 
-    Only targets this function took down are ever brought up again, so a fault the lab planted stays. Returns True
-    when something changed."""
+    A machine a console was seeded with as powered off is not carried over (``company_env`` outages). Cluster nodes are
+    followed when the server they run on went down, or when they were seen Ready here and then stopped being. Only
+    targets this function took down are ever brought up again, so a fault the lab planted stays. Returns True when
+    something changed."""
     rows = [r for r in sim_store.resources(session_id) if r["engine"] != "monitoring"]
     effective = sim_graph.propagate(rows)
+    seen_up = set(state.get("nodes_seen_up") or [])
     down: dict[str, str] = {}
-    for row in rows:
-        unplugged = (row["attrs"] or {}).get("link") is False
-        if row["kind"] not in sim_graph.MACHINE_KINDS or (row["status"] != "down" and not unplugged):
-            continue
-        causes = effective[row["id"]]["impacted_by"]
-        why = f"context deadline exceeded: {row['engine']} reports {row['name']} {'off the network' if unplugged else 'down'}"
-        if causes:
-            why += f" (caused by {', '.join(causes)})"
-        for ref in (sim_graph.short_name(row["name"]), str(row["attrs"].get("ip") or "")):
+
+    def mark(why: str, *refs) -> None:
+        for ref in refs:
+            ref = str(ref or "")
             if ref:
-                down[ref] = why
+                down[sim_graph.short_name(ref)] = why
+
+    for entry in company_env.outages(session_id):
+        what = "removed" if entry.get("removed") else "off the network" if entry.get("link") else "down"
+        causes = sorted({c for r in rows if sim_graph.short_name(r["name"]) == sim_graph.short_name(entry["name"])
+                         for c in effective[r["id"]]["impacted_by"]})
+        why = f"context deadline exceeded: {entry['engine']} reports {entry['name']} {what}"
+        mark(why + (f" (caused by {', '.join(causes)})" if causes else ""), entry["name"], entry.get("ip"))
+    for row in rows:
+        if row["kind"] != "k8s_node":
+            continue
+        hit = company_env.node_outage(session_id, row["name"])
+        if row["status"] != "down":
+            seen_up.add(row["id"])
+        if hit or (row["status"] == "down" and row["id"] in seen_up):
+            why = hit["reason"] if hit else f"{row['engine']} reports {row['name']} down"
+            mark(f"context deadline exceeded: {why}", row["name"], row["attrs"].get("ip"))
     changed, followed = _discover(state, session_id), []
+    if sorted(seen_up) != (state.get("nodes_seen_up") or []):
+        state["nodes_seen_up"] = sorted(seen_up)
+        changed = True
     for target in (state.get("prometheus") or {}).get("targets") or []:
         labels = target.get("labels") or {}
         instance = str(target.get("instance") or labels.get("instance") or "")
@@ -1189,31 +1243,94 @@ def _follow_dependencies(state: dict, session_id: str) -> bool:
     return changed
 
 
-def _merge_hardware(state: dict, session_id: str) -> None:
-    """Scrape targets for the physical servers of this lab's data center, up or down as the floor has them."""
-    rows = []
-    from .gpu_engine import _resources as gpu_resources
+_HARDWARE = ("datacenter", "dcgpu", "gpu")
+DCGM_PORT = 9400
 
-    for engine_name, adapter in (("datacenter", sim_adapters.datacenter), ("dcgpu", sim_adapters.dcgpu),
-                                 ("gpu", gpu_resources)):
+
+def _hardware(session_id: str):
+    """(engine name, entry) of every hardware engine that has state in this environment."""
+    for engine_name in _HARDWARE:
         try:
             data = sim_store.load(session_id, engine_name)
         except KeyError:  # that engine was never imported in this process: there is no state of it
             continue
         if data is not None:
-            rows += [r for r in adapter(data) if r["kind"] == "server"]
+            yield engine_name, data
+
+
+def _merge_hardware(state: dict, session_id: str) -> None:
+    """Scrape targets for the physical servers of this lab's data center, down when they went down here, and the DCGM
+    exporter of every GPU server."""
+    from .gpu_engine import _resources as gpu_resources
+
+    adapters = {"datacenter": sim_adapters.datacenter, "dcgpu": sim_adapters.dcgpu, "gpu": gpu_resources}
+    rows = [r for name, data in _hardware(session_id) for r in adapters[name](data) if r["kind"] == "server"]
     targets = state.setdefault("prometheus", {}).setdefault("targets", [])
     existing = {(t.get("labels") or {}).get("instance") for t in targets}
-    for row in rows:
-        instance = f"{row['name']}:9100"
+
+    def add(job: str, instance: str, host: str) -> None:
         if instance in existing:
-            continue
-        up = row["status"] != "down"
+            return
+        existing.add(instance)
+        up = company_env.outage(session_id, host) is None
         targets.append({
-            "job": "node", "instance": instance, "health": "up" if up else "down",
-            "labels": {"job": "node", "instance": instance, "host": row["name"]},
+            "job": job, "instance": instance, "health": "up" if up else "down",
+            "labels": {"job": job, "instance": instance, "host": host},
             "lastScrape": _now_iso(), "lastError": "" if up else "context deadline exceeded",
         })
+
+    for row in rows:
+        add("node", f"{row['name']}:9100", row["name"])
+    for host in _gpu_hosts(session_id):
+        add("dcgm-exporter", f"{host}:{DCGM_PORT}", host)
+
+
+def _gpu_hosts(session_id: str) -> dict[str, list[dict]]:
+    """{GPU server: its GPUs as DCGM reads them}. A GPU that is off the bus is not reported, as with the real exporter."""
+    out: dict[str, list[dict]] = {}
+    for engine_name, entry in _hardware(session_id):
+        try:
+            if engine_name == "gpu":
+                from .gpu_engine import node_summary
+
+                node = node_summary(entry["state"])
+                out[node["hostname"]] = [] if not node["driver"]["kernel_module"] else [
+                    {"gpu": g["idx"], "model": g["name"], "temp": g["temp"], "power": g["power"], "util": g["util"],
+                     "fb_used": g["mem_used"], "ecc_dbe": g.get("ecc_dbe") or 0}
+                    for g in node["gpus"] if not g.get("off_bus")]
+            elif engine_name == "dcgpu":
+                out.update(_hall_gpus(entry["state"]))
+        except Exception:  # a hall that cannot be read exports nothing; monitoring itself keeps working
+            logger.warning("monitoring: no DCGM figures from %s for %s", engine_name, session_id, exc_info=True)
+    return out
+
+
+def _hall_gpus(S: dict) -> dict[str, list[dict]]:
+    if S.get("kind") == "site":
+        from . import dcgpu_site as D
+
+        return {a["id"]: [{"gpu": g["idx"], "model": g["part"], "temp": D.gpu_temp(S, a, g), "power": D.gpu_power(S, a, g)}
+                          for g in a["gpus"] if D.up(a) and g["fault"] != "lost"]
+                for a in S["assets"].values() if a["type"] in ("server", "compute_tray")}
+    from . import dcgpu_model as M
+
+    out = {}
+    for nid, node in S["nodes"].items():
+        out[nid] = [{"gpu": g["idx"], "model": str(g.get("part") or ""), "temp": M.gpu_temp_c(S, nid, g["idx"]),
+                     "power": M.gpu_draw_w(S, nid, g), "ecc_dbe": g.get("dbe") or 0}
+                    for g in node["gpus"] if node["power"] == "on" and g.get("fault") != "lost"]
+    return out
+
+
+def _merge_dcgm(broken: dict, session_id: str) -> None:
+    """What the DCGM exporters of this environment answer now, for the PromQL series."""
+    hosts = _gpu_hosts(session_id) if session_id else {}
+    if not hosts:
+        broken.pop("dcgm", None)
+        return
+    broken["dcgm"] = [{"instance": f"{host}:{DCGM_PORT}", "host": host,
+                       "up": company_env.outage(session_id, host) is None, "gpus": gpus}
+                      for host, gpus in hosts.items()]
 
 
 @sim_store.locked
@@ -1234,6 +1351,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     rules_before = json.dumps([[r.get("state"), r.get("active_since")]
                                for r in (entry["state"].get("prometheus") or {}).get("alerting_rules") or []],
                               sort_keys=True)
+    _merge_dcgm(entry["state"].setdefault("broken", {}), str(session_id))  # so a rule on a GPU figure can fire
     refresh_alert_rules(entry["state"])
     rules_after = json.dumps([[r.get("state"), r.get("active_since")]
                               for r in (entry["state"].get("prometheus") or {}).get("alerting_rules") or []],
@@ -1320,12 +1438,21 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         # this session reflects the real running workload (fail-closed: none
         # recorded → no extra `up` series).
         _merge_bridge_workloads(state, session_id)
+        _merge_dcgm(broken, str(session_id))
         res = eval_promql(expr, broken)
+        return {"ok": True, "query": expr, "result": res}
+
+    if action == "query_range":
+        expr = payload.get("expr", "") or payload.get("query", "")
+        _merge_bridge_workloads(state, session_id)
+        _merge_dcgm(broken, str(session_id))
+        res = eval_promql_range(expr, broken, payload.get("start"), payload.get("end"), payload.get("step"))
         return {"ok": True, "query": expr, "result": res}
 
     if action in ("prometheus_http", "prom_http", "http_api"):
         # curl-shaped Prometheus HTTP API (Y3). Same evaluator as `query`.
         _merge_bridge_workloads(state, session_id)
+        _merge_dcgm(broken, str(session_id))
         url = payload.get("url") or payload.get("path") or ""
         status, body = prometheus_http_api(url, broken)
         return {"ok": status < 400, "status": status, "body": body}
