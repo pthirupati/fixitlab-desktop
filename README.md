@@ -118,11 +118,15 @@ User data lives in `~/Library/Application Support/FixItLab` (macOS) or `%APPDATA
 it resets the app. The network traffic is the connection and update checks, downloads you ask for (app and content
 updates, voices, Ollama and its model, Docker images) and, only if you say yes, a version report.
 
-**Version report (off unless you say yes).** The app sends `{"version": "1.5.0", "os": "macos"}` and nothing else, once
-per version per calendar month (UTC), trying at most once a day. The website keeps only totals. A month's number for a
+**Version report (off unless you say yes).** The app sends `{"version": "1.5.0", "os": "macos"}`, once per version per
+calendar month (UTC), trying at most once a day. The first report after an update also carries `"from": "1.4.0"`, the
+version it reported before, which gives upgrade counts (only between versions that both had sharing on). Nothing else is
+sent. The website keeps only totals. A month's number for a
 version therefore means: installs that opted in and ran that version at some point that month. It is not all users.
 An install that updates during a month counts under both versions, a reinstall can count twice, and since there is no
-identifier the public endpoint cannot tell a forged report from a real one (it caps reports at 5,000 a day).
+identifier the public endpoint cannot tell a forged report from a real one (it caps reports at 5,000 a day). The
+releases page and `GET /api/version-report` show the last 12 months: reports per version, the latest release's share and
+upgrades. The download figures beside them are GitHub's request counts, not people, installs or active users.
 
 ## Known limits
 

@@ -1,7 +1,9 @@
-"""Opt-in version report: which app version and operating system, nothing else.
+"""Opt-in version report: which app version and operating system, nothing that says who.
 
 Off until the user says yes. The request body is {"version": "1.2.3", "os": "macos"}:
-no machine id, user id, name or anything derived from them.
+no machine id, user id, name or anything derived from them. The one report after an
+update also carries "from": the version this install reported before, so upgrades can
+be counted. Only a version that was itself reported (so, with consent) is ever sent.
 
 With no identifier the website cannot tell two reports apart, so the app does it:
 it reports each version at most once per calendar month (UTC) and tries at most
@@ -27,7 +29,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from . import config_store
+from . import config_store, updater
 
 logger = logging.getLogger(__name__)
 
@@ -96,10 +98,13 @@ def maybe_send(now: datetime | None = None) -> bool:
             if version in sent or state.get("tried") == [today, version]:
                 return False
             # Recorded before sending: an app that cannot write its data folder sends nothing.
-            state = {"month": month, "sent": sent, "tried": [today, version]}
+            last = state.get("last")
+            last = last if isinstance(last, str) and _VERSION.fullmatch(last) else ""
+            state = {"month": month, "sent": sent, "tried": [today, version], "last": last}
             _save_state(state)
-            _post(url, {"version": version, "os": os_name()})
-            _save_state({**state, "sent": [*sent, version]})
+            upgraded = {"from": last} if last and updater.is_newer(version, last) else {}
+            _post(url, {"version": version, "os": os_name(), **upgraded})
+            _save_state({**state, "sent": [*sent, version], "last": version})
             return True
     except Exception as exc:  # offline or refused: not the user's problem
         logger.debug("version report not sent: %s", exc)

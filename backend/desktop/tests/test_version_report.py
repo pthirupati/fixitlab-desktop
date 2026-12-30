@@ -61,6 +61,26 @@ class VersionReportTests(TestCase):
         self.assertTrue(version_report.maybe_send(day(2)))
         self.assertEqual(self.post.call_count, 3)
 
+    def test_only_the_first_report_after_an_update_names_the_previous_version(self):
+        self.agree()
+        version_report.maybe_send(day(1))
+        with override_settings(FIXITLAB_APP_VERSION="1.6.0"):
+            self.post.side_effect = OSError("offline")
+            version_report.maybe_send(day(2))
+            self.post.side_effect = None
+            version_report.maybe_send(day(2, 2))  # the retry still knows where it came from
+            version_report.maybe_send(day(3))
+        self.assertEqual([c.args[1].get("from") for c in self.post.call_args_list], [None, "1.5.0", "1.5.0", None])
+        version_report.maybe_send(day(4))  # back on 1.5.0: not an upgrade
+        self.assertNotIn("from", self.post.call_args.args[1])
+
+    def test_a_version_run_without_consent_is_never_named(self):
+        version_report.maybe_send(day(1))
+        self.agree()
+        with override_settings(FIXITLAB_APP_VERSION="1.6.0"):
+            version_report.maybe_send(day(2))
+        self.assertNotIn("from", self.post.call_args.args[1])
+
     def test_failure_is_silent_and_retried_the_next_day_only(self):
         self.agree()
         self.post.side_effect = OSError("offline")

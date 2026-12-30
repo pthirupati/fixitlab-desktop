@@ -36,8 +36,8 @@ export default function VersionReportPrompt() {
       <h2 id="version-report-title" className="text-sm font-semibold m-0">Share your app version?</h2>
       <p className="text-xs text-surface-300 mt-2 mb-0">
         If you say yes, FixItLab sends its version number and your operating system (macOS, Windows or Linux), once a
-        month and after an update, so we know which versions are in use. No name, id or anything else. Off unless you
-        say yes; you can change it in Settings.{' '}
+        month and after an update (then also the version you updated from), so we know which versions are in use. No name,
+        id or anything else. Off unless you say yes; you can change it in Settings.{' '}
         <button type="button" className="underline text-accent-cyan" onClick={() => openExternal(VERSION_REPORT_PRIVACY_URL)}>Privacy</button>
       </p>
       <div className="flex justify-end gap-2 mt-3">

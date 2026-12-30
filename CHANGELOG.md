@@ -18,7 +18,7 @@ Technologies in one lab now act on each other. What is and is not connected: [do
 - Stand-alone applications (PeopleSoft, CI/CD, mesh, scanners and others) are unavailable while the machine they run on is down.
 - After a reboot, settings made only at runtime (sysctl, firewall rules) are gone and processes have new ids.
 - Pending changes between a console and the terminal, and injected faults, now survive an app update.
-- Version sharing, off unless you say yes: the app can report its version and operating system, and nothing else, once a month. The releases page shows the totals. Change it in Settings.
+- Version sharing, off unless you say yes: the app can report its version and operating system (and, after an update, the previous version), once a month. The releases page shows the totals by month. Change it in Settings.
 - Updates: Settings offers the latest version first and lets you choose any other release newer than yours, with its notes. Older versions are never installed. Automatic updates still move to the latest.
 
 Tutorials, lessons and projects
