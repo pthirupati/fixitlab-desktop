@@ -602,7 +602,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 vmware_link=vmware_link,
                 datacenter_link=datacenter_link,
             )
-            self._welcome_duration_limit = session.duration_limit or 0
+            self._welcome_duration_limit = 0 if session.is_untimed else (session.duration_limit or 0)
             return session
         except LabSession.DoesNotExist:
             return None

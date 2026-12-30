@@ -29,6 +29,7 @@ from apps.question_bank.serializers import (
 from apps.labs.companions import has_vcenter
 from apps.labs.crosstech import consoles_for
 from apps.certifications.views import exam_covers
+from apps.labs import pause
 from apps.labs.models import LabSession
 from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
@@ -1087,8 +1088,10 @@ class StartLabView(APIView):
             # have already created a session.  Re-evaluate both limits using the
             # now-locked queryset so we don't exceed them under load.
 
-            # Re-check concurrent-session limit using the locked queryset
-            locked_active_count = existing_sessions.count()
+            # Re-check concurrent-session limit using the locked queryset. A lab the
+            # learner paused is set aside: it neither counts nor gets replaced.
+            replaceable = [s for s in existing_sessions if (s.metadata or {}).get("paused_by") != "user"]
+            locked_active_count = len(replaceable)
             if locked_active_count >= max_concurrent:
                 return Response(
                     {
@@ -1150,7 +1153,7 @@ class StartLabView(APIView):
             # resource teardown is deferred, and via `transaction.on_commit` rather
             # than a bare `.delay()` — a start that rolls back after this point must
             # not destroy a lab the user still has running.
-            for existing in existing_sessions:
+            for existing in replaceable:
                 existing.mark_terminated()
                 logger.info(f"Auto-terminated session {existing.id} for new lab start")
                 _schedule_lab_teardown(existing)
@@ -1166,6 +1169,9 @@ class StartLabView(APIView):
             if is_desktop_mode() and scenario.technology.slug == "datacenter":
                 session_metadata = {"score_window": duration_limit}
                 duration_limit = max(duration_limit, DESKTOP_DATACENTER_MIN_SECONDS)
+
+            if is_desktop_mode() and str(request.data.get("timed")).lower() in ("true", "1"):
+                session_metadata["timed"] = True
 
             # Create a fresh session — always, regardless of prior completion
             session = LabSession.objects.create(
@@ -1284,6 +1290,33 @@ class StopLabView(APIView):
             "is_cloud": is_cloud,
             "message": "Lab stopped and resources cleaned up successfully",
         })
+
+
+class PauseLabView(APIView):
+    """POST — set an untimed lab aside; it stays as it is until resumed."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_id):
+        session = get_object_or_404(LabSession, pk=session_id, user=request.user, status="RUNNING")
+        try:
+            pause.pause(session, by="user")
+        except pause.PauseError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response({"session_id": str(session.id), "paused": True})
+
+
+class ResumeLabView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, session_id):
+        session = get_object_or_404(LabSession, pk=session_id, user=request.user, status="RUNNING")
+        try:
+            pause.resume(session)
+        except pause.EnvironmentLost as exc:
+            return Response({"error": str(exc), "code": "ENVIRONMENT_LOST"}, status=409)
+        except pause.PauseError as exc:
+            return Response({"error": str(exc)}, status=503)
+        return Response({"session_id": str(session.id), "paused": False})
 
 
 class ExtendLabView(APIView):
@@ -2301,6 +2334,8 @@ class LabSessionStatusView(APIView):
             "container_id": session.container_id or "",
             "time_remaining": session.time_remaining,
             "duration_limit": session.duration_limit,
+            "untimed": session.is_untimed,
+            "paused": session.is_paused,
             "started_at": session.started_at.isoformat() if session.started_at else None,
             "scenario": {
                 "id": session.scenario.id,

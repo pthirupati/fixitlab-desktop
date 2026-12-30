@@ -69,6 +69,7 @@ export default function ScenarioDetail() {
   // saying "Loading incident details…" forever when the ticket request fails.
   const [jiraStatus, setJiraStatus] = useState('loading')
   const [activeLabSession, setActiveLabSession] = useState(null)
+  const [timed, setTimed] = useState(false)
 
   usePageTitle(
     scenario?.title,
@@ -155,7 +156,7 @@ export default function ScenarioDetail() {
   const startLabNow = async () => {
     setStarting(true)
     try {
-      const session = await labApi.startLab(scenario.id)
+      const session = await (timed ? labApi.startLab(scenario.id, { timed }) : labApi.startLab(scenario.id))
       if (session.jira_reset) {
         toast(`Fresh attempt #${session.jira_run_count || 1} — ticket history cleared`, {
           icon: '🔄', duration: 5000, closeButton: true,
@@ -277,7 +278,7 @@ export default function ScenarioDetail() {
       ) : activeLabSession ? (
         <>
           <Play size={18} />
-          Resume Lab
+          {activeLabSession.paused ? 'Resume paused lab' : 'Resume Lab'}
         </>
       ) : (
         <>
@@ -438,7 +439,15 @@ export default function ScenarioDetail() {
         <div className="mt-5 flex flex-col sm:flex-row gap-3 sm:items-center">
           {startButton}
           {activeLabSession && (
-            <p className="text-xs text-accent-cyan">Active lab running — resume to continue where you left off.</p>
+            <p className="text-xs text-accent-cyan">
+              {activeLabSession.paused ? 'This lab is paused.' : 'Active lab running — resume to continue where you left off.'}
+            </p>
+          )}
+          {IS_DESKTOP && !activeLabSession && (
+            <label className="flex items-center gap-2 text-xs text-surface-400">
+              <input type="checkbox" checked={timed} onChange={(e) => setTimed(e.target.checked)} />
+              Timed challenge (otherwise there is no time limit)
+            </label>
           )}
         </div>
         </div>
