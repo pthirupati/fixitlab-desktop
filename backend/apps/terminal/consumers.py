@@ -447,6 +447,12 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         try:
             data = json.loads(text_data)
 
+            if "editor" in data and isinstance(self.raw_socket, SimulationStreamHolder):
+                # A write or quit from the editor the page has open over the terminal.
+                await database_sync_to_async(self.raw_socket.editor_action)(data["editor"])
+                await self._maybe_snapshot_simulation()
+                return
+
             if "input" in data:
                 input_bytes = data["input"].encode("utf-8")
 

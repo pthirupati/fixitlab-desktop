@@ -1890,7 +1890,11 @@ def object_action(state: dict, action: str, payload: dict, *, run, save) -> dict
     if action in ("kubernetes_http", "k8s_http", "http_api"):
         return {"ok": False, "error": "The apiserver HTTP surface is not part of this graded lab; use kubectl."}
     if action == "kubectl":
-        res = run(str(payload.get("line") or ""))
+        line = str(payload.get("line") or "")
+        opened = k8s_files.editor_request(state.get("files") or {}, line, run)
+        if opened:
+            return opened
+        res = run(line)
         return {"ok": True, "message": "", "output": res["output"], "exit_code": res["exit_code"]}
     if action == "get_manifest":
         kind = M.resolve_kind(str(payload.get("kind") or ""))

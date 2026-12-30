@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LinuxTerminalTabs, LiveLinuxTerminalStatusBar } from '../linux/LinuxTerminalChrome'
 import { useLinuxTerminalTabs } from '../linux/useLinuxTerminalTabs'
-import { ViNanoEditor } from './VmwareConsole'
+import LinuxEditor from './LinuxEditor'
 import { capLines } from '../../utils/capLines'
 
 /**
@@ -96,18 +96,10 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
     later(() => { if (doneLines?.length) append(doneLines); setBusy(false) }, acc + 280)
   }, [append, later])
 
-  const finishEditor = useCallback((save, content) => {
-    if (editor) {
-      if (save) {
-        shell.saveFile(editor.path || '/root/scratch.txt', content ?? editor.content)
-        append(editor.tool === 'nano'
-          ? `[ Wrote ${(content ?? '').split('\n').length} lines ]`
-          : `"${editor.path || 'scratch.txt'}" written`)
-      }
-    }
+  const closeEditor = useCallback(() => {
     setEditor(null)
     later(() => inputRef.current?.focus(), 0)
-  }, [append, editor, later, shell])
+  }, [later])
 
   const resolveConfirm = useCallback((answerRaw) => {
     const c = confirm
@@ -227,7 +219,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
   }
 
   const footerHint = editor
-    ? (editor.tool === 'nano' ? 'nano - ^O save / ^X exit / ^C cancel' : 'vi - i/a/o insert / Esc command mode / :wq save / :q! quit')
+    ? (editor.tool === 'nano' ? 'nano - ^O write out / ^X exit' : 'vim - Esc normal mode / :wq save and quit / :q! quit without saving')
     : confirm ? 'Type y to proceed or n to abort, then Enter'
     : phase === 'password' ? 'Hint: root/root13 or labuser/labuser@123'
     : phase === 'shell' ? 'Connected over SSH / same shell as the console / vi & nano edit & save / arrow keys for history'
@@ -329,7 +321,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
           {phase === 'shell' && !editor && !confirm && !busy && (
             <div className="flex items-center mt-1">
               <span className="text-[#5DB85D] whitespace-nowrap">{shell.prompt()}</span>
-              <input ref={inputRef} autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
+              <input ref={inputRef} data-console-input autoFocus value={cmd} onChange={e => setCmd(e.target.value)} onKeyDown={onKeyDown} className="flex-1 bg-transparent border-none outline-none text-[#E8EDF2] font-mono text-[12.5px] caret-[#5DB85D] ml-1" spellCheck={false} autoComplete="off" />
             </div>
           )}
 
@@ -343,14 +335,7 @@ export default function VmwareSshTerminal({ vm, labSessionId, sshOk = true, onCl
           )}
         </div>
 
-        {editor && (
-          <ViNanoEditor
-            tool={editor.tool}
-            path={editor.path}
-            initialContent={editor.content}
-            onFinish={finishEditor}
-          />
-        )}
+        {editor && <LinuxEditor editor={editor} shell={shell} onClose={closeEditor} />}
 
         {phase === 'shell' ? (
           <LiveLinuxTerminalStatusBar getStatus={linuxTabs.getStatus} hint={footerHint} />

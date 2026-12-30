@@ -132,7 +132,7 @@ register(Lab(
               "systemctl enable --now inventory-sync"],
              ["sed -i 's|inventory-sync-agent|inventory-sync|' /usr/lib/systemd/system/inventory-sync.service", "systemctl daemon-reload", "systemctl enable --now inventory-sync"]],
     limits=["systemd units are parsed (sections, list settings with reset, EnvironmentFile, User, ExecStart, Restart) and started by a modelled activation path; there is no cgroup, timer or socket activation.",
-            "`systemctl edit` needs an interactive editor and is not available: write the drop-in file directly.",
+            "`systemctl edit` opens a drop-in in the lab's editor; writing the drop-in file yourself works too.",
             "Restart= is graded as configuration; the lab does not crash the process to watch it restart."],
 ))
 

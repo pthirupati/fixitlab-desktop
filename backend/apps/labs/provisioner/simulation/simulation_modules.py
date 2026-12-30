@@ -2493,11 +2493,10 @@ def _dispatch_kubectl(c, parts: list[str], line: str, shell: RHELShell) -> str:
         name = pos[1] if len(pos) > 1 else ""
         return c.delete_resource(kind, name)
 
-    # ---- edit (treat as no-op acknowledgement; image fixes come via set image) ----
+    # ---- edit ----
     if verb == "edit":
-        kind = pos[0].lower() if pos else ""
-        name = pos[1] if len(pos) > 1 else ""
-        return f"{kind}.apps/{name} edited" if name else "edited"
+        from .editor_mode import kubectl_edit
+        return kubectl_edit(shell, parts)
 
     # ---- patch ----
     if verb == "patch":

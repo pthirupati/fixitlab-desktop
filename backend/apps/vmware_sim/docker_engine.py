@@ -13,6 +13,7 @@ import re
 import time
 from typing import Any
 
+from apps.labs.editor_core import console_request, descriptor
 from apps.labs.provisioner.simulation import sim_store
 
 from .docker_v2_facades import apply_v2_action, ensure_v2
@@ -755,6 +756,40 @@ def _n(p: dict) -> str:
     return (p.get("container") or p.get("name") or "").strip()
 
 
+def _editor(state: dict, request: dict) -> dict:
+    """``vi``/``nano`` on the Docker host: the file for the editor to show."""
+    from . import docker_shell as shell
+
+    name, typed = request["name"], request["path"]
+    if not typed:
+        return {"ok": True, "exit": 1, "output": f"{name}: missing filename", "message": ""}
+    path = shell.abspath(state, typed)
+    if shell._is_projdir(state, path) or shell._virtual_dir(state, path) is not None:
+        return {"ok": True, "exit": 1, "output": f'"{typed}" is a directory', "message": ""}
+    node = shell.files(state).get(shell.fkey(state, path))
+    protected = shell._root_only(path) and not request["sudo"]
+    return {"ok": True, "exit": 0, "output": "", "message": "",
+            "editor": {**descriptor(path, node["content"] if node else "", tool=request["tool"], new=node is None,
+                                    readonly=request["readonly"] or protected, line=request["line"]),
+                       "sudo": request["sudo"]}}
+
+
+def _editor_save(entry: dict, session_id, payload: dict) -> dict:
+    """What the editor wrote, under the same permission rules as `>` and `tee`."""
+    from . import docker_shell as shell
+
+    state = entry["state"]
+    content = str(payload.get("content") or "")
+    if len(content) > 20000:
+        return {"ok": False, "error": "E514: write error: the file is too large for this lab"}
+    path = str(payload.get("path") or "")
+    out = shell.Out()
+    if not path or not shell._write_host(state, path, content, False, bool(payload.get("sudo")), out):
+        return {"ok": False, "error": f"E212: Can't open file for writing: {path}"}
+    _save_session(str(session_id), entry)
+    return {"ok": True, "message": f"Saved {path}"}
+
+
 def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
     """A graded lab runs on the runtime model. Typed commands and GUI buttons share one path (the CLI), so the
     console cannot do anything the terminal cannot, and the legacy one-click fixes are gone."""
@@ -764,6 +799,8 @@ def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
     if action == "login":
         state["session"] = {"logged_in": True, "user": payload.get("user") or "admin"}
         return {"ok": True, "message": "Logged in"}
+    if action == "editor_save":
+        return _editor_save(entry, session_id, payload)
     if action == "write_file":
         path = __import__("apps.vmware_sim.docker_rt", fromlist=["rel"]).rel(str(payload.get("path") or "").strip())
         content = str(payload.get("content") or "")
@@ -784,6 +821,9 @@ def _graded_action(entry: dict, session_id, action: str, payload: dict) -> dict:
         return {"ok": True, "message": f"Saved {path}"}
     if action == "cli":
         line = str(payload.get("line") or "")[:600]
+        request = console_request(line)
+        if request:
+            return _editor(state, request)
         res = docker_cli.run_line(state, line)
         _save_session(str(session_id), entry)
         return {"ok": True, "exit": res["exit"], "output": res["out"], "message": ""}

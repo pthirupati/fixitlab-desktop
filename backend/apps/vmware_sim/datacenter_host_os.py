@@ -18,7 +18,7 @@ MAX_FILES = 60
 MAX_DIRS = 60
 MAX_USERS = 20
 MAX_OUTPUT = 40000
-EDITORS = ("vi", "vim", "nano")
+EDITORS = ("vi", "vim", "view", "nano")
 FAILED = ("bash:", "E:", "Usage", "modprobe: FATAL", "Cannot", "RTNETLINK", "Error", "Unit ", "Job for", "Smartctl open")
 _NAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
 _PART = re.compile(r"[\w.\-+@]{1,64}")
@@ -943,7 +943,8 @@ def _one(hall: dict, S: dict, argv: list[str], stdin: str, hardware) -> tuple[st
                 if _node(S, path)[0] is None:
                     raise exc
                 readonly = True
-            hall["editor"] = {"host": host_string(dev, S), "path": path, "content": content, "readonly": readonly}
+            hall["editor"] = {"host": host_string(dev, S), "path": path, "content": content, "readonly": readonly,
+                              "tool": "nano" if cmd == "nano" else "view" if cmd == "view" else "vim"}
             return f"{cmd}: opened {path}{' (read-only)' if readonly else ''}", "", 0, None
         if cmd in COMMANDS:
             return COMMANDS[cmd](S, argv[1:], stdin), "", 0, None

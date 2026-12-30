@@ -1,6 +1,8 @@
 """API of the interactive lessons. Everything that counts as progress is decided here, from the server's own machine."""
 from __future__ import annotations
 
+import json
+
 from django.db import transaction
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -109,8 +111,11 @@ class LessonRunView(_LessonView):
         lesson = self._lesson(slug)
         if lesson is None:
             return self._missing()
+        frame = request.data.get("editor")
+        if frame is not None:
+            return self._edit(request, lesson, frame)
         command = request.data.get("command")
-        if not isinstance(command, str) or len(command) > runtime.MAX_COMMAND_LEN:
+        if not isinstance(command, str) or len(command) > runtime.MAX_COMMAND_LEN or command.startswith("\x00"):
             return Response({"error": f"command must be text of at most {runtime.MAX_COMMAND_LEN} characters"}, status=400)
         command = command.strip()
         slot, row = self._machine(request, lesson)
@@ -127,7 +132,32 @@ class LessonRunView(_LessonView):
             slot.applied.append(command)
             row.commands = commands + [command]
             row.save(update_fields=["commands", "updated_at"])
-            return Response({"output": output, "exit_code": code, "prompt": env.prompt})
+            reply = {"output": output, "exit_code": code, "prompt": env.prompt}
+            opened = env.editor_descriptor()
+            if opened:
+                reply["editor"] = opened
+            return Response(reply)
+
+    def _edit(self, request, lesson: Lesson, frame):
+        """A write or quit from the editor over the lesson terminal."""
+        if not isinstance(frame, dict) or frame.get("action") not in ("write", "finish"):
+            return Response({"error": "unknown editor request"}, status=400)
+        kept = {k: frame[k] for k in ("action", "content", "force", "path", "choice") if k in frame}
+        entry = runtime.EDITOR_PREFIX + json.dumps(kept)
+        if len(str(kept.get("content", ""))) > runtime.MAX_EDIT:
+            return Response({"ok": False, "message": "E514: write error: the file is too large for this lesson"})
+        slot, row = self._machine(request, lesson)
+        with slot.lock, transaction.atomic():
+            row = LessonEnvironment.objects.select_for_update().get(pk=row.pk)
+            commands = list(row.commands)
+            env = runtime.sync(slot, lesson, commands)
+            if len(commands) >= runtime.MAX_HISTORY:
+                return Response({"ok": False, "message": "E514: write error: this machine has a long history; use Reset lesson"})
+            env.run(entry)
+            slot.applied.append(entry)
+            row.commands = commands + [entry]
+            row.save(update_fields=["commands", "updated_at"])
+            return Response({**env.editor_result, "prompt": env.prompt, "transcript": env.transcript})
 
 
 class LessonCheckView(_LessonView):

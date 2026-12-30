@@ -624,9 +624,14 @@ class RHELShell:
             "grub-install": self._cmd_grub2_install,
             "bash": self._cmd_bash,
             "sh": self._cmd_bash,
-            "vi": self._cmd_nano,
-            "vim": self._cmd_nano,
-            "nano": self._cmd_nano,
+            "vi": self._cmd_editor,
+            "vim": self._cmd_editor,
+            "view": self._cmd_editor,
+            "rvim": self._cmd_editor,
+            "nano": self._cmd_editor,
+            "vimdiff": self._cmd_editor,
+            "sudoedit": self._cmd_sudoedit,
+            "visudo": self._cmd_visudo,
             "pvs": self._cmd_pvs,
             "vgs": self._cmd_vgs,
             "lvs": self._cmd_lvs,
@@ -1993,6 +1998,9 @@ class RHELShell:
                 show_props.extend(x for x in a.split("=", 1)[1].split(",") if x)
         action = words[0] if words else ""
         unit = words[1] if len(words) > 1 else ""
+        if action == "edit":
+            from .editor_mode import systemctl_edit
+            return systemctl_edit(self, p)
         unit = unit.replace(".service", "").replace(".socket", "").replace(".target", "")
 
         # Cross-tech: a service an Ansible/AWX playbook just configured for this
@@ -3296,6 +3304,8 @@ class RHELShell:
     def _cmd_sudo(self, p: list[str]) -> str:
         if len(p) < 2:
             return "usage: sudo command"
+        if p[1] in ("-e", "--edit"):
+            return self._cmd_sudoedit(["sudoedit", *p[2:]])
         return self.run(" ".join(p[1:]))
 
     def _cmd_journalctl(self, p: list[str]) -> str:
@@ -5144,8 +5154,8 @@ class RHELShell:
             self._remove_path(path)
             return ""
         if "-e" in p:
-            self.state.last_exit_code = 1
-            return "crontab: editing is not available in this terminal; install a file with `crontab FILE` or `... | crontab -`"
+            from .editor_mode import crontab
+            return crontab(self, user)
         source = next((a for a in p[1:] if not a.startswith("-") and a != user), None)
         table = self.state.read_file(source) if source else getattr(self, "_stdin", None)
         if table is None:
@@ -5388,15 +5398,31 @@ class RHELShell:
                 self._functions = functions
         return f"bash: {p[1]}: No such file or directory"
 
-    def _cmd_nano(self, p: list[str]) -> str:
+    def _cmd_editor(self, p: list[str]) -> str:
+        from .editor_mode import open_editor
+        return open_editor(self, p)
+
+    def _cmd_sudoedit(self, p: list[str]) -> str:
         if len(p) < 2:
-            return "nano: missing filename"
-        path = p[1]
-        editor_type = "vi" if p[0] in ("vi", "vim") else "nano"
-        content = self.state.read_file(path) or ""
-        from .editor_mode import EditorSession
-        self.state.editor = EditorSession(path, content, editor_type)
-        return "__EDITOR__"
+            return "usage: sudoedit file ..."
+        previous = self.state.current_user
+        self.state.current_user = "root"
+        try:
+            return self._cmd_editor(["vi", *p[1:]])
+        finally:
+            self.state.current_user = previous
+
+    def _cmd_visudo(self, p: list[str]) -> str:
+        from .editor_mode import visudo
+        from .lw_sec import cmd_visudo
+        args = p[1:]
+        checking = any(a == "--check" or (a.startswith("-") and not a.startswith("--") and "c" in a) for a in args)
+        if checking or self.state.current_user != "root":
+            out = cmd_visudo(self, args)
+            self.state.last_exit_code = out.code
+            return str(out)
+        target = args[args.index("-f") + 1] if "-f" in args[:-1] else "/etc/sudoers"
+        return visudo(self, target)
 
     def _cmd_pvs(self, p: list[str]) -> str:
         return self.state.lvm.format_pvs()
@@ -6028,7 +6054,12 @@ class RHELShell:
     def _cmd_git(self, p: list[str]) -> str:
         from .git_commands import run_git
         # Re-split from the raw line so quoted args (commit -m "msg") survive.
-        return run_git(self.state, p, " ".join(p))
+        out = run_git(self.state, p, " ".join(p))
+        request = self.state.__dict__.pop("git_editor", None)
+        if request:
+            from .editor_mode import git_commit
+            return git_commit(self.state, self, *request)
+        return out
 
     def _cmd_virsh(self, p: list[str]) -> str:
         if len(p) > 1 and p[1] == "list":

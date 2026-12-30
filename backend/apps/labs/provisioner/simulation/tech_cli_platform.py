@@ -538,8 +538,8 @@ def ansible_vault(shell, argv):
         return f"ansible-vault {ANSIBLE_CORE}"
     if sub not in ("encrypt", "decrypt", "view", "rekey", "create", "edit", "encrypt_string"):
         raise Usage("usage: ansible-vault <encrypt|decrypt|view|rekey|create|edit|encrypt_string>\nERROR! unsupported action", 2)
-    if sub in ("create", "edit", "rekey"):
-        raise Usage(f"ansible-vault {sub} needs an interactive editor or prompt, which this terminal does not have; use encrypt, view and decrypt")
+    if sub == "rekey":
+        raise Usage("ansible-vault rekey needs an interactive prompt, which this terminal does not have; use decrypt, then encrypt")
     opts, pos = flags(args[1:], ("--vault-password-file", "--vault-pass-file", "--vault-id", "--name"), ("--ask-vault-pass", "-J"), f"ansible-vault {sub}")
     pw_file = opts.get("--vault-password-file") or opts.get("--vault-pass-file")
     if not pw_file:
@@ -556,6 +556,10 @@ def ansible_vault(shell, argv):
         raise Usage("ERROR! no file given")
     path = shell.state.resolve_path(pos[0])
     text = shell.state.read_file(path)
+    if sub == "create" and text is not None:
+        raise Usage(f"ERROR! {pos[0]} exists, please use 'edit' instead")
+    if sub == "create" or (sub == "edit" and text is not None and text.startswith(head)):
+        return _vault_edit(shell, path, text, head, tag)
     if text is None:
         raise Usage(f"ERROR! {pos[0]}: No such file or directory")
     if sub == "encrypt":
@@ -573,6 +577,25 @@ def ansible_vault(shell, argv):
         return plain.rstrip("\n")
     shell.state.write_file(path, plain)
     return "Decryption successful"
+
+
+def _vault_edit(shell, path, text, head, tag):
+    """``ansible-vault create|edit``: the editor works on the plain text, the file is stored encrypted."""
+    from .editor_mode import open_temp
+
+    plain = ""
+    if text is not None:
+        used, payload = text[len(head):].split("\n", 1)
+        if used != tag:
+            raise Usage(f"ERROR! Decryption failed (no vault secrets were found that could decrypt) on {path}")
+        plain = base64.b64decode(payload).decode()
+
+    def on_quit(written, _choice):
+        if written is not None and written != plain:
+            shell.state.write_file(path, head + tag + "\n" + base64.b64encode(written.encode()).decode() + "\n")
+        return {"done": ""}
+
+    return open_temp(shell, "/tmp/ansible-vault-edit.yml", plain, on_quit)
 
 
 def ansible_doc(shell, argv):

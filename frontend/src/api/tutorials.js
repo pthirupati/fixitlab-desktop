@@ -57,6 +57,11 @@ export const tutorialApi = {
     return data
   },
 
+  async lessonEditor(slug, editor) {
+    const { data } = await api.post(`/tutorials/lessons/${slug}/run/`, { editor }, { silentError: true })
+    return data // { ok, message } after a write; { done, transcript, prompt } after quitting
+  },
+
   async lessonRun(slug, command) {
     const { data } = await api.post(`/tutorials/lessons/${slug}/run/`, { command }, { silentError: true })
     return data // { output, exit_code, prompt }

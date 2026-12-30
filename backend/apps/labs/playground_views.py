@@ -110,8 +110,13 @@ class PlaygroundRunView(APIView):
         if kind in ("terminal", "sql") and not session_id:
             return Response({"ok": False, "error": "Missing session id."}, status=400)
 
+        frame = body.get("editor")
         try:
-            if kind == "terminal":
+            if kind == "terminal" and isinstance(frame, dict):
+                if len(str(frame.get("content", ""))) > 20000:
+                    return Response({"ok": False, "message": "E514: write error: the file is too large for a playground"})
+                return Response(pg.run_editor(session_id, definition, frame))
+            elif kind == "terminal":
                 result = pg.run_terminal(session_id, definition, user_input)
             elif kind == "sql":
                 result = pg.run_sql(session_id, definition, user_input)

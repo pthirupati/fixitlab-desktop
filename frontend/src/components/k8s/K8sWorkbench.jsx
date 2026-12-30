@@ -1,3 +1,4 @@
+import { useCommandEditor } from '../editor/useCommandEditor'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal, FileCode, Play, Save, Download, FilePlus } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -24,6 +25,15 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
   const [hIdx, setHIdx] = useState(-1)
   const [busy, setBusy] = useState(false)
   const endRef = useRef(null)
+  const editor = useCommandEditor({
+    // a manifest being edited is only held until the editor exits; a file is saved as it is written
+    save: (file, content) => (file.apply === 'manifest' ? { ok: true } : k8sApi.saveManifest(sessionId, file.path, content)),
+    apply: (_file, content) => k8sApi.applyManifest(sessionId, content),
+    onClose: (done) => {
+      if (done) setLines((ls) => [...ls, ...done.split('\n').map((text) => ({ kind: 'out', text }))])
+      onAfter?.()
+    },
+  })
 
   useEffect(() => { endRef.current?.scrollIntoView?.({ block: 'end' }) }, [lines])
 
@@ -41,6 +51,7 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
         setLines([])
       } else {
         const res = await k8sApi.kubectl(sessionId, text)
+        if (res?.editor) editor.open(res.editor)
         const out = res?.output ?? ''
         setLines((ls) => [...ls, ...(out ? out.split('\n').map((l) => ({ kind: res.exit_code ? 'err' : 'out', text: l })) : [])])
         onAfter?.()
@@ -70,6 +81,7 @@ export function K8sKubectlTerminal({ sessionId, onAfter }) {
 
   return (
     <div className="h-full flex flex-col bg-[#0f1720] text-slate-100 font-mono text-[12px]" data-testid="k8s-terminal">
+      {editor.overlay}
       <div className="flex-1 overflow-auto px-3 py-2 whitespace-pre" data-testid="k8s-terminal-output">
         {lines.map((l, i) => (
           <div key={i} className={l.kind === 'cmd' ? 'text-emerald-300' : l.kind === 'err' ? 'text-rose-300' : 'text-slate-200'}>{l.text || ' '}</div>

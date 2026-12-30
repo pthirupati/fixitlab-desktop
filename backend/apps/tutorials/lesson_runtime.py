@@ -6,11 +6,15 @@ against state derived from what the server itself executed, never from anything 
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import threading
 from collections import OrderedDict
 from functools import lru_cache
+from types import SimpleNamespace
+
+from apps.labs.editor_core import EditorSession, apply_frame, console_request
 
 from .lesson_consoles import CONSOLES
 from .lesson_consoles_depth import CONSOLES as DEPTH_CONSOLES
@@ -26,9 +30,10 @@ MAX_CACHED = 64
 logger = logging.getLogger(__name__)
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
-_EDITORS = {"vi", "vim", "nano", "view", "emacs"}
+# A save or a quit made in the editor is kept in the command list like a command, so a replay writes the same file.
+EDITOR_PREFIX = "\x00editor "
+MAX_EDIT = 20_000
 _POWER = {"reboot", "poweroff", "halt", "shutdown", "init"}
-_NO_EDITOR = ("The lesson terminal has no full-screen editor. Change files with echo, printf, `>`, `>>` or sed -i.")
 _NO_POWER = "Rebooting or powering off is not part of this lesson; use Reset lesson to start the machine again."
 
 
@@ -43,6 +48,8 @@ class LessonEnv:
         self.transcript: list[dict] = []  # {"cmd", "output", "prompt"} for redrawing the terminal
         self.consoles: dict = {}
         self.node: dict | None = None     # GPU lessons run on the modelled GPU node instead of the Linux shell
+        self.node_editor = SimpleNamespace(editor=None)
+        self.editor_result: dict = {}
         if lesson.sim_type == "gpu":
             from apps.vmware_sim import gpu_world
 
@@ -88,11 +95,44 @@ class LessonEnv:
             other.after_shell()
         return output, code
 
+    @property
+    def editor_owner(self):
+        return self.shell.state if self.node is None else self.node_editor
+
+    def editor_descriptor(self) -> dict | None:
+        session = self.editor_owner.editor
+        return session.describe() if session is not None else None
+
+    def _node_editor(self, request: dict) -> tuple[str, int]:
+        from apps.vmware_sim import gpu_shell
+
+        if not request["path"]:
+            return f"{request['name']}: missing filename", 1
+        path = gpu_shell.norm(self.node, request["path"])
+        content = gpu_shell.read_file(self.node, path)
+
+        def write(text, _force, to):
+            return f"E212: Can't open file for writing: {to or path}" if gpu_shell.write_file(self.node, to or path, text) else ""
+
+        self.node_editor.editor = EditorSession(path, content or "", writer=write, tool=request["tool"], new=content is None,
+                                                readonly=request["readonly"], line=request["line"])
+        return "", 0
+
+    def edit(self, frame: dict) -> None:
+        """One write or quit of the editor; what it printed joins the terminal transcript."""
+        self.editor_result = apply_frame(self.editor_owner, frame)
+        said = _ANSI.sub("", str(self.editor_result.get("done") or "")).strip("\n")
+        if said and self.transcript:
+            self.transcript[-1]["output"] = "\n".join(x for x in (self.transcript[-1]["output"], said) if x)[:MAX_OUTPUT]
+
     def alive(self) -> bool:
         """False once an engine session behind this machine has expired; the machine is then rebuilt."""
         return all(console.alive() for console in self.consoles.values())
 
     def run(self, command: str) -> tuple[str, int]:
+        if (command or "").startswith(EDITOR_PREFIX):
+            self.edit(json.loads(command[len(EDITOR_PREFIX):]))
+            return str(self.editor_result.get("done") or ""), 0
         command = (command or "").strip()
         if not command or command.startswith("#"):
             return "", 0
@@ -100,10 +140,11 @@ class LessonEnv:
         words = command.split()
         if words[0] == "sudo" and len(words) > 1:
             words = words[1:]
-        if words[0] in _EDITORS:
-            output, code = _NO_EDITOR, 1
-        elif words[0] in _POWER:
+        self.editor_owner.editor = None   # a new command: an editor left open by a closed page is gone
+        if words[0] in _POWER:
             output, code = _NO_POWER, 1
+        elif self.node is not None and console_request(command):
+            output, code = self._node_editor(console_request(command))
         elif self.node is not None:
             from apps.vmware_sim import gpu_shell
 
@@ -119,10 +160,9 @@ class LessonEnv:
             except Exception:  # noqa: BLE001 - the terminal answers with a message, never a server error
                 logger.warning("lesson command failed", exc_info=True)
                 output, code = "bash: the lesson terminal could not run that command", 1
-            if output == "__EDITOR__":
-                self.state.editor = None
-                output, code = _NO_EDITOR, 1
-            elif output == "__REBOOT__":
+            if self.state.editor is not None:
+                output = output.replace("__EDITOR__", "")
+            if output == "__REBOOT__":
                 output, code = _NO_POWER, 1
         output = _ANSI.sub("", output.replace("\r\n", "\n"))[:MAX_OUTPUT]
         self.history.append({"cmd": command, "code": code})

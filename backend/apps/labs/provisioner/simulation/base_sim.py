@@ -30,25 +30,20 @@ class BaseRHELSimulator:
         def get_editor():
             return sh.state.editor
 
-        def save_editor(path: str, content: str) -> None:
-            sh.state.write_file(path, content)
-            sh.state.editor = None
-
         def clear_editor() -> None:
             sh.state.editor = None
 
-        return get_editor, save_editor, clear_editor
+        return get_editor, clear_editor
 
     def create_stream(self) -> SimulationStreamHolder:
         from .sim_types import lab_server_banner
 
-        get_ed, save_ed, clear_ed = self._stream_callbacks()
+        get_ed, clear_ed = self._stream_callbacks()
         return SimulationStreamHolder(
             self.shell.run,
             prompt=self.shell.prompt,
             dynamic_prompt=lambda: self.shell.prompt,
             get_editor_state=get_ed,
-            save_editor=save_ed,
             clear_editor=clear_ed,
             banner=lab_server_banner("generic", self.scenario_slug),
         )
@@ -58,13 +53,12 @@ class BaseRHELSimulator:
 
         shell = RHELShell(state=state, scenario_slug=state.scenario_slug, hostname=state.hostname)
         self._register_extras_on(shell)
-        get_ed, save_ed, clear_ed = self._stream_callbacks(shell)
+        get_ed, clear_ed = self._stream_callbacks(shell)
         return SimulationStreamHolder(
             shell.run,
             prompt=shell.prompt,
             dynamic_prompt=lambda: shell.prompt,
             get_editor_state=get_ed,
-            save_editor=save_ed,
             clear_editor=clear_ed,
             banner=lab_server_banner("generic", state.scenario_slug or self.scenario_slug),
         )

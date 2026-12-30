@@ -17,6 +17,8 @@ import { useEffect, useCallback } from 'react'
 export default function useLabShortcuts({ onValidate, onToggleHints, onToggleSidebar, disabled = false }) {
   const handler = useCallback((e) => {
     if (disabled) return
+    // the vi/nano editor owns every key pressed inside it (Escape above all)
+    if (e.target.closest?.('.fx-term-editor')) return
 
     // Don't capture when typing in regular inputs (terminal handles its own keys)
     const tag = e.target.tagName
