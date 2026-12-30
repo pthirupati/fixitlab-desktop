@@ -135,14 +135,14 @@ class DockerCopyTests(Base):
             return res["output"]
 
         cli("docker run -d --name web nginx")
-        cli("mkdir -p conf/sub")
-        cli("echo one > conf/a.txt")
-        cli("echo two > conf/sub/b.txt")
-        cli("docker cp conf web:/tmp")
+        cli("mkdir -p /tmp/conf/sub")
+        cli("echo one > /tmp/conf/a.txt")
+        cli("echo two > /tmp/conf/sub/b.txt")
+        cli("docker cp /tmp/conf web:/tmp")
         self.assertIn("two", cli("docker exec web cat /tmp/conf/sub/b.txt"))
-        cli("docker cp web:/tmp/conf back")
-        self.assertIn("one", cli("cat back/a.txt"))
-        self.assertIn("two", cli("cat back/sub/b.txt"))
+        cli("docker cp web:/tmp/conf /tmp/back")
+        self.assertIn("one", cli("cat /tmp/back/a.txt"))
+        self.assertIn("two", cli("cat /tmp/back/sub/b.txt"))
 
 
 class TerraformFunctionTests(SimpleTestCase):
