@@ -1,4 +1,4 @@
-title: 'Performance: window a long list (plain JavaScript)'
+title: 'Performance: keep callbacks stable'
 slug: academy-react-027-automation-performance-3
 technology: react
 category: Optimize
@@ -11,81 +11,61 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Performance: window a long list (plain JavaScript).
+description: 'CONTEXT: Ticket: Performance: keep callbacks stable.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `visibleRange`. It must make `visibleRange(100,
-  100, 20, 1000, 0)` give `{start:5,end:10,offsetY:100,totalHeight:20000}`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''refresh does not re-render items''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized list
-  of equal rows.
-
-  Return { start, end, offsetY, totalHeight }. start is the first row index to render and end is one past
-  the last.
-
-  Visible rows are those overlapping the viewport [scrollTop, scrollTop + height); a row that only touches
-  an edge
-
-  is not visible. Then add overscan rows on each side and clamp to 0..count.
-
-  offsetY is start * rowHeight and totalHeight is count * rowHeight. scrollTop is first clamped to the
-  range
-
-  0 .. max(0, totalHeight - height), as happens after the list shrinks. With count 0 everything is 0.
+  OBJECTIVE: Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button that
+  updates unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback)
+  so Refresh re-renders no items. onItem(name) is also called by each Item''s render via props.onRender
+  for the tests.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized list of equal
-  rows.
+- Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button that updates
+  unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback) so Refresh
+  re-renders no items. onItem(name) is also called by each Item's render via props.onRender for the tests.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `visibleRange`. It must make `visibleRange(100,
-  100, 20, 1000, 0)` give `{start:5,end:10,offsetY:100,totalHeight:20000}`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'refresh
+  does not re-render items'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized list of equal
-    rows.
-
-    Return { start, end, offsetY, totalHeight }. start is the first row index to render and end is one
-    past the last.
-
-    Visible rows are those overlapping the viewport [scrollTop, scrollTop + height); a row that only touches
-    an edge
-
-    is not visible. Then add overscan rows on each side and clamp to ...'
+    Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button that updates
+    unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback) so
+    Refresh re-renders no items. onItem(name) is also called by each Item''s render via props.onRender
+    for the tests.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''refresh does not re-render items'' does this:
 
-    visibleRange(100, 100, 20, 1000, 0)
-
-    should give {start:5,end:10,offsetY:100,totalHeight:20000}'
+    const seen = []; const onRender = (x) => seen.push(x), onItem = () => {}; const s = await render(<App
+    items={[''a'', ''b'']} onItem={onItem} onRender={onRender} />); await click(s.getByText(''Refresh''));
+    await click(s.getByText(''Refresh'')); eq(seen, [''a'', ''b'']);'
 - order: 3
   cost: 25
-  content: '`visibleRange` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: With count 0 everything is 0.'
+  content: 'Compare each line of App.jsx with the rules in the task: nothing is missing, something is
+    wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const top = Math.min(Math.max(0, scrollTop), Math.max(0, totalHeight - height));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction visibleRange(scrollTop, height, rowHeight, count,\
-    \ overscan) {\n  const totalHeight = count * rowHeight;\n  const top = Math.min(Math.max(0, scrollTop),\
-    \ Math.max(0, totalHeight - height));\n  const first = Math.floor(top / rowHeight);\n  const last\
-    \ = Math.ceil((top + height) / rowHeight);\n  const start = Math.max(0, Math.min(count, first - overscan));\n\
-    \  const end = Math.max(start, Math.min(count, last + overscan));\n  return { start, end, offsetY:\
-    \ start * rowHeight, totalHeight };\n}"
-summary: 'Performance: window a long list (plain JavaScript): write visibleRange so every check passes.'
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { memo, useState, useCallback } from 'react';\n\nconst\
+    \ Item = memo(function Item({ name, onPick, onRender }) {\n  onRender(name);\n  return <button onClick={()\
+    \ => onPick(name)}>{name}</button>;\n});\n\nexport default function Picker({ items, onItem, onRender\
+    \ }) {\n  const [n, setN] = useState(0);\n  const pick = useCallback((name) => onItem(name), [onItem]);\n\
+    \  return (\n    <div>\n      <button onClick={() => setN(n + 1)}>Refresh</button>\n      <p>{n}</p>\n\
+    \      {items.map((i) => <Item key={i} name={i} onPick={pick} onRender={onRender} />)}\n    </div>\n\
+    \  );\n}"
+summary: 'Performance: keep callbacks stable: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,8 +76,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized list of equal
-  rows.
+- Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button that updates
+  unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback) so Refresh
+  re-renders no items. onItem(name) is also called by each Item's render via props.onRender for the tests.
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -118,78 +99,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Performance: window a long list (plain JavaScript)'
-  description: Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized
-    list of equal rows.
+  title: 'Performance: keep callbacks stable'
+  description: Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button
+    that updates unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback)
+    so Refresh re-renders no items. onItem(name) is also called by each Item's render via props.onRender
+    for the tests.
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement visibleRange(scrollTop, height, rowHeight, count, overscan) for a virtualized
-    list of equal rows.
+  entrypoint: App.jsx
+  kind: fix
+  instructions: 'Picker({ items, onItem }) lists a memoized Item button per item plus a "Refresh" button
+    that updates unrelated state. Clicking an item calls onItem(name). Give Item a stable handler (useCallback)
+    so Refresh re-renders no items. onItem(name) is also called by each Item''s render via props.onRender
+    for the tests.
 
-    Return { start, end, offsetY, totalHeight }. start is the first row index to render and end is one
-    past the last.
 
-    Visible rows are those overlapping the viewport [scrollTop, scrollTop + height); a row that only touches
-    an edge
-
-    is not visible. Then add overscan rows on each side and clamp to 0..count.
-
-    offsetY is start * rowHeight and totalHeight is count * rowHeight. scrollTop is first clamped to the
-    range
-
-    0 .. max(0, totalHeight - height), as happens after the list shrinks. With count 0 everything is 0.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function visibleRange(scrollTop, height, rowHeight, count, overscan) {\n  // TODO\n}\n"
+  - path: App.jsx
+    content: "import { memo, useState, useCallback } from 'react';\n\nconst Item = memo(function Item({\
+      \ name, onPick, onRender }) {\n  onRender(name);\n  return <button onClick={() => onPick(name)}>{name}</button>;\n\
+      });\n\nexport default function Picker({ items, onItem, onRender }) {\n  const [n, setN] = useState(0);\n\
+      \  const pick = (name) => onItem(name);\n  return (\n    <div>\n      <button onClick={() => setN(n\
+      \ + 1)}>Refresh</button>\n      <p>{n}</p>\n      {items.map((i) => <Item key={i} name={i} onPick={pick}\
+      \ onRender={onRender} />)}\n    </div>\n  );\n}\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(100, 100, 20, 1000, 0)); assert(__eq(__got, ({start:5,end:10,offsetY:100,totalHeight:20000})),
-      'got ' + JSON.stringify(__got));
+  - name: refresh does not re-render items
+    code: const seen = []; const onRender = (x) => seen.push(x), onItem = () => {}; const s = await render(<App
+      items={['a', 'b']} onItem={onItem} onRender={onRender} />); await click(s.getByText('Refresh'));
+      await click(s.getByText('Refresh')); eq(seen, ['a', 'b']);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(105, 100, 20, 1000, 2)); assert(__eq(__got, ({start:3,end:13,offsetY:60,totalHeight:20000})),
-      'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(0, 90, 20, 1000, 3)); assert(__eq(__got, ({start:0,end:8,offsetY:0,totalHeight:20000})),
-      'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(99999, 100, 20, 50, 1)); assert(__eq(__got, ({start:44,end:50,offsetY:880,totalHeight:1000})),
-      'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(-30, 500, 20, 3, 0)); assert(__eq(__got, ({start:0,end:3,offsetY:0,totalHeight:60})),
-      'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(visibleRange(40, 100, 20, 0, 5)); assert(__eq(__got, ({start:0,end:0,offsetY:0,totalHeight:0})),
-      'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-solution_explanation: "Reference solution (solution.js):\nfunction visibleRange(scrollTop, height, rowHeight,\
-  \ count, overscan) {\n  const totalHeight = count * rowHeight;\n  const top = Math.min(Math.max(0, scrollTop),\
-  \ Math.max(0, totalHeight - height));\n  const first = Math.floor(top / rowHeight);\n  const last =\
-  \ Math.ceil((top + height) / rowHeight);\n  const start = Math.max(0, Math.min(count, first - overscan));\n\
-  \  const end = Math.max(start, Math.min(count, last + overscan));\n  return { start, end, offsetY: start\
-  \ * rowHeight, totalHeight };\n}"
+  - name: still reports picks
+    code: const picked = []; const s = await render(<App items={['a', 'b']} onItem={(x) => picked.push(x)}
+      onRender={() => {}} />); await click(s.getByText('b')); eq(picked, ['b']);
+  timeout: 15
+  runtime: react
+solution_explanation: ''

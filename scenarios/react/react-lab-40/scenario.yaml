@@ -1,30 +1,20 @@
-title: 'Connectivity: queue changes while offline (plain JavaScript)'
+title: 'Connectivity: queue changes while offline'
 slug: react-lab-40
 technology: react
 category: Fix
-description: 'CONTEXT: Ticket: Connectivity: queue changes while offline (plain JavaScript).
+description: 'CONTEXT: Ticket: Connectivity: queue changes while offline.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit App.jsx, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createOutbox` that gives wrong results
-  or misses cases. It must make `(()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); return
-  true}); o.setOn...` give `[[2, 3], [2, 3], []]`, among the other checks.
+  SYMPTOM / STARTING STATE: App.jsx has code that runs but breaks the rules of the task. The Run check
+  is ''holds while offline, flushes in order''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createOutbox(send) so edits made offline are delivered when the connection returns.
-
-  send(op) returns true when delivered and false (or throws) when it could not. It returns { push(op),
-  setOnline(flag), pending() }.
-
-  The outbox starts online. Ops are { id, key, value }: a new op replaces a queued one with the same key
-  (moving to the end).
-
-  While online, queued ops are sent in order; stop at the first failure and keep it and the rest. setOnline(true)
-  flushes again.
-
-  pending() returns the queued ids.
+  OBJECTIVE: Export default Outbox({ online, send }): "Add" queues "note N". While online is true send
+  queued notes in order one at a time and remove each when send resolves; a failure keeps it and stops.
+  Show "Queued: N".
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,108 +29,81 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createOutbox(send) so edits made offline are delivered when the connection returns.
+- 'Export default Outbox({ online, send }): "Add" queues "note N". While online is true send queued notes
+  in order one at a time and remove each when send resolves; a failure keeps it and stops. Show "Queued:
+  N".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createOutbox` that gives wrong results or misses cases.
-  It must make `(()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); return true}); o.setOn...`
-  give `[[2, 3], [2, 3], []]`, among the other checks.
+initial_state: App.jsx has code that runs but breaks the rules of the task. The Run check is 'holds while
+  offline, flushes in order'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createOutbox(send) so edits made offline are delivered when the connection returns.
-
-    send(op) returns true when delivered and false (or throws) when it could not. It returns { push(op),
-    setOnline(flag), pending() }.
-
-    The outbox starts online. Ops are { id, key, value }: a new op replaces a queued one with the same
-    key (moving to the end).
-
-    While online, queued ops are sent in order; stop at the ...'
+    Export default Outbox({ online, send }): "Add" queues "note N". While online is true send queued notes
+    in order one at a time and remove each when send resolves; a failure keeps it and stops. Show "Queued:
+    N".'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''holds while offline, flushes in order'' does this:
 
-    (()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); return true}); o.setOnline(false);
-    o.push({id:1,key:''a''}); o.push({id:2,key:''b''}); o.push({id:3,key:''a''}); const q=o.pending();
-    o.setOnline(true); return [q, sent, o.pending()]})()
-
-    should give [[2, 3], [2, 3], []]'
+    const sent = []; const send = async (n) => sent.push(n); const s = await render(<App online={false}
+    send={send} />); await click(s.getByText(''Add'')); await click(s.getByText(''Add'')); eq(sent, []);
+    await s.rerender(<App online send={send} />); await waitFor(() => assert(s.getByText(''Queued: 0'')));
+    eq(sent, [''note 1'', ''note 2'']);'
 - order: 3
   cost: 25
-  content: '`createOutbox` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: pending() returns the queued ids.'
+  content: Fill in the TODO on line 12 of App.jsx.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    try { ok = send(queue[0]); } catch (e) { ok = false; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createOutbox(send) {\n  let online = true;\n \
-    \ let queue = [];\n  const flush = () => {\n    while (online && queue.length) {\n      let ok = false;\n\
-    \      try { ok = send(queue[0]); } catch (e) { ok = false; }\n      if (!ok) return;\n      queue.shift();\n\
-    \    }\n  };\n  return {\n    push(op) {\n      queue = queue.filter((o) => o.key !== op.key);\n \
-    \     queue.push(op);\n      flush();\n    },\n    setOnline(flag) { online = flag; flush(); },\n\
-    \    pending() { return queue.map((o) => o.id); },\n  };\n}"
+  cost: 45
+  content: "Reference solution (App.jsx):\nimport { useState, useEffect, useRef } from 'react';\n\nexport\
+    \ default function Outbox({ online, send }) {\n  const [queue, setQueue] = useState([]);\n  const\
+    \ count = useRef(0);\n  const sending = useRef(false);\n  useEffect(() => {\n    if (!online || !queue.length\
+    \ || sending.current) return;\n    sending.current = true;\n    send(queue[0]).then(() => {\n    \
+    \  sending.current = false;\n      setQueue((q) => q.slice(1));\n    }, () => {\n      sending.current\
+    \ = false;\n    });\n  }, [online, queue, send]);\n  return (\n    <div>\n      <button onClick={()\
+    \ => setQueue((q) => [...q, 'note ' + ++count.current])}>Add</button>\n      <p>Queued: {queue.length}</p>\n\
+    \    </div>\n  );\n}"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: App.jsx
   kind: fix
-  instructions: 'Fix createOutbox(send) so edits made offline are delivered when the connection returns.
+  instructions: 'Export default Outbox({ online, send }): "Add" queues "note N". While online is true
+    send queued notes in order one at a time and remove each when send resolves; a failure keeps it and
+    stops. Show "Queued: N".
 
-    send(op) returns true when delivered and false (or throws) when it could not. It returns { push(op),
-    setOnline(flag), pending() }.
 
-    The outbox starts online. Ops are { id, key, value }: a new op replaces a queued one with the same
-    key (moving to the end).
-
-    While online, queued ops are sent in order; stop at the first failure and keep it and the rest. setOnline(true)
-    flushes again.
-
-    pending() returns the queued ids.
+    Export what the task names from App.jsx. It is rendered and tested with real React (JSX and hooks)
+    inside the sandbox; there is no browser DOM, so inputs and events are driven by the tests.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createOutbox(send) {\n  let online = true;\n  const queue = [];\n  return {\n \
-      \   push(op) { if (online) send(op); else queue.push(op); },\n    setOnline(flag) { online = flag;\
-      \ queue.forEach(send); },\n    pending() { return queue.map((o) => o.id); },\n  };\n}\n"
+  - path: App.jsx
+    content: "import { useState, useEffect, useRef } from 'react';\n\nexport default function Outbox({\
+      \ online, send }) {\n  const [queue, setQueue] = useState([]);\n  const count = useRef(0);\n  const\
+      \ sending = useRef(false);\n  useEffect(() => {\n    if (!queue.length) return;\n    sending.current\
+      \ = true;\n    send(queue[0]).then(() => {\n      sending.current = false;\n      /* TODO */\n \
+      \   }, () => {\n      sending.current = false;\n    });\n  }, [online, queue, send]);\n  return\
+      \ (\n    <div>\n      <button onClick={() => setQueue((q) => [...q, 'note ' + ++count.current])}>Add</button>\n\
+      \      <p>Queued: {queue.length}</p>\n    </div>\n  );\n}\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); return true}); o.setOnline(false);
-      o.push({id:1,key:'a'}); o.push({id:2,key:'b'}); o.push({id:3,key:'a'}); const q=o.pending(); o.setOnline(true);
-      return [q, sent, o.pending()]})()); assert(__eq(__got, ([[2, 3], [2, 3], []])), 'got ' + JSON.stringify(__got));
+  - name: holds while offline, flushes in order
+    code: 'const sent = []; const send = async (n) => sent.push(n); const s = await render(<App online={false}
+      send={send} />); await click(s.getByText(''Add'')); await click(s.getByText(''Add'')); eq(sent,
+      []); await s.rerender(<App online send={send} />); await waitFor(() => assert(s.getByText(''Queued:
+      0''))); eq(sent, [''note 1'', ''note 2'']);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let up=false; const o=createOutbox(()=>up); o.push({id:1,key:'a'}); o.push({id:2,key:'b'});
-      const q=o.pending(); up=true; o.setOnline(true); return [q, o.pending()]})()); assert(__eq(__got,
-      ([[1, 2], []])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); if(op.id===2) throw
-      new Error('net'); return true}); o.setOnline(false); [1,2,3].forEach(id=>o.push({id,key:'k'+id}));
-      o.setOnline(true); return [sent, o.pending()]})()); assert(__eq(__got, ([[1, 2], [2, 3]])), 'got
-      ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const o=createOutbox(()=>{n++; return true}); o.setOnline(false); o.setOnline(true);
-      return n})()); assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const sent=[]; const o=createOutbox(op=>{sent.push(op.id); return true}); o.push({id:'x',key:'a'});
-      return [sent, o.pending()]})()); assert(__eq(__got, ([["x"], []])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-  starter_note: 'Plain JavaScript exercise modelling a React idea: no React runtime is loaded.'
-summary: 'Connectivity: queue changes while offline (plain JavaScript): write createOutbox so every check
-  passes.'
+  - name: keeps what failed
+    code: 'let calls = 0; const send = async () => { calls++; throw new Error(''x''); }; const s = await
+      render(<App online send={send} />); await click(s.getByText(''Add'')); await wait(20); assert(s.getByText(''Queued:
+      1'')); eq(calls, 1);'
+  timeout: 15
+  runtime: react
+summary: 'Connectivity: queue changes while offline: write App.jsx so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -151,7 +114,9 @@ tags:
 - react
 linked_tutorial: react-frontend-zero-hero
 what_you_will_learn:
-- Fix createOutbox(send) so edits made offline are delivered when the connection returns.
+- 'Export default Outbox({ online, send }): "Add" queues "note N". While online is true send queued notes
+  in order one at a time and remove each when send resolves; a failure keeps it and stops. Show "Queued:
+  N".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -172,22 +137,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Connectivity: queue changes while offline (plain JavaScript)'
-  description: Fix createOutbox(send) so edits made offline are delivered when the connection returns.
+  title: 'Connectivity: queue changes while offline'
+  description: 'Export default Outbox({ online, send }): "Add" queues "note N". While online is true send
+    queued notes in order one at a time and remove each when send resolves; a failure keeps it and stops.
+    Show "Queued: N".'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - App.jsx
   commands_run: []
   reference_docs: react-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createOutbox(send) {\n  let online\
-  \ = true;\n  let queue = [];\n  const flush = () => {\n    while (online && queue.length) {\n      let\
-  \ ok = false;\n      try { ok = send(queue[0]); } catch (e) { ok = false; }\n      if (!ok) return;\n\
-  \      queue.shift();\n    }\n  };\n  return {\n    push(op) {\n      queue = queue.filter((o) => o.key\
-  \ !== op.key);\n      queue.push(op);\n      flush();\n    },\n    setOnline(flag) { online = flag;\
-  \ flush(); },\n    pending() { return queue.map((o) => o.id); },\n  };\n}"
+solution_explanation: ''
