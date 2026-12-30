@@ -8,6 +8,7 @@ import { xtermLineEditor } from '../../terminal/xtermLineEditor'
 import { defaultUser } from './vfs'
 import { useAwsStore } from '../store/awsStore'
 import LinuxEditor from '../../vmware/LinuxEditor'
+import { followTerminalPrefs, loadTerminalPrefs, xtermPrefs } from '../../terminal/terminalPrefs'
 
 // Full xterm.js terminal bound to a simulated EC2 instance, running the Shell
 // interpreter behind the shared line editor.
@@ -25,11 +26,11 @@ export default function AwsTerminal({ instance, username, cloudShell = false }) 
       type: 't3.micro', privateIp: '10.0.0.12', publicIp: '', rootVolume: null, iamRole: 'CloudShellRole',
     }
     if (username) inst.sshUser = username
+    const own = { fontSize: 13 }
     const term = new Terminal({
       fontFamily: '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace',
-      fontSize: 13,
+      ...xtermPrefs(loadTerminalPrefs(), own),
       theme: { background: '#16191f', foreground: '#e7ebef', cursor: '#ff9900', selectionBackground: '#37475a' },
-      cursorBlink: true,
       convertEol: true,
     })
     const fit = new FitAddon()
@@ -85,10 +86,12 @@ export default function AwsTerminal({ instance, username, cloudShell = false }) 
     })
     const disp = term.onData(onData)
 
-    const ro = new ResizeObserver(() => { try { fit.fit() } catch { /* noop */ } })
+    const refit = () => { try { fit.fit() } catch { /* noop */ } }
+    const unfollow = followTerminalPrefs(term, own, refit)
+    const ro = new ResizeObserver(refit)
     ro.observe(containerRef.current)
 
-    return () => { disp.dispose(); ro.disconnect(); term.dispose() }
+    return () => { disp.dispose(); unfollow(); ro.disconnect(); term.dispose() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instance?.id, username, cloudShell])
 
