@@ -4,7 +4,7 @@ const { test, expect } = require('@playwright/test');
 const REG = 'registry.local:5000';
 
 test.beforeAll(async ({ request }) => {
-  const setup = await request.post('/api/desktop/setup/', { data: { setup_complete: true, lab_runtime: 'simulation' } });
+  const setup = await request.post('/api/desktop/setup/', { data: { setup_complete: true, lab_runtime: 'simulation', version_report: 'no' } });
   expect(setup.ok()).toBeTruthy();
 });
 

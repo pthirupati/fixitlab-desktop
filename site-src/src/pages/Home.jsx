@@ -435,7 +435,7 @@ const FEATURES = [
   [Terminal, 'cyan', 'Terminal & Technology Labs', 'A lab terminal plus Grafana, AWX, VMware vCenter, Terraform and Windows Server style consoles. Built-in simulator, with real containers for supported labs if you run Docker.'],
   [Ticket, 'amber', 'Jira & ITSM Workflow', 'Scenarios open with a realistic ticket — incident narrative, priority, environment state and resolution criteria. Practise the way platform teams work.'],
   [Mic2, 'purple', 'AI Interview Studio', 'Voice interviews in English, Hindi and Telugu: technical, manager, HR, deep-dive and leadership rounds with resume-aware questions and STAR scoring.'],
-  [Shield, 'purple', 'Private by Design', 'No account and no telemetry. Your progress and answers stay on your computer.'],
+  [Shield, 'purple', 'Private by Design', 'No account and no usage analytics. Your progress and answers stay on your computer.'],
   [Clock, 'amber', 'Timed Incident Response', 'Race the clock like a real on-call page — the same pressure you face in production.'],
   [Zap, 'cyan', 'Instant Validation', 'Click "Check Solution" and the grader inspects your lab to verify the fix.'],
   [Bot, 'green', 'Guided Hints', 'Progressive hints, from a nudge to the full fix. Learn the method first, answers only when you need them.'],
@@ -686,7 +686,7 @@ function AboutAndHelp() {
           <h2 className="fx-home-title">About FixItLab</h2>
           <p className="fx-home-sub !mb-5">
             Reading about an outage is not the same as fixing one. FixItLab puts the ticket, the broken system and the check
-            in one free app on your own computer, with no account and no telemetry.
+            in one free app on your own computer, with no account and no usage analytics.
           </p>
           <Link to="/about" className="fx-btn-secondary">More about us <ArrowRight size={15} /></Link>
           <ul className="flex flex-wrap gap-x-6 gap-y-2 list-none p-0 mt-8 mb-0 text-sm">

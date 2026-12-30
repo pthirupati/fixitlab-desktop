@@ -233,6 +233,8 @@ FRONTEND_DIST_DIR = os.environ.get("FIXITLAB_FRONTEND_DIR") or str(
 
 # Signed update manifest (hosted on Vercel / GitHub Pages). Empty disables update checks.
 UPDATE_MANIFEST_URL = os.environ.get("FIXITLAB_UPDATE_URL", "https://fixitlab-desktop.vercel.app/manifest.json")
+# Opt-in only: nothing is sent unless the user says yes (desktop/version_report.py).
+VERSION_REPORT_URL = os.environ.get("FIXITLAB_VERSION_REPORT_URL", "https://fixitlab-desktop.vercel.app/api/version-report")
 
 # --------------------------------------------------
 # Network posture: loopback only, plain HTTP (never exposed beyond the machine)

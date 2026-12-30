@@ -19,7 +19,7 @@ const values = [
   { icon: Terminal, title: 'Learn by Doing', desc: 'We believe the best way to learn is by breaking things and fixing them — not only reading docs.', color: 'text-accent-cyan', bg: 'bg-accent-cyan/10' },
   { icon: Shield, title: 'Safe to Fail', desc: 'Labs are simulated or run in local containers. Break them as often as you like, then reset.', color: 'text-accent-green', bg: 'bg-accent-green/10' },
   { icon: Heart, title: 'Accessible', desc: 'Free, with everything unlocked from the first launch. No account and no sign-up.', color: 'text-accent-pink', bg: 'bg-accent-pink/10' },
-  { icon: Lock, title: 'Private', desc: 'No telemetry. Your progress, notes and interview answers stay on your machine.', color: 'text-accent-blue', bg: 'bg-accent-blue/10' },
+  { icon: Lock, title: 'Private', desc: 'No usage analytics. Your progress, notes and interview answers stay on your machine.', color: 'text-accent-blue', bg: 'bg-accent-blue/10' },
   { icon: Code, title: 'Works Offline', desc: 'Scenarios and tutorials ship inside the app, so practice does not depend on a connection.', color: 'text-accent-purple', bg: 'bg-accent-purple/10' },
   { icon: Zap, title: 'Instant Feedback', desc: 'Auto-validation checks your fix inside the lab. Know if you solved it immediately.', color: 'text-accent-amber', bg: 'bg-accent-amber/10' },
 ]
@@ -53,7 +53,7 @@ const reasons = [
   { title: 'Visible progress', desc: 'Achievements, practice certificates and interview reports to review your growth.' },
   { title: 'Keeps improving', desc: 'The app checks for new content and new versions when you are online.' },
   { title: 'Free', desc: 'No subscriptions and no locked content.' },
-  { title: 'Privacy first', desc: 'No account and no analytics. Delete the data folder and your data is gone.' },
+  { title: 'Privacy first', desc: 'No account and no usage analytics. Delete the data folder and your data is gone.' },
   { title: 'Reachable support', desc: 'Technical problems go straight to the support mailbox or a GitHub issue.' },
 ]
 

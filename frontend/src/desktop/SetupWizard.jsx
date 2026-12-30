@@ -83,7 +83,7 @@ export default function SetupWizard({ onDone }) {
               </p>
               <ul className="text-sm text-surface-400 mt-4 space-y-1 list-disc pl-5">
                 <li>Your data stays on this machine.</li>
-                <li>The app only goes online to check for new scenarios and updates.</li>
+                <li>The app goes online to check for new scenarios and updates. It reports its version only if you say yes.</li>
               </ul>
             </section>
           )}
