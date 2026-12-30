@@ -599,8 +599,8 @@ def cmd_systemctl(shell, args: list[str]):
         s["fail"].pop(unit, None)
         return ok("")
     if verb == "is-active":
-        return CmdOut(svc.active if svc.active in ("active", "failed", "activating") else "inactive",
-                      0 if svc.active == "active" else 3)
+        state_word = svc.active if svc.active in ("active", "failed", "activating") else "inactive"
+        return CmdOut("" if {"--quiet", "-q"} & set(flags) else state_word, 0 if svc.active == "active" else 3)
     if verb == "is-failed":
         return CmdOut("failed" if svc.active == "failed" else svc.active if svc.active == "active" else "inactive",
                       0 if svc.active == "failed" else 1)
