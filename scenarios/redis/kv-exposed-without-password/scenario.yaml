@@ -1,0 +1,144 @@
+title: Redis Is Open to the Whole Network
+slug: kv-exposed-without-password
+technology: redis
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: A scan found Redis on this host listening on every interface with no password. Listen only
+  on 127.0.0.1 and 10.20.0.15, turn protected mode on, require a password of at least 16 characters, and give the
+  application that password in /etc/webapp/redis.env. No data may be lost.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `redis-cli config get bind` shows 0.0.0.0 and requirepass is empty.
+
+
+  OBJECTIVE: Close an unauthenticated Redis: listen only where needed, require a password, keep the app working.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- Listen only on the two addresses
+- Require a strong password, persisted
+- The application has the password
+initial_state: '`redis-cli config get bind` shows 0.0.0.0 and requirepass is empty.'
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli config get bind requirepass protected-mode` is three commands in Redis 6.2: ask for each.'
+- order: 2
+  cost: 10
+  content: 'bind cannot be changed with CONFIG SET in Redis 6.2: it needs the file and a restart.'
+- order: 3
+  cost: 25
+  content: Put bind, protected-mode yes and requirepass in /etc/redis/redis.conf.
+- order: 4
+  cost: 40
+  content: The default save points write a snapshot when the server stops, so a restart keeps the data. Then write
+    the same password to redis.env.
+- order: 5
+  cost: 60
+  content: sed -i 's/^bind .*/bind 127.0.0.1 10.20.0.15/; s/^protected-mode no/protected-mode yes/' /etc/redis/redis.conf;
+    echo 'requirepass <long password>' >> /etc/redis/redis.conf; systemctl restart redis; set REDIS_PASSWORD.
+summary: 'Close an unauthenticated Redis: listen only where needed, require a password, keep the app working.'
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- security
+- authentication
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- bind and protected-mode
+- requirepass
+- redis-cli -a
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Redis Is Open to the Whole Network
+  description: 'Close an unauthenticated Redis: listen only where needed, require a password, keep the app working.'
+  background: '`redis-cli config get bind` shows 0.0.0.0 and requirepass is empty.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Restrict bind, enable protected mode, set requirepass, restart and update the application's environment
+    file.
+  files_changed: []
+  commands_run:
+  - sed -i 's/^bind .*/bind 127.0.0.1 10.20.0.15/; s/^protected-mode no/protected-mode yes/' /etc/redis/redis.conf
+  - echo 'requirepass lab-only-4f9c1d7a2b8e' >> /etc/redis/redis.conf
+  - systemctl restart redis
+  - sed -i 's/^REDIS_PASSWORD=.*/REDIS_PASSWORD=lab-only-4f9c1d7a2b8e/' /etc/webapp/redis.env
+  - redis-cli -a lab-only-4f9c1d7a2b8e --no-auth-warning dbsize
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: Redis listens only on 127.0.0.1 and 10.20.0.15
+    instruction: Redis listens only on 127.0.0.1 and 10.20.0.15. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: Redis listens only on 127.0.0.1 and 10.20.0.15
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A long password is required, now and after a restart
+    instruction: A long password is required, now and after a restart. Work in the terminal, then press Check this
+      task; the check reads the live state of the host.
+    expected_output: A long password is required, now and after a restart
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The application's env file has the password
+    instruction: The application's env file has the password. Work in the terminal, then press Check this task;
+      the check reads the live state of the host.
+    expected_output: The application's env file has the password
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.

@@ -1,0 +1,141 @@
+title: Make the Order Queue Durable Without Losing It
+slug: kv-enable-aof-safely
+technology: redis
+category: Fix
+difficulty: hard
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 2100
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: High
+dual_terminal: false
+description: 'CONTEXT: Redis holds 8 queued orders and has persistence switched off: a reboot would lose them. Turn
+  on the append-only file so they survive a restart. Losing even one order is an incident of its own.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: `redis-cli config get appendonly` says no, and save is empty.
+
+
+  OBJECTIVE: Enable the append-only file on a live server that has no persistence, keeping every key.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- appendonly is on in the running server
+- redis.conf keeps it on
+- The append-only file holds every order
+initial_state: '`redis-cli config get appendonly` says no, and save is empty.'
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli config get save` and `config get appendonly` show that nothing is being written to disk.'
+- order: 2
+  cost: 10
+  content: 'Think about what a restart loads once appendonly is yes: the append-only file, which does not exist
+    yet.'
+- order: 3
+  cost: 25
+  content: 'So do not edit redis.conf and restart. Enable it on the running server first: it writes the current
+    data into the new file.'
+- order: 4
+  cost: 40
+  content: '`redis-cli config set appendonly yes`, then `redis-cli config rewrite`.'
+- order: 5
+  cost: 60
+  content: redis-cli config set appendonly yes; redis-cli config rewrite; systemctl restart redis; redis-cli dbsize.
+summary: Enable the append-only file on a live server that has no persistence, keeping every key.
+estimated_minutes: 35
+xp_reward: 300
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- persistence
+- aof
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- Why editing the file and restarting loses the data
+- RDB and AOF
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Make the Order Queue Durable Without Losing It
+  description: Enable the append-only file on a live server that has no persistence, keeping every key.
+  background: '`redis-cli config get appendonly` says no, and save is empty.'
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: CONFIG SET appendonly yes on the live server, CONFIG REWRITE, then it is safe to restart.
+  files_changed: []
+  commands_run:
+  - redis-cli config get appendonly
+  - redis-cli config set appendonly yes
+  - redis-cli config rewrite
+  - systemctl restart redis
+  - redis-cli dbsize
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The running server appends to the file
+    instruction: The running server appends to the file. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: The running server appends to the file
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: redis.conf keeps appendonly on
+    instruction: redis.conf keeps appendonly on. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: redis.conf keeps appendonly on
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: A restart would load every order
+    instruction: A restart would load every order. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: A restart would load every order
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.

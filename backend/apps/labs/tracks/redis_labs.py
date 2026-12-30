@@ -237,7 +237,7 @@ def _snap_setup(state):
 
 
 def _snap_owner(state):
-    return owner_of(state, "/var/lib/redis") == "redis", "/var/lib/redis is not owned by the redis user"
+    return owner_of(state, "/var/lib/redis")[0] == "redis", "/var/lib/redis is not owned by the redis user"
 
 
 def _snap_saved(state):

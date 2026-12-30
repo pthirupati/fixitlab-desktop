@@ -1,0 +1,140 @@
+title: 'The Primary Is Gone: Promote the Replica'
+slug: kv-promote-replica
+technology: redis
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: 10.20.0.30, the Redis primary, is lost. This host is its replica and the application now
+  points here, but writes are refused. Promote it, keep the replicated data, make the promotion permanent, and record
+  failover:primary = 10.20.0.15.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: (error) READONLY You can''t write against a read only replica.
+
+
+  OBJECTIVE: Turn the surviving replica into a primary that stays one after a restart.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU. The old primary is unreachable; there is no resynchronisation step.'
+objectives:
+- The server's role is master
+- A restart does not turn it back into a replica
+- failover:primary is 10.20.0.15
+initial_state: (error) READONLY You can't write against a read only replica.
+hints:
+- order: 1
+  cost: 0
+  content: '`redis-cli info replication` shows the role and the state of the link to the primary.'
+- order: 2
+  cost: 10
+  content: A replica refuses writes. There is a command that stops replication and keeps the data.
+- order: 3
+  cost: 25
+  content: '`redis-cli replicaof no one`.'
+- order: 4
+  cost: 40
+  content: 'The replicaof line is still in redis.conf: `redis-cli config rewrite` removes it.'
+- order: 5
+  cost: 60
+  content: redis-cli replicaof no one; redis-cli config rewrite; redis-cli set failover:primary 10.20.0.15.
+summary: Turn the surviving replica into a primary that stays one after a restart.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- replication
+- failover
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- Replica roles
+- Making a runtime change permanent
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: 'The Primary Is Gone: Promote the Replica'
+  description: Turn the surviving replica into a primary that stays one after a restart.
+  background: (error) READONLY You can't write against a read only replica.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: REPLICAOF NO ONE, CONFIG REWRITE, then write the key.
+  files_changed: []
+  commands_run:
+  - redis-cli info replication
+  - redis-cli replicaof no one
+  - redis-cli config rewrite
+  - redis-cli set failover:primary 10.20.0.15
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: This server is a primary
+    instruction: This server is a primary. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: This server is a primary
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: redis.conf no longer replicates
+    instruction: redis.conf no longer replicates. Work in the terminal, then press Check this task; the check reads
+      the live state of the host.
+    expected_output: redis.conf no longer replicates
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The failover is recorded
+    instruction: The failover is recorded. Work in the terminal, then press Check this task; the check reads the
+      live state of the host.
+    expected_output: The failover is recorded
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.
+- The old primary is unreachable; there is no resynchronisation step.

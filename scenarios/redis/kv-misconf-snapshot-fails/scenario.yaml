@@ -1,0 +1,142 @@
+title: Writes Fail With MISCONF Since the Restore
+slug: kv-misconf-snapshot-fails
+technology: redis
+category: Fix
+difficulty: medium
+scenario_type: fix
+lab_mode: simulation
+simulation_type: rhel
+time_limit: 1500
+max_score: 100
+is_free: false
+infrastructure_type: docker
+jira_priority: Medium
+dual_terminal: false
+description: 'CONTEXT: Since the data directory was restored, every write returns MISCONF. Fix the cause, confirm
+  a snapshot succeeds, then set orders:last_id to 5001. Disabling stop-writes-on-bgsave-error is not an acceptable
+  fix.
+
+
+  ENVIRONMENT: One FixitLab RHEL 9 host running Redis 6.2 (hostname build-host-01). You are root on a training host
+  that behaves like a real server; there is no other machine to log in to.
+
+
+  SYMPTOM: (error) MISCONF Redis is configured to save RDB snapshots, but it is currently not able to persist on
+  disk.
+
+
+  OBJECTIVE: Find why Redis cannot write its snapshot and restore writes without switching off the protection.
+
+
+  HOW IT IS GRADED: every task in the checklist must be true on the running Redis (its configuration and data) and
+  on the configuration file it will read at the next start, and the collateral-damage constraint must still hold.
+  The checklist updates as you work and each task can be checked on its own. Nothing is graded by looking for a
+  marker or a magic string.
+
+
+  LIMITATIONS: redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG,
+  ACL, persistence and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel
+  are not. Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled
+  LRU.'
+objectives:
+- The redis user can write its data directory
+- A background save succeeds
+- orders:last_id is 5001
+initial_state: (error) MISCONF Redis is configured to save RDB snapshots, but it is currently not able to persist
+  on disk.
+hints:
+- order: 1
+  cost: 0
+  content: MISCONF means the last save to disk failed. /var/log/redis/redis.log says why.
+- order: 2
+  cost: 10
+  content: 'Check who owns the directory in the log line: `ls -ld /var/lib/redis`.'
+- order: 3
+  cost: 25
+  content: The service runs as User=redis. Give it the directory back; do not open it to everyone.
+- order: 4
+  cost: 40
+  content: After the fix, `redis-cli bgsave` takes a new snapshot and clears the error state.
+- order: 5
+  cost: 60
+  content: chown redis:redis /var/lib/redis; redis-cli bgsave; redis-cli set orders:last_id 5001.
+summary: Find why Redis cannot write its snapshot and restore writes without switching off the protection.
+estimated_minutes: 25
+xp_reward: 220
+prerequisites:
+- Basic Linux command-line literacy
+tags:
+- redis
+- persistence
+- permissions
+linked_tutorial: redis-caching-zero-hero
+what_you_will_learn:
+- stop-writes-on-bgsave-error
+- Reading the Redis log
+environment:
+  nodes:
+  - role: primary
+    os: FixitLab RHEL 9 host running Redis 6.2
+    hostname: build-host-01
+    ip: 10.20.0.15
+    specs: training host
+  pre_installed:
+  - bash
+  - redis-server
+  - redis-cli
+  - systemctl
+  - journalctl
+  credentials:
+  - user: root
+    password: lab123
+tasks:
+- id: task_1
+  title: Writes Fail With MISCONF Since the Restore
+  description: Find why Redis cannot write its snapshot and restore writes without switching off the protection.
+  background: (error) MISCONF Redis is configured to save RDB snapshots, but it is currently not able to persist
+    on disk.
+  validation:
+    type: custom_script
+    script: check.sh
+    error_message: The checklist shows which task is not done yet; the host state decides, not a marker.
+solution:
+  summary: Give /var/lib/redis back to the redis user, run BGSAVE and write the key.
+  files_changed: []
+  commands_run:
+  - ls -ld /var/lib/redis
+  - chown redis:redis /var/lib/redis
+  - redis-cli bgsave
+  - redis-cli set orders:last_id 5001
+  reference_docs: redis-caching-zero-hero
+guided_mode:
+  authored: true
+  enabled: true
+  steps:
+  - step: 1
+    task: t1
+    command: '# task:t1'
+    next_on: task_check
+    title: The data directory belongs to redis
+    instruction: The data directory belongs to redis. Work in the terminal, then press Check this task; the check
+      reads the live state of the host.
+    expected_output: The data directory belongs to redis
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: A snapshot succeeds
+    instruction: A snapshot succeeds. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: A snapshot succeeds
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: orders:last_id is 5001
+    instruction: orders:last_id is 5001. Work in the terminal, then press Check this task; the check reads the live
+      state of the host.
+    expected_output: orders:last_id is 5001
+limitations:
+- redis-cli takes one command per line (no interactive prompt); strings, hashes, lists, expiry, CONFIG, ACL, persistence
+  and replication role are modelled. Streams, sets, sorted sets, pub/sub, Lua, clustering and Sentinel are not.
+- Memory use is counted from the stored values; eviction removes the oldest eligible keys, not a sampled LRU.
