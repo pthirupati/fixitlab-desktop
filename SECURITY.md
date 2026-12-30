@@ -29,7 +29,7 @@ programs are only ever run inside a sandbox: the operating system's, or else
 WebAssembly. Where neither can start, the app says so and does not run them. There is no
 setting to run them without one.
 
-- **macOS**: the system sandbox (Seatbelt). No network except connecting to this machine, no accepting connections, no writes
+- **macOS**: the system sandbox (Seatbelt). No network except connecting to this machine (not the local AI model server), no accepting connections, no writes
   outside temporary folders, no reading of files under `/Users` or `/Volumes`, no asking
   system services or other apps to act for them, and no inspecting or signalling other
   processes. They can still read other system files, connect to services listening on
@@ -74,11 +74,19 @@ Only run code you understand.
 ## Updates
 
 The app uses an update list only if it is signed with the publisher's key. The signature
-covers version numbers, download addresses and checksums. Installers themselves are not
-signed with a paid operating-system certificate, so macOS and Windows ask for
-confirmation on first launch. An in-place update (macOS and Linux) applies only a file
-whose checksum is in the signed list, then lets it start without a second confirmation.
-On Windows the verified installer is opened for you to run.
+covers version numbers, download addresses and checksums, and each list is numbered and
+expires, so an earlier one served again is ignored. The checksums signed are the ones the
+release build recorded, and each installer is compared with them before signing.
+Installers themselves are not signed with a paid operating-system certificate, so macOS
+and Windows ask for confirmation on first launch.
+
+- **macOS and Linux**: an in-place update applies only a file whose checksum is in the
+  signed list, then lets it start without a second confirmation. If the new version does
+  not get as far as drawing its window, the previous version and database are put back.
+- **Windows**: the app runs the verified installer silently. If the new version does not
+  come up, the app is started again and reports it, but **there is no roll back**: no copy
+  of the old program is kept. A copy of the database made before the update stays in the
+  data folder. A copy not set up by our installer opens the installer for you to run.
 
 ## Out of scope
 
