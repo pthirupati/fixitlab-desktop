@@ -40,7 +40,7 @@ def table(tech: str, labs: list):
         if not marks:
             raise ValueError(f"{key}: nothing marked for the learner")
         labs.append({
-            "slug": slug_for(tech, key), "title": title, "task": task.strip(),
+            "slug": slug_for(tech, key), "title": title, "task": " ".join(task.split()),
             "ref": _MARK.sub(lambda m: m.group(1), source),
             "starter": _MARK.sub(_starter, source),
             "fix": any(m[1] for m in marks),
