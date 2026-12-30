@@ -6,11 +6,16 @@ a session setting or `SET ROLE` does not survive to the next command.
 """
 from __future__ import annotations
 
+import difflib
+import shlex
 import sqlite3
+
+import yaml
 
 from common import sql_guard
 
-from .lesson_consoles_more import MysqlConsole, PostgresConsole, SqlConsole
+from .lesson_consoles import Console
+from .lesson_consoles_more import MonitoringConsole, MysqlConsole, OtelConsole, PostgresConsole, SqlConsole
 
 _LIBRARY = """
 CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
@@ -162,7 +167,336 @@ class HelpdeskDb(_OwnData, PostgresConsole):
     script = _HELPDESK
 
 
+# ------------------------------------------------------------------------------------------------ GitOps
+FLEET_ROOT, LIVE_ROOT = "/srv/fleet", "/srv/live"
+UNHEALTHY_IMAGES = ("registry.internal/cart:2.4.0",)   # this release crashes on start
+
+
+class ArgoConsole(Console):
+    """A small model of Argo CD: desired state is the pushed commit of /srv/fleet (one folder per application),
+    live state is /srv/live/<application>.  `apps/<name>.yaml` in the repository may switch on automated sync."""
+
+    programs = ("argocd",)
+
+    def open(self):
+        self.synced: dict = {name: self._revision()["hash"] for name in self._apps()}
+
+    def alive(self):
+        return True
+
+    def tasks(self):
+        return []
+
+    def _revision(self) -> dict:
+        repo = self.env.state.git.repo_for(FLEET_ROOT)
+        commits = repo.commits("main")
+        return commits[max(repo.pushed_counts.get("main", 0), 1) - 1]
+
+    def _apps(self) -> list[str]:
+        names = {path.split("/")[0] for path in self._revision()["files"] if "/" in path}
+        return sorted(names - {"apps"})
+
+    def _desired(self, app: str) -> dict:
+        prefix = app + "/"
+        return {p[len(prefix):]: c for p, c in self._revision()["files"].items() if p.startswith(prefix)}
+
+    def _live(self, app: str) -> dict:
+        prefix = f"{LIVE_ROOT}/{app}/"
+        return {p[len(prefix):]: n.get("content") or "" for p, n in self.env.state.vfs.items()
+                if p.startswith(prefix) and isinstance(n, dict) and n.get("type") == "file"}
+
+    def _state(self, app: str) -> dict:
+        """File name to sync status."""
+        desired, live = self._desired(app), self._live(app)
+        out = {}
+        for name in sorted(set(desired) | set(live)):
+            if name not in live:
+                out[name] = "OutOfSync (missing)"
+            elif name not in desired:
+                out[name] = "OutOfSync (requires pruning)"
+            else:
+                out[name] = "Synced" if live[name].rstrip() == desired[name].rstrip() else "OutOfSync"
+        return out
+
+    def _sync(self, app: str, prune: bool) -> list[str]:
+        desired, lines = self._desired(app), []
+        for name, status in self._state(app).items():
+            path = f"{LIVE_ROOT}/{app}/{name}"
+            if name not in desired:
+                if prune:
+                    self.env.state.vfs.pop(path, None)
+                    lines.append(f"{name}  pruned")
+                else:
+                    lines.append(f"{name}  ignored (requires pruning)")
+            elif status != "Synced":
+                self.env.state.write_file(path, desired[name])
+                lines.append(f"{name}  configured")
+        self.synced[app] = self._revision()["hash"]
+        return lines
+
+    def _automated(self, app: str) -> dict | None:
+        try:
+            manifest = yaml.safe_load(self._revision()["files"].get(f"apps/{app}.yaml", ""))
+            policy = manifest["spec"]["syncPolicy"]["automated"]
+        except (yaml.YAMLError, KeyError, TypeError, RecursionError):
+            return None
+        return policy if isinstance(policy, dict) else {}
+
+    def _reconcile(self):
+        for app in self._apps():
+            policy = self._automated(app)
+            if policy is None:
+                continue
+            if policy.get("selfHeal") is True or self.synced.get(app) != self._revision()["hash"]:
+                self._sync(app, policy.get("prune") is True)
+
+    def after_shell(self):
+        self._reconcile()
+
+    def _summary(self, app: str) -> tuple[str, str]:
+        sync = "Synced" if all(v == "Synced" for v in self._state(app).values()) else "OutOfSync"
+        broken = any(f"image: {image}" in text for text in self._live(app).values() for image in UNHEALTHY_IMAGES)
+        return sync, "Degraded" if broken else "Healthy"
+
+    def run(self, command):
+        try:
+            words = shlex.split(command)
+        except ValueError:
+            return "argocd: unbalanced quotes", 1
+        self._reconcile()
+        flags = [w for w in words[1:] if w.startswith("-")]
+        args = [w for w in words[1:] if not w.startswith("-")]
+        if args[:2] == ["app", "list"]:
+            rows = ["NAME          SYNC       HEALTH"]
+            rows += [f"{a:<13} {self._summary(a)[0]:<10} {self._summary(a)[1]}" for a in self._apps()]
+            return "\n".join(rows), 0
+        if len(args) != 3 or args[0] != "app" or args[1] not in ("get", "diff", "sync"):
+            return "usage: argocd app list | get NAME | diff NAME | sync NAME [--prune]", 1
+        verb, app = args[1], args[2]
+        if app not in self._apps():
+            return f"rpc error: application '{app}' does not exist", 20
+        revision = self._revision()["hash"][:7]
+        if verb == "diff":
+            desired, live, out = self._desired(app), self._live(app), []
+            for name, status in self._state(app).items():
+                if status == "Synced":
+                    continue
+                old, new = live.get(name, "").splitlines(), desired.get(name, "").splitlines()
+                out.append(f"===== {app}/{name} =====")
+                for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new).get_opcodes():
+                    if tag != "equal":
+                        out += [f"< {line}" for line in old[i1:i2]] + [f"> {line}" for line in new[j1:j2]]
+            return "\n".join(out), 1 if out else 0
+        done = self._sync(app, "--prune" in flags) if verb == "sync" else []
+        sync, health = self._summary(app)
+        out = [f"Name:           {app}", f"Sync Status:    {sync} (main {revision})", f"Health Status:  {health}"]
+        out += done if verb == "sync" else [f"{name}  {status}" for name, status in self._state(app).items()]
+        return "\n".join(out), 0
+
+
+# ------------------------------------------------------------------------------------------------ Prometheus and Grafana
+_PROM, _ALERTS, _RECORD = "/etc/prometheus/prometheus.yml", "/etc/prometheus/rules/alerts.yml", "/etc/prometheus/rules/recording.yml"
+
+_PROM_HEAD = """\
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+"""
+
+
+def _job(name: str, targets: str) -> str:
+    return f"  - job_name: {name}\n    static_configs:\n      - targets: [{targets}]\n"
+
+
+def _billing_world(world: dict) -> None:
+    """Two billing API copies (the second one failing), a ledger API and a database host."""
+    world["hosts"].update({"billing-1": "10.0.7.11", "billing-2": "10.0.7.12", "ledger-1": "10.0.7.21", "db-1": "10.0.7.31"})
+    world["listeners"] = {
+        "localhost:9090": {"kind": "prom"}, "alertmanager:9093": {"kind": "alertmanager"},
+        "billing-1:8080": {"kind": "app", "params": {"rps": 30.0, "err_ratio": 0.002}},
+        "billing-2:8080": {"kind": "app", "params": {"rps": 20.0, "err_ratio": 0.12}},
+        "ledger-1:8080": {"kind": "app", "params": {"rps": 5.0, "err_ratio": 0.001}},
+        "db-1:9100": {"kind": "node", "params": {"cpu_busy": 0.2, "disk_free": 0.2, "disk_slope": -2.0e6}},
+    }
+
+
+def _metrics(*jobs: str, **kw):
+    def build() -> dict:
+        config = _PROM_HEAD + "".join(jobs)
+        files = {_PROM: config, _ALERTS: "groups: []\n", _RECORD: "groups: []\n"}
+        return {"files": files, "world": _billing_world, **kw}
+    return build
+
+
+_BOTH = _job("billing", "billing-1:8080, billing-2:8080")
+_HOSTS = _job("node", "db-1:9100")
+
+
+def _edited_but_rejected() -> dict:
+    """The file on disk has a new target and a misspelt field; Prometheus still runs the previous file."""
+    good = _metrics(_job("billing", "billing-1:8080"))()
+    edited = dict(good["files"])
+    edited[_PROM] = _PROM_HEAD + _BOTH + "    scrape_intervall: 15s\n"
+    return {"files": edited, "running_files": good["files"], "world": _billing_world}
+
+
+MONITORING_WORLDS = {
+    "delivery-prom-one-target": _metrics(_job("billing", "billing-1:8080")),
+    "delivery-prom-billing": _metrics(_BOTH),
+    "delivery-prom-no-ledger": _metrics(_BOTH),
+    "delivery-prom-rejected": _edited_but_rejected,
+    "delivery-prom-disk": _metrics(_BOTH, _HOSTS),
+}
+
+
+_RATIO_BY_COPY = ('sum by (instance) (rate(http_requests_total{job="billing",code="500"}[5m])) / '
+                  'sum by (instance) (rate(http_requests_total{job="billing"}[5m]))')
+_RATIO_OVERALL = ('sum(rate(http_requests_total{job="billing",code="500"}[5m])) / '
+                  'sum(rate(http_requests_total{job="billing"}[5m]))')
+
+
+def _disk_world(world: dict) -> None:
+    _billing_world(world)
+    world["hosts"]["db-2"] = "10.0.7.32"
+    world["listeners"]["db-2:9100"] = {"kind": "node", "params": {"cpu_busy": 0.1, "disk_free": 0.6}}
+
+
+def _panel(pid: int, title: str, kind: str, expr: str, unit: str = "short") -> dict:
+    return {"id": pid, "title": title, "type": kind, "datasource": "prom-main", "unit": unit, "expr": expr}
+
+
+def _rule(uid: str, title: str, expr: str, value: float, hold: str, **extra) -> dict:
+    return {"uid": uid, "title": title, "folder": "Billing", "datasource": "prom-main", "expr": expr,
+            "threshold": {"type": "gt", "value": value}, "for": hold, "labels": {"severity": "critical"}, **extra}
+
+
+def _grafana(dashboards: tuple = (), rules: tuple = (), world=_billing_world, jobs: tuple = (_BOTH,)):
+    def build() -> dict:
+        from apps.vmware_sim import monitoring_labs
+
+        grafana = monitoring_labs.base_grafana()
+        grafana["dashboards"] = [dict(d) for d in dashboards]
+        grafana["alert_rules"] = [dict(r) for r in rules]
+        return {**_metrics(*jobs)(), "world": world, "grafana": grafana}
+    return build
+
+
+_BOARD = {"uid": "billing", "title": "Billing", "folder": "Billing", "templating": [], "panels": [
+    _panel(1, "Request rate", "timeseries", 'sum(rate(http_requests_total{job="biling"}[$__rate_interval]))', "reqps"),
+    _panel(2, "Copies up", "stat", 'up{job="billing"}'),
+    _panel(3, "Errors of one copy", "timeseries",
+           'sum(rate(http_requests_total{job="billing",code="500",instance="billing-1:8080"}[$__rate_interval]))', "reqps"),
+    _panel(4, "Requests by copy", "timeseries", 'sum by (instance) (rate(http_requests_total{job="billing"}[30s]))', "reqps")]}
+
+
+MONITORING_WORLDS.update({
+    "delivery-graf-board": _grafana(dashboards=(_BOARD,)),
+    "delivery-graf-threshold": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_BY_COPY, 5, "0s"),)),
+    "delivery-graf-message": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_BY_COPY, 0.05, "0s",
+                                                   annotations={"summary": "High errors on {{ $labels.host }}"}),)),
+    "delivery-graf-average": _grafana(rules=(_rule("errors", "BillingErrorRatio", _RATIO_OVERALL, 0.05, "5m"),)),
+    "delivery-graf-disk": _grafana(rules=(_rule(
+        "disk", "DiskSpaceLow", 'node_filesystem_avail_bytes{mountpoint="/var"} / node_filesystem_size_bytes{mountpoint="/var"}',
+        0.25, "0s"),), world=_disk_world, jobs=(_job("node", "db-1:9100, db-2:9100"),)),
+})
+
+
+class MetricsConsole(MonitoringConsole):
+    """`prom` and `grafana` over a monitoring world written for these lessons (MONITORING_WORLDS, by lesson key)."""
+
+    def open(self):
+        from apps.vmware_sim import monitoring_engine, monitoring_labs
+
+        self.engine = monitoring_engine
+        # A graded session supplies the model's action handling; its world is then replaced by this lesson's own.
+        entry = monitoring_engine._ensure_session(self.sid, "graf-alert-pipeline")  # noqa: SLF001
+        entry["state"]["mon"] = monitoring_labs.new_mon(**MONITORING_WORLDS[self.slug]())
+        monitoring_engine._save_session(self.sid, entry)  # noqa: SLF001
+        self.before_shell()
+
+    def alive(self):
+        return self.engine._load_session(self.sid) is not None  # noqa: SLF001
+
+    def tasks(self):
+        return []
+
+
+# ------------------------------------------------------------------------------------------------ OpenTelemetry
+def _collector(*, processors: str = "[memory_limiter, batch]", traces: str = "[otlp/tempo]", tempo: str = "tempo:4317",
+               extra_processors: str = "", connectors: str = "", logs: bool = True) -> str:
+    """A small Collector configuration; `service.pipelines` is last so a lesson can append a pipeline to it."""
+    text = (
+        "receivers:\n  otlp:\n    protocols:\n      grpc:\n        endpoint: 0.0.0.0:4317\n      http:\n        endpoint: 0.0.0.0:4318\n"
+        "processors:\n  memory_limiter:\n    check_interval: 1s\n    limit_mib: 400\n    spike_limit_mib: 100\n  batch: {}\n"
+        + extra_processors +
+        f"exporters:\n  otlp/tempo:\n    endpoint: {tempo}\n    tls:\n      insecure: true\n"
+        "  prometheus:\n    endpoint: 0.0.0.0:8889\n  otlphttp/loki:\n    endpoint: http://loki:3100/otlp\n  debug: {}\n"
+        + connectors +
+        "service:\n  pipelines:\n"
+        f"    traces:\n      receivers: [otlp]\n      processors: {processors}\n      exporters: {traces}\n"
+        "    metrics:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [prometheus]\n"
+    )
+    if logs:
+        text += "    logs:\n      receivers: [otlp]\n      processors: [memory_limiter, batch]\n      exporters: [otlphttp/loki]\n"
+    return text
+
+
+_STAGING = ("  resource:\n    attributes:\n      - key: deployment.environment\n        value: staging\n"
+            "        action: upsert\n")
+
+# lesson key -> (collector.yaml, per-service environment overrides)
+OTEL_WORLDS = {
+    "delivery-otel-debug": (_collector(traces="[debug]"), {}),
+    "delivery-otel-name": (_collector(), {"checkout": {"OTEL_SERVICE_NAME": None}}),
+    "delivery-otel-environment": (_collector(extra_processors=_STAGING), {}),
+    "delivery-otel-sampling": (_collector(), {}),
+    "delivery-otel-spanmetrics": (_collector(connectors="connectors:\n  spanmetrics: {}\n"), {}),
+    "delivery-otel-logs": (_collector(logs=False), {}),
+    "delivery-otel-export": (_collector(tempo="tempo:4318"), {}),
+    "delivery-otel-crash": (_collector(processors="[memory_limiter, resource, batch]"), {}),
+}
+
+
+class TelemetryPipelineConsole(OtelConsole):
+    """`kubectl`, `otelcol` and `backend` over a Collector configuration written for these lessons."""
+
+    def open(self):
+        from apps.vmware_sim import cfglab, otel_engine, otel_labs, otel_labs_a
+
+        self.engine = otel_engine
+        entry = otel_engine._ensure(self.sid, "")  # noqa: SLF001
+        collector, overrides = OTEL_WORLDS[self.slug]
+        otel_labs.setup(entry["state"], otel_labs_a.world(), collector, otel_labs.svc_yaml(overrides))
+        entry["state"]["graded"] = False
+        cfglab.save_session("otel", self.sid, entry)
+        self.before_shell()
+
+    def alive(self):
+        from apps.vmware_sim import cfglab
+
+        return cfglab.load_session("otel", self.sid) is not None
+
+    def tasks(self):
+        return []
+
+
 CONSOLES: dict = {
+    "delivery-argo": ArgoConsole,
     "delivery-library": LibraryDb, "delivery-fleet": FleetDb, "delivery-telemetry": TelemetryDb,
     "delivery-shop": ShopDb, "delivery-helpdesk": HelpdeskDb,
 }
+CONSOLES.update({key: MetricsConsole for key in MONITORING_WORLDS})
+CONSOLES.update({key: TelemetryPipelineConsole for key in OTEL_WORLDS})

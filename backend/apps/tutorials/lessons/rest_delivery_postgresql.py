@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .rest_delivery_kit import L, PSQL, after, every, psql, refuses, rows, step, task
 
-_DB = (("psql", "delivery-helpdesk"),)
+_DB = (("delivery-helpdesk", "delivery-helpdesk"),)
 _Q = psql
 _GRANTS = "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = '{}' ORDER BY 1, 2"
 

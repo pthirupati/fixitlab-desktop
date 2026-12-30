@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .rest_delivery_kit import L, MYSQL, after, defined, every, mysql, refuses, rows, step, task
 
-_DB = (("mysql", "delivery-shop"),)
+_DB = (("delivery-shop", "delivery-shop"),)
 _Q = mysql
 
 CREATE = L(
