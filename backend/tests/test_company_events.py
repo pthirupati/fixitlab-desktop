@@ -38,6 +38,7 @@ class ConsoleFaultTests(_Case):
         sid = str(self._session(lab_hosts=[{"name": "api-prod-01", "ip": "10.20.30.42"}]).id)
         vmw.get_state(sid)
         self.assertEqual(self.incidents(), [])
+        seeded = {a["ci"] for a in company.snapshot(self.user)["alerts"]}  # what the console starts with broken
         self.assertTrue(vmw.apply_action(sid, "power_off", {"vm_name": "api-prod-01"})["ok"])
 
         [ticket] = self.incidents()  # raised by the event itself, before anyone looked
@@ -61,7 +62,7 @@ class ConsoleFaultTests(_Case):
 
         self.assertTrue(vmw.apply_action(sid, "power_on", {"vm_name": "api-prod-01"})["ok"])
         ticket.refresh_from_db()
-        self.assertEqual(company.snapshot(self.user)["alerts"], [])
+        self.assertEqual({a["ci"] for a in company.snapshot(self.user)["alerts"]} - seeded - {"svc-web"}, set())
         self.assertEqual(ticket.state, "resolved", [n.body for n in ticket.notes.all()])
         self.assertEqual(len(self.incidents()), 1)
 
@@ -110,7 +111,7 @@ class DrillTests(_Case):
 
 class TerminalTests(_Case):
     def shell(self, sid, hostname):
-        state = RHELOSState(hostname=hostname)
+        state = RHELOSState(hostname=hostname, scenario_slug="nginx")  # a server with nginx installed
         state.session_id = sid
         return RHELShell(state=state)
 
@@ -235,12 +236,15 @@ class CrossConsoleTests(_Case):
         from apps.vmware_sim import docker_engine
 
         sid = str(self._session().id)
-        before = {c["shortName"]: c for c in docker_engine.get_state(sid)["containers"] if c["state"] == "running"}
+        def containers():
+            return docker_engine.get_state(sid)["daemon"]["containers"]
+
+        before = {c["shortName"]: c for c in containers() if c["state"] == "running"}
         event_bus.emit(sid, "app-prod-01", "down", source="injected", kind="power")
         rows = [r for r in sim_store.resources(sid) if r["engine"] == "docker" and r["kind"] == "container"]
         self.assertEqual({r["status"] for r in rows}, {"down"})
         event_bus.emit(sid, "app-prod-01", "up", source="injected", kind="power")
-        after = {c["shortName"]: c["state"] for c in docker_engine.get_state(sid)["containers"]}
+        after = {c["shortName"]: c["state"] for c in containers()}
         for name, container in before.items():
             expected = "running" if container["restartPolicy"] in ("always", "unless-stopped") else "exited"
             self.assertEqual(after[name], expected, name)

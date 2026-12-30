@@ -220,7 +220,10 @@ def reconcile(user) -> None:
             continue
         if root_id in eventful:
             continue
-        waiting = [i for i in [root_id, *params.get("affected", [])] if i in items and items[i]["status"] != "up"]
+        # Only what is unhealthy because of something that happened holds the incident open: a dependant that also
+        # needs an item its lab was seeded with broken stays unhealthy for that other reason.
+        waiting = [i for i in [root_id, *params.get("affected", [])]
+                   if i in items and items[i]["status"] != "up" and (i in eventful or upstream[i] & eventful)]
         if waiting:
             _note(ticket, f"{items[root_id]['name']}: cause cleared. Still not healthy: {_names(waiting, items)}.",
                   once=True)

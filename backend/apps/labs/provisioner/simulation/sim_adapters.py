@@ -321,9 +321,13 @@ def netlab(entry) -> list[dict]:
 # inventory (the Windows console's host is the one machine among them).
 
 def aiml(entry) -> list[dict]:
-    idx = _Index("aiml")
-    for node in _rows((_state(entry).get("graph") or {}).get("nodes")):
-        idx.add("workflow_node", node.get("label") or node.get("id"), key=node.get("id"), role=node.get("type"))
+    idx, state = _Index("aiml"), _state(entry)
+    if "graph" not in state:
+        return idx.out
+    flow = idx.add("workflow", "agent workflow")
+    for node in _rows((state.get("graph") or {}).get("nodes")):
+        idx.add("workflow_node", node.get("label") or node.get("id"), key=node.get("id"), role=node.get("type"),
+                depends_on=[flow])
     return idx.out
 
 
@@ -391,7 +395,7 @@ def vyos(entry) -> list[dict]:
 
 
 def windows(entry) -> list[dict]:
-    idx, world = _Index("windows"), _state(entry)
+    idx, world = _Index("windows"), _state(entry).get("world") or {}
     host = idx.add("server", world.get("computer_name"), os="windows")
     for svc in _rows(world.get("services")):
         if svc.get("status") == "running":
