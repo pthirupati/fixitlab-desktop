@@ -5,7 +5,7 @@ lesson never repeats a graded lab's fault.  A lesson names its world as `console
 """
 from __future__ import annotations
 
-from .lesson_consoles_more import WindowsConsole, _answer, _pairs, _rows, _value, _words
+from .lesson_consoles_more import OpenStackConsole, WindowsConsole, _answer, _pairs, _rows, _value, _words
 from .lesson_consoles_tracks import VsphereConsole
 
 # ═══════════════════════════════════════════════════════════════════ Windows
@@ -184,4 +184,69 @@ class InfraVsphereConsole(VsphereConsole):
         return super().run(command)
 
 
-CONSOLES: dict = {"infra-windows": InfraWindowsConsole, "infra-vsphere": InfraVsphereConsole}
+# ═══════════════════════════════════════════════════════════════════ OpenStack
+OPENSTACK_WORLDS: dict = {}
+
+
+def openstack_world_for(key: str):
+    def register(builder):
+        OPENSTACK_WORLDS[key] = builder
+        return builder
+    return register
+
+
+class InfraOpenStackConsole(OpenStackConsole):
+    """The `openstack` client on a healthy cloud with the full operator rules, furnished for the lesson."""
+
+    programs = ("openstack", "ssh", "ping", "curl")
+
+    def open(self):
+        from apps.vmware_sim import openstack_engine as engine, openstack_world
+
+        self.engine = engine
+        state = engine._base_state()  # noqa: SLF001
+        openstack_world.base_world(state)
+        state["session"] = {"logged_in": True, "user": "admin"}
+        state["graded"], state["lab_slug"] = True, ""
+        OPENSTACK_WORLDS[self.slug](state)
+        openstack_world.refresh(state)
+        engine._save(self.sid, {"scenario_slug": "", "state": state})  # noqa: SLF001
+
+    def data(self) -> dict:
+        return self.engine._load(self.sid)["state"]  # noqa: SLF001
+
+    def tasks(self):
+        return [] if self.engine._load(self.sid) else None  # noqa: SLF001
+
+
+@openstack_world_for("healthy")
+def _os_healthy(state):
+    pass
+
+
+def _os_server(state, name: str, volume: str, size: int, groups: list, host: str) -> dict:
+    from apps.vmware_sim import openstack_world
+
+    project = state["project"]["name"]
+    inst = openstack_world.add_instance(state, name, "m1.small", "ubuntu-22.04", "private", project=project,
+                                        host=host, sgs=groups)
+    openstack_world.add_volume(state, volume, size, project=project, attach=inst["id"])
+    return inst
+
+
+@openstack_world_for("replace")
+def _os_replace(state):
+    from apps.vmware_sim import openstack_world
+
+    inst = _os_server(state, "shop-01", "shop-data", 40, ["web"], "compute-02")
+    state["floating_ips"].append({"id": openstack_world.uuid(), "address": "172.24.4.100", "pool": "public",
+                                  "status": "ACTIVE", "instance": inst["id"], "project": state["project"]["name"]})
+
+
+@openstack_world_for("backup")
+def _os_backup(state):
+    _os_server(state, "db-01", "db-data", 30, ["default"], "compute-03")
+
+
+CONSOLES: dict = {"infra-windows": InfraWindowsConsole, "infra-vsphere": InfraVsphereConsole,
+                  "infra-openstack": InfraOpenStackConsole}

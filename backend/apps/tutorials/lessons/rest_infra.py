@@ -5,7 +5,7 @@ All of it runs on simulated products and hardware.
 """
 from __future__ import annotations
 
-from .track_kit import lesson, named, see, task, where
+from .track_kit import after, lesson, named, see, task, where
 
 _DC = "DC=corp,DC=fixitlab,DC=local"
 
@@ -615,8 +615,353 @@ _VMWARE = (VMW_BEG_CREATE, VMW_BEG_TEMPLATE, VMW_INT_RESIZE, VMW_INT_STORAGE, VM
            VMW_PROD_IMAGE)
 
 
+# =========================================================================== OpenStack
+def _os(key: str) -> tuple:
+    return (("infra-openstack", key),)
+
+
+def _o(test, why: str):
+    """`test(cloud state)` is true."""
+    return where("infra-openstack", test, why)
+
+
+def _server(s, name: str) -> dict:
+    return named(s["instances"], name)
+
+
+def _volume(s, name: str) -> dict:
+    return named(s["volumes"], name)
+
+
+def _attached(s, volume: str, server: str) -> bool:
+    return bool(_server(s, server)) and _volume(s, volume).get("attached_to") == _server(s, server)["id"]
+
+
+def _floating_of(s, server: str) -> str:
+    ident = _server(s, server).get("id")
+    return next((f["address"] for f in s["floating_ips"] if ident and f.get("instance") == ident), "")
+
+
+def _grants(s, user: str) -> set:
+    return {(a["project"], a["role"]) for a in s["role_assignments"] if a["user"] == user}
+
+
+def _rule_on(s, server: str, port: int, remote: str) -> bool:
+    groups = _server(s, server).get("security_groups", [])
+    return any(r["direction"] == "ingress" and r["port_min"] == port and r["port_max"] == port and r["remote"] == remote
+               for g in s["security_groups"] if g["name"] in groups for r in g["rules"])
+
+
+_OS_NOTE = "The cloud is simulated: servers, networks and volumes are modelled, and nothing is a real machine."
+
+OS_BEG_LAUNCH = lesson(
+    "openstack-launch-first-instance", "OpenStack", "beginner", "Launch your first server from the command line",
+    "Read the images, flavors and networks on offer, register a key pair, launch a server and stop it again.",
+    "A cloud server is built from three choices: what is on its disk, how big it is and which network it joins.",
+    "Ordering a rental car: model, size and pick-up point, plus the key you will be given.",
+    "Every OpenStack environment is operated through these objects, whether by hand or by automation.",
+    ["image | the disk a server starts from", "flavor | a size: vCPUs, memory and disk", "key pair | the SSH key placed in the server",
+     "SHUTOFF | powered off, still present and still counted against quota"],
+    "flowchart LR\n  img[\"image\"] --> vm[\"server util-01\"]\n  fl[\"flavor\"] --> vm\n  net[\"private network\"] --> vm\n  key[\"key pair\"] --> vm",
+    ["Nova | runs servers | nothing launches", "Glance | stores images | no disk to boot from",
+     "Neutron | gives networking | the server has no address"],
+    ["Launch refused | flavor smaller than the image needs | pick a larger flavor", "Server in ERROR | server show, fault field | fix the cause, delete and relaunch",
+     "Cannot log in | wrong or missing key pair | launch with the right --key-name"],
+    "Stop does not free quota or a hypervisor reservation; delete what you no longer need. " + _OS_NOTE,
+    (see("offer", "Read what is on offer", "List images, flavors and networks.",
+         ["openstack image list", "openstack flavor list", "openstack network list"]),
+     task("key", "Register a key pair", "Create a key pair called jump-key.",
+          _o(lambda s: any(k["name"] == "jump-key" for k in s["keypairs"]), "There is no key pair called jump-key."),
+          ["openstack keypair create jump-key"], ["openstack keypair create NAME"]),
+     task("launch", "Launch util-01", "Boot util-01: image rhel-9, flavor m1.small, network private, key jump-key.",
+          _o(lambda s: (_server(s, "util-01").get("status"), _server(s, "util-01").get("image"), _server(s, "util-01").get("flavor"),
+                        _server(s, "util-01").get("key_name")) in (("ACTIVE", "rhel-9", "m1.small", "jump-key"),
+                                                                   ("SHUTOFF", "rhel-9", "m1.small", "jump-key")),
+             "util-01 is not running with that image, flavor and key."),
+          ["openstack server create --flavor m1.small --image rhel-9 --network private --key-name jump-key util-01"],
+          ["openstack server create --flavor F --image I --network N --key-name K NAME"]),
+     see("read", "Read the server", "Check state, address and host.", ["openstack server show util-01"], how="ACTIVE on the private network."),
+     task("stop", "Stop it", "Power util-01 off.", _o(lambda s: _server(s, "util-01").get("status") == "SHUTOFF", "util-01 is not SHUTOFF."),
+          ["openstack server stop util-01"], ["openstack server stop NAME"]),
+     see("list", "Compare", "List servers.", ["openstack server list"], how="web-01 ACTIVE, util-01 SHUTOFF.")),
+    ("A server is SHUTOFF. What is true of it?",
+     ["Its quota is released", "It still exists and still counts against quota", "Its disk is erased", "It will delete itself"], 1,
+     "Only deleting a server gives its quota back."),
+    consoles=_os("healthy"))
+
+
+OS_BEG_VOLUMES = lesson(
+    "openstack-volume-lifecycle", "OpenStack", "beginner", "Create, attach and retire a volume",
+    "Create a volume, give it to a running server, inspect it and remove it cleanly.",
+    "A volume is a disk that lives apart from any server and can be plugged into one.",
+    "An external drive: buy it, plug it in, unplug it, throw it away, in that order.",
+    "Data that must outlive a server belongs on a volume.",
+    ["Cinder | the block storage service", "available | exists and is not attached", "in-use | attached to a server",
+     "device | the name the guest sees, such as /dev/vdb"],
+    "flowchart LR\n  c[\"create\"] --> a[\"available\"] --> i[\"in-use on web-01\"] --> a2[\"available\"] --> d[\"deleted\"]",
+    ["volume | holds the data | data is tied to one server", "attachment | connects it | the guest sees no disk",
+     "status | decides what is allowed | an operation is refused"],
+    ["Cannot delete | still attached or has snapshots | detach, remove snapshots", "No disk in the guest | not attached | server add volume",
+     "Create refused | volume or gigabyte quota | quota show"],
+    "Before detaching in real life, unmount the filesystem inside the guest. " + _OS_NOTE,
+    (see("before", "Read what exists", "List volumes.", ["openstack volume list"]),
+     task("create", "Create it", "Create a 20 GiB volume called logs-vol.",
+          _o(lambda s: _volume(s, "logs-vol").get("size_gb") == 20, "There is no 20 GiB volume called logs-vol."),
+          ["openstack volume create --size 20 logs-vol"], ["openstack volume create --size GB NAME"]),
+     task("attach", "Attach it", "Attach logs-vol to web-01.",
+          _o(lambda s: _attached(s, "logs-vol", "web-01"), "logs-vol is not attached to web-01."),
+          ["openstack server add volume web-01 logs-vol"], ["openstack server add volume SERVER VOLUME"]),
+     see("show", "Read the attachment", "Show the volume.", ["openstack volume show logs-vol"], how="status in-use, with a device name."),
+     task("retire", "Retire it", "Detach logs-vol and delete it.",
+          after(_o(lambda s: not _volume(s, "logs-vol"), "logs-vol still exists."),
+                (r"openstack\s+server\s+add\s+volume", "openstack server add volume"),
+                (r"openstack\s+volume\s+delete", "openstack volume delete")),
+          ["openstack server remove volume web-01 logs-vol", "openstack volume delete logs-vol"],
+          ["An attached volume cannot be deleted.", "openstack server remove volume first."]),
+     see("after", "Verify", "List volumes again.", ["openstack volume list"], how="logs-vol is gone.")),
+    ("A volume is in-use. Can it be deleted?",
+     ["Yes, at once", "No, it has to be detached first", "Only at night", "Only by deleting the image"], 1,
+     "Cinder refuses to delete an attached volume."),
+    consoles=_os("healthy"), minutes=15)
+
+
+OS_INT_PUBLISH = lesson(
+    "openstack-publish-service", "OpenStack", "intermediate", "Publish a metrics port to the operations network",
+    "Make a security group for one port, attach it to a running server, give the server a floating IP and prove the path.",
+    "Reaching a server from outside needs an outside address and a rule that lets the traffic in.",
+    "A building with a street address and a doorman holding a guest list.",
+    "Publishing too widely is a common finding; a narrow, named group keeps each opening reviewable.",
+    ["floating IP | an outside address mapped to a server", "security group | the allow list on a server's port",
+     "remote prefix | who the rule admits", "bastion | the management host outside the cloud"],
+    "flowchart LR\n  b[\"bastion 203.0.113.10\"] --> f[\"floating IP\"] --> r[\"router1\"] --> s[\"security groups\"] --> w[\"web-01:9100\"]",
+    ["router | joins the tenant network to the outside | the floating IP will not associate", "floating IP | the way in | only fixed addresses exist",
+     "security group | filters | the connection times out"],
+    ["Connection timed out | no rule for the port | security group rule list", "Cannot associate | no router with a gateway | router show",
+     "Open to everyone | remote 0.0.0.0/0 | narrow the prefix"],
+    "Name groups after their purpose so a later review can decide whether they are still needed. " + _OS_NOTE,
+    (see("look", "See what web-01 allows", "Show the server and the groups.",
+         ["openstack server show web-01", "openstack security group list"], how="web-01 has no floating IP."),
+     task("group", "Write the rule", "Create metrics-sg allowing TCP 9100 from 203.0.113.0/24, and add it to web-01.",
+          _o(lambda s: _rule_on(s, "web-01", 9100, "203.0.113.0/24"), "web-01 has no rule for TCP 9100 from 203.0.113.0/24."),
+          ["openstack security group create metrics-sg",
+           "openstack security group rule create --protocol tcp --dst-port 9100 --remote-ip 203.0.113.0/24 --ingress metrics-sg",
+           "openstack server add security group web-01 metrics-sg"],
+          ["Create the group, then the rule, then attach the group to the server."]),
+     task("address", "Give it an outside address", "Allocate a floating IP from public and add it to web-01.",
+          _o(lambda s: bool(_floating_of(s, "web-01")), "web-01 has no floating IP."),
+          ["openstack floating ip create public", "openstack server add floating ip web-01 172.24.4.100"],
+          ["openstack floating ip create public prints the address.", "openstack server add floating ip SERVER ADDRESS"]),
+     see("prove", "Prove it from outside", "Ask the port from the bastion.", ["curl http://172.24.4.100:9100"], how="HTTP/1.1 200 OK."),
+     see("closed", "Prove the rest is closed", "Try SSH from the bastion; no rule admits it.", ["ssh ubuntu@172.24.4.100"],
+         how="The connection times out.", ok_codes=(255,))),
+    ("Why did SSH time out while port 9100 answered?",
+     ["The floating IP only carries one port", "No security group on web-01 has a rule for port 22", "SSH needs a second router", "The key was wrong"], 1,
+     "Security groups allow only what their rules name."),
+    consoles=_os("healthy"))
+
+
+OS_INT_AUDITOR = lesson(
+    "openstack-readonly-auditor", "OpenStack", "intermediate", "Give an auditor read-only access",
+    "Create a user, grant the reader role on one project and prove it can look but not touch.",
+    "What someone may do is decided by the role they hold on a project, not by the account alone.",
+    "A visitor pass: you may walk round and look, but the machines are not yours to switch off.",
+    "Least privilege is easiest to defend when you have tested both what works and what is refused.",
+    ["Keystone | the identity service", "project | a container for resources and quota", "role | admin, member or reader",
+     "role assignment | user plus role plus project"],
+    "flowchart LR\n  u[\"audit-reader\"] -->|reader| p[\"fixitlab-prod\"]\n  p --> l[\"list: allowed\"]\n  p --> x[\"stop: 403\"]",
+    ["user | who signs in | no identity to audit", "role | what is allowed | too much or too little",
+     "scope | which project | access to the wrong resources"],
+    ["HTTP 401 | no role on that project | role assignment list", "HTTP 403 | role does not permit writing | that is correct for reader",
+     "Can change things | member or admin granted | remove the extra role"],
+    "Review role assignments on a schedule and remove access when the audit ends. " + _OS_NOTE,
+    (see("roles", "See the roles", "List roles and who has what.", ["openstack role list", "openstack role assignment list"]),
+     task("user", "Create the account", "Create the user audit-reader.",
+          _o(lambda s: any(u["name"] == "audit-reader" for u in s["users"]), "There is no user called audit-reader."),
+          ["openstack user create audit-reader"], ["openstack user create NAME"]),
+     task("grant", "Grant reader only", "Give audit-reader the reader role on fixitlab-prod and nothing else.",
+          _o(lambda s: _grants(s, "audit-reader") == {("fixitlab-prod", "reader")},
+             "audit-reader must hold exactly the reader role on fixitlab-prod."),
+          ["openstack role add --user audit-reader --project fixitlab-prod reader"], ["openstack role add --user U --project P ROLE"]),
+     see("read", "Act as the auditor", "List servers as audit-reader.", ["openstack --os-username audit-reader server list"],
+         how="The list is allowed."),
+     see("refused", "Try a change", "Try to stop web-01 as audit-reader.", ["openstack --os-username audit-reader server stop web-01"],
+         how="HTTP 403: policy does not allow it.", ok_codes=(1,))),
+    ("Which role lets a user look at resources without changing them?", ["admin", "member", "reader", "owner"], 2,
+     "Reader is the read-only role."),
+    consoles=_os("healthy"))
+
+
+def _stack_of(s, name: str) -> dict:
+    return named(s["heat_stacks"], name)
+
+
+OS_ADV_HEAT = lesson(
+    "openstack-heat-stack-lifecycle", "OpenStack", "advanced", "Manage a server as a Heat stack",
+    "Create a stack from parameters, change it by updating the stack and remove everything it built in one step.",
+    "A stack is a set of resources created, changed and deleted together from one description.",
+    "A recipe: change the recipe and cook again, instead of editing the dish.",
+    "Resources changed by hand drift from their description; changing the stack keeps the two the same.",
+    ["Heat | the orchestration service", "parameter | a value you pass to the description", "update | apply new values to the stack",
+     "replacement | the old resource is removed and a new one built"],
+    "flowchart LR\n  p[\"parameters\"] --> h[\"Heat\"] --> s[\"reports-stack\"] --> v[\"server\"]\n  h -->|update| v2[\"rebuilt server\"]",
+    ["Heat | applies the description | manual, unrepeatable builds", "parameters | make it reusable | one copy per environment",
+     "stack status | says whether it worked | failures go unnoticed"],
+    ["CREATE_FAILED | stack failures list | correct the parameter and update", "Server changed by hand | stack and reality differ | change through the stack",
+     "Data lost on update | the server was replaced | keep data on volumes"],
+    "An image change replaces the server, so plan it like a rebuild. " + _OS_NOTE,
+    (see("none", "Start point", "List stacks and images.", ["openstack stack list", "openstack image list"]),
+     task("create", "Create the stack", "Create reports-stack with flavor m1.small and key lab-key.",
+          _o(lambda s: _stack_of(s, "reports-stack").get("status", "").endswith("_COMPLETE"), "reports-stack does not exist or did not complete."),
+          ["openstack stack create --parameter flavor=m1.small --parameter key_name=lab-key reports-stack"],
+          ["openstack stack create --parameter KEY=VALUE NAME"]),
+     see("built", "See what it built", "Show the stack and the servers.", ["openstack stack show reports-stack", "openstack server list"]),
+     task("update", "Move it to RHEL", "Update the stack so its server uses image rhel-9.",
+          _o(lambda s: _stack_of(s, "reports-stack").get("status") == "UPDATE_COMPLETE"
+             and _server(s, "reports-stack-web_server").get("image") == "rhel-9", "The stack's server is not on rhel-9 after an update."),
+          ["openstack stack update --parameter image=rhel-9 reports-stack"], ["openstack stack update --parameter image=NAME STACK"]),
+     task("delete", "Remove it", "Delete the stack and confirm its server went with it.",
+          after(_o(lambda s: not _stack_of(s, "reports-stack") and not _server(s, "reports-stack-web_server"), "The stack or its server is still there."),
+                (r"openstack\s+stack\s+create", "openstack stack create"), (r"openstack\s+stack\s+delete", "openstack stack delete")),
+          ["openstack stack delete reports-stack"], ["openstack stack delete NAME"]),
+     see("after", "Verify", "List stacks and servers.", ["openstack stack list", "openstack server list"], how="Only web-01 remains.")),
+    ("Why change a stack-built server through the stack?",
+     ["It is faster to type", "So the description keeps matching what is running", "Nova forbids other changes", "It avoids quotas"], 1,
+     "A later update would undo or collide with hand-made changes."),
+    consoles=_os("healthy"), minutes=25)
+
+
+def _quota_of(s, project: str) -> dict:
+    return s["quotas"].get(project, {})
+
+
+OS_ADV_CAPACITY = lesson(
+    "openstack-capacity-and-quota-review", "OpenStack", "advanced", "Review capacity and trim project quotas",
+    "Compare what the hypervisors have with what projects are allowed, then reduce limits that were never needed.",
+    "Quotas are promises. Promising far more than the hardware holds ends in failed launches.",
+    "A car park that sold more permits than it has spaces.",
+    "A regular review stops one project from taking the capacity another was promised.",
+    ["quota | the most a project may use", "in use | what it uses now", "overcommit | allowing more virtual CPUs than physical",
+     "hypervisor | a compute host that runs servers"],
+    "flowchart LR\n  h[\"3 hypervisors\"] --> c[\"capacity\"]\n  q[\"project quotas\"] --> d[\"promised\"]\n  c --> x[\"compare\"]\n  d --> x",
+    ["hypervisor list | real capacity | promises are made blind", "quota show | limits and use | nobody knows who is near the edge",
+     "quota set | changes a limit | idle projects keep large promises"],
+    ["No valid host | hosts full or disabled | hypervisor list, compute service list", "Quota exceeded | limit reached | quota show",
+     "Lowered below use | existing servers stay, new ones are refused | agree with the owner first"],
+    "Change limits with the project owner's agreement and record the old values so they can be restored. " + _OS_NOTE,
+    (see("hardware", "Read the capacity", "Hypervisors and compute services.", ["openstack hypervisor list", "openstack compute service list"],
+         how="Three hosts of 16 vCPUs and 64 GiB."),
+     see("promised", "Read two idle projects", "Show their limits and use.", ["openstack quota show analytics", "openstack quota show platform"],
+         how="Each may use 80 cores and nothing is in use."),
+     task("analytics", "Trim analytics", "Set analytics to 4 instances, 8 cores and 16384 MB of RAM.",
+          _o(lambda s: (_quota_of(s, "analytics").get("instances"), _quota_of(s, "analytics").get("cores"),
+                        _quota_of(s, "analytics").get("ram_gb")) == (4, 8, 16), "analytics does not have those limits."),
+          ["openstack quota set --instances 4 --cores 8 --ram 16384 analytics"], ["openstack quota set --instances N --cores N --ram MB PROJECT"]),
+     task("platform", "Trim platform", "Set platform to 5 volumes and 1 floating IP.",
+          _o(lambda s: (_quota_of(s, "platform").get("volumes"), _quota_of(s, "platform").get("floatingips")) == (5, 1),
+             "platform does not have those limits."),
+          ["openstack quota set --volumes 5 --floating-ips 1 platform"], ["openstack quota set --volumes N --floating-ips N PROJECT"]),
+     see("verify", "Verify", "Read both again.", ["openstack quota show analytics", "openstack quota show platform"])),
+    ("A quota is lowered below what a project already uses. What happens to its running servers?",
+     ["They are deleted", "They keep running, and new requests are refused", "They are stopped", "They move to another project"], 1,
+     "Quota is checked when something is requested."),
+    consoles=_os("healthy"), minutes=25)
+
+
+OS_PROD_REPLACE = lesson(
+    "openstack-replace-server-keep-address", "OpenStack", "production", "Replace a server without changing its address",
+    "Move a data volume and a floating IP from an old server to a freshly built one, prove it and retire the old one.",
+    "Keep the things clients and data depend on separate from the server, then swap the server underneath them.",
+    "Moving house but keeping your phone number and your furniture.",
+    "Rebuilding is often safer than upgrading in place, provided the address and the data survive.",
+    ["floating IP | the address clients use", "data volume | the state that must survive", "cutover | the moment traffic moves",
+     "rollback | keeping the old server until the new one is proven"],
+    "flowchart LR\n  ip[\"172.24.4.100\"] --> old[\"shop-01 ubuntu\"]\n  ip -.->|cutover| new[\"shop-02 rhel\"]\n  vol[\"shop-data\"] -.-> new",
+    ["new server | the replacement | nothing to move to", "volume move | carries the data | an empty application",
+     "address move | carries the clients | everyone must be told a new address"],
+    ["Volume will not attach | still in-use | remove it from the old server", "Address will not associate | still held | remove it from the old server",
+     "New server unreachable | wrong security group | launch with the same groups"],
+    "Stop the application before moving its volume, and delete the old server only after the checks pass. " + _OS_NOTE,
+    (see("record", "Record the starting point", "Server, volume and address.",
+         ["openstack server show shop-01", "openstack volume list", "openstack floating ip list"]),
+     see("baseline", "Prove it answers now", "Ask the service from the bastion.", ["curl http://172.24.4.100"], how="200 OK."),
+     task("build", "Build the replacement", "Boot shop-02: rhel-9, m1.small, private network, security group web.",
+          _o(lambda s: _server(s, "shop-02").get("status") == "ACTIVE" and _server(s, "shop-02").get("image") == "rhel-9"
+             and "web" in _server(s, "shop-02").get("security_groups", []), "shop-02 is not running from rhel-9 with the web group."),
+          ["openstack server create --flavor m1.small --image rhel-9 --network private --security-group web shop-02"],
+          ["Use the same security group as shop-01."]),
+     task("data", "Move the data", "Stop shop-01, detach shop-data and attach it to shop-02.",
+          _o(lambda s: _attached(s, "shop-data", "shop-02"), "shop-data is not attached to shop-02."),
+          ["openstack server stop shop-01", "openstack server remove volume shop-01 shop-data", "openstack server add volume shop-02 shop-data"],
+          ["server stop, server remove volume, server add volume."]),
+     task("cutover", "Move the address", "Take 172.24.4.100 from shop-01 and give it to shop-02.",
+          _o(lambda s: _floating_of(s, "shop-02") == "172.24.4.100", "shop-02 does not hold 172.24.4.100."),
+          ["openstack server remove floating ip shop-01 172.24.4.100", "openstack server add floating ip shop-02 172.24.4.100"],
+          ["server remove floating ip, then server add floating ip."]),
+     see("prove", "Prove the cutover", "Ask the same address.", ["curl http://172.24.4.100", "openstack server show shop-02"]),
+     task("retire", "Retire the old server", "Delete shop-01.",
+          _o(lambda s: not _server(s, "shop-01") and _floating_of(s, "shop-02") == "172.24.4.100" and _attached(s, "shop-data", "shop-02"),
+             "shop-01 must be gone, with the address and data on shop-02."),
+          ["openstack server delete shop-01"], ["openstack server delete NAME"])),
+    ("Why keep shop-01 until the new server has answered?",
+     ["It costs nothing", "It is the way back if the replacement fails", "Deleting it removes the floating IP from the cloud", "Nova requires it"], 1,
+     "An intact old server makes rollback a matter of moving the volume and address back."),
+    consoles=_os("replace"), minutes=30)
+
+
+def _restored(s) -> bool:
+    snap = named(s["volume_snapshots"], "db-data-pre-patch")
+    vol = _volume(s, "db-data-check")
+    return bool(snap) and vol.get("source_snapshot") == snap["id"] and _attached(s, "db-data-check", "verify-01")
+
+
+OS_PROD_BACKUP = lesson(
+    "openstack-prove-a-volume-backup", "OpenStack", "production", "Snapshot a database volume and prove you can restore it",
+    "Take a snapshot before a patch window, build a volume from it, attach that to a scratch server and tidy up.",
+    "A snapshot is only worth something once you have shown a usable volume can be made from it.",
+    "Testing a spare key in the lock before you need it.",
+    "Untested backups are discovered to be useless at the worst possible time.",
+    ["snapshot | a point-in-time copy of a volume", "--force | allows a snapshot while attached", "restore | a new volume made from a snapshot",
+     "scratch server | a throwaway machine for checking"],
+    "flowchart LR\n  v[\"db-data\"] --> s[\"snapshot\"] --> r[\"db-data-check\"] --> t[\"verify-01\"]",
+    ["snapshot | the point to return to | no way back after a bad patch", "restore test | proves it | an unusable copy goes unnoticed",
+     "clean-up | frees quota | forgotten copies fill the project"],
+    ["Snapshot refused | volume is in-use | --force, after quiescing the database", "Restore too small | size under the snapshot | use at least the source size",
+     "Quota full | old test volumes | delete them"],
+    "A crash-consistent snapshot of a busy database may need recovery; flush or stop writes first. " + _OS_NOTE,
+    (see("look", "Find the volume", "List volumes and snapshots.", ["openstack volume list", "openstack volume snapshot list"]),
+     task("snap", "Take the snapshot", "Snapshot db-data as db-data-pre-patch.",
+          _o(lambda s: bool(named(s["volume_snapshots"], "db-data-pre-patch")), "There is no snapshot called db-data-pre-patch."),
+          ["openstack volume snapshot create --volume db-data --force db-data-pre-patch"],
+          ["The volume is attached, so the command needs --force."]),
+     task("restore", "Restore it beside the original", "Make db-data-check from the snapshot and attach it to a new server verify-01 (cirros-0.6.2, m1.tiny).",
+          _o(_restored, "db-data-check, made from the snapshot, is not attached to verify-01."),
+          ["openstack volume create --snapshot db-data-pre-patch --size 30 db-data-check",
+           "openstack server create --flavor m1.tiny --image cirros-0.6.2 --network private verify-01",
+           "openstack server add volume verify-01 db-data-check"],
+          ["openstack volume create --snapshot SNAPSHOT --size GB NAME", "Then boot verify-01 and server add volume."]),
+     see("proof", "Read the restored volume", "Show it.", ["openstack volume show db-data-check"], how="in-use on verify-01, 30 GiB."),
+     task("tidy", "Tidy up, keep the snapshot", "Remove verify-01 and db-data-check; db-data and the snapshot stay.",
+          after(_o(lambda s: not _server(s, "verify-01") and not _volume(s, "db-data-check")
+                   and bool(named(s["volume_snapshots"], "db-data-pre-patch")) and _attached(s, "db-data", "db-01"),
+                   "Remove the test server and volume, and keep the snapshot and the original."),
+                (r"openstack\s+volume\s+create\s+.*--snapshot", "a restore from the snapshot"),
+                (r"openstack\s+volume\s+delete", "openstack volume delete")),
+          ["openstack server remove volume verify-01 db-data-check", "openstack server delete verify-01",
+           "openstack volume delete db-data-check"],
+          ["Detach before deleting the volume."]),
+     see("end", "Verify", "Volumes and snapshots.", ["openstack volume list", "openstack volume snapshot list"])),
+    ("When do you know a backup works?",
+     ["When the job says success", "When you have restored from it and checked the result", "When it is large", "When it is recent"], 1,
+     "Only a restore exercises everything you will depend on."),
+    consoles=_os("backup"), minutes=30)
+
+
+_OPENSTACK = (OS_BEG_LAUNCH, OS_BEG_VOLUMES, OS_INT_PUBLISH, OS_INT_AUDITOR, OS_ADV_HEAT, OS_ADV_CAPACITY, OS_PROD_REPLACE,
+              OS_PROD_BACKUP)
+
+
 # tracks this module completes: the depth test asks for three lessons at every level of each
-DEEPENED: tuple = ("Windows", "VMware")
+DEEPENED: tuple = ("Windows", "VMware", "OpenStack")
 # (lesson, task, commands that write the expected answer without looking at anything)
 ANSWER_ONLY: tuple = ()
-LESSONS: tuple = (*_WINDOWS, *_VMWARE)
+LESSONS: tuple = (*_WINDOWS, *_VMWARE, *_OPENSTACK)
