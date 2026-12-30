@@ -2,7 +2,7 @@
 
 The default scope is what interviews downloaded: local AI models pulled into Ollama (only those recorded as ours) and
 the voice packs. The "all" scope (Settings) adds installed content packs, downloaded app installers, unfinished downloads
-and the Ollama application when this app installed it. An Ollama the user installed, the bundled English recogniser,
+the local AI server this app installed and the Ollama application an earlier version installed. An Ollama the user installed, the bundled English recogniser,
 the content that shipped with the app and models the user already had are never removed.
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from django.conf import settings
 from apps.interviews.services.speech import store
 from apps.interviews.services.speech.packs import PACKS
 
-from . import config_store, jobs, ollama, updater
+from . import config_store, jobs, ollama, ollama_server, updater
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +32,8 @@ _STAYS_PACK = ("Labs already added from this pack and your progress stay. The pa
                "it is reinstalled, a content refresh will not reapply its changes.")
 _STAYS_INSTALLER = "The installed app is not affected. An update downloads the installer again."
 _STAYS_PARTIAL = "Nothing else changes. The next download of this file starts from the beginning."
+_STAYS_SERVER = ("Downloaded models stay (remove them first to free their space: the server is needed for that). "
+                 "Interviews use the built-in engine until local AI is set up again.")
 _STAYS_TOOL = ("Downloaded models stay (remove them first to free their space: Ollama is needed for that). Interviews "
                "use the built-in engine until Ollama is installed again.")
 
@@ -81,8 +83,11 @@ def items(scope: str = "interviews") -> list[dict]:
         for name, path in updater.partial_downloads().items():
             out.append({"id": f"partial:{name}", "label": f"Unfinished download {name}", "bytes": _size(path),
                         "stays": _STAYS_PARTIAL})
+        if ollama_server.installed():
+            out.append({"id": "tool:ollama-server", "label": "The local AI server FixItLab installed",
+                        "bytes": ollama_server.size_on_disk(), "stays": _STAYS_SERVER})
         if ollama.installed_by_us():
-            out.append({"id": "tool:ollama", "label": "The Ollama application FixItLab installed",
+            out.append({"id": "tool:ollama", "label": "The Ollama application an earlier FixItLab installed",
                         "bytes": _size(ollama.installed_by_us()), "stays": _STAYS_TOOL})
     return out
 
@@ -136,7 +141,7 @@ def _remove_partial(name: str) -> None:
     path = updater.partial_downloads().get(name)
     if path is None:
         raise ValueError("Unknown download")
-    if _busy("app-download", "pack-install"):
+    if _busy("app-download", "pack-install", "ai-setup"):
         raise ValueError("A download is running. Try again when it has finished.")
     path.unlink()
 
@@ -160,6 +165,8 @@ def remove(ids: list[str], scope: str = "interviews") -> dict:
                 _remove_partial(name)
             elif kind == "tool" and name == "ollama":
                 ollama.uninstall()
+            elif kind == "tool" and name == "ollama-server":
+                ollama.uninstall_server()
             else:
                 raise ValueError("Unknown download")
             removed.append(item)

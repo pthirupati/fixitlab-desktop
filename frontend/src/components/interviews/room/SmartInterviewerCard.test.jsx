@@ -25,7 +25,7 @@ describe('SmartInterviewerCard', () => {
     desktopApi.getSetup.mockResolvedValue({ interview_llm: 'auto' })
     render(<SmartInterviewerCard language="en" />)
     fireEvent.click(await screen.findByText('Turn on smarter interviewer'))
-    expect(await screen.findByText('Open download page')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Set up local AI' })).toBeTruthy()
     expect(screen.getAllByRole('radio')).toHaveLength(2)
   })
 

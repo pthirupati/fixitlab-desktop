@@ -13,7 +13,7 @@ from django.conf import settings
 from django.test import SimpleTestCase, override_settings
 
 from apps.labs import code_exec
-from desktop import config_store, jobs, ollama, updater
+from desktop import config_store, jobs, ollama_server, updater
 
 from .helpers import Server, TEST_PUB_B64, sign
 
@@ -109,7 +109,7 @@ class UpdatePathTests(SimpleTestCase):
 
 class PowershellQuoteTests(SimpleTestCase):
     def test_apostrophes_in_the_user_name_stay_inside_the_string(self):
-        self.assertEqual(ollama._ps_quote(r"C:\Users\O'Brien\x.exe"), r"C:\Users\O''Brien\x.exe")
+        self.assertEqual(ollama_server._ps_quote(r"C:\Users\O'Brien\x.exe"), r"C:\Users\O''Brien\x.exe")
 
 
 # These check output handling with the test's own code, also on systems without an OS sandbox.

@@ -1,49 +1,34 @@
-"""Local Ollama management: detect, install (user-level), start, pull models, wire interviews.
+"""Local Ollama management: detect, set up, start, pull models, wire interviews.
 
-Everything is best-effort and loopback-only. Ollama is optional: when it is
-absent or fails, interviews and hints keep using the built-in offline engine
-(the interview LLM layer already falls back to the rule engine on any error).
+No account, key, payment or window is involved. An Ollama the person installed or is running is used as it is.
+Otherwise the app installs Ollama's standalone server into its own data folder (ollama_server.py) and runs it
+only as ``ollama serve`` on loopback with the cloud features off.
+
+Everything is best-effort. Ollama is optional: when it is absent or fails, interviews and hints keep using the
+built-in offline engine (the interview LLM layer already falls back to the rule engine on any error).
 """
 from __future__ import annotations
 
-import hashlib
-import http.client
 import json
 import logging
 import os
-import re
-import platform
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
-import zipfile
 from pathlib import Path
 
 from django.conf import settings
 
-from . import config_store, resume, system_probe
+from . import config_store, jobs, ollama_server, system_probe
 from .jobs import Job
 from .self_update import _clean_env
 
 logger = logging.getLogger(__name__)
 
-INSTALL_URLS = {
-    "darwin": "https://ollama.com/download/Ollama-darwin.zip",
-    "win32": "https://ollama.com/download/OllamaSetup.exe",
-}
-# Hosts a download (and each redirect hop) may touch. HTTPS only.
-_ALLOWED_HOST_SUFFIXES = ("ollama.com", "github.com", "githubusercontent.com")
-MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
-# Who must have signed what we install: Ollama's Apple Developer team, and the Windows certificate's organisation.
-MAC_TEAM_ID = "3MU9H2V9Y9"
-WINDOWS_PUBLISHER = "Ollama Inc."
-_MAC_REQUIREMENT = f'-R=anchor apple generic and certificate leaf[subject.OU] = "{MAC_TEAM_ID}"'
 _started_proc: subprocess.Popen | None = None  # only an Ollama WE launched is ours to stop
 _start_lock = threading.Lock()
 # The models the app offers, and other tags Ollama uses for the same weights and size.
@@ -52,6 +37,14 @@ _SAME_MODEL = {
     "gemma3:4b": ("gemma3:latest", "gemma3:4b-it-q4_K_M", "gemma3:4b-it-qat"),
     "qwen2.5:1.5b": ("qwen2.5:1.5b-instruct", "qwen2.5:1.5b-instruct-q4_K_M"),
 }
+# Bytes each download takes (registry.ollama.ai manifests).
+MODEL_BYTES = {"gemma3:4b": 3_350_000_000, "qwen2.5:1.5b": 987_000_000}
+_DISK_MARGIN = 1_000_000_000  # left free for the learner and the database
+# Waits between automatic attempts while setup cannot finish (no network, disk full).
+_RETRY_SECONDS = (30, 120, 600, 1800)
+_retry_wake = threading.Event()
+_setup_lock = threading.Lock()
+_setup_thread: threading.Thread | None = None
 
 
 def base_url() -> str:
@@ -61,21 +54,45 @@ def base_url() -> str:
 # --------------------------------------------------------------------------- #
 # Detect
 # --------------------------------------------------------------------------- #
-def find_binary() -> str | None:
-    """Path of the `ollama` executable: PATH first, then the user-level app install."""
-    found = shutil.which("ollama")
-    if found:
-        return found
+def _known_paths() -> list[Path]:
     # A desktop app's PATH usually lacks the package managers' folders (Homebrew, /usr/local).
     candidates = [] if sys.platform == "win32" else [
         Path("/opt/homebrew/bin/ollama"), Path("/usr/local/bin/ollama"), Path("/usr/bin/ollama"),
     ]
-    candidates += [
+    return candidates + [
         Path.home() / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama",
         Path("/Applications/Ollama.app/Contents/Resources/ollama"),
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama.exe",
     ]
-    return next((str(p) for p in candidates if p.is_file()), None)
+
+
+def _inside(path: str, folder: Path | None) -> bool:
+    if folder is None:
+        return False
+    real = os.path.normcase(os.path.realpath(path))
+    return real.startswith(os.path.normcase(os.path.realpath(folder)) + os.sep)
+
+
+def _found() -> list[str]:
+    """Every installed Ollama outside the data folder, in order of preference."""
+    on_path = shutil.which("ollama")
+    return ([on_path] if on_path else []) + [str(p) for p in _known_paths() if p.is_file()]
+
+
+def user_binary() -> str | None:
+    """An Ollama the person installed themselves."""
+    legacy = installed_by_us()
+    return next((p for p in _found() if not _inside(p, legacy)), None)
+
+
+def find_binary() -> str | None:
+    """The `ollama` to run: the person's own, then the server this app installed, then the full application an
+    earlier version of this app installed (run only as a server, which opens no window)."""
+    own = user_binary() or ollama_server.binary()
+    if own:
+        return own
+    legacy = installed_by_us()
+    return next((p for p in _found() if _inside(p, legacy)), None)
 
 
 def _get_json(path: str, timeout: float = 2.0):
@@ -161,9 +178,12 @@ def status() -> dict:
         "selected_model": model,
         "recommended_model": recommended,
         "selected_model_ready": is_running and bool(resolve_model(model, models)),
-        "can_auto_install": sys.platform in INSTALL_URLS,
+        "can_auto_install": not ollama_server.unsupported(),
         "platform": sys.platform,
         "download_page": "https://ollama.com/download",
+        # The full Ollama application an earlier version installed, which asks people to sign in.
+        "old_app": installed_by_us() is not None,
+        "setup": setup_status(),
     }
 
 
@@ -184,6 +204,18 @@ def start_server(wait: float = 20.0) -> bool:
         return _start_server(wait)
 
 
+def _server_env(binary: str) -> dict:
+    env = {**_clean_env(), "OLLAMA_HOST": urllib.parse.urlparse(base_url()).netloc}
+    # On start Ollama deletes unfinished model files over an hour old, so a model download would begin again
+    # from zero. Keep them: the next pull continues from them. A value the learner set themselves wins.
+    env.setdefault("OLLAMA_NOPRUNE", "1")
+    if binary != user_binary():
+        # A server this app installed: no cloud models, web search or sign-in, whatever else is set.
+        # One the person installed keeps their own settings.
+        env["OLLAMA_NO_CLOUD"] = "1"
+    return env
+
+
 def _start_server(wait: float) -> bool:
     global _started_proc
     if running():
@@ -196,12 +228,8 @@ def _start_server(wait: float) -> bool:
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
-    env = {**_clean_env(), "OLLAMA_HOST": urllib.parse.urlparse(base_url()).netloc}
-    # On start Ollama deletes unfinished model files over an hour old, so a model download would begin again
-    # from zero. Keep them: the next pull continues from them. A value the learner set themselves wins.
-    env.setdefault("OLLAMA_NOPRUNE", "1")
     try:
-        _started_proc = subprocess.Popen([binary, "serve"], env=env, **kwargs)  # noqa: S603
+        _started_proc = subprocess.Popen([binary, "serve"], env=_server_env(binary), **kwargs)  # noqa: S603
     except OSError as exc:
         logger.warning("Could not start ollama: %s", exc)
         return False
@@ -219,15 +247,25 @@ def stop_server_we_started() -> None:
     """Called on app exit. Never touches an Ollama the user was already running."""
     global _started_proc
     if _started_proc and _started_proc.poll() is None:
-        _started_proc.terminate()
+        if sys.platform == "win32":  # terminate() would leave the model runner it started behind
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(_started_proc.pid)], check=False,  # noqa: S603,S607
+                           capture_output=True, timeout=20, creationflags=0x08000000)
+        else:
+            _started_proc.terminate()
     _started_proc = None
 
 
 # --------------------------------------------------------------------------- #
 # Pull a model (streams /api/pull)
 # --------------------------------------------------------------------------- #
+def valid_model_name(model: str) -> bool:
+    """A plain local model: no registry path, no shell characters, and no cloud model (those need an account)."""
+    return bool(model) and len(model) <= 100 and not any(c in model for c in " \t\r\n/\\;&|`$") \
+        and not model.endswith(("-cloud", ":cloud"))
+
+
 def pull_model(job: Job, model: str) -> None:
-    if not model or len(model) > 100 or any(c in model for c in " \t\r\n/\\;&|`$"):
+    if not valid_model_name(model):
         raise ValueError("Invalid model name")
     if not running() and not start_server():
         raise RuntimeError("Ollama is not running and could not be started")
@@ -352,138 +390,195 @@ def delete_model(name: str) -> None:
 
 
 # --------------------------------------------------------------------------- #
-# Install Ollama (user-level; no admin, no sudo)
+# Automatic setup: the server and one model, continued after a restart until done or skipped
 # --------------------------------------------------------------------------- #
-def _check_url(url: str) -> None:
-    p = urllib.parse.urlparse(url)
-    host = (p.hostname or "").lower()
-    if p.scheme != "https" and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
-        raise ValueError("Downloads must use HTTPS")
-    if os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS") and host in ("127.0.0.1", "localhost"):
-        return
-    if not any(host == s or host.endswith("." + s) for s in _ALLOWED_HOST_SUFFIXES):
-        raise ValueError(f"Download host not allowed: {host}")
+def _available() -> list[str]:
+    return installed_models() if running() else sorted(local_manifests())
 
 
-def _ps_quote(value) -> str:
-    """Inside a single-quoted PowerShell string only ' is special (think C:\\Users\\O'Brien)."""
-    return re.sub("(['\u2018\u2019\u201a\u201b])", r"\1\1", str(value))
+def _free(folder: Path) -> tuple[int, int]:
+    """``(device, free bytes)`` of the disk that holds, or will hold, ``folder``."""
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return folder.stat().st_dev, shutil.disk_usage(folder).free
 
 
-class _SafeRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _check_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def download(url: str, dest: Path, job: Job, label: str) -> None:
-    """Download to ``dest``. What has arrived is kept if the connection drops, the app closes or the learner
-    cancels, and the next attempt continues from there. The caller checks the signature of the whole file."""
-    from . import updater  # updater imports this package's other modules
-
-    _check_url(url)
-    opener = urllib.request.build_opener(_SafeRedirect)
-    part = updater.downloads_dir() / f"Ollama.{hashlib.sha256(url.encode()).hexdigest()[:12]}.part"
-    # The address always serves the newest release: a week-old start would be spliced onto a different file.
-    if part.is_file() and time.time() - part.stat().st_mtime > 7 * 86400:
-        part.unlink()
-
-    def progress(got: int, total: int) -> None:
-        job.checkpoint()
-        if total:
-            job.update(got * 100 / total * 0.9, f"{label} {got // (1024 * 1024)} / {total // (1024 * 1024)} MB")
-
-    job.checkpoint()
+def _fits(server_bytes: int, server_disk: int, model_bytes: int) -> bool:
     try:
-        resume.fetch(lambda req, timeout: opener.open(req, timeout=timeout), url, part, MAX_INSTALLER_BYTES, progress)
-    except resume.TooLarge as exc:
-        part.unlink(missing_ok=True)
-        raise RuntimeError("The download is larger than expected; not installing") from exc
-    except (resume.Interrupted, http.client.HTTPException) as exc:
-        raise RuntimeError("The download was interrupted. Check your connection and retry to continue it.") from exc
-    shutil.move(str(part), str(dest))
+        need: dict[int, int] = {}
+        free: dict[int, int] = {}
+        for folder, wanted in ((Path(settings.DATA_DIR), server_disk), (models_dir(), model_bytes)):
+            if wanted:
+                device, space = _free(folder)
+                need[device] = need.get(device, _DISK_MARGIN) + wanted
+                free[device] = space
+    except OSError:
+        return True  # cannot tell: the download itself reports a full disk
+    return all(free[d] >= n for d, n in need.items())
 
 
-def install_ollama(job: Job, url: str | None = None) -> None:
-    plat = sys.platform
-    url = url or INSTALL_URLS.get(plat)
-    if not url:
-        raise RuntimeError("Automatic install is not available on this OS. Install Ollama from https://ollama.com/download")
-    if find_binary() or running():
-        job.finish("Ollama is already installed")
-        return
-    with tempfile.TemporaryDirectory(prefix="fxl-ollama-") as tmp:
-        tmpdir = Path(tmp)
-        if plat == "darwin":
-            archive = tmpdir / "Ollama.zip"
-            download(url, archive, job, "Downloading Ollama")
-            job.update(92, "Installing…")
-            target = Path.home() / "Applications"
-            target.mkdir(exist_ok=True)
-            extract_dir = tmpdir / "x"
-            with zipfile.ZipFile(archive) as zf:
-                for member in zf.namelist():  # zip-slip guard
-                    if Path(member).is_absolute() or ".." in Path(member).parts:
-                        raise RuntimeError("Unsafe archive")
-            # ditto, not zipfile: an app bundle needs its execute bits and symlinks, or it will not run.
-            subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(extract_dir)],
-                           check=True, capture_output=True, timeout=600, env=_clean_env())  # noqa: S603
-            app = next(extract_dir.glob("*.app"), None)
-            if app is None:
-                raise RuntimeError("Archive did not contain the Ollama app")
-            # Integrity + signature check before anything is moved into place or run.
-            # Signed with a certificate Apple issued to Ollama's own team, not by just any developer.
-            check = subprocess.run(["codesign", "--verify", "--deep", "--strict", _MAC_REQUIREMENT, str(app)],
-                                   capture_output=True, text=True, timeout=120, env=_clean_env())  # noqa: S603,S607
-            if check.returncode != 0 and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
-                raise RuntimeError("Ollama app signature check failed; not installing")
-            dest = target / "Ollama.app"
-            if dest.exists():
-                if installed_by_us() != dest:  # a broken or half-copied app the learner put there stays theirs
-                    raise RuntimeError(f"{dest} already exists and does not work. Move it away, then install again.")
-                shutil.rmtree(dest)
-            job.checkpoint()
-            shutil.move(str(app), str(dest))
-            _remember_install(dest)
-        elif plat == "win32":
-            exe = tmpdir / "OllamaSetup.exe"
-            download(url, exe, job, "Downloading Ollama")
-            job.update(92, "Installing…")
-            sig = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 f"$s = Get-AuthenticodeSignature -LiteralPath '{_ps_quote(exe)}'; $s.Status; $s.SignerCertificate.Subject"],
-                capture_output=True, text=True, timeout=120, env=_clean_env())  # noqa: S603,S607
-            if not _signed_by_ollama(sig.stdout) and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
-                raise RuntimeError("The installer is not signed by Ollama; not running it")
-            job.checkpoint()
-            subprocess.run([str(exe), "/SILENT", "/NORESTART"], check=True, timeout=900, env=_clean_env())  # per-user
-            _remember_install(_windows_dir())
-        else:
-            raise RuntimeError("Automatic install is not available on this OS")
-    if not find_binary():
-        raise RuntimeError("Install finished but Ollama was not found")
-    job.finish("Ollama installed")
+def plan(wanted: str = "") -> dict:
+    """What setting up local AI would download here: the server (unless there is one) and a model. A smaller
+    model is chosen when the disk is short; ``possible`` is False, with the reason, when nothing fits."""
+    recommended = system_probe.recommended_model()
+    result = {"possible": False, "model": "", "server_bytes": 0, "model_bytes": 0, "total_bytes": 0, "reason": ""}
+    if not recommended:
+        result["reason"] = "This computer has under 4 GB of memory, so interviews use the built-in engine (no AI model)."
+        return result
+    # A server of ours that is older than the pinned one counts as missing: it is replaced.
+    have_server = bool(user_binary()) or ollama_server.current() or (running() and not ollama_server.installed())
+    why_not = "" if have_server else ollama_server.unsupported()
+    if why_not:
+        result["reason"] = f"{why_not}, so interviews use the built-in engine."
+        return result
+    server_bytes = 0 if have_server else ollama_server.remaining_bytes()
+    server_disk = 0 if have_server else server_bytes + ollama_server.disk_needed()
+    wanted = wanted or config_store.load()["ollama_model"] or recommended
+    choices = [wanted, *(m for m in SUPPORTED_MODELS[SUPPORTED_MODELS.index(wanted) + 1:])] \
+        if wanted in SUPPORTED_MODELS else [wanted]
+    models = _available()
+    for model in choices:
+        model_bytes = 0 if resolve_model(model, models) else MODEL_BYTES.get(model, 0)
+        if _fits(server_bytes, server_disk, model_bytes):
+            result.update(possible=True, model=model, server_bytes=server_bytes, model_bytes=model_bytes,
+                          total_bytes=server_bytes + model_bytes)
+            if model != wanted:
+                result["reason"] = f"Disk space is short, so the smaller model {model} is used."
+            return result
+    smallest = MODEL_BYTES[SUPPORTED_MODELS[-1]]
+    needed = (server_disk + smallest + _DISK_MARGIN) / 1e9
+    result["reason"] = (f"Not enough free disk space for local AI: about {needed:.0f} GB is needed. Free some "
+                        "space; until then interviews use the built-in engine.")
+    return result
 
 
-def _signed_by_ollama(output: str) -> bool:
-    """``output``: the signature status, then the signing certificate's subject."""
-    lines = [line.strip() for line in output.splitlines() if line.strip()]
-    if len(lines) < 2 or lines[0] != "Valid":
+def setup_job(job: Job) -> None:
+    """Server, then model, then switch interviews over. Safe to run again at any point."""
+    try:
+        _setup(job)
+    except jobs.Cancelled:
+        config_store.save({"ai_setup": ""})  # cancelling is skipping: do not start it again by itself
+        raise
+
+
+def _setup(job: Job) -> None:
+    chosen = plan()
+    if not chosen["possible"]:
+        raise RuntimeError(chosen["reason"])
+    model = chosen["model"]
+    total = chosen["total_bytes"] or 1
+    if not user_binary() and not ollama_server.current() and (not running() or ollama_server.installed()):
+        already = ollama_server.build().size - chosen["server_bytes"]  # here from an earlier attempt
+
+        def progress(done: int, size: int) -> None:
+            job.update((done - already) * 100 / total,
+                       f"Downloading the AI server {done // (1024 * 1024)} / {size // (1024 * 1024)} MB")
+
+        job.update(0, "Downloading the AI server…")
+        ollama_server.install(job, progress)
+        stop_server_we_started()  # an older server of ours, if it was running
+    if not running() and not start_server():
+        raise RuntimeError("The AI server did not start. Restart FixItLab to try again.")
+    job.checkpoint()
+    name = resolve_model(model, installed_models())
+    if name:
+        config_store.save({"ollama_model": name})
+    else:
+        # The pull reports its own 0-100: show it as the last part of the whole.
+        before = chosen["server_bytes"] * 100 / total
+        pull_model(_Part(job, before, 100 - before), model)
+    config_store.save({"ai_setup": "", "interview_llm": "ollama"})
+    apply_interview_llm()
+    job.finish(f"Local AI is ready: {config_store.load()['ollama_model']}")
+
+
+class _Part:
+    """One step of a job: its 0-100 covers ``span`` of the whole, from ``base``."""
+
+    def __init__(self, job: Job, base: float, span: float):
+        self.job, self.base, self.span = job, base, span
+
+    def checkpoint(self) -> None:
+        self.job.checkpoint()
+
+    def update(self, percent: float | None = None, message: str | None = None) -> None:
+        self.job.update(None if percent is None else self.base + percent * self.span / 100, message)
+
+    def finish(self, message: str = "") -> None:
+        self.update(100, message)
+
+
+def request_setup(model: str = "") -> Job:
+    """The person asked for local AI (wizard or Settings). Remembered until it is done."""
+    if model and model not in SUPPORTED_MODELS:
+        raise ValueError("Unknown model")
+    updates = {"ai_setup": "pending", "interview_llm": "ollama"}
+    if model:
+        updates["ollama_model"] = model
+    elif not config_store.load()["ollama_model"]:
+        updates["ollama_model"] = system_probe.recommended_model()
+    config_store.save(updates)
+    apply_interview_llm()
+    job = jobs.start("ai-setup", setup_job)
+    _keep_trying()
+    return job
+
+
+def _wanted() -> bool:
+    cfg = config_store.load()
+    if cfg["interview_llm"] == "builtin":
         return False
-    subject = lines[1]
-    return any(f"O={name}" in subject for name in (WINDOWS_PUBLISHER, f'"{WINDOWS_PUBLISHER}"'))
+    if cfg["ai_setup"] == "pending":
+        return True
+    # The app's own server is older than the one this version pins: bring it up to date.
+    return bool(cfg["ollama_model"] and ollama_server.installed() and not ollama_server.current()
+                and not user_binary())
 
 
+def _keep_trying() -> None:
+    """One background thread that restarts setup after a failure until it succeeds or is skipped."""
+    global _setup_thread
+    with _setup_lock:
+        _retry_wake.set()
+        if _setup_thread is None or not _setup_thread.is_alive():
+            _setup_thread = threading.Thread(target=_retry_loop, daemon=True, name="ai-setup-retry")
+            _setup_thread.start()
+
+
+def _retry_loop() -> None:
+    attempt = 0
+    while _wanted():
+        job = jobs.start("ai-setup", setup_job)  # joins the one already running
+        while job.state == "running":
+            time.sleep(1)
+        if job.state != "error":
+            return
+        _retry_wake.clear()
+        if _retry_wake.wait(_RETRY_SECONDS[min(attempt, len(_RETRY_SECONDS) - 1)]):
+            attempt = 0  # asked for again
+        else:
+            attempt += 1
+
+
+def resume_setup() -> bool:
+    """At app start: carry on with a setup that was not finished, without being asked."""
+    if not _wanted():
+        return False
+    _keep_trying()
+    return True
+
+
+def setup_status() -> dict:
+    job = jobs.latest("ai-setup")
+    return {"pending": config_store.load()["ai_setup"] == "pending", "job": job.to_dict() if job else None,
+            "plan": plan(), "model_bytes": MODEL_BYTES}
+
+
+# --------------------------------------------------------------------------- #
+# What an earlier version installed, and the server in the data folder
+# --------------------------------------------------------------------------- #
 def _windows_dir() -> Path:
     return Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama"
-
-
-def _remember_install(folder: Path) -> None:
-    try:
-        inode = folder.stat().st_ino
-    except OSError:
-        return  # not where expected: ownership is not claimed
-    config_store.save({"installed_tools": {"ollama": f"{inode}|{folder}"}})
 
 
 def installed_by_us() -> Path | None:
@@ -500,8 +595,26 @@ def installed_by_us() -> Path | None:
     return folder if same else None
 
 
+def uninstall_server() -> None:
+    """Remove the server this app put in its data folder."""
+    job = jobs.latest("ai-setup")
+    if job is not None and job.state == "running":
+        raise ValueError("Local AI is being set up. Cancel that first.")
+    if not ollama_server.installed():
+        raise ValueError("There is no AI server of FixItLab's to remove")
+    stop_server_we_started()
+    ollama_server.remove()
+    _forget_if_gone()
+
+
+def _forget_if_gone() -> None:
+    if not find_binary() and not running():
+        config_store.save({"interview_llm": "auto", "ai_setup": ""})
+    apply_interview_llm()
+
+
 def uninstall() -> None:
-    """Remove the Ollama application, only if this app installed it."""
+    """Remove the Ollama application, only if an earlier version of this app installed it."""
     folder = installed_by_us()
     if folder is None:
         raise ValueError("Only an Ollama that FixItLab installed can be removed")
@@ -519,8 +632,8 @@ def uninstall() -> None:
         subprocess.run([str(uninstaller), "/SILENT", "/NORESTART"], check=True, timeout=900, env=_clean_env())  # noqa: S603
     else:
         shutil.rmtree(folder)
-    config_store.save({"installed_tools": {}, "interview_llm": "auto", "ollama_model": ""})
-    apply_interview_llm()
+    config_store.save({"installed_tools": {}})
+    _forget_if_gone()
 
 
 # --------------------------------------------------------------------------- #

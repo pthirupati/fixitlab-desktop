@@ -99,6 +99,9 @@ export default function SmartInterviewerCard({ language }) {
             )}
         </span>
       </p>
+      {!on && status.setup?.pending && (
+        <p>The local model is still being set up in the background. It switches on by itself when it is ready.</p>
+      )}
       {weak && (
         <p className="text-amber-300">
           This small model is weak in Hindi and Telugu. Gemma 3 does better.{' '}

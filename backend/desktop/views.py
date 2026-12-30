@@ -95,7 +95,7 @@ class DesktopProbeView(_LoopbackOnly):
 # is written only by the updater/seeder, never through this endpoint.
 USER_SETTABLE = frozenset({"setup_complete", "lab_runtime", "ollama_model", "interview_llm",
                            "version_report", "update_channel", "offer_model_removal",
-                           "auto_update"})
+                           "auto_update", "ai_setup"})
 
 
 class DesktopSetupView(_LoopbackOnly):
@@ -108,6 +108,8 @@ class DesktopSetupView(_LoopbackOnly):
         if not isinstance(request.data, dict):
             return Response({"error": "JSON object expected"}, status=status.HTTP_400_BAD_REQUEST)
         updates = {k: v for k, v in request.data.items() if k in USER_SETTABLE}
+        if updates.get("interview_llm") == "builtin":
+            updates["ai_setup"] = ""  # choosing the built-in engine skips a setup still under way
         try:
             cfg = config_store.save(updates)
         except ValueError as exc:
@@ -117,7 +119,13 @@ class DesktopSetupView(_LoopbackOnly):
         from .runtime import reset_cache
 
         reset_cache()
+        if updates.get("ai_setup") == "pending":
+            ollama.request_setup()
         llm = ollama.apply_interview_llm()
+        if updates.get("interview_llm") == "builtin":
+            job = jobs.latest("ai-setup")
+            if job is not None:
+                jobs.cancel(job.id)
         return Response({**cfg, "effective_lab_runtime": resolve_lab_runtime(), "interview_llm_active": llm["enabled"]})
 
 
@@ -130,11 +138,15 @@ class OllamaStatusView(_LoopbackOnly):
         return Response(ollama.status())
 
 
-class OllamaInstallView(_LoopbackOnly):
-    """POST: download + install Ollama for this user (no admin rights)."""
+class OllamaSetupView(_LoopbackOnly):
+    """POST {"model"?}: set up local AI (server and model) in the background; it carries on after a restart."""
 
     def post(self, request):
-        return _job_response(jobs.start("ollama-install", ollama.install_ollama))
+        model = str(request.data.get("model", "")).strip() if isinstance(request.data, dict) else ""
+        try:
+            return _job_response(ollama.request_setup(model))
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class OllamaStartView(_LoopbackOnly):
@@ -148,7 +160,7 @@ class OllamaPullView(_LoopbackOnly):
 
     def post(self, request):
         model = str(request.data.get("model", "")).strip() if isinstance(request.data, dict) else ""
-        if not model or len(model) > 100 or any(c in model for c in " \t\r\n/\\;&|`$"):
+        if not ollama.valid_model_name(model):
             return Response({"error": "Invalid model name"}, status=status.HTTP_400_BAD_REQUEST)
         return _job_response(jobs.start("ollama-pull", ollama.pull_model, model))
 
