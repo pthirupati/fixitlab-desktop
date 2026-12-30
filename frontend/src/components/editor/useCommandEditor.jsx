@@ -11,9 +11,11 @@ const reason = (res, error) => res?.message || res?.error
 export function useCommandEditor({ save, apply, onClose } = {}) {
   const [session, setSession] = useState(null)
   const written = useRef(null)
+  const cameFrom = useRef(null)
 
   const open = useCallback((descriptor) => {
     written.current = null
+    cameFrom.current = document.activeElement
     setSession(descriptor || null)
   }, [])
 
@@ -52,6 +54,9 @@ export function useCommandEditor({ save, apply, onClose } = {}) {
     const closed = session
     setSession(null)
     onClose?.(done, closed)
+    // back to the command line the editor was opened from
+    const from = cameFrom.current
+    setTimeout(() => { if (from?.isConnected && from !== document.body) from.focus() }, 0)
   }
 
   const overlay = session ? (
