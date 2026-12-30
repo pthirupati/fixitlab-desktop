@@ -45,3 +45,13 @@ class AzureCliTests(SimpleTestCase):
         env = self._env()
         self.assertEqual(env.run("az snapshot create --name snap-a --source disk-db-old")[1], 0)
         self.assertIn("snap-a", env.run("az snapshot list")[0])
+
+
+class GcloudStorageTests(SimpleTestCase):
+    def test_public_access_prevention_is_a_boolean_flag(self):
+        env = runtime.LessonEnv(get_lesson("gcp-bucket-lockdown"))
+        url = "gs://acme-invoices-4821"
+        env.run(f"gcloud storage buckets update {url} --public-access-prevention")
+        self.assertIn("public_access_prevention: enforced", env.run(f"gcloud storage buckets describe {url}")[0])
+        env.run(f"gcloud storage buckets update {url} --no-public-access-prevention")
+        self.assertIn("public_access_prevention: inherited", env.run(f"gcloud storage buckets describe {url}")[0])

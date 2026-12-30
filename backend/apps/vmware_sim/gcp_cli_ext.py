@@ -277,8 +277,13 @@ def _storage(state, sid, apply, args, opts):
             u = _truthy(opts, "uniform_bucket_level_access")
             if u is not None:
                 msgs.append(apply(sid, "set_bucket_uniform_access", {"bucket": bucket, "enabled": u}))
-            if opts.get("public_access_prevention"):
-                msgs.append(apply(sid, "set_bucket_public_access_prevention", {"bucket": bucket, "value": opts["public_access_prevention"]}))
+            # gcloud's flag is a boolean (--[no-]public-access-prevention)
+            pap = _truthy(opts, "public_access_prevention")
+            if pap is not None:
+                value = opts.get("public_access_prevention")
+                if value not in ("enforced", "inherited"):
+                    value = "enforced" if pap else "inherited"
+                msgs.append(apply(sid, "set_bucket_public_access_prevention", {"bucket": bucket, "value": value}))
             if not msgs:
                 return _fail("Nothing to update.")
             bad = next((m for m in msgs if m.get("ok") is False), None)

@@ -5,7 +5,7 @@ nothing here repeats the network, array or account of a graded lab.
 """
 from __future__ import annotations
 
-from .lesson_consoles import ONTAP_PROGRAMS, AzureConsole, NetAppConsole
+from .lesson_consoles import ONTAP_PROGRAMS, AzureConsole, GcpConsole, NetAppConsole
 from .lesson_consoles_depth import WORLDS, _World, _build
 from .lesson_consoles_more import NmapConsole, WiresharkConsole, _answer, _rows, _words
 from .lesson_consoles_tracks import CommvaultAdminConsole, PowerMaxAdminConsole
@@ -203,4 +203,15 @@ class AzureWorld(_World, AzureConsole):
         return []
 
 
-CONSOLES: dict = {"storage-azure": AzureWorld, "storage-commvault": CommvaultWorld, "storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
+class GcpWorld(_World, GcpConsole):
+    """`gcloud` and `gsutil` on a project whose resources the lesson wrote."""
+
+    def open(self):
+        _build(self, "gcp_engine")
+        self.engine.apply_action(self.sid, "login", {})
+
+    def tasks(self):
+        return []
+
+
+CONSOLES: dict = {"storage-gcp": GcpWorld, "storage-azure": AzureWorld, "storage-commvault": CommvaultWorld, "storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
