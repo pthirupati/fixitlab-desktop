@@ -75,16 +75,16 @@ export default function CommandPalette({ onClose }) {
             className="flex-1 bg-transparent py-3.5 text-sm text-surface-100 outline-none"
           />
         </div>
-        <ul id="palette-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto py-1">
+        <div id="palette-list" role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto py-1">
           {results.map((item, i) => (
-            <li key={`${item.kind}:${item.to}:${item.title}`} id={`palette-option-${i}`} role="option" aria-selected={i === current}
+            <div key={`${item.kind}:${item.to}:${item.title}`} id={`palette-option-${i}`} role="option" aria-selected={i === current}
               onMouseMove={() => setSelected(i)} onClick={() => open(item)}
               className={`flex justify-between gap-3 px-4 py-2 text-sm cursor-pointer ${i === current ? 'bg-surface-800 text-white' : 'text-surface-300'}`}>
               <span className="truncate">{item.title}</span>
               <span className="text-xs text-surface-500 shrink-0">{item.kind}</span>
-            </li>
+            </div>
           ))}
-        </ul>
+        </div>
         {!results.length && <p role="status" className="px-4 py-4 text-sm text-surface-500">Nothing matches.</p>}
       </div>
     </div>

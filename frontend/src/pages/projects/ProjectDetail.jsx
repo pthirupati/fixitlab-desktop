@@ -65,7 +65,8 @@ export default function ProjectDetail() {
         await load({ quiet: true })
       }
     } catch (e) {
-      toast.error(e?.response?.data?.error || 'Could not open the project workspace. Please try again.')
+      toast.error(e?.response?.status === 401 ? 'Your session has expired. Please log in again.'
+        : e?.response?.data?.error || 'Could not open the project workspace. Please try again.')
       await load({ quiet: true })
     } finally {
       setStarting(false)

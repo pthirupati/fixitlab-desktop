@@ -38,7 +38,7 @@ describe('desktop navigation', () => {
     const labels = [...nav.querySelectorAll('a')].map((a) => a.textContent.trim())
     expect(labels).toEqual([
       'Home', 'Dashboard', 'Technologies', 'NVIDIA GPU', 'AMD GPU', 'Learning Paths', 'Scenarios', 'Tutorials', 'Projects', 'Workspaces', 'Playgrounds', 'Kubernetes', 'Simulators', 'Certifications',
-      'Interviews', 'Achievements', 'Bookmarks', 'Ticket Board', 'Company CMDB', 'History', 'Profile', 'Settings & Updates',
+      'Interviews', 'Achievements', 'Bookmarks', 'Notes', 'Notifications', 'Ticket Board', 'Company CMDB', 'History', 'Profile', 'Settings & Updates',
     ])
     for (const banned of ['Pricing', 'Subscriptions', 'My Team', 'Leaderboard', 'Community', 'Admin Panel', 'Help & Support']) {
       expect(screen.queryByText(banned)).toBeNull()
