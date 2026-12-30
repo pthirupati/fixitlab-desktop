@@ -939,8 +939,11 @@ class RHELShell:
     _ASSIGN_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=")
 
     @staticmethod
-    def _word_end(text: str, i: int) -> int:
-        """Index just past the shell word starting at ``i``: quotes, backticks and ``$( )`` keep their spaces."""
+    def _word_end(text: str, i: int, group: bool = False) -> int:
+        """Index just past the shell word starting at ``i``: quotes, backticks and ``$( )`` keep their spaces.
+
+        With ``group`` the scan stops where the construct opened at ``i`` closes, even if the word goes on.
+        """
         closers: list[str] = []
         while i < len(text):
             ch, top = text[i], closers[-1] if closers else ""
@@ -949,6 +952,8 @@ class RHELShell:
                 continue
             if ch == top:
                 closers.pop()
+                if group and not closers:
+                    return i + 1
             elif top == "'":
                 pass
             elif text.startswith("$(", i):
@@ -989,13 +994,13 @@ class RHELShell:
         while i < len(raw):
             ch = raw[i]
             if raw.startswith("$(", i) or ch == "`":
-                i = self._word_end(raw, i) if ch == "`" else self._word_end(raw, i + 1)
+                i = self._word_end(raw, i if ch == "`" else i + 1, group=True)
                 continue
             if ch in "'\"":
                 end = self._word_end(raw, i)
                 close = i + 1
                 while close < end and raw[close] != ch:
-                    close = self._word_end(raw, close + 1) if raw.startswith("$(", close) else close + 1
+                    close = self._word_end(raw, close + 1, group=True) if raw.startswith("$(", close) else close + 1
                 out.append(expand(self._expand_tilde(raw[plain:i])))
                 out.append(raw[i + 1:close] if ch == "'" else expand(raw[i + 1:close], True))
                 i = plain = close + 1
@@ -1764,6 +1769,9 @@ class RHELShell:
         return f"{ftype}{self._mode_symbolic(mode)} 1 {owner} {group} {size:>6} Jun 14 10:00 {name}"
 
     def _cmd_cat(self, p: list[str]) -> str:
+        files = [f for f in p[1:] if f != "-" and not f.startswith("-")]
+        if not files and getattr(self, "_stdin", None) is not None:  # `cmd | more`, `cmd | less`
+            return self._stdin.rstrip("\n")
         if len(p) < 2:
             return "cat: missing file operand"
         out = []
@@ -2036,7 +2044,8 @@ class RHELShell:
         return ""
 
     def _cmd_passwd(self, p: list[str]) -> str:
-        user = p[1] if len(p) > 1 else self.state.current_user
+        names = [a for a in p[1:] if not a.startswith("-")]
+        user = names[0] if names else self.state.current_user
         if user not in self.state.users:
             return f"passwd: user '{user}' does not exist"
         self.state.users[user].locked = False

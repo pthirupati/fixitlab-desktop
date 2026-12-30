@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import queue
 import re
+import shlex
 import logging
 import threading
 import time
@@ -452,7 +453,8 @@ class SimulationStreamHolder:
                     state.last_exit_code = 1
                     self._emit("Sorry, passwords do not match.\r\npasswd: Authentication token manipulation error\r\n")
                 else:
-                    out = str(self._handler(line) or "")
+                    # The password travels as standard input, never as part of a command line.
+                    out = str(self._shell.run_with_stdin(f"passwd --stdin {shlex.quote(user)}", answers[-1]) or "")
                     out = "\n".join(ln for ln in out.split("\n")
                                     if not ln.startswith(("New password:", "Retype new password:", "Changing password")))
                     if out:

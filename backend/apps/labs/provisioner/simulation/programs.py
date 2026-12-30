@@ -409,11 +409,19 @@ def program_for(shell, line: str, out, size) -> Program | None:
     if shell is not None and single and len(stages) == 1:
         words = first[1:] if first[:1] == ["sudo"] else first
         failed = shell.state.last_exit_code not in (0, None)
-        if name in ("top", "htop") and not failed and not any(re.match(r"-[A-Za-z]*b", w) for w in words):
+        if name in ("top", "htop") and not any(re.match(r"-[A-Za-z]*b", w) for w in words):
             delay = re.search(r"\s-d\s*([\d.]+)", line)
             frames = re.search(r"\s-n\s*(\d+)", line)
-            return Screen(shell, line, max(0.5, float(delay.group(1))) if delay else 3.0, size,
-                          frames=int(frames.group(1)) if frames else 0)
+            command = line
+            if name == "top":
+                # Strict labs refuse a bare `top` but run its batch form, so the screen is drawn from that.
+                rest = re.sub(r"\s-[dn]\s*[\d.]+", "", " " + shlex.join(words[1:])).split()
+                command = " ".join(["top", "-b", "-n", "1", *rest])
+                shell.run(command)
+                failed = shell.state.last_exit_code not in (0, None)
+            if not failed:
+                return Screen(shell, command, max(0.5, float(delay.group(1))) if delay else 3.0, size,
+                              frames=int(frames.group(1)) if frames else 0)
         if name == "watch":
             args, every = words[1:], 2.0
             while args and args[0].startswith("-"):

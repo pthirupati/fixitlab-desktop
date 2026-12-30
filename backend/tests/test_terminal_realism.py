@@ -46,7 +46,7 @@ class PromptTests(SimpleTestCase):
         self.assertIn("hi\r\n" + h.prompt, out)
         self.assertNotIn("\r\n\r\n", out)
         out = send("true\r")
-        self.assertEqual(out, "\r\n" + h.prompt)
+        self.assertEqual(out, "true\r\n" + h.prompt)  # the typed characters are echoed, then the prompt
 
     def test_no_blank_line_after_clear_screen(self):
         h, send = typed(engine())
@@ -217,7 +217,7 @@ class ForegroundProgramTests(SimpleTestCase):
         self.assertIn("\x1b[?1049h", out)
         self.assertIn("\r\n9\r\n", out)
         self.assertNotIn("\r\n10\r\n", out)
-        self.assertIn("\r\n10\r\n", send(" "))
+        self.assertIn("\x1b[2J10\r\n", send(" "))  # the next page starts at the top of a cleared screen
         self.assertIn("100", send("G"))
         send("g")
         self.assertIn("50\r\n51", send("/50\r"))
