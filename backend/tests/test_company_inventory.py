@@ -35,6 +35,12 @@ def known_names(items):
     return {name for item in items for name in inventory.names_of(item)}
 
 
+def missing_from(known, name):
+    """Consoles may give the full name of a machine where the record holds the short one."""
+    low = str(name).lower()
+    return not {low, low.split(".")[0]} & known
+
+
 @override_settings(CACHES=LOCMEM)
 class ConsoleCoverageTests(SimStoreTestCase):
     def test_every_machine_a_console_holds_is_in_the_cmdb(self):
@@ -47,13 +53,11 @@ class ConsoleCoverageTests(SimStoreTestCase):
         for console in consoles:
             state = console.get_state(sid)
             for where, name in machine_names(state.get("state", state)):
-                if name.lower() not in known:
+                if missing_from(known, name):
                     missing.append(f"{console.__name__.rsplit('.', 1)[-1]} {where}: {name}")
         rows = [r for r in sim_store.resources(sid) if r["kind"] in ("server", "vm", "hypervisor", "k8s_node", "backup_client")]
         self.assertTrue(rows)
-        # Rows may carry the full name of a machine; the record may hold the short one.
-        missing += [f"{r['engine']} {r['kind']}: {r['name']}" for r in rows
-                    if not {str(r["name"]).lower(), str(r["name"]).lower().split(".")[0]} & known]
+        missing += [f"{r['engine']} {r['kind']}: {r['name']}" for r in rows if missing_from(known, r["name"])]
         self.maxDiff = None
         self.assertEqual(sorted(set(missing)), [])
 

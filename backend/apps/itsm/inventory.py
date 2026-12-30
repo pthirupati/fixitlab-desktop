@@ -104,6 +104,7 @@ def _catalogue(reg) -> None:
 
 
 def _datacenter(reg) -> None:
+    from apps.vmware_sim.datacenter_compute_ai import build_hypervisor_platform
     from apps.vmware_sim.datacenter_engine import _base_state
 
     state = _base_state()
@@ -115,6 +116,11 @@ def _datacenter(reg) -> None:
                 role=str(s.get("role") or "server").replace("_", " "), environment="production", floor_id=s["id"],
                 mgmt_ip=(s.get("bmc") or {}).get("ip"), bmc=(s.get("bmc") or {}).get("product"),
                 location={"room": "Data Hall A", "row": "A", "rack": s["rack"], "u": s["u_slot"], "height": 2})
+    for host in build_hypervisor_platform(state["servers"])["hosts"]:
+        for vm in host["vms"]:
+            reg.add(vm["name"], "vm", "datacenter", cores=vm.get("cpus"), memory_gb=vm.get("mem_gb"),
+                    hosted_on=reg.names.get(host["hostname"]), role=f"{host['hypervisor']} guest",
+                    environment="production")
     for sw in state["network"]["switches"]:
         reg.add(sw["hostname"], "switch", "datacenter", physical=True, site="dc1", model=sw["model"],
                 vendor=sw.get("vendor") or sw["model"].split()[0], ip=sw.get("mgmt_ip"), mgmt_ip=sw.get("mgmt_ip"),
@@ -189,7 +195,7 @@ def _secrange(reg) -> None:
 def _soc(reg) -> None:
     from apps.vmware_sim.soc_engine import _base_state
 
-    for h in _base_state().get("hosts") or []:
+    for h in _base_state()["assets"]:
         reg.add(h["name"], "server", "soc", ip=h.get("ip"))
 
 
