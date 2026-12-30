@@ -161,7 +161,7 @@ LESSONS = (
               "sed -i '/VITE_API_SECRET/d' .env", ["sed can delete matching lines."]),
          sh("review", "Confirm", "Search again.", "grep -r VITE_ .", "Only the public title remains.")],
         ("Is a minified bundle secret?", "No, anyone can read it", ["Yes", "Only over HTTPS", "Only on mobile"], "Transport encryption does not hide it from the user."),
-        files={".env": "VITE_APP_TITLE=Reports\nVITE_API_SECRET=sk-demo-not-real\n",
+        files={".env": "VITE_APP_TITLE=Reports\nVITE_API_SECRET=sk-replace-me\n",
                "reports.js": "export function loadReports() {\n  return fetch(\"https://vendor.example/reports\", {\n"
                              "    headers: { Authorization: \"Bearer \" + import.meta.env.VITE_API_SECRET },\n  }).then((r) => r.json());\n}\n"}),
 
