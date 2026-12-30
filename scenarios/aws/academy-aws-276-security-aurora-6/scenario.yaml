@@ -1,9 +1,9 @@
-title: 'Aurora: ledger database accepts the whole internet, the batch subnet has no way out and the payments host
-  can be terminated by accident'
+title: 'Aurora: the ledger Aurora database has no standby, no restore point before an Aurora migration and ledger
+  database accepts the whole internet'
 slug: academy-aws-276-security-aurora-6
 technology: aws
 category: Harden
-difficulty: hard
+difficulty: medium
 scenario_type: fix
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,12 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Audit finding: the ledger database port is reachable from any address. Batch hosts in the private subnet
-  cannot download anything from the internet. A runbook typo nearly terminated the production payments host.
+  SYMPTOM: A zone failure would take the ledger offline: its Aurora database runs in one zone. billing-aurora is
+  migrated tonight and has no manual snapshot. Audit finding: the ledger database port is reachable from any address.
 
 
-  OBJECTIVE: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg. Give batch-private-rtb a default route
-  through the existing NAT gateway. Turn on termination protection for payments-01.
+  OBJECTIVE: Make ledger-aurora a Multi-AZ deployment. Create a manual snapshot named billing-aurora-pre-migration.
+  Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,43 +34,43 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
+- Make ledger-aurora a Multi-AZ deployment.
+- Create a manual snapshot named billing-aurora-pre-migration.
 - Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
-- Give batch-private-rtb a default route through the existing NAT gateway.
-- Turn on termination protection for payments-01.
-initial_state: 'Audit finding: the ledger database port is reachable from any address. Batch hosts in the private
-  subnet cannot download anything from the internet. A runbook typo nearly terminated the production payments host.'
+initial_state: 'A zone failure would take the ledger offline: its Aurora database runs in one zone. billing-aurora
+  is migrated tonight and has no manual snapshot. Audit finding: the ledger database port is reachable from any
+  address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > ledger-db-sg, Inbound rules. (2) VPC > Route Tables > batch-private-rtb,
-    Routes; VPC > NAT Gateways. (3) EC2 > Instances > payments-01, Actions > Instance settings.
+  content: Where to look. (1) RDS > Databases > ledger-aurora, Configuration. (2) RDS > Snapshots. (3) EC2 > Security
+    Groups > ledger-db-sg, Inbound rules.
 - order: 2
   cost: 10
-  content: What is wrong. (1) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. (2) batch-private-rtb
-    has only the local route. (3) payments-01 has disableApiTermination set to false.
+  content: What is wrong. (1) ledger-aurora is Single-AZ. (2) There is no snapshot called billing-aurora-pre-migration.
+    (3) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Replace the rule on ledger-db-sg. (2) Add a route to batch-private-rtb.
-    (3) Change termination protection on payments-01.
+  content: Which control changes it. (1) Modify ledger-aurora. (2) Create snapshot under RDS > Snapshots. (3) Replace
+    the rule on ledger-db-sg.
 - order: 4
   cost: 40
-  content: Target state. (1) 5432 is allowed from the security group ledger-api-sg and from no CIDR. (2) Destination
-    0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway). (3) Termination protection
-    is enabled and the instance keeps running.
+  content: Target state. (1) Multi-AZ enabled; the engine stays Aurora MySQL. (2) A snapshot named exactly billing-aurora-pre-migration
+    exists. (3) 5432 is allowed from the security group ledger-api-sg and from no CIDR.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
-    group ledger-api-sg and from no CIDR.
+    1. the ledger Aurora database has no standby: Modify ledger-aurora. Multi-AZ enabled; the engine stays Aurora
+    MySQL.
 
-    2. the batch subnet has no way out: Add a route to batch-private-rtb. Destination 0.0.0.0/0, target the NAT
-    gateway nat-0a11egress0000007 (not the internet gateway).
+    2. no restore point before an Aurora migration: Create snapshot under RDS > Snapshots. A snapshot named exactly
+    billing-aurora-pre-migration exists.
 
-    3. the payments host can be terminated by accident: Change termination protection on payments-01. Termination
-    protection is enabled and the instance keeps running.'
-summary: 'Fix 3 problems: ledger database accepts the whole internet; the batch subnet has no way out; the payments
-  host can be terminated by accident.'
+    3. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
+    group ledger-api-sg and from no CIDR.'
+summary: 'Fix 3 problems: the ledger Aurora database has no standby; no restore point before an Aurora migration;
+  ledger database accepts the whole internet.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +81,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
+- ledger-aurora is Single-AZ.
+- There is no snapshot called billing-aurora-pre-migration.
 - ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
-- batch-private-rtb has only the local route.
-- payments-01 has disableApiTermination set to false.
 environment:
   nodes:
   - role: primary
@@ -101,33 +101,47 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the
-    security group ledger-api-sg and from no CIDR. The batch subnet has no way out: Add a route to batch-private-rtb.
-    Destination 0.0.0.0/0, target the NAT gateway nat-0a11egress0000007 (not the internet gateway). The payments
-    host can be terminated by accident: Change termination protection on payments-01. Termination protection is
-    enabled and the instance keeps running.'
+  summary: 'The ledger Aurora database has no standby: Modify ledger-aurora. Multi-AZ enabled; the engine stays
+    Aurora MySQL. No restore point before an Aurora migration: Create snapshot under RDS > Snapshots. A snapshot
+    named exactly billing-aurora-pre-migration exists. Ledger database accepts the whole internet: Replace the rule
+    on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg and from no CIDR.'
   files_changed: []
   commands_run:
+  - 'modify_rds(id=''db-ledger-aurora'', name=''ledger-aurora'', patch={''multiAz'': True})'
+  - create_rds_snapshot(service='rds', resource='snapshots', name='billing-aurora-pre-migration')
   - remove_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', port=5432, source='0.0.0.0/0')
   - add_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
     to_port=5432, source='sg-0a11ledgerapi0004')
-  - create_route(rtb_id='rtb-0a11batch00000006', dest='0.0.0.0/0', target='nat-0a11egress0000007')
-  - set_termination_protection(instance_id='i-0a11payments000008', value=True)
   reference_docs: aws-fundamentals
-solution_explanation: '1. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule
-  on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg and from no CIDR.
+solution_explanation: '1. ledger-aurora is Single-AZ. Modify ledger-aurora. Multi-AZ enabled; the engine stays Aurora
+  MySQL.
 
-  2. batch-private-rtb has only the local route. Add a route to batch-private-rtb. Destination 0.0.0.0/0, target
-  the NAT gateway nat-0a11egress0000007 (not the internet gateway).
+  2. There is no snapshot called billing-aurora-pre-migration. Create snapshot under RDS > Snapshots. A snapshot
+  named exactly billing-aurora-pre-migration exists.
 
-  3. payments-01 has disableApiTermination set to false. Change termination protection on payments-01. Termination
-  protection is enabled and the instance keeps running.'
+  3. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule on ledger-db-sg. 5432
+  is allowed from the security group ledger-api-sg and from no CIDR.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: aurora_ha
+    command: '# task:aurora_ha'
+    next_on: task_check
+    title: Make ledger-aurora a Multi-AZ deployment.
+    instruction: Modify ledger-aurora. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make ledger-aurora a Multi-AZ deployment.
+  - step: 2
+    task: aurora_snapshot
+    command: '# task:aurora_snapshot'
+    next_on: task_check
+    title: Create a manual snapshot named billing-aurora-pre-migration.
+    instruction: Create snapshot under RDS > Snapshots. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Create a manual snapshot named billing-aurora-pre-migration.
+  - step: 3
     task: db_open
     command: '# task:db_open'
     next_on: task_check
@@ -135,31 +149,15 @@ guided_mode:
     instruction: Replace the rule on ledger-db-sg. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
-  - step: 2
-    task: nat_route
-    command: '# task:nat_route'
-    next_on: task_check
-    title: Give batch-private-rtb a default route through the existing NAT gateway.
-    instruction: Add a route to batch-private-rtb. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Give batch-private-rtb a default route through the existing NAT gateway.
-  - step: 3
-    task: term_protection
-    command: '# task:term_protection'
-    next_on: task_check
-    title: Turn on termination protection for payments-01.
-    instruction: Change termination protection on payments-01. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Turn on termination protection for payments-01.
 tasks:
 - id: task_1
-  title: 'Aurora: ledger database accepts the whole internet, the batch subnet has no way out and the payments host
-    can be terminated by accident'
-  description: 'Fix 3 problems: ledger database accepts the whole internet; the batch subnet has no way out; the
-    payments host can be terminated by accident.'
-  background: 'Audit finding: the ledger database port is reachable from any address. Batch hosts in the private
-    subnet cannot download anything from the internet. A runbook typo nearly terminated the production payments
-    host.'
+  title: 'Aurora: the ledger Aurora database has no standby, no restore point before an Aurora migration and ledger
+    database accepts the whole internet'
+  description: 'Fix 3 problems: the ledger Aurora database has no standby; no restore point before an Aurora migration;
+    ledger database accepts the whole internet.'
+  background: 'A zone failure would take the ledger offline: its Aurora database runs in one zone. billing-aurora
+    is migrated tonight and has no manual snapshot. Audit finding: the ledger database port is reachable from any
+    address.'
   validation:
     type: custom_script
     script: check.sh

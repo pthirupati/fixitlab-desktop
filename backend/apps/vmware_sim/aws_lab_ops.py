@@ -130,7 +130,7 @@ def guard(state: dict, action: str, payload: dict) -> dict | None:
     if action == "create_route":
         target = payload.get("target") or ""
         known = target == "local" or any(
-            x.get("id") == target for coll in ("internetGateways", "natGateways", "vpcEndpoints") for x in state.get(coll) or [])
+            x.get("id") == target for coll in ("internetGateways", "natGateways", "vpcEndpoints", "vpcPeeringConnections", "transitGateways") for x in state.get(coll) or [])
         if not known:
             return _err(f"InvalidParameterValue: route target '{target}' does not exist")
         dest = payload.get("dest") or ""

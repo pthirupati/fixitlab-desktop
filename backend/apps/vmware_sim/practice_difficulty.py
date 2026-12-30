@@ -18,6 +18,7 @@ WEIGHTS: dict[str, dict[str, int]] = {
                         "iam_trust iam_missing poison_queue".split(), 2),
         **dict.fromkeys("db_open ebs_grow iam_wildcard".split(), 3),
         **dict.fromkeys("r53_dangling asg_create asg_stale".split(), 2),
+        **dict.fromkeys("efs_mount efs_open nlb_health gd_c2 gd_mining peer_route tgw_route ssm_ssh".split(), 2),
     },
     "azure": {
         **dict.fromkeys("vm_billing disk_orphan disk_restore nsg_ssh nsg_priority nsg_assoc peering route_blackhole "

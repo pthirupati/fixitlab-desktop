@@ -12,9 +12,9 @@ OFFICE = L.OFFICE_CIDR
 WORLD = "0.0.0.0/0"
 
 
-def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None):
+def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None, cli=()):
     def wrap(setup):
-        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix)))
+        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix), tuple(cli)))
         return setup
     return wrap
 
@@ -913,6 +913,320 @@ def _(state):
     add_asg(state, "green-asg", 3, 3, 6)
 
 
+# ═══ EFS ═════════════════════════════════════════════════════════════════════
+MEDIA_APP_SG, MEDIA_EFS_SG = "sg-0a11mediaapp00030", "sg-0a11mediaefs00031"
+
+
+@fault("efs_mount", "efs",
+       "the media hosts cannot mount their EFS file system", "Mounting the media EFS file system on the app hosts times out.",
+       "Allow NFS (TCP 2049) from media-app-sg on the mount target group media-efs-sg.",
+       "EC2 > Security Groups > media-efs-sg (the EFS mount targets use it), Inbound rules.",
+       "media-efs-sg has no rule for NFS, so the mount targets drop TCP 2049.",
+       "Edit inbound rules on media-efs-sg.", "TCP 2049 is allowed from the security group media-app-sg and from no CIDR range.",
+       [_sg_add(MEDIA_EFS_SG, 2049, MEDIA_APP_SG)],
+       lambda s: check(_from(s, MEDIA_EFS_SG, 2049, MEDIA_APP_SG), "media-app-sg cannot reach the mount targets on 2049"),
+       lambda s: check(not _open_to_world(s, MEDIA_EFS_SG, 2049), "the EFS mount targets are now open to the internet"))
+def _(state):
+    L.add_sg(state, MEDIA_APP_SG, "media-app-sg", "Media application hosts", [])
+    L.add_sg(state, MEDIA_EFS_SG, "media-efs-sg", "EFS mount targets for the media share", [])
+
+
+HR_APP_SG, HR_EFS_SG = "sg-0a11hrapp000032", "sg-0a11hrefs000033"
+
+
+@fault("efs_open", "efs",
+       "the HR EFS mount targets accept NFS from anywhere", "A scan reports the HR file system's mount targets reachable on NFS from any address.",
+       "Let only hr-app-sg use NFS (TCP 2049) on hr-efs-sg.",
+       "EC2 > Security Groups > hr-efs-sg (the EFS mount targets use it), Inbound rules.", "hr-efs-sg allows TCP 2049 from 0.0.0.0/0.",
+       "Replace the rule on hr-efs-sg.", "TCP 2049 is allowed from the security group hr-app-sg and from no CIDR range.",
+       [_sg_del(HR_EFS_SG, 2049, WORLD), _sg_add(HR_EFS_SG, 2049, HR_APP_SG)],
+       lambda s: all_of((_from(s, HR_EFS_SG, 2049, HR_APP_SG), "hr-app-sg cannot reach the mount targets on 2049"),
+                        (all(str(r.get("source")) == HR_APP_SG for r in _rules(s, HR_EFS_SG)), "hr-efs-sg still has a source other than hr-app-sg")),
+       lambda s: check(m.sg(s, HR_APP_SG), "hr-app-sg was deleted"))
+def _(state):
+    L.add_sg(state, HR_APP_SG, "hr-app-sg", "HR application hosts", [])
+    L.add_sg(state, HR_EFS_SG, "hr-efs-sg", "EFS mount targets for the HR share", [L.rule("TCP", 2049, WORLD, "temporary")])
+
+
+# ═══ Network Load Balancer ═══════════════════════════════════════════════════
+def add_nlb_tg(state, tg_id, name, port, targets, health_port="traffic-port"):
+    add_tg(state, tg_id, name, port, "/", targets)
+    state["targetGroups"][-1].update(protocol="TCP", healthCheckPort=health_port)
+
+
+@fault("nlb_register", "nlb",
+       "a second MQTT broker takes no connections", "mqtt-02 was added for capacity but the Network Load Balancer never sends it a connection.",
+       "Register mqtt-02 in the NLB target group mqtt-nlb-tg on port 1883.",
+       "EC2 > Target Groups > mqtt-nlb-tg, Targets.", "mqtt-02 (i-0a11mqtt0000000042) is not registered in mqtt-nlb-tg.",
+       "Register targets on mqtt-nlb-tg.", "mqtt-02 registered on port 1883 next to mqtt-01.",
+       [("register_target", {"target_group_id": "tg-0a11mqtt", "instance_id": "i-0a11mqtt0000000042", "port": 1883})],
+       lambda s: check(any(t.get("id") == "i-0a11mqtt0000000042" and int(t.get("port") or 0) == 1883 for t in _tg(s, "tg-0a11mqtt").get("targets") or []),
+                       "mqtt-02 is not registered on port 1883"),
+       lambda s: check(any(t.get("id") == "i-0a11mqtt0000000041" for t in _tg(s, "tg-0a11mqtt").get("targets") or []),
+                       "mqtt-01 was deregistered"))
+def _(state):
+    for n in (1, 2):
+        L.add_instance(state, f"i-0a11mqtt000000004{n}", f"mqtt-0{n}", sgs=[L.DEFAULT_SG], ip=f"172.31.12.{n}")
+    add_nlb_tg(state, "tg-0a11mqtt", "mqtt-nlb-tg", 1883, [{"id": "i-0a11mqtt0000000041", "port": 1883, "health": "healthy"}])
+
+
+@fault("nlb_health", "nlb",
+       "the NLB health check probes a port nothing listens on", "The Network Load Balancer marks every game server unhealthy although players could connect on 7777 before the change.",
+       "Make game-nlb-tg run its health check on the traffic port.",
+       "EC2 > Target Groups > game-nlb-tg, Health checks.", "game-nlb-tg probes port 9999; the servers listen only on the traffic port.",
+       "Edit health check settings of game-nlb-tg.", "Health check port traffic-port.",
+       [("modify_target_group", {"id": "tg-0a11game", "healthCheckPort": "traffic-port"})],
+       lambda s: check(_tg(s, "tg-0a11game").get("healthCheckPort") == "traffic-port", "game-nlb-tg still probes the wrong port"),
+       lambda s: check(int(_tg(s, "tg-0a11game").get("port") or 0) == 7777 and _tg(s, "tg-0a11game").get("targets"),
+                       "the listener port or the targets of game-nlb-tg were changed"))
+def _(state):
+    L.add_instance(state, "i-0a11game0000000043", "game-01", sgs=[L.DEFAULT_SG], ip="172.31.12.3")
+    add_nlb_tg(state, "tg-0a11game", "game-nlb-tg", 7777, [{"id": "i-0a11game0000000043", "port": 7777, "health": "unhealthy"}], "9999")
+
+
+# ═══ GuardDuty findings ══════════════════════════════════════════════════════
+MINER, BEACON, BEACON_SG = "i-0a11etlworker000044", "i-0a11formsweb0000045", "sg-0a11formsweb00045"
+
+
+@fault("gd_mining", "guardduty",
+       "GuardDuty reports cryptocurrency mining on a worker", "GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.",
+       "Contain the finding: stop etl-worker-07 and keep the instance for forensics.",
+       "The GuardDuty finding names the instance; act on it under EC2 > Instances > etl-worker-07.", "etl-worker-07 is running a miner.",
+       "Instance state > Stop instance on etl-worker-07.", "etl-worker-07 is stopped, not terminated.",
+       [("instance_action", {"op": "stop", "instance_ids": [MINER]})],
+       lambda s: check(L.inst(s, MINER).get("state") == "stopped", "etl-worker-07 is not stopped"),
+       lambda s: check(L.inst(s, MINER).get("state") != "terminated" and L.inst(s, MINER), "etl-worker-07 was destroyed: the evidence is gone"))
+def _(state):
+    L.add_instance(state, MINER, "etl-worker-07", sgs=[L.DEFAULT_SG], ip="172.31.13.7")
+
+
+@fault("gd_c2", "guardduty",
+       "GuardDuty reports a host calling a command server", "GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.",
+       "Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave the host running.",
+       "The finding names forms-web-01; look at EC2 > Security Groups > forms-web-sg, Outbound rules.",
+       "forms-web-sg lets the host open any connection to 0.0.0.0/0.",
+       "Delete the outbound rule of forms-web-sg.", "forms-web-sg has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).",
+       [("remove_sg_rule", {"group_id": BEACON_SG, "direction": "outbound", "port": 0, "source": WORLD})],
+       lambda s: check(not any(r.get("source") == WORLD for r in (m.sg(s, BEACON_SG) or {}).get("outbound") or []),
+                       "forms-web-sg still lets the host reach the internet"),
+       lambda s: check(L.inst(s, BEACON).get("state") == "running" and m.sg(s, BEACON_SG), "forms-web-01 was stopped or its group deleted"))
+def _(state):
+    L.add_sg(state, BEACON_SG, "forms-web-sg", "Public forms web server", [L.rule("TCP", 443, WORLD, "HTTPS")])
+    L.add_instance(state, BEACON, "forms-web-01", sgs=[BEACON_SG], ip="172.31.13.8")
+
+
+# ═══ SSM Parameter Store and Session Manager ═════════════════════════════════
+def params(state):
+    return state["genericResources"].setdefault("systemsmanager", {}).setdefault("parameters", [])
+
+
+@fault("ssm_param_create", "ssm-parameter-store",
+       "a configuration parameter was never created", "The payments service fails at start with ParameterNotFound for /payments/db-host.",
+       "Create the parameter /payments/db-host in Parameter Store.",
+       "Systems Manager > Parameter Store.", "There is no parameter named /payments/db-host.",
+       "Create parameter.", "A parameter named exactly /payments/db-host exists; /payments/db-port is kept.",
+       [("create_parameter", {"service": "systemsmanager", "resource": "parameters", "name": "/payments/db-host"})],
+       lambda s: check(res(s, "systemsmanager", "parameters", "/payments/db-host"), "/payments/db-host does not exist"),
+       lambda s: check(res(s, "systemsmanager", "parameters", "/payments/db-port"), "/payments/db-port was deleted"))
+def _(state):
+    params(state)
+    add_res(state, "systemsmanager", "parameters", "/payments/db-port", type="String", tier="Standard")
+
+
+@fault("ssm_param_stale", "ssm-parameter-store",
+       "a retired password is still stored in plain text", "Audit finding: Parameter Store still holds the old FTP password as a plain String parameter.",
+       "Delete the parameter /legacy/ftp-password and keep /legacy/ftp-host.",
+       "Systems Manager > Parameter Store, names and types.", "/legacy/ftp-password is a String parameter for a service that was switched off.",
+       "Delete that parameter.", "/legacy/ftp-password is gone; /legacy/ftp-host stays.",
+       [("delete_generic_resource", {"service": "systemsmanager", "resource": "parameters", "id": "systemsmanager-/legacy/ftp-password"})],
+       lambda s: check(not res(s, "systemsmanager", "parameters", "/legacy/ftp-password"), "/legacy/ftp-password still exists"),
+       lambda s: check(res(s, "systemsmanager", "parameters", "/legacy/ftp-host"), "/legacy/ftp-host was deleted"))
+def _(state):
+    params(state)
+    add_res(state, "systemsmanager", "parameters", "/legacy/ftp-password", type="String", tier="Standard")
+    add_res(state, "systemsmanager", "parameters", "/legacy/ftp-host", type="String", tier="Standard")
+
+
+SHELL_SG, SHELL_HOST = "sg-0a11opsshell00046", "i-0a11opsshell000046"
+
+
+@fault("ssm_ssh", "ssm-session-manager",
+       "SSH is still open on a host managed with Session Manager", "Access to ops-shell-01 moved to Session Manager, but its SSH port was never closed.",
+       "Remove the SSH (22) rule from ops-shell-sg; Session Manager needs no inbound port.",
+       "EC2 > Security Groups > ops-shell-sg, Inbound rules.", "ops-shell-sg still allows TCP 22 from the office range.",
+       "Delete the SSH rule.", "ops-shell-sg has no inbound rule for port 22 and ops-shell-01 keeps running.",
+       [_sg_del(SHELL_SG, 22, OFFICE)],
+       lambda s: check(not any(int(r.get("from", 0)) <= 22 <= int(r.get("to", 0)) for r in _rules(s, SHELL_SG)),
+                       "ops-shell-sg still allows SSH"),
+       lambda s: check(L.inst(s, SHELL_HOST).get("state") == "running" and m.sg(s, SHELL_SG), "ops-shell-01 was stopped or its group deleted"))
+def _(state):
+    L.add_sg(state, SHELL_SG, "ops-shell-sg", "Operations shell host", [L.rule("TCP", 22, OFFICE, "SSH")])
+    L.add_instance(state, SHELL_HOST, "ops-shell-01", sgs=[SHELL_SG], ip="172.31.14.6", role="AmazonSSMManagedInstanceCore")
+
+
+TAGGED = "i-0a11reportshell0047"
+
+
+@fault("ssm_tag", "ssm-session-manager",
+       "the session policy refuses a report host", "Engineers get AccessDenied from Session Manager on report-shell-01: the policy allows only hosts tagged SessionAccess=allowed.",
+       "Tag report-shell-01 with SessionAccess=allowed and keep its Owner tag.",
+       "EC2 > Instances > report-shell-01, Tags.", "report-shell-01 has no SessionAccess tag, and the ssm:StartSession policy requires it.",
+       "Manage tags on report-shell-01.", "Key SessionAccess with the value allowed; Owner stays as it is.",
+       [("set_tags", {"instance_id": TAGGED, "tags": {"SessionAccess": "allowed"}})],
+       lambda s: check((L.inst(s, TAGGED).get("tags") or {}).get("SessionAccess") == "allowed", "report-shell-01 lacks SessionAccess=allowed"),
+       lambda s: check((L.inst(s, TAGGED).get("tags") or {}).get("Owner") == "reporting", "the Owner tag was changed or removed"))
+def _(state):
+    L.add_instance(state, TAGGED, "report-shell-01", sgs=[L.DEFAULT_SG], ip="172.31.14.7", role="AmazonSSMManagedInstanceCore",
+                   tags={"Owner": "reporting"})
+
+
+# ═══ Aurora ══════════════════════════════════════════════════════════════════
+@fault("aurora_create", "aurora",
+       "the catalogue has no Aurora database", "The new catalogue service has no database; the design calls for Aurora PostgreSQL.",
+       "Create the Aurora PostgreSQL database catalog-aurora on db.r5.large.",
+       "RDS > Databases.", "There is no database named catalog-aurora.",
+       "Create database.", "catalog-aurora, engine Aurora PostgreSQL, class db.r5.large.",
+       [("create_rds", {"name": "catalog-aurora", "engine": "Aurora PostgreSQL", "class": "db.r5.large"})],
+       lambda s: all_of((str(_db(s, "catalog-aurora").get("engine", "")).startswith("Aurora PostgreSQL"), "catalog-aurora is not an Aurora PostgreSQL database"),
+                        (_db(s, "catalog-aurora").get("class") == "db.r5.large", "catalog-aurora is not db.r5.large")))
+def _(state):
+    pass
+
+
+@fault("aurora_ha", "aurora",
+       "the ledger Aurora database has no standby", "A zone failure would take the ledger offline: its Aurora database runs in one zone.",
+       "Make ledger-aurora a Multi-AZ deployment.",
+       "RDS > Databases > ledger-aurora, Configuration.", "ledger-aurora is Single-AZ.",
+       "Modify ledger-aurora.", "Multi-AZ enabled; the engine stays Aurora MySQL.",
+       [("modify_rds", {"id": "db-ledger-aurora", "name": "ledger-aurora", "patch": {"multiAz": True}})],
+       lambda s: check(_db(s, "ledger-aurora").get("multiAz") is True, "ledger-aurora is still Single-AZ"),
+       lambda s: check(str(_db(s, "ledger-aurora").get("engine", "")).startswith("Aurora MySQL"), "the engine of ledger-aurora was changed"))
+def _(state):
+    add_db(state, "ledger-aurora", engine="Aurora MySQL 8.0", **{"class": "db.r5.large"})
+
+
+@fault("aurora_snapshot", "aurora",
+       "no restore point before an Aurora migration", "billing-aurora is migrated tonight and has no manual snapshot.",
+       "Create a manual snapshot named billing-aurora-pre-migration.",
+       "RDS > Snapshots.", "There is no snapshot called billing-aurora-pre-migration.",
+       "Create snapshot under RDS > Snapshots.", "A snapshot named exactly billing-aurora-pre-migration exists.",
+       [("create_rds_snapshot", {"service": "rds", "resource": "snapshots", "name": "billing-aurora-pre-migration"})],
+       lambda s: check(res(s, "rds", "snapshots", "billing-aurora-pre-migration"), "there is no snapshot named billing-aurora-pre-migration"),
+       lambda s: check(_db(s, "billing-aurora"), "billing-aurora was deleted"))
+def _(state):
+    add_db(state, "billing-aurora", engine="Aurora PostgreSQL 15.4")
+
+
+# ═══ VPC peering and Transit Gateway ═════════════════════════════════════════
+def add_rtb(state, rtb_id, name):
+    state["routeTables"].append({"id": rtb_id, "name": name, "region": L.REGION, "vpcId": L.VPC, "main": False,
+                                 "associations": [], "routes": [{"dest": "172.31.0.0/16", "target": "local"}]})
+
+
+def _routed(state, rtb_id, dest, target):
+    return any(r.get("dest") == dest and r.get("target") == target for r in rows(state, "routeTables", rtb_id, "id").get("routes") or [])
+
+
+def _no_igw_route(rtb_id, name):
+    return lambda s: check(not any(r.get("target") == L.IGW for r in rows(s, "routeTables", rtb_id, "id").get("routes") or []),
+                           f"{name} now routes to the internet gateway")
+
+
+PCX, PEER_RTB, PEER_CIDR = "pcx-0a11analytics00050", "rtb-0a11reporting00050", "10.60.0.0/16"
+
+
+@fault("peer_route", "vpc-peering",
+       "nothing is routed over an active VPC peering", "Reporting cannot reach the analytics VPC although the peering connection is active.",
+       f"Route {PEER_CIDR} from reporting-rtb to the peering connection {PCX}.",
+       "VPC > Peering connections, then VPC > Route tables > reporting-rtb.", "reporting-rtb has no route to the analytics VPC.",
+       "Add the route from the lab terminal with aws ec2 create-route (--vpc-peering-connection-id).",
+       f"Destination {PEER_CIDR}, target {PCX}.",
+       [("create_route", {"rtb_id": PEER_RTB, "dest": PEER_CIDR, "target": PCX})],
+       lambda s: check(_routed(s, PEER_RTB, PEER_CIDR, PCX), f"reporting-rtb does not route {PEER_CIDR} to the peering"),
+       _no_igw_route(PEER_RTB, "reporting-rtb"),
+       cli=(f"aws ec2 create-route --route-table-id {PEER_RTB} --destination-cidr-block {PEER_CIDR} --vpc-peering-connection-id {PCX}",))
+def _(state):
+    state.setdefault("vpcPeeringConnections", []).append(
+        {"id": PCX, "region": L.REGION, "status": "active", "requesterVpcId": L.VPC, "accepterVpcId": "vpc-0a11analytics00050"})
+    add_rtb(state, PEER_RTB, "reporting-rtb")
+
+
+WAREHOUSE_SG, ETL_CIDR = "sg-0a11warehouse00051", "10.61.0.0/16"
+
+
+@fault("peer_sg", "vpc-peering",
+       "the peered ETL network is refused by the warehouse", "Jobs in the peered VPC (10.61.0.0/16) time out connecting to the warehouse database.",
+       f"Allow PostgreSQL (5432) from the peered range {ETL_CIDR} on warehouse-db-sg.",
+       "EC2 > Security Groups > warehouse-db-sg, Inbound rules.", "warehouse-db-sg has no rule for the peered VPC's range.",
+       "Edit inbound rules on warehouse-db-sg.", f"5432 is allowed from {ETL_CIDR} and not from the internet.",
+       [_sg_add(WAREHOUSE_SG, 5432, ETL_CIDR)],
+       lambda s: check(_from(s, WAREHOUSE_SG, 5432, ETL_CIDR), f"{ETL_CIDR} cannot reach 5432"),
+       lambda s: check(not _open_to_world(s, WAREHOUSE_SG, 5432), "the warehouse database is now open to the internet"))
+def _(state):
+    L.add_sg(state, WAREHOUSE_SG, "warehouse-db-sg", "Warehouse PostgreSQL", [])
+
+
+TGW, TGW_RTB, SHARED_CIDR = "tgw-0a11corehub000052", "rtb-0a11shared0000052", "10.80.0.0/16"
+
+
+@fault("tgw_route", "transit-gateway",
+       "the shared services network is not routed to the transit gateway", "Hosts cannot reach the shared services VPC: the attachment exists but no route uses it.",
+       f"Route {SHARED_CIDR} from shared-access-rtb to the transit gateway {TGW}.",
+       "VPC > Transit gateways, then VPC > Route tables > shared-access-rtb.", "shared-access-rtb has no route to the shared services range.",
+       "Add the route from the lab terminal with aws ec2 create-route (--transit-gateway-id).",
+       f"Destination {SHARED_CIDR}, target {TGW}.",
+       [("create_route", {"rtb_id": TGW_RTB, "dest": SHARED_CIDR, "target": TGW})],
+       lambda s: check(_routed(s, TGW_RTB, SHARED_CIDR, TGW), f"shared-access-rtb does not route {SHARED_CIDR} to the transit gateway"),
+       _no_igw_route(TGW_RTB, "shared-access-rtb"),
+       cli=(f"aws ec2 create-route --route-table-id {TGW_RTB} --destination-cidr-block {SHARED_CIDR} --transit-gateway-id {TGW}",))
+def _(state):
+    state.setdefault("transitGateways", []).append({"id": TGW, "region": L.REGION, "state": "available", "name": "core-hub"})
+    add_rtb(state, TGW_RTB, "shared-access-rtb")
+
+
+METRICS_SG, SPOKE_CIDR = "sg-0a11exporters00053", "10.81.0.0/16"
+
+
+@fault("tgw_sg", "transit-gateway",
+       "monitoring across the transit gateway is blocked", "The central Prometheus in another spoke (10.81.0.0/16) cannot scrape the node exporters.",
+       f"Allow TCP 9100 from the spoke range {SPOKE_CIDR} on exporters-sg.",
+       "EC2 > Security Groups > exporters-sg, Inbound rules.", "exporters-sg has no rule for the range that arrives over the transit gateway.",
+       "Edit inbound rules on exporters-sg.", f"9100 is allowed from {SPOKE_CIDR} and not from the internet.",
+       [_sg_add(METRICS_SG, 9100, SPOKE_CIDR)],
+       lambda s: check(_from(s, METRICS_SG, 9100, SPOKE_CIDR), f"{SPOKE_CIDR} cannot reach 9100"),
+       lambda s: check(not _open_to_world(s, METRICS_SG, 9100), "the exporters are now open to the internet"))
+def _(state):
+    L.add_sg(state, METRICS_SG, "exporters-sg", "Node exporters", [])
+
+
+# ═══ EKS, ECS and Organizations ══════════════════════════════════════════════
+def _named(key, topics, service, kind, rname, action, title_, symptom, task, console, cause, control):
+    """A resource the workload needs that does not exist yet and is identified by its name alone. It empties nothing, so it
+    composes with the other faults of the same service."""
+    @fault(key, topics, title_, symptom, task, f"{console}.", cause, control, f"A {kind.rstrip('s')} named exactly {rname} exists.",
+           [(action, {"service": service, "resource": kind, "name": rname})],
+           lambda s: check(res(s, service, kind, rname), f"{rname} does not exist yet"))
+    def _(state):
+        state["genericResources"].setdefault(service, {}).setdefault(kind, [])
+
+
+_named("eks_nodegroup", "eks", "eks", "node-groups", "batch-ng", "create_eks_node_group",
+       "the batch jobs have no node group", "Batch pods must run on their own EKS node group, and it was never created.",
+       "Create the EKS node group batch-ng.", "EKS > Node groups", "There is no node group named batch-ng.", "Create node group.")
+_named("eks_cluster", "eks", "eks", "clusters", "analytics-eks", "create_eks_cluster",
+       "the analytics team has no EKS cluster", "The analytics platform is due this week and its EKS cluster does not exist.",
+       "Create the EKS cluster analytics-eks.", "EKS > Clusters", "There is no cluster named analytics-eks.", "Create cluster.")
+_named("ecs_cluster", "ecs-fargate", "ecs", "clusters", "reporting-cluster", "create_ecs_cluster",
+       "the reporting services have no ECS cluster", "The Fargate reporting services cannot be deployed: their ECS cluster is missing.",
+       "Create the ECS cluster reporting-cluster.", "ECS > Clusters", "There is no cluster named reporting-cluster.", "Create cluster.")
+_named("ecs_task", "ecs-fargate", "ecs", "tasks", "db-migrate", "create_ecs_task",
+       "the one-off migration task never ran", "The release is blocked: the database migration Fargate task was not started.",
+       "Run the Fargate task db-migrate.", "ECS > Tasks", "No task named db-migrate is running.", "Run a task with launch type FARGATE.")
+_named("org_audit", "organizations", "organizations", "accounts", "security-audit", "create_org_account",
+       "there is no account for audit logs", "The landing zone requires a separate member account for security audit data.",
+       "Create the member account security-audit.", "Organizations > Accounts", "The account security-audit does not exist.", "Create account.")
+
+
 BY_KEY = catalogue(FAULTS)
 
 # lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
@@ -921,4 +1235,15 @@ TOPICS = {
     "autoscaling": ("asg_capacity", "asg_ha", "asg_ceiling", "asg_create", "asg_stale"),
     "vpc": ("nacl_deny", "nat_route", "eip_attach"),
     "ebs": ("ebs_grow", "ebs_snapshot", "ebs_orphan"),
+    "efs": ("efs_mount", "efs_open"),
+    "nlb": ("nlb_register", "nlb_health"),
+    "guardduty": ("gd_mining", "gd_c2"),
+    "ssm-parameter-store": ("ssm_param_create", "ssm_param_stale"),
+    "ssm-session-manager": ("ssm_ssh", "ssm_tag"),
+    "aurora": ("aurora_create", "aurora_ha", "aurora_snapshot"),
+    "vpc-peering": ("peer_route", "peer_sg"),
+    "transit-gateway": ("tgw_route", "tgw_sg"),
+    "eks": ("eks_nodes", "eks_nodegroup", "eks_cluster"),
+    "organizations": ("org_account", "org_audit"),
+    "ecs-fargate": ("ecs_down", "ecs_cluster", "ecs_task"),
 }

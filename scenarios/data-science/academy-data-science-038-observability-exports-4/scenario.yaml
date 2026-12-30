@@ -1,4 +1,4 @@
-title: Export web hits for dashboards
+title: Write page timings in InfluxDB line protocol
 slug: academy-data-science-038-observability-exports-4
 technology: data-science
 category: Optimize
@@ -11,53 +11,50 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: "CONTEXT: Export web hits for dashboards. A data team relies on this code in production and\
-  \ has raised a ticket; the engineer on call (you) implements the fix in the Python editor.\n\nENVIRONMENT:\
-  \ FixitLab Python editor. Implement the function(s) in solution.py using only the standard library;\
-  \ Check Solution runs your code against visible and hidden test cases.\n\nSYMPTOM / STARTING STATE:\
-  \ The CSV breaks on commas in names and Prometheus rejects the scrape.\n\nOBJECTIVE: Ship the web hits\
-  \ metrics to three consumers. Use the standard library.\n\n  to_csv(rows, fields) -> text: header line,\
-  \ then one line per row in `fields` order; None/absent\n     values are empty; use '\\n' line endings;\
-  \ quoting per RFC 4180 (csv module)\n  to_jsonl(rows) -> one JSON object per line with sorted keys,\
-  \ each line ending in '\\n'\n  to_prom_gauge(name, help_text, samples) -> Prometheus text format for\
-  \ one gauge:\n       # HELP <name> <help>      (escape \\\\ and newline in help)\n       # TYPE <name>\
-  \ gauge\n       <name>{k=\"v\",...} <value>   (samples = [(labels_dict, value)]; labels sorted by key;\n\
-  \                                    no braces when there are no labels; escape \\\\, \" and newline\n\
-  \                                    in label values; value rendered with str())\n     name must match\
-  \ [a-zA-Z_:][a-zA-Z0-9_:]* else ValueError. The text ends with a newline.\n\nVERIFY: Check Solution\
-  \ passes every visible and hidden test. Any correct implementation passes — the grader checks behaviour,\
-  \ not wording."
+description: 'CONTEXT: Write page timings in InfluxDB line protocol. A data team relies on this code in
+  production and has raised a ticket; the engineer on call (you) implements the fix in the Python editor.
+
+
+  ENVIRONMENT: FixitLab Python editor. Implement the function(s) in solution.py using only the standard
+  library; Check Solution runs your code against visible and hidden test cases.
+
+
+  SYMPTOM / STARTING STATE: Writes are rejected as soon as a page name contains a space or a comma.
+
+
+  OBJECTIVE: Page timings go to a time-series database. Implement to_line(measurement, tags, fields, ts)
+  -> str:
+
+
+  VERIFY: Check Solution passes every visible and hidden test. Any correct implementation passes — the
+  grader checks behaviour, not wording.
+
+  '
 objectives:
 - Implement the required function(s) in solution.py
 - Pass the visible tests with Run
 - Pass Check Solution (hidden tests cover the edge cases)
-initial_state: The CSV breaks on commas in names and Prometheus rejects the scrape. solution.py contains
+initial_state: Writes are rejected as soon as a page name contains a space or a comma. solution.py contains
   stubs; the tests fail until you implement them.
 hints:
 - order: 1
   cost: 0
-  content: ORIENT — URLs carry commas and query strings. Exporters must quote or escape them, not strip
-    them.
+  content: ORIENT — Spaces and commas separate the parts of a point, so they must be escaped inside names.
 - order: 2
   cost: 10
-  content: 'APPROACH — Never '',''.join a row: a value like ''/search?q=a,b'' needs quoting. csv.writer
-    on an io.StringIO with lineterminator=''\n'' does it; write the header from `fields`, then '''' for
-    a None or absent load_ms.'
+  content: APPROACH — Each position has its own list of characters to escape; write one helper that takes
+    that list. All of it goes in solution.py.
 - order: 3
   cost: 25
-  content: WHICH TOOL — to_jsonl is one json.dumps(row, sort_keys=True) per hit_id, each followed by '\n'
-    (so no rows gives ''). The Prometheus text starts with '# HELP <name> ...' and '# TYPE <name> gauge'.
+  content: WHICH TOOL — isinstance(v, bool) must come before isinstance(v, int).
 - order: 4
   cost: 40
-  content: 'NARROW DOWN — Label values such as page="search" are escaped in this order: backslash, then
-    double quote, then newline. HELP text escapes only backslash and newline. Labels are sorted by key;
-    no labels means no braces.'
+  content: NARROW DOWN — Build the head (measurement and sorted tags), the field list and the timestamp,
+    then join them with single spaces.
 - order: 5
   cost: 60
-  content: 'NEAR-SOLUTION — In solution.py: Validate the name (say load_ms_avg) with re.fullmatch(r''[a-zA-Z_:][a-zA-Z0-9_:]*'',
-    name) else raise ValueError. A sample line is ''%s{%s} %s'' % (name, '',''.join(''%s="%s"'' % (k,
-    esc(labels[k])) for k in sorted(labels)), value), giving for instance load_ms_avg{page="home"} 5,
-    and the text ends with a newline.'
+  content: NEAR-SOLUTION — ''.join('\\' + c if c in special else c for c in text) is the whole escaping
+    helper.
 summary: Complete the data exports — observability lab data science lab and verify success with the checker
 estimated_minutes: 20
 xp_reward: 100
@@ -86,7 +83,7 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: Export web hits for dashboards
+  title: Write page timings in InfluxDB line protocol
   description: Implement solution.py and pass all tests in the Python editor.
   background: This lab is graded by running your code against test cases, not by matching commands.
   validation:
@@ -94,7 +91,7 @@ tasks:
     script: hidden_tests
     error_message: Hidden tests still failing — re-read the rules and check the edge cases.
 solution:
-  summary: Edit solution.py so that every visible and hidden check passes.
+  summary: Implement the function(s) so every visible and hidden test passes.
   files_changed:
   - solution.py
   commands_run: []
@@ -104,85 +101,48 @@ coding_spec:
   language: python
   entrypoint: solution.py
   kind: impl
-  instructions: "Ship the web hits metrics to three consumers. Use the standard library.\n\n  to_csv(rows,\
-    \ fields) -> text: header line, then one line per row in `fields` order; None/absent\n     values\
-    \ are empty; use '\\n' line endings; quoting per RFC 4180 (csv module)\n  to_jsonl(rows) -> one JSON\
-    \ object per line with sorted keys, each line ending in '\\n'\n  to_prom_gauge(name, help_text, samples)\
-    \ -> Prometheus text format for one gauge:\n       # HELP <name> <help>      (escape \\\\ and newline\
-    \ in help)\n       # TYPE <name> gauge\n       <name>{k=\"v\",...} <value>   (samples = [(labels_dict,\
-    \ value)]; labels sorted by key;\n                                    no braces when there are no\
-    \ labels; escape \\\\, \" and newline\n                                    in label values; value\
-    \ rendered with str())\n     name must match [a-zA-Z_:][a-zA-Z0-9_:]* else ValueError. The text ends\
-    \ with a newline.\n\nClick Run to try it, then Check Solution to grade.\n"
+  instructions: "Page timings go to a time-series database. Implement to_line(measurement, tags, fields,\
+    \ ts) -> str:\n\n     measurement,tag1=v1,tag2=v2 field1=v1,field2=v2 ts\n  - tags and fields are\
+    \ dicts, written sorted by key; with no tags there is no comma after the measurement\n  - tags with\
+    \ an empty or None value are left out; at least one field is required else ValueError\n  - escape\
+    \ with a backslash: in the measurement ',' and ' '; in tag keys, tag values and field keys ',' '='\
+    \ and ' '\n  - field values: bool -> true/false ; int -> 12i ; float -> str() ; str -> double-quoted\
+    \ with '\\' and '\"' escaped\n  - ts is an int and is written as is\n\nClick Run to try it, then Check\
+    \ Solution to grade.\n"
   files:
   - path: solution.py
-    content: "def to_csv(rows, fields):\n    \"\"\"CSV text with a header row.\"\"\"\n    raise NotImplementedError('implement\
-      \ to_csv')\n\ndef to_jsonl(rows):\n    \"\"\"JSON Lines text.\"\"\"\n    raise NotImplementedError('implement\
-      \ to_jsonl')\n\ndef to_prom_gauge(name, help_text, samples):\n    \"\"\"Prometheus text exposition\
-      \ for one gauge.\"\"\"\n    raise NotImplementedError('implement to_prom_gauge')\n"
+    content: "def to_line(measurement, tags, fields, ts):\n    \"\"\"One InfluxDB line protocol point.\"\
+      \"\"\n    raise NotImplementedError('implement to_line')\n"
     readonly: false
   visible_tests:
-  - name: csv has a header and one line per row
-    code: 'assert to_csv([{''hit_id'': 1, ''page'': ''a''}, {''hit_id'': 2, ''page'': ''b''}], [''hit_id'',
-      ''page'']) == ''hit_id,page\n1,a\n2,b\n'''
-  - name: prometheus gauge text
-    code: 't = to_prom_gauge(''load_ms_avg'', ''Average load_ms'', [({''page'': ''x''}, 5)])
-
-      assert t == ''# HELP load_ms_avg Average load_ms\n# TYPE load_ms_avg gauge\nload_ms_avg{page="x"}
-      5\n'', repr(t)'
+  - name: a tag and an integer field
+    code: 'assert to_line(''load'', {''page'': ''home''}, {''load_ms'': 120}, 5) == ''load,page=home load_ms=120i
+      5'''
+  - name: spaces and commas in a tag are escaped
+    code: 'assert to_line(''load'', {''page'': ''my cart,v2''}, {''n'': 1}, 5) == ''load,page=my\\ cart\\,v2
+      n=1i 5'''
   hidden_tests:
-  - name: csv quotes commas, quotes and newlines
-    code: 't = to_csv([{''a'': ''x,y'', ''b'': ''say "hi"'', ''c'': ''l1\nl2''}], [''a'', ''b'', ''c''])
-
-      assert t == ''a,b,c\n"x,y","say ""hi""","l1\nl2"\n'', repr(t)'
-  - name: csv writes None and absent fields as empty, in the given field order
-    code: 't = to_csv([{''b'': 2, ''a'': None}], [''b'', ''a'', ''z''])
-
-      assert t == ''b,a,z\n2,,\n'', repr(t)'
-  - name: csv of no rows is just the header
-    code: assert to_csv([], ['a', 'b']) == 'a,b\n'
-  - name: 'jsonl: one sorted-key JSON object per line, trailing newline'
-    code: 'assert to_jsonl([{''b'': 1, ''a'': 2}, {''a'': 3}]) == ''{"a": 2, "b": 1}\n{"a": 3}\n'''
-  - name: jsonl of nothing is the empty string
-    code: assert to_jsonl([]) == ''
-  - name: gauge without labels, labels sorted by name
-    code: 't = to_prom_gauge(''m'', ''h'', [({}, 1), ({''z'': ''b'', ''a'': ''c''}, 2.5)])
-
-      assert t.splitlines()[2:] == [''m 1'', ''m{a="c",z="b"} 2.5''], t'
-  - name: label values are escaped
-    code: 't = to_prom_gauge(''m'', ''h'', [({''k'': ''a"b\\c\nd''}, 1)])
-
-      assert t.splitlines()[2] == ''m{k="a\\"b\\\\c\\nd"} 1'', repr(t)'
-  - name: HELP text escapes backslash and newline
-    code: 't = to_prom_gauge(''m'', ''two\nlines'', [])
-
-      assert t.splitlines()[0] == ''# HELP m two\\nlines'', repr(t)'
-  - name: invalid metric names are rejected
-    code: "for bad in ('1abc', 'a-b', '', 'a b'):\n    try:\n        to_prom_gauge(bad, 'h', [])\n   \
-      \     raise SystemExit('accepted ' + bad)\n    except ValueError:\n        pass"
+  - name: tags and fields are sorted
+    code: 'assert to_line(''m'', {''b'': ''2'', ''a'': ''1''}, {''y'': 1.5, ''x'': True}, 9) == ''m,a=1,b=2
+      x=true,y=1.5 9'''
+  - name: no tags, no comma
+    code: 'assert to_line(''m'', {}, {''v'': 0}, 1) == ''m v=0i 1'''
+  - name: empty tags are left out
+    code: 'assert to_line(''m'', {''a'': '''', ''b'': None}, {''v'': 1}, 1) == ''m v=1i 1'''
+  - name: string fields are quoted
+    code: 'assert to_line(''m'', {}, {''s'': ''say "hi"''}, 1) == ''m s="say \\"hi\\"" 1'''
+  - name: no fields is an error
+    code: "try:\n    to_line('m', {}, {}, 1)\n    ok = False\nexcept ValueError:\n    ok = True\nassert\
+      \ ok"
+  - name: measurement escapes space but not equals
+    code: 'assert to_line(''a b=c'', {}, {''v'': 1}, 1) == ''a\\ b=c v=1i 1'''
   timeout: 8
-solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\nimport\
-  \ csv\nimport io\nimport json\nimport re\n\n\ndef to_csv(rows, fields):\n    buf = io.StringIO()\n \
-  \   w = csv.writer(buf, lineterminator=\"\\n\")\n    w.writerow(fields)\n    for r in rows:\n      \
-  \  w.writerow([\"\" if r.get(f) is None else r.get(f) for f in fields])\n    return buf.getvalue()\n\
-  \n\ndef to_jsonl(rows):\n    return \"\".join(json.dumps(r, sort_keys=True) + \"\\n\" for r in rows)\n\
-  \n\ndef _esc_label(s):\n    return str(s).replace(\"\\\\\", \"\\\\\\\\\").replace('\"', '\\\\\"').replace(\"\
-  \\n\", \"\\\\n\")\n\n\ndef to_prom_gauge(name, help_text, samples):\n    if not re.fullmatch(r\"[a-zA-Z_:][a-zA-Z0-9_:]*\"\
-  , name):\n        raise ValueError(\"bad metric name: %r\" % (name,))\n    help_esc = help_text.replace(\"\
-  \\\\\", \"\\\\\\\\\").replace(\"\\n\", \"\\\\n\")\n    lines = [\"# HELP %s %s\" % (name, help_esc),\
-  \ \"# TYPE %s gauge\" % name]\n    for labels, value in samples:\n        if labels:\n            inner\
-  \ = \",\".join('%s=\"%s\"' % (k, _esc_label(labels[k])) for k in sorted(labels))\n            lines.append(\"\
-  %s{%s} %s\" % (name, inner, value))\n        else:\n            lines.append(\"%s %s\" % (name, value))\n\
-  \    return \"\\n\".join(lines) + \"\\n\"\n\nReference solution (solution.py):\nimport csv\nimport io\n\
-  import json\nimport re\n\n\ndef to_csv(rows, fields):\n    buf = io.StringIO()\n    w = csv.writer(buf,\
-  \ lineterminator=\"\\n\")\n    w.writerow(fields)\n    for r in rows:\n        w.writerow([\"\" if r.get(f)\
-  \ is None else r.get(f) for f in fields])\n    return buf.getvalue()\n\n\ndef to_jsonl(rows):\n    return\
-  \ \"\".join(json.dumps(r, sort_keys=True) + \"\\n\" for r in rows)\n\n\ndef _esc_label(s):\n    return\
-  \ str(s).replace(\"\\\\\", \"\\\\\\\\\").replace('\"', '\\\\\"').replace(\"\\n\", \"\\\\n\")\n\n\ndef\
-  \ to_prom_gauge(name, help_text, samples):\n    if not re.fullmatch(r\"[a-zA-Z_:][a-zA-Z0-9_:]*\", name):\n\
-  \        raise ValueError(\"bad metric name: %r\" % (name,))\n    help_esc = help_text.replace(\"\\\\\
-  \", \"\\\\\\\\\").replace(\"\\n\", \"\\\\n\")\n    lines = [\"# HELP %s %s\" % (name, help_esc), \"\
-  # TYPE %s gauge\" % name]\n    for labels, value in samples:\n        if labels:\n            inner\
-  \ = \",\".join('%s=\"%s\"' % (k, _esc_label(labels[k])) for k in sorted(labels))\n            lines.append(\"\
-  %s{%s} %s\" % (name, inner, value))\n        else:\n            lines.append(\"%s %s\" % (name, value))\n\
-  \    return \"\\n\".join(lines) + \"\\n\""
+solution_explanation: "One correct solution (others pass too — the grader tests behaviour):\n\ndef _escape(text,\
+  \ special):\n    return \"\".join(\"\\\\\" + c if c in special else c for c in str(text))\n\n\ndef _field(v):\n\
+  \    if isinstance(v, bool):\n        return \"true\" if v else \"false\"\n    if isinstance(v, int):\n\
+  \        return \"%di\" % v\n    if isinstance(v, float):\n        return str(v)\n    return '\"%s\"\
+  ' % _escape(v, '\\\\\"')\n\n\ndef to_line(measurement, tags, fields, ts):\n    if not fields:\n    \
+  \    raise ValueError(\"a point needs at least one field\")\n    head = _escape(measurement, \", \"\
+  )\n    for key in sorted(tags):\n        if tags[key] not in (None, \"\"):\n            head += \",%s=%s\"\
+  \ % (_escape(key, \",= \"), _escape(tags[key], \",= \"))\n    body = \",\".join(\"%s=%s\" % (_escape(k,\
+  \ \",= \"), _field(fields[k])) for k in sorted(fields))\n    return \"%s %s %d\" % (head, body, ts)\n"

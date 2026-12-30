@@ -1,4 +1,5 @@
-title: 'Guardduty: the deploy role can do anything, uploads fail with AccessDenied and a KMS key is disabled'
+title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+  server and uploads fail with AccessDenied'
 slug: academy-aws-268-observability-guardduty-6
 technology: aws
 category: Optimize
@@ -18,13 +19,14 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied when
-  it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.
+  SYMPTOM: GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool. GuardDuty
+  finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address. The media
+  service gets AccessDenied when it uploads a photo.
 
 
-  OBJECTIVE: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
-  Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader. Enable the
-  KMS key payments-data-key.
+  OBJECTIVE: Contain the finding: stop etl-worker-07 and keep the instance for forensics. Cut forms-web-01 off from
+  the internet: remove the outbound rule of forms-web-sg and leave the host running. Allow media-upload-role to
+  put objects under fixitlab-media-uploads/incoming/ and nothing broader.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +36,43 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete buckets.
+- 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+- 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave the host running.'
 - Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
-- Enable the KMS key payments-data-key.
-initial_state: 'Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied
-  when it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.'
+initial_state: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+  GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+  The media service gets AccessDenied when it uploads a photo.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) IAM > Policies > CiDeployPolicy, JSON. (2) IAM > Roles > media-upload-role > Permissions.
-    (3) KMS > Customer managed keys, Status column.
+  content: Where to look. (1) The GuardDuty finding names the instance; act on it under EC2 > Instances > etl-worker-07.
+    (2) The finding names forms-web-01; look at EC2 > Security Groups > forms-web-sg, Outbound rules. (3) IAM >
+    Roles > media-upload-role > Permissions.
 - order: 2
   cost: 10
-  content: What is wrong. (1) CiDeployPolicy allows Action * on Resource *. (2) media-upload-role has no policy
-    that allows s3:PutObject. (3) The key payments-data-key is Disabled.
+  content: What is wrong. (1) etl-worker-07 is running a miner. (2) forms-web-sg lets the host open any connection
+    to 0.0.0.0/0. (3) media-upload-role has no policy that allows s3:PutObject.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the policy document of CiDeployPolicy. (2) Add an inline policy to
-    media-upload-role. (3) Open payments-data-key and use Enable.
+  content: Which control changes it. (1) Instance state > Stop instance on etl-worker-07. (2) Delete the outbound
+    rule of forms-web-sg. (3) Add an inline policy to media-upload-role.
 - order: 4
   cost: 40
-  content: Target state. (1) Allow only lambda:UpdateFunctionCode (and similar lambda actions); no '*' action. (2)
-    Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. (3) payments-data-key shows the status
-    Active.
+  content: Target state. (1) etl-worker-07 is stopped, not terminated. (2) forms-web-sg has no outbound rule to
+    0.0.0.0/0 and forms-web-01 is still running (its memory is evidence). (3) Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
-    (and similar lambda actions); no ''*'' action.
+    1. GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07. etl-worker-07
+    is stopped, not terminated.
 
-    2. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
+    2. GuardDuty reports a host calling a command server: Delete the outbound rule of forms-web-sg. forms-web-sg
+    has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-    3. a KMS key is disabled: Open payments-data-key and use Enable. payments-data-key shows the status Active.'
-summary: 'Fix 3 problems: the deploy role can do anything; uploads fail with AccessDenied; a KMS key is disabled.'
+    3. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
+summary: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+  a command server; uploads fail with AccessDenied.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +83,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- CiDeployPolicy allows Action * on Resource *.
+- etl-worker-07 is running a miner.
+- forms-web-sg lets the host open any connection to 0.0.0.0/0.
 - media-upload-role has no policy that allows s3:PutObject.
-- The key payments-data-key is Disabled.
 environment:
   nodes:
   - role: primary
@@ -98,43 +103,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The deploy role can do anything: Edit the policy document of CiDeployPolicy. Allow only lambda:UpdateFunctionCode
-    (and similar lambda actions); no ''*'' action. Uploads fail with AccessDenied: Add an inline policy to media-upload-role.
-    Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*. A KMS key is disabled: Open payments-data-key
-    and use Enable. payments-data-key shows the status Active.'
+  summary: 'GuardDuty reports cryptocurrency mining on a worker: Instance state > Stop instance on etl-worker-07.
+    etl-worker-07 is stopped, not terminated. GuardDuty reports a host calling a command server: Delete the outbound
+    rule of forms-web-sg. forms-web-sg has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its
+    memory is evidence). Uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject
+    on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
   files_changed: []
   commands_run:
-  - 'update_iam_policy(name=''CiDeployPolicy'', patch={''document'': {''Version'': ''2012-10-17'', ''Statement'':
-    [{''Effect'': ''Allow'', ''Action'': [''lambda:UpdateFunctionCode'', ''lambda:GetFunction''], ''Resource'':
-    ''*''}]}})'
+  - instance_action(op='stop', instance_ids=['i-0a11etlworker000044'])
+  - remove_sg_rule(group_id='sg-0a11formsweb00045', direction='outbound', port=0, source='0.0.0.0/0')
   - 'put_role_policy(role=''media-upload-role'', name=''put-incoming'', document={''Version'': ''2012-10-17'', ''Statement'':
     [{''Effect'': ''Allow'', ''Action'': ''s3:PutObject'', ''Resource'': ''arn:aws:s3:::fixitlab-media-uploads/incoming/*''}]})'
-  - 'update_generic_resource(service=''kms'', resource=''keys'', id=''kms-payments-data-key'', patch={''status'':
-    ''Active''})'
   reference_docs: aws-fundamentals
-solution_explanation: '1. CiDeployPolicy allows Action * on Resource *. Edit the policy document of CiDeployPolicy.
-  Allow only lambda:UpdateFunctionCode (and similar lambda actions); no ''*'' action.
+solution_explanation: '1. etl-worker-07 is running a miner. Instance state > Stop instance on etl-worker-07. etl-worker-07
+  is stopped, not terminated.
 
-  2. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
-  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.
+  2. forms-web-sg lets the host open any connection to 0.0.0.0/0. Delete the outbound rule of forms-web-sg. forms-web-sg
+  has no outbound rule to 0.0.0.0/0 and forms-web-01 is still running (its memory is evidence).
 
-  3. The key payments-data-key is Disabled. Open payments-data-key and use Enable. payments-data-key shows the status
-  Active.'
+  3. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
+  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: iam_wildcard
-    command: '# task:iam_wildcard'
+    task: gd_mining
+    command: '# task:gd_mining'
     next_on: task_check
-    title: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manag…
-    instruction: Edit the policy document of CiDeployPolicy. Press Check this task when you are done; the check
+    title: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
+    instruction: Instance state > Stop instance on etl-worker-07. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: Narrow CiDeployPolicy so the role can still update Lambda code but cannot manage IAM or delete
-      buckets.
+    expected_output: 'Contain the finding: stop etl-worker-07 and keep the instance for forensics.'
   - step: 2
+    task: gd_c2
+    command: '# task:gd_c2'
+    next_on: task_check
+    title: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-s…'
+    instruction: Delete the outbound rule of forms-web-sg. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: 'Cut forms-web-01 off from the internet: remove the outbound rule of forms-web-sg and leave
+      the host running.'
+  - step: 3
     task: iam_missing
     command: '# task:iam_missing'
     next_on: task_check
@@ -142,20 +153,15 @@ guided_mode:
     instruction: Add an inline policy to media-upload-role. Press Check this task when you are done; the check reads
       the live state.
     expected_output: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
-  - step: 3
-    task: kms_off
-    command: '# task:kms_off'
-    next_on: task_check
-    title: Enable the KMS key payments-data-key.
-    instruction: Open payments-data-key and use Enable. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the KMS key payments-data-key.
 tasks:
 - id: task_1
-  title: 'Guardduty: the deploy role can do anything, uploads fail with AccessDenied and a KMS key is disabled'
-  description: 'Fix 3 problems: the deploy role can do anything; uploads fail with AccessDenied; a KMS key is disabled.'
-  background: 'Security review: ci-deploy-role is an account administrator. The media service gets AccessDenied
-    when it uploads a photo. Services fail to decrypt payment data with KMS DisabledException.'
+  title: 'Guardduty: GuardDuty reports cryptocurrency mining on a worker, GuardDuty reports a host calling a command
+    server and uploads fail with AccessDenied'
+  description: 'Fix 3 problems: GuardDuty reports cryptocurrency mining on a worker; GuardDuty reports a host calling
+    a command server; uploads fail with AccessDenied.'
+  background: 'GuardDuty finding CryptoCurrency:EC2/BitcoinTool.B!DNS: etl-worker-07 is querying a mining pool.
+    GuardDuty finding Backdoor:EC2/C&CActivity.B: forms-web-01 is talking to a known command-and-control address.
+    The media service gets AccessDenied when it uploads a photo.'
   validation:
     type: custom_script
     script: check.sh

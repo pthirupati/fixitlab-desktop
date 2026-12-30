@@ -1,4 +1,5 @@
-title: 'Grafana: dead webhook contact point, pages swallowed by a mute timing and disk alert comparing backwards'
+title: 'Grafana: Loki datasource on the gRPC port, Loki datasource in browser access mode and panel filtering on
+  a wrong job'
 slug: academy-grafana-059-backup-loki-6
 technology: grafana
 category: Fix
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Database alerts fire but no page arrives.
+  1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. The api team has not received a single page this week although alerts fired.
+  2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-  3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.
+  3. The Healthy nodes panel on the Fleet dashboard is empty.
 
 
-  OBJECTIVE: Resolve every reported problem: Critical db alerts are delivered by db-webhook; Critical api alerts
-  are delivered and not muted; NAS disk low fires when free space drops under 10 percent.
+  OBJECTIVE: Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit
+  logs Loki datasource passes Save & test; The Healthy nodes panel counts the node exporters.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -36,44 +37,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
 
   LIMITATIONS: A training model of Grafana, not the real product: objects are edited as JSON models, the time range
-  is fixed and nothing is sent anywhere.'
+  is fixed and nothing is sent anywhere. Loki is modelled as a datasource connection only: LogQL queries and log
+  panels are not modelled.'
 objectives:
-- Test a webhook contact point
-- Find muted notifications
-- Choose the comparison direction
-initial_state: '1. Database alerts fire but no page arrives.
+- Connect Grafana to Loki
+- Reach Loki through the Grafana server
+- Filter with the right labels
+initial_state: '1. Log queries on the Application logs datasource fail with connection refused.
 
-  2. The api team has not received a single page this week although alerts fired.
+  2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-  3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.'
+  3. The Healthy nodes panel on the Fleet dashboard is empty.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) Test on contact point db-webhook
-    (2) mute timings on the team=api policy (3) the threshold type
+  content: Treat the 3 reports separately and inspect before changing anything. (1) Save & test on the Application
+    logs datasource (2) Save & test on the Audit logs datasource (3) the query of Healthy nodes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) the webhook URL path is wrong. (2) a mute timing covering the whole day
-    is attached. (3) the rule tests for greater than instead of less than.'
+  content: 'What is wrong underneath: (1) the URL points at Loki''s gRPC port 9095. (2) the datasource uses browser
+    access. (3) the job label value is wrong.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The on-call endpoint path contains /pagerduty/v2/enqueue. (2) A mute
-    timing is attached to the team=api policy. (3) Check the direction of the comparison.'
+  content: 'How to approach each repair: (1) Loki serves its HTTP API on 3100. (2) Grafana, not the browser, must
+    call Loki. (3) Check the job label on the up metric.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Critical db alerts are delivered by db-webhook. (2) Critical
-    api alerts are delivered and not muted. (3) NAS disk low fires when free space drops under 10 percent.'
+  content: 'What has to be true when you finish: (1) The Application logs Loki datasource passes Save & test. (2)
+    The Audit logs Loki datasource passes Save & test. (3) The Healthy nodes panel counts the node exporters.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+    Set the url of the Application logs datasource to http://loki:3100.
 
-    Remove the mute timing from the team=api policy.
+    Set access to proxy on the Audit logs datasource.
 
-    Set the threshold type of NAS disk low to lt (below 0.1).'
-summary: 'Resolve every reported problem: Critical db alerts are delivered by db-webhook; Critical api alerts are
-  delivered and not muted; NAS disk low fires when free space drops under 10 percent.'
+    Use count(up{job="node"} == 1) in Healthy nodes.'
+summary: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit logs
+  Loki datasource passes Save & test; The Healthy nodes panel counts the node exporters.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -84,9 +86,9 @@ tags:
 - hands-on
 linked_tutorial: grafana-visualization-zero-hero
 what_you_will_learn:
-- contact point testing
-- mute timings
-- gt and lt
+- Loki's HTTP and gRPC ports
+- server access mode for Loki
+- label matchers
 environment:
   nodes:
   - role: primary
@@ -104,42 +106,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
+  summary: 'Set the url of the Application logs datasource to http://loki:3100.
 
-    Remove the mute timing from the team=api policy.
+    Set access to proxy on the Audit logs datasource.
 
-    Set the threshold type of NAS disk low to lt (below 0.1).'
+    Use count(up{job="node"} == 1) in Healthy nodes.'
   files_changed: []
   commands_run:
-  - Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
-  - Remove the mute timing from the team=api policy.
-  - Set the threshold type of NAS disk low to lt (below 0.1).
+  - Set the url of the Application logs datasource to http://loki:3100.
+  - Set access to proxy on the Audit logs datasource.
+  - Use count(up{job="node"} == 1) in Healthy nodes.
   reference_docs: grafana-fundamentals
-solution_explanation: '1. Critical db alerts are delivered by db-webhook. Cause: the webhook URL path is wrong.
+solution_explanation: '1. The Application logs Loki datasource passes Save & test. Cause: the URL points at Loki''s
+  gRPC port 9095.
 
-  Set the db-webhook url to https://alerts.example.test/pagerduty/v2/enqueue.
-
-
-  2. Critical api alerts are delivered and not muted. Cause: a mute timing covering the whole day is attached.
-
-  Remove the mute timing from the team=api policy.
+  Set the url of the Application logs datasource to http://loki:3100.
 
 
-  3. NAS disk low fires when free space drops under 10 percent. Cause: the rule tests for greater than instead of
-  less than.
+  2. The Audit logs Loki datasource passes Save & test. Cause: the datasource uses browser access.
 
-  Set the threshold type of NAS disk low to lt (below 0.1).'
+  Set access to proxy on the Audit logs datasource.
+
+
+  3. The Healthy nodes panel counts the node exporters. Cause: the job label value is wrong.
+
+  Use count(up{job="node"} == 1) in Healthy nodes.'
 graded_family: grafana-practice
 tasks:
 - id: task_1
-  title: 'Grafana: dead webhook contact point, pages swallowed by a mute timing and disk alert comparing backwards'
-  description: 'Resolve every reported problem: Critical db alerts are delivered by db-webhook; Critical api alerts
-    are delivered and not muted; NAS disk low fires when free space drops under 10 percent.'
-  background: '1. Database alerts fire but no page arrives.
+  title: 'Grafana: Loki datasource on the gRPC port, Loki datasource in browser access mode and panel filtering
+    on a wrong job'
+  description: 'Resolve every reported problem: The Application logs Loki datasource passes Save & test; The Audit
+    logs Loki datasource passes Save & test; The Healthy nodes panel counts the node exporters.'
+  background: '1. Log queries on the Application logs datasource fail with connection refused.
 
-    2. The api team has not received a single page this week although alerts fired.
+    2. The Audit logs datasource cannot resolve its host although Loki is up.
 
-    3. NAS disk low fires on healthy disks and is quiet on nas-1, which is nearly full.'
+    3. The Healthy nodes panel on the Fleet dashboard is empty.'
   validation:
     type: custom_script
     script: check.sh
@@ -147,3 +150,4 @@ tasks:
 limitations:
 - 'A training model of Grafana, not the real product: objects are edited as JSON models, the time range is fixed
   and nothing is sent anywhere.'
+- 'Loki is modelled as a datasource connection only: LogQL queries and log panels are not modelled.'

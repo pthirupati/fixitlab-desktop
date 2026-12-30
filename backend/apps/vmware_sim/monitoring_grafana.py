@@ -32,9 +32,36 @@ def resolve_ds(graf: dict, ref: Any) -> dict | None:
     return next((d for d in dss if d.get("uid") == ref), None) or next((d for d in dss if d.get("name") == ref), None)
 
 
+def _loki_test(world: dict, ds: dict) -> tuple[bool, str]:
+    """What 'Save & test' answers for a Loki datasource (the connection only: LogQL is not modelled)."""
+    url = str(ds.get("url") or "")
+    m = re.match(r"^(https?)://([^/:]+)(?::(\d+))?/?$", url)
+    if not m:
+        return False, f"Unable to connect with Loki: {url or '(empty)'} is not a base URL"
+    scheme, host, port = m.group(1), m.group(2), m.group(3) or ("443" if m.group(1) == "https" else "80")
+    if ds.get("access", "proxy") != "proxy":
+        return False, f"Browser access mode: your browser cannot resolve {host}. Use Server (default) access."
+    if host not in world["hosts"]:
+        return False, f"Unable to connect with Loki: lookup {host}: no such host"
+    if f"{host}:{port}" not in (world.get("loki_backends") or []):
+        return False, f"Unable to connect with Loki: dial tcp {world['hosts'][host]}:{port}: connection refused"
+    if scheme == "https":
+        return False, "Unable to connect with Loki: server gave HTTP response to HTTPS client"
+    tenants = (world.get("loki_tenants") or {}).get(f"{host}:{port}")
+    if tenants:
+        jd, sj = ds.get("jsonData") or {}, ds.get("secureJsonData") or {}
+        headers = {str(jd.get(f"httpHeaderName{i}", "")).lower(): str(sj.get(f"httpHeaderValue{i}", ""))
+                   for i in range(1, 6) if jd.get(f"httpHeaderName{i}")}
+        if headers.get("x-scope-orgid") not in tenants:
+            return False, "Unable to connect with Loki: 401 Unauthorized: no org id (send the X-Scope-OrgID header of this tenant)"
+    return True, "Data source successfully connected."
+
+
 def ds_test(mon: dict, ds: dict) -> tuple[bool, str]:
-    """What 'Save & test' answers for a Prometheus datasource."""
+    """What 'Save & test' answers for a datasource."""
     world = mon["world"]
+    if ds.get("type") == "loki":
+        return _loki_test(world, ds)
     url = str(ds.get("url") or "")
     m = re.match(r"^(https?)://([^/:]+)(?::(\d+))?(/.*)?$", url)
     if not m:
