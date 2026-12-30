@@ -5,8 +5,10 @@ nothing here repeats the network, array or account of a graded lab.
 """
 from __future__ import annotations
 
-from .lesson_consoles_depth import WORLDS
+from .lesson_consoles import ONTAP_PROGRAMS, AzureConsole, NetAppConsole
+from .lesson_consoles_depth import WORLDS, _World, _build
 from .lesson_consoles_more import NmapConsole, WiresharkConsole, _answer, _rows, _words
+from .lesson_consoles_tracks import CommvaultAdminConsole, PowerMaxAdminConsole
 
 
 class NmapWorld(NmapConsole):
@@ -126,4 +128,79 @@ class WiresharkWorld(WiresharkConsole):
         return "usage: ws show|filter EXPRESSION|select FRAME|conversations [tcp|udp|ipv4]|follow STREAM|finding name=value ...", 2
 
 
-CONSOLES: dict = {"storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
+class NetAppWorld(_World, NetAppConsole):
+    """The ONTAP clustershell on a cluster whose volumes and faults the lesson wrote."""
+
+    programs = (*ONTAP_PROGRAMS, "cluster", "system", "network", "security", "event", "write-test", "advance-time")
+
+    def open(self):
+        _build(self, "netapp_engine")
+        self.engine.apply_action(self.sid, "login", {})
+
+    def tasks(self):
+        return []
+
+
+class PowerMaxWorld(_World, PowerMaxAdminConsole):
+    """`pmax` on an array the lesson wrote: every Unisphere action the lessons use, plus the derived views."""
+
+    ACTIONS = (*PowerMaxAdminConsole.ACTIONS, "create_host", "create_zone", "create_port_group", "expand_volume", "rescan_host",
+               "set_host_io_limit", "create_user", "modify_user", "lock_user", "switch_user", "terminate_snapshot", "advance_time",
+               "srdf_split", "srdf_establish", "srdf_failover", "srdf_failback", "simulate_write", "delete_masking_view",
+               "remove_volumes_from_sg", "delete_storage_group", "delete_volume", "delete_host", "delete_zone")
+
+    def open(self):
+        _build(self, "dellemc_engine")
+        self.act("login")
+
+    def run(self, command):
+        import json
+
+        from apps.vmware_sim import dellemc_model as model
+
+        w = _words(command)[1:]
+        if w == ["show", "srp"]:
+            return json.dumps(model.srp_stats(self.data()), indent=2), 0
+        if w == ["show", "performance"]:
+            return json.dumps(model.performance(self.data()), indent=2), 0
+        if w[:2] == ["show", "host"] and len(w) == 3:
+            state = self.data()
+            logins = {i: model.initiator_logins(state, i) for h in state["hosts"] if h["name"] == w[2] for i in h["initiators"]}
+            return json.dumps({**model.host_view(state, w[2]), "logins": logins}, indent=2), 0
+        return super().run(command)
+
+    def tasks(self):
+        return []
+
+
+class CommvaultWorld(_World, CommvaultAdminConsole):
+    """`cv` on a CommCell the lesson wrote."""
+
+    ACTIONS = (*CommvaultAdminConsole.ACTIONS, "expand_library", "run_restore", "ma_services", "library_failover")
+
+    def open(self):
+        _build(self, "commvault_engine")
+        self.act("login")
+
+    def run(self, command):
+        out = super().run(command)
+        if _words(command)[1:2] in (["run_restore"], ["run_aux_copy"]):
+            self._wait()
+        return out
+
+    def tasks(self):
+        return []
+
+
+class AzureWorld(_World, AzureConsole):
+    """`az` on a subscription whose resources the lesson wrote."""
+
+    def open(self):
+        _build(self, "azure_engine")
+        self.engine.apply_action(self.sid, "login", {})
+
+    def tasks(self):
+        return []
+
+
+CONSOLES: dict = {"storage-azure": AzureWorld, "storage-commvault": CommvaultWorld, "storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
