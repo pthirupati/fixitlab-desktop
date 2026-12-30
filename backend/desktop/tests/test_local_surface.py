@@ -1,4 +1,6 @@
 """Hosted-product routes are not served by the local engine."""
+import tempfile
+from pathlib import Path
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -78,3 +80,27 @@ class HostileBackupTests(TestCase):
                      head + '"preferences":{"a":' + "[" * 200_000 + "]" * 200_000 + "}}"):
             r = self.client.post("/api/desktop/backup/", body, content_type="application/json", HTTP_HOST="127.0.0.1")
             self.assertEqual(r.status_code, 400, body[:80])
+
+
+@override_settings(ROOT_URLCONF="config.urls_desktop")
+class SandboxedFrameTests(SimpleTestCase):
+    """Learner code runs in a frame with an opaque origin (frontend utils/ide/isolatedRunner.js)."""
+
+    def test_an_opaque_origin_may_not_use_the_api_even_with_the_token(self):
+        with mock.patch.dict("os.environ", {"FIXITLAB_LAUNCH_TOKEN": "t"}):
+            for extra in ({"HTTP_ORIGIN": "null"}, {"HTTP_SEC_FETCH_SITE": "cross-site"}):
+                for method, path in (("get", "/api/desktop/status/"), ("get", "/api/desktop/backup/"),
+                                     ("post", "/api/desktop/shutdown/")):
+                    r = getattr(self.client, method)(path, HTTP_HOST="127.0.0.1", HTTP_X_FIXITLAB_TOKEN="t", **extra)
+                    self.assertEqual(r.status_code, 403, (path, extra))
+
+    def test_the_python_runtime_alone_is_readable_from_the_sandbox(self):
+        with tempfile.TemporaryDirectory() as dist:
+            for name in ("index.html", "pyodide/pyodide.js", "assets/app.js"):
+                Path(dist, name).parent.mkdir(exist_ok=True)
+                Path(dist, name).write_text("x")
+            with override_settings(FRONTEND_DIST_DIR=dist):
+                allowed = self.client.get("/pyodide/pyodide.js", HTTP_HOST="127.0.0.1", HTTP_ORIGIN="null")
+                other = self.client.get("/assets/app.js", HTTP_HOST="127.0.0.1", HTTP_ORIGIN="null")
+        self.assertEqual(allowed["Access-Control-Allow-Origin"], "*")
+        self.assertFalse(other.has_header("Access-Control-Allow-Origin"))

@@ -1,10 +1,11 @@
 /**
  * Client-side Python execution via Pyodide (free, MIT, WASM).
  *
- * Loads the Pyodide runtime on first use and caches it for the page lifetime.
- * All execution happens in the browser — no servers, no paid APIs. If the
- * runtime can't be reached (offline, blocked), every call rejects with a
- * friendly message so the IDE can degrade gracefully instead of crashing.
+ * Pyodide runs in a Web Worker inside a sandboxed, opaque-origin frame (see
+ * isolatedRunner.js), so learner code cannot reach the page or the local API and
+ * an endless loop can be stopped. The runtime is loaded on first use and kept
+ * until a run times out. If it can't be loaded, calls resolve with
+ * `runtimeMissing` so the IDE can degrade gracefully instead of crashing.
  *
  * IMPORTANT: this runner is for the user-facing Run button and VISIBLE tests
  * only. It is convenience, not a source of truth — the authoritative pass/fail
@@ -41,76 +42,107 @@ export function pyodideSources() {
   return [PYODIDE_BASE].filter((v, i, a) => v && a.indexOf(v) === i)
 }
 
+import { startSandbox } from './isolatedRunner'
+
 export { PYODIDE_VERSION }
 
-let pyodidePromise = null
+// Loads Pyodide once, then runs one program at a time.
+const WORKER_SRC = `
+let pyodide = null;
+const handle = async ({ id, base, source }, reply) => {
+  if (!pyodide) {
+    try {
+      importScripts(base + 'pyodide.js');
+      pyodide = await self.loadPyodide({ indexURL: base });
+    } catch (err) {
+      reply({ id, type: 'missing', error: String(err && err.message || err) });
+      return;
+    }
+  }
+  reply({ id, type: 'ready' });
+  let out = '';
+  let errors = '';
+  pyodide.setStdout({ batched: (s) => { out += s + '\\n'; } });
+  pyodide.setStderr({ batched: (s) => { errors += s + '\\n'; } });
+  try {
+    const value = await pyodide.runPythonAsync(source);
+    reply({ id, type: 'done', ok: true, stdout: out, stderr: errors, value: typeof value === 'string' ? value : '' });
+  } catch (err) {
+    reply({ id, type: 'done', ok: false, stdout: out, stderr: errors, error: String(err && err.message || err) });
+  }
+};
+`
 
-function loadScript(src) {
-  return new Promise((resolve, reject) => {
-    if (typeof document === 'undefined') {
-      reject(new Error('Pyodide requires a browser environment'))
-      return
-    }
-    const existing = document.querySelector(`script[data-pyodide]`)
-    if (existing) {
-      if (window.loadPyodide) return resolve()
-      existing.addEventListener('load', () => resolve())
-      existing.addEventListener('error', () => reject(new Error('Failed to load Pyodide script')))
-      return
-    }
-    const script = document.createElement('script')
-    script.src = src
-    script.async = true
-    script.dataset.pyodide = '1'
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error(`Failed to load Pyodide from ${src}`))
-    // A CSP refusal fires `error` but leaves the tag in the DOM; drop it so the
-    // next base isn't short-circuited by the `[data-pyodide]` lookup above.
-    script.addEventListener('error', () => script.remove())
-    document.head.appendChild(script)
-  })
+export const LOAD_TIMEOUT_MS = 90000
+export const RUN_TIMEOUT_MS = 10000
+
+let sandbox = null
+let pending = null // the run waiting for the sandbox's replies
+let queue = Promise.resolve()
+let runs = 0
+
+function stopSandbox() {
+  sandbox?.dispose()
+  sandbox = null
 }
 
-/** Lazily load (once) and return the Pyodide instance. */
-export async function getPyodide() {
-  if (pyodidePromise) return pyodidePromise
-  pyodidePromise = (async () => {
-    let lastErr = null
-    for (const base of pyodideSources()) {
-      try {
-        await loadScript(`${base}pyodide.js`)
-        if (!window.loadPyodide) throw new Error('Pyodide loader unavailable')
-        // indexURL must match the base the loader came from — Pyodide resolves
-        // its .wasm and stdlib relative to it, so a mismatch would fetch the
-        // runtime from somewhere other than the copy we actually shipped.
-        return await window.loadPyodide({ indexURL: base })
-      } catch (err) {
-        lastErr = err
+function execute(source, timeoutMs) {
+  return new Promise((resolve) => {
+    const id = ++runs
+    let timer = null
+    const done = (result, keep) => {
+      clearTimeout(timer)
+      pending = null
+      if (!keep) stopSandbox() // the next run starts a clean one
+      resolve(result)
+    }
+    const arm = (ms, result) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => done(result, false), ms)
+    }
+    try {
+      const base = new URL(pyodideSources()[0], window.location.href).href
+      pending = {
+        onError: (error) => done({ type: 'missing', error }, false),
+        onMessage: (message) => {
+          if (message?.id !== id) return
+          if (message.type === 'ready') arm(timeoutMs, { type: 'timeout' })
+          else done(message, message.type === 'done')
+        },
       }
+      sandbox ||= startSandbox(WORKER_SRC, {
+        runtime: base,
+        onMessage: (m) => pending?.onMessage(m),
+        onError: (e) => pending?.onError(e),
+      })
+      arm(LOAD_TIMEOUT_MS, { type: 'missing', error: 'timed out' })
+      sandbox.post({ id, base, source })
+    } catch (err) {
+      done({ type: 'missing', error: String(err.message || err) }, false)
     }
-    throw lastErr || new Error('Pyodide loader unavailable')
-  })().catch((err) => {
-    // Reset so a later attempt can retry after a transient failure.
-    pyodidePromise = null
-    throw err
   })
-  return pyodidePromise
 }
+
+function enqueue(source, timeoutMs) {
+  const next = queue.then(() => execute(source, timeoutMs))
+  queue = next.catch(() => {})
+  return next
+}
+
+const timedOutMessage = (ms) => `Execution timed out after ${Math.round(ms / 1000)}s (possible infinite loop).`
 
 /**
  * Run Python source and capture stdout/stderr.
- * Returns { ok, stdout, stderr, error, runtimeMissing }.
+ * Returns { ok, stdout, stderr, error, runtimeMissing, timedOut }.
  *
  * `runtimeMissing` distinguishes "the Pyodide runtime never loaded" from "your
  * code threw". Callers surface an explicit banner for the former — without that
  * flag a learner only saw a stderr line and had no way to tell the runtime
  * never loaded at all.
  */
-export async function runPython(source) {
-  let pyodide
-  try {
-    pyodide = await getPyodide()
-  } catch {
+export async function runPython(source, { timeoutMs = RUN_TIMEOUT_MS } = {}) {
+  const res = await enqueue(source, timeoutMs)
+  if (res.type === 'missing') {
     return {
       ok: false,
       runtimeMissing: true,
@@ -119,21 +151,10 @@ export async function runPython(source) {
       error: 'Python runtime could not be loaded (check your connection). You can still submit — the server will run your code.',
     }
   }
-
-  const captured = { out: '', err: '' }
-  try {
-    pyodide.setStdout({ batched: (s) => { captured.out += s + '\n' } })
-    pyodide.setStderr({ batched: (s) => { captured.err += s + '\n' } })
-    await pyodide.runPythonAsync(source)
-    return { ok: true, stdout: captured.out, stderr: captured.err, error: '' }
-  } catch (err) {
-    return {
-      ok: false,
-      stdout: captured.out,
-      stderr: captured.err,
-      error: String(err && err.message ? err.message : err),
-    }
+  if (res.type === 'timeout') {
+    return { ok: false, timedOut: true, stdout: '', stderr: '', error: timedOutMessage(timeoutMs) }
   }
+  return { ok: res.ok, stdout: res.stdout, stderr: res.stderr, error: res.error || '' }
 }
 
 /**
@@ -144,14 +165,7 @@ export async function runPython(source) {
  * This mirrors the backend grader's contract so the visible-test panel matches
  * what the server will independently re-verify.
  */
-export async function runPythonTests(source, tests) {
-  let pyodide
-  try {
-    pyodide = await getPyodide()
-  } catch {
-    return { ok: false, runtimeMissing: true, results: [], stdout: '', error: 'Python runtime unavailable.' }
-  }
-
+export async function runPythonTests(source, tests, { timeoutMs = RUN_TIMEOUT_MS } = {}) {
   const payload = JSON.stringify(
     (tests || []).map((t, i) => ({ name: t.name || `test_${i}`, code: t.code || '' }))
   )
@@ -186,9 +200,14 @@ for _t in _TESTS:
 sys.stdout = _old
 json.dumps({'compile_error': _compile_error, 'results': _results, 'stdout': _out.getvalue()})
 `
+  const res = await enqueue(harness, timeoutMs)
+  if (res.type === 'missing') {
+    return { ok: false, runtimeMissing: true, results: [], stdout: '', error: 'Python runtime unavailable.' }
+  }
+  if (res.type === 'timeout') return { ok: false, timedOut: true, results: [], stdout: '', error: timedOutMessage(timeoutMs) }
+  if (!res.ok) return { ok: false, results: [], stdout: '', error: res.error }
   try {
-    const raw = await pyodide.runPythonAsync(harness)
-    const verdict = JSON.parse(raw)
+    const verdict = JSON.parse(res.value)
     return {
       ok: !verdict.compile_error,
       results: verdict.results || [],

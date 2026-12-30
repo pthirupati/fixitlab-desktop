@@ -40,3 +40,9 @@ test('ready line parser', () => {
   assert.equal(READY_RE.exec('log\nFIXITLAB_READY port=51234\n')[1], '51234')
   assert.equal(READY_RE.exec('nothing'), null)
 })
+test('a sandboxed frame never gets the launch token', () => {
+  const { withLaunchToken } = require('../src/security')
+  assert.equal(withLaunchToken({ Accept: '*/*' }, 't')['X-FixItLab-Token'], 't')
+  assert.equal(withLaunchToken({ Origin: 'http://127.0.0.1:8801' }, 't')['X-FixItLab-Token'], 't')
+  assert.equal(withLaunchToken({ Origin: 'null' }, 't')['X-FixItLab-Token'], undefined)
+})

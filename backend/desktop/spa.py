@@ -39,6 +39,10 @@ def serve_spa(request, path: str = ""):
         # Hashed build assets never change; everything else must revalidate.
         resp["Cache-Control"] = ("public, max-age=31536000, immutable"
                                  if clean.startswith("assets/") else "no-cache")
+        if clean.startswith("pyodide/"):
+            # Python runs in a frame with no origin of its own (utils/ide/isolatedRunner.js), so reading the
+            # runtime is a cross-origin request to the browser. These are public files of the app itself.
+            resp["Access-Control-Allow-Origin"] = "*"
         return resp
 
     # Client-side route (/dashboard, /lab/123, ...): hand back the app shell.

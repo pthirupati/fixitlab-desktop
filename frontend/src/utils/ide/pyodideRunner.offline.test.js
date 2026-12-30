@@ -35,42 +35,20 @@ const SRC = readFileSync(join(HERE, 'pyodideRunner.js'), 'utf8')
  */
 const CODE = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
 
-// Which script src values are allowed to "load". Everything else fires onerror,
-// which is what both a CSP refusal and a 404 look like to the DOM.
-let loadable = new Set()
-let requested = []
-
-function installScriptStub() {
-  const realCreate = document.createElement.bind(document)
-  vi.spyOn(document, 'createElement').mockImplementation((tag) => {
-    const el = realCreate(tag)
-    if (tag !== 'script') return el
-    let src = ''
-    Object.defineProperty(el, 'src', {
-      get: () => src,
-      set: (v) => {
-        src = v
-        requested.push(v)
-        // Fire asynchronously, like a real network/CSP outcome.
-        queueMicrotask(() => {
-          const ok = [...loadable].some((p) => v.startsWith(p))
-          if (ok) {
-            // A successful pyodide.js defines the global loader.
-            window.loadPyodide = async ({ indexURL }) => ({ indexURL })
-            el.onload?.()
-            el.dispatchEvent(new Event('load'))
-          } else {
-            el.onerror?.()
-            el.dispatchEvent(new Event('error'))
-          }
-        })
+// The sandbox needs a real browser, so it is replaced here: `reply` decides what a run gets back.
+const sandbox = vi.hoisted(() => ({ started: [], posted: [], disposed: 0, reply: null }))
+vi.mock('./isolatedRunner', () => ({
+  startSandbox: (body, { runtime, onMessage }) => {
+    sandbox.started.push(runtime)
+    return {
+      post: (job) => {
+        sandbox.posted.push(job)
+        for (const message of sandbox.reply(job)) queueMicrotask(() => onMessage({ id: job.id, ...message }))
       },
-      configurable: true,
-    })
-    return el
-  })
-  vi.spyOn(document.head, 'appendChild').mockImplementation((el) => el)
-}
+      dispose: () => { sandbox.disposed += 1 },
+    }
+  },
+}))
 
 async function freshRunner() {
   vi.resetModules()
@@ -78,14 +56,14 @@ async function freshRunner() {
 }
 
 beforeEach(() => {
-  loadable = new Set()
-  requested = []
-  delete window.loadPyodide
-  installScriptStub()
+  sandbox.started = []
+  sandbox.posted = []
+  sandbox.disposed = 0
+  sandbox.reply = () => [{ type: 'ready' }, { type: 'done', ok: true, stdout: '1\n', stderr: '', value: '' }]
 })
 
 afterEach(() => {
-  vi.restoreAllMocks()
+  vi.useRealTimers()
 })
 
 describe('pyodide source resolution', () => {
@@ -118,19 +96,14 @@ describe('pyodide source resolution', () => {
   })
 
   it('loads from the self-hosted copy without any off-origin request', async () => {
-    loadable.add('/pyodide/')
-    const { getPyodide } = await freshRunner()
-    const py = await getPyodide()
-    // indexURL must be the same-origin base, or the WASM and stdlib would be
-    // resolved somewhere other than the copy we shipped.
-    expect(py.indexURL).toBe('/pyodide/')
-    expect(requested).toEqual(['/pyodide/pyodide.js'])
-    expect(requested.some((u) => /^(https?:)?\/\//.test(u))).toBe(false)
+    const { runPython } = await freshRunner()
+    const res = await runPython('print(1)')
+    expect(res).toMatchObject({ ok: true, stdout: '1\n' })
+    expect(sandbox.started).toEqual([new URL('/pyodide/', window.location.href).href])
   })
 
   it('reports runtimeMissing instead of throwing when the assets are absent', async () => {
-    // Nothing loadable — e.g. the vendored assets failed to deploy. The IDE must
-    // degrade to "submit anyway, the server will grade it", not crash.
+    sandbox.reply = () => [{ type: 'missing', error: '404' }]
     const { runPython } = await freshRunner()
     const res = await runPython('print(1)')
     expect(res.ok).toBe(false)
@@ -138,16 +111,26 @@ describe('pyodide source resolution', () => {
   })
 
   it('can retry after a failed load instead of caching the failure', async () => {
-    // Regression: the loader deduped on `script[data-pyodide]`, so the dead tag
-    // left behind by a refused/404 attempt made every later attempt resolve
-    // immediately without ever loading anything. With no CDN fallback left,
-    // a transient failure must not permanently disable the Run button.
-    const { getPyodide } = await freshRunner()
-    await expect(getPyodide()).rejects.toBeTruthy()
+    const { runPython } = await freshRunner()
+    const good = sandbox.reply
+    sandbox.reply = () => [{ type: 'missing', error: '404' }]
+    await runPython('print(1)')
+    sandbox.reply = good
+    expect((await runPython('print(1)')).ok).toBe(true)
+    expect(sandbox.started.length).toBe(2)
+  })
 
-    // The asset shows up on a later attempt (slow deploy, flaky first fetch).
-    loadable.add('/pyodide/')
-    const py = await getPyodide()
-    expect(py.indexURL).toBe('/pyodide/')
+  it('stops an endless loop and starts a clean runtime for the next run', async () => {
+    vi.useFakeTimers()
+    const { runPython, RUN_TIMEOUT_MS } = await freshRunner()
+    const good = sandbox.reply
+    sandbox.reply = () => [{ type: 'ready' }]
+    const run = runPython('while True: pass')
+    await vi.advanceTimersByTimeAsync(RUN_TIMEOUT_MS + 1)
+    expect(await run).toMatchObject({ ok: false, timedOut: true })
+    expect(sandbox.disposed).toBe(1)
+    sandbox.reply = good
+    expect((await runPython('print(1)')).ok).toBe(true)
+    expect(sandbox.started.length).toBe(2)
   })
 })

@@ -64,6 +64,11 @@ inside the sandbox on macOS and on Linux with bubblewrap; the playground runs in
 app. Where there is no operating-system sandbox, a memory-safety bug in SQLite itself
 would not be contained.
 
+**The Run button in the coding IDE** runs JavaScript and Python inside the app window, as
+a Web Worker in a sandboxed frame with no origin of its own. That code has no page, storage
+or cookies, its Content-Security-Policy lets it connect to nothing but the Python runtime
+files, and the engine refuses any request from it. It is stopped at its time limit.
+
 Only run code you understand.
 
 ## Updates

@@ -2,7 +2,7 @@
 const { app, BrowserWindow, Menu, dialog, screen, shell, session, systemPreferences } = require('electron')
 const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
-const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
+const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed, withLaunchToken } = require('./security')
 const { menuTemplate, navigateScript } = require('./menu')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
@@ -98,7 +98,7 @@ function guardContents(contents, port) {
 function lockDownWindow(w, port) {
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`http://127.0.0.1:${port}/*`, `ws://127.0.0.1:${port}/*`] },
-    (details, cb) => cb({ requestHeaders: { ...details.requestHeaders, 'X-FixItLab-Token': launchToken } }))
+    (details, cb) => cb({ requestHeaders: withLaunchToken(details.requestHeaders, launchToken) }))
 
   guardContents(w.webContents, port)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {

@@ -54,4 +54,13 @@ function isPermissionAllowed(permission, requestingUrl, port) {
   return ALLOWED_PERMISSIONS.has(permission) && isAppOrigin(requestingUrl, port)
 }
 
-module.exports = { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed }
+/**
+ * The headers of a request to the engine, with the launch token. A frame with no origin of its own
+ * (the sandbox learner code runs in, previews) says "Origin: null" and never gets it.
+ */
+function withLaunchToken(requestHeaders, token) {
+  const opaque = Object.entries(requestHeaders).some(([k, v]) => k.toLowerCase() === 'origin' && v === 'null')
+  return opaque ? requestHeaders : { ...requestHeaders, 'X-FixItLab-Token': token }
+}
+
+module.exports = { withLaunchToken, isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed }

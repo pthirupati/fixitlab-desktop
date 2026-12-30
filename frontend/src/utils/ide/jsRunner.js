@@ -1,19 +1,20 @@
 /**
- * Client-side JavaScript execution in a sandboxed Web Worker (free, native).
+ * Client-side JavaScript execution.
  *
- * Why a Worker: user code runs off the main thread, so an infinite loop can be
- * terminated with worker.terminate() without freezing the UI, and the user's
- * code has no access to the page DOM, cookies, or app globals.
+ * User code runs in a Web Worker inside a sandboxed, opaque-origin frame (see
+ * isolatedRunner.js): it can be stopped on a timeout, and it cannot reach the
+ * page, the app's storage or the local API.
  *
- * Like the Python runner, this is for the Run button and VISIBLE tests only —
+ * Like the Python runner, this is for the Run button and VISIBLE tests only:
  * the authoritative verdict (with hidden tests) is computed on the backend.
  */
+import { runOnce } from './isolatedRunner'
 
-// The worker program, embedded as a string and instantiated from a Blob URL so
-// we need no extra bundler/worker-file configuration.
+// The worker programs, embedded as strings so no extra bundler/worker-file
+// configuration is needed. isolatedRunner.js calls `handle` with each job.
 const WORKER_SRC = `
-self.onmessage = (e) => {
-  const { source, tests } = e.data || {};
+const handle = (data, reply) => {
+  const { source, tests } = data || {};
   const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
   const logs = [];
   const realLog = (...a) => logs.push(a.map(x => {
@@ -39,7 +40,7 @@ self.onmessage = (e) => {
       results.push({ name: t.name, passed: false, message: String(err && err.message ? err.message : err) });
     }
   }
-  self.postMessage({ compileError, results, stdout: logs.join('\\n') });
+  reply({ compileError, results, stdout: logs.join('\\n') });
 };
 `
 
@@ -145,8 +146,8 @@ export function executePmScriptsSync({
 }
 
 const PM_WORKER_SRC = `
-self.onmessage = (e) => {
-  const { preRequest, tests, environment, request, response } = e.data || {};
+const handle = (data, reply) => {
+  const { preRequest, tests, environment, request, response } = data || {};
   const env = Object.assign({}, environment || {});
   const headers = Object.assign({}, (request && request.headers) || {});
   const logs = [];
@@ -225,7 +226,7 @@ self.onmessage = (e) => {
   } catch (err) {
     compileError = String(err && err.message ? err.message : err);
   }
-  self.postMessage({
+  reply({
     compileError,
     results,
     stdout: logs.join('\\n'),
@@ -235,61 +236,25 @@ self.onmessage = (e) => {
 };
 `
 
-function makeWorker(src) {
-  const blob = new Blob([src], { type: 'application/javascript' })
-  const url = URL.createObjectURL(blob)
-  const worker = new Worker(url)
-  URL.revokeObjectURL(url)
-  return worker
-}
-
 /**
- * Run user JS + tests in a worker with a hard timeout. Each test is {name, code}
+ * Run user JS + tests in the sandbox with a hard timeout. Each test is {name, code}
  * and passes if it runs without throwing. Returns
  * { ok, results:[{name,passed,message}], stdout, error, timedOut }.
  */
-export function runJavaScriptTests(source, tests, { timeoutMs = 8000 } = {}) {
-  return new Promise((resolve) => {
-    let worker
-    try {
-      worker = makeWorker(WORKER_SRC)
-    } catch {
-      resolve({ ok: false, results: [], stdout: '', error: 'Web Worker unavailable in this browser.', timedOut: false })
-      return
+export async function runJavaScriptTests(source, tests, { timeoutMs = 8000 } = {}) {
+  const run = await runOnce(WORKER_SRC, {
+    source,
+    tests: (tests || []).map((t, i) => ({ name: t.name || `test_${i}`, code: t.code || '' })),
+  }, timeoutMs)
+  if (run.timedOut) {
+    return {
+      ok: false, results: [], stdout: '', timedOut: true,
+      error: `Execution timed out after ${Math.round(timeoutMs / 1000)}s (possible infinite loop).`,
     }
-
-    const timer = setTimeout(() => {
-      try { worker.terminate() } catch { /* ignore */ }
-      resolve({
-        ok: false, results: [], stdout: '', timedOut: true,
-        error: `Execution timed out after ${Math.round(timeoutMs / 1000)}s (possible infinite loop).`,
-      })
-    }, timeoutMs)
-
-    worker.onmessage = (e) => {
-      clearTimeout(timer)
-      try { worker.terminate() } catch { /* ignore */ }
-      const { compileError, results, stdout } = e.data || {}
-      resolve({
-        ok: !compileError,
-        results: results || [],
-        stdout: stdout || '',
-        error: compileError || '',
-        timedOut: false,
-      })
-    }
-
-    worker.onerror = (err) => {
-      clearTimeout(timer)
-      try { worker.terminate() } catch { /* ignore */ }
-      resolve({ ok: false, results: [], stdout: '', error: String(err.message || 'Worker error'), timedOut: false })
-    }
-
-    worker.postMessage({
-      source,
-      tests: (tests || []).map((t, i) => ({ name: t.name || `test_${i}`, code: t.code || '' })),
-    })
-  })
+  }
+  if (run.error) return { ok: false, results: [], stdout: '', error: run.error, timedOut: false }
+  const { compileError, results, stdout } = run.data || {}
+  return { ok: !compileError, results: results || [], stdout: stdout || '', error: compileError || '', timedOut: false }
 }
 
 /** Run plain JS (no tests) for the Run button, capturing console output. */
@@ -314,59 +279,32 @@ export function runApiClientScripts({
   response = null,
   timeoutMs = 5000,
 } = {}) {
-  // Vitest/Node has no Worker — sync path keeps coverage without inventing a polyfill.
-  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+  // Node (vitest) has no Worker. The app always does, and never runs these scripts in the page itself.
+  if (typeof Worker === 'undefined') {
     return Promise.resolve(executePmScriptsSync({
       preRequest, tests, environment, request, response,
     }))
   }
 
-  return new Promise((resolve) => {
-    let worker
-    try {
-      worker = makeWorker(PM_WORKER_SRC)
-    } catch {
-      resolve(executePmScriptsSync({
-        preRequest, tests, environment, request, response,
-      }))
-      return
-    }
-
-    const timer = setTimeout(() => {
-      try { worker.terminate() } catch { /* ignore */ }
-      resolve({
+  return runOnce(PM_WORKER_SRC, { preRequest, tests, environment, request, response }, timeoutMs).then((run) => {
+    if (run.timedOut || run.error) {
+      return {
         ok: false, results: [], environment, headers: request.headers || {},
-        stdout: '', timedOut: true,
-        error: `Script timed out after ${Math.round(timeoutMs / 1000)}s`,
-      })
-    }, timeoutMs)
-
-    worker.onmessage = (e) => {
-      clearTimeout(timer)
-      try { worker.terminate() } catch { /* ignore */ }
-      const data = e.data || {}
-      const results = data.results || []
-      const compileError = data.compileError || ''
-      const allPass = !compileError && results.every((r) => r.passed)
-      resolve({
-        ok: allPass && !compileError,
-        results,
-        environment: data.environment || environment,
-        headers: data.headers || {},
-        stdout: data.stdout || '',
-        error: compileError,
-        timedOut: false,
-      })
+        stdout: '', timedOut: Boolean(run.timedOut),
+        error: run.error || `Script timed out after ${Math.round(timeoutMs / 1000)}s`,
+      }
     }
-
-    worker.onerror = () => {
-      clearTimeout(timer)
-      try { worker.terminate() } catch { /* ignore */ }
-      resolve(executePmScriptsSync({
-        preRequest, tests, environment, request, response,
-      }))
+    const data = run.data || {}
+    const results = data.results || []
+    const compileError = data.compileError || ''
+    return {
+      ok: !compileError && results.every((r) => r.passed),
+      results,
+      environment: data.environment || environment,
+      headers: data.headers || {},
+      stdout: data.stdout || '',
+      error: compileError,
+      timedOut: false,
     }
-
-    worker.postMessage({ preRequest, tests, environment, request, response })
   })
 }
