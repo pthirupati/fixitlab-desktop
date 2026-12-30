@@ -1,4 +1,5 @@
-title: An unprotected main branch, a release with no automatic rollback and a build agent killed for memory
+title: A release with no automatic rollback, pods that receive traffic before they are ready and a runbook nobody
+  can follow at night
 slug: academy-devops-007-automation-rollback
 technology: devops
 category: Optimize
@@ -11,72 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: An unprotected main branch, a release with no automatic rollback and a build agent killed
-  for memory.
+description: 'CONTEXT: A release with no automatic rollback, pods that receive traffic before they are ready and
+  a runbook nobody can follow at night.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) History on main was rewritten and a red build was merged.
-  (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies with OOMKilled.
+  TICKET: Three problems were reported on this project. (1) A bad release stayed half installed until somebody noticed.
+  (2) Every deploy causes a minute of 502 errors. (3) Following the runbook at 3am would delete the database.
 
 
-  OBJECTIVE: Repair an unprotected main branch, a release with no automatic rollback and a build agent killed for
-  memory in the project files.
+  OBJECTIVE: Repair a release with no automatic rollback, pods that receive traffic before they are ready and a
+  runbook nobody can follow at night in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- main needs a review and a green ci check, and cannot be force pushed
 - A failed upgrade rolls itself back within a time limit and history is capped
-- The build pod has memory requested and limited above the Java heap
-initial_state: Three problems were reported on this project. (1) History on main was rewritten and a red build was
-  merged. (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies with OOMKilled.
+- The rollout keeps most pods serving and only routes to ready pods
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+initial_state: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
+  noticed. (2) Every deploy causes a minute of 502 errors. (3) Following the runbook at 3am would delete the database.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: History on main was
-    rewritten and a red build was merged. A bad release stayed half installed until somebody noticed. The Maven
-    job dies with OOMKilled.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A bad release stayed
+    half installed until somebody noticed. Every deploy causes a minute of 502 errors. Following the runbook at
+    3am would delete the database.'
 - order: 2
   cost: 10
-  content: Where to look. In repo/branch-protection.json, check the protection settings for main. In deploy/release.sh,
-    check the flags on helm upgrade and the shell options. In ci/agent-pod.yml, check heap size versus container
-    memory.
+  content: Where to look. In deploy/release.sh, check the flags on helm upgrade and the shell options. In deploy/k8s-deployment.yml,
+    check the rolling update settings and container probes. In runbooks/disk-full.yml, check owner, the order of
+    the steps and escalation.
 - order: 3
   cost: 20
-  content: Background. Branch protection is what makes review and CI mandatory. --atomic rolls back when the upgrade
-    does not become healthy in time. The JVM heap is only part of the process memory.
+  content: Background. --atomic rolls back when the upgrade does not become healthy in time. Without a readiness
+    probe a started container counts as ready. A runbook diagnoses before it changes and proves the result.
 - order: 4
   cost: 35
-  content: 'Start with repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-    [ci]. Then deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10.
-    For ci/agent-pod.yml, apply the same thinking to heap size versus container memory.'
+  content: 'Start with deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+    10. Then deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on
+    /healthz port 8080. For runbooks/disk-full.yml, apply the same thinking to owner, the order of the steps and
+    escalation.'
 - order: 5
   cost: 50
-  content: 'Full solution. repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-    [ci]. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. ci/agent-pod.yml:
-    request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Run `pipeline` until all three pass, then press
-    Check.'
-summary: Repair an unprotected main branch, a release with no automatic rollback and a build agent killed for memory
-  in the project files.
+  content: 'Full solution. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+    10. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+    port 8080. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl
+    --vacuum-size=500M, then verify with df; escalate after 15 minutes. Run `pipeline` until all three pass, then
+    press Check.'
+summary: Repair a release with no automatic rollback, pods that receive traffic before they are ready and a runbook
+  nobody can follow at night in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- protect
 - rollback
-- oom
+- probes
+- runbook
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- Branch protection is what makes review and CI mandatory.
 - --atomic rolls back when the upgrade does not become healthy in time.
-- The JVM heap is only part of the process memory.
+- Without a readiness probe a started container counts as ready.
+- A runbook diagnoses before it changes and proves the result.
 environment:
   nodes:
   - role: primary
@@ -87,28 +90,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-    [ci]. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. ci/agent-pod.yml:
-    request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g.'
+  summary: 'deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. deploy/k8s-deployment.yml:
+    set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz port 8080. runbooks/disk-full.yml:
+    set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify
+    with df; escalate after 15 minutes.'
   files_changed:
-  - repo/branch-protection.json
   - deploy/release.sh
-  - ci/agent-pod.yml
+  - deploy/k8s-deployment.yml
+  - runbooks/disk-full.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. repo/branch-protection.json: set required_approvals: 1, allow_force_push: false and required_status_checks:
-  [ci]. Why: Branch protection is what makes review and CI mandatory.
+solution_explanation: '1. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+  10. Why: --atomic rolls back when the upgrade does not become healthy in time.
 
-  2. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. Why: --atomic
-  rolls back when the upgrade does not become healthy in time.
+  2. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+  port 8080. Why: Without a readiness probe a started container counts as ready.
 
-  3. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why: The JVM heap is only
-  part of the process memory.'
-consoles:
-- secops
+  3. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -117,32 +121,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: main needs a review and a green ci check, and cannot be force pushed
-    instruction: 'Edit repo/branch-protection.json: the protection settings for main. Press Check this task when
-      you are done.'
-    expected_output: main needs a review and a green ci check, and cannot be force pushed
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: A failed upgrade rolls itself back within a time limit and history is capped
     instruction: 'Edit deploy/release.sh: the flags on helm upgrade and the shell options. Press Check this task
       when you are done.'
     expected_output: A failed upgrade rolls itself back within a time limit and history is capped
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The rollout keeps most pods serving and only routes to ready pods
+    instruction: 'Edit deploy/k8s-deployment.yml: the rolling update settings and container probes. Press Check
+      this task when you are done.'
+    expected_output: The rollout keeps most pods serving and only routes to ready pods
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The build pod has memory requested and limited above the Java heap
-    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
-    expected_output: The build pod has memory requested and limited above the Java heap
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
+      when you are done.'
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
 tasks:
 - id: task_1
-  title: An unprotected main branch, a release with no automatic rollback and a build agent killed for memory
-  description: Repair an unprotected main branch, a release with no automatic rollback and a build agent killed
-    for memory in the project files.
-  background: Three problems were reported on this project. (1) History on main was rewritten and a red build was
-    merged. (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies with OOMKilled.
+  title: A release with no automatic rollback, pods that receive traffic before they are ready and a runbook nobody
+    can follow at night
+  description: Repair a release with no automatic rollback, pods that receive traffic before they are ready and
+    a runbook nobody can follow at night in the project files.
+  background: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
+    noticed. (2) Every deploy causes a minute of 502 errors. (3) Following the runbook at 3am would delete the database.
   validation:
     type: custom_script
     script: check.sh

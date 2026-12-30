@@ -1,4 +1,4 @@
-title: Overlapping production deploys, shared Terraform state without locking and a backup job that is never verified
+title: A backup job that is never verified, a runbook nobody can follow at night and overlapping production deploys
 slug: academy-devops-079-backup-runbooks-8
 technology: devops
 category: Fix
@@ -11,73 +11,75 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Overlapping production deploys, shared Terraform state without locking and a backup job that
-  is never verified.
+description: 'CONTEXT: A backup job that is never verified, a runbook nobody can follow at night and overlapping
+  production deploys.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
-  on each version. (2) Two applies ran together and corrupted the state file. (3) The only dump was a week old and
-  unreadable.
+  TICKET: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2) Following
+  the runbook at 3am would delete the database. (3) Two merges deployed together and left production half on each
+  version.
 
 
-  OBJECTIVE: Repair overlapping production deploys, shared Terraform state without locking and a backup job that
-  is never verified in the project files.
+  OBJECTIVE: Repair a backup job that is never verified, a runbook nobody can follow at night and overlapping production
+  deploys in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Production deploys run one at a time and are never cancelled half way
-- Terraform state is locked and encrypted without moving it
 - The database is dumped daily to the backup volume and the dump is checked
-initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
-  half on each version. (2) Two applies ran together and corrupted the state file. (3) The only dump was a week
-  old and unreadable.
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+- Production deploys run one at a time and are never cancelled half way
+initial_state: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2)
+  Following the runbook at 3am would delete the database. (3) Two merges deployed together and left production half
+  on each version.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
-    together and left production half on each version. Two applies ran together and corrupted the state file. The
-    only dump was a week old and unreadable.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The only dump was
+    a week old and unreadable. Following the runbook at 3am would delete the database. Two merges deployed together
+    and left production half on each version.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In infra/backend.json,
-    check the backend settings. In ops/backup.cron, check the schedule, destination and follow-up command.
+  content: Where to look. In ops/backup.cron, check the schedule, destination and follow-up command. In runbooks/disk-full.yml,
+    check owner, the order of the steps and escalation. In .github/workflows/prod.yml, check the concurrency settings
+    of the prod job.
 - order: 3
   cost: 20
-  content: Background. A concurrency group queues runs that share a name. A backend lock makes concurrent applies
-    wait. An untested backup is a hope, not a backup.
+  content: Background. An untested backup is a hope, not a backup. A runbook diagnoses before it changes and proves
+    the result. A concurrency group queues runs that share a name.
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
-    Then infra/backend.json: keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. For ops/backup.cron,
-    apply the same thinking to the schedule, destination and follow-up command.'
+  content: 'Start with ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list.
+    Then runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+    then verify with df; escalate after 15 minutes. For .github/workflows/prod.yml, apply the same thinking to the
+    concurrency settings of the prod job.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
-    false}. infra/backend.json: keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. ops/backup.cron:
-    run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. Run `pipeline` until all three
-    pass, then press Check.'
-summary: Repair overlapping production deploys, shared Terraform state without locking and a backup job that is
-  never verified in the project files.
+  content: 'Full solution. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore
+    --list. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl
+    --vacuum-size=500M, then verify with df; escalate after 15 minutes. .github/workflows/prod.yml: add concurrency:
+    {group: production, cancel-in-progress: false}. Run `pipeline` until all three pass, then press Check.'
+summary: Repair a backup job that is never verified, a runbook nobody can follow at night and overlapping production
+  deploys in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- concurrency
-- tfstate
 - backup
+- runbook
+- concurrency
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- A concurrency group queues runs that share a name.
-- A backend lock makes concurrent applies wait.
 - An untested backup is a hope, not a backup.
+- A runbook diagnoses before it changes and proves the result.
+- A concurrency group queues runs that share a name.
 environment:
   nodes:
   - role: primary
@@ -88,28 +90,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. infra/backend.json:
-    keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. ops/backup.cron: run daily, dump with
-    -Fc to /backup/shop.dump and chain && pg_restore --list.'
+  summary: 'ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. runbooks/disk-full.yml:
+    set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify
+    with df; escalate after 15 minutes. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
+    false}.'
   files_changed:
-  - .github/workflows/prod.yml
-  - infra/backend.json
   - ops/backup.cron
+  - runbooks/disk-full.yml
+  - .github/workflows/prod.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
-  Why: A concurrency group queues runs that share a name.
+solution_explanation: '1. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore
+  --list. Why: An untested backup is a hope, not a backup.
 
-  2. infra/backend.json: keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. Why: A backend
-  lock makes concurrent applies wait.
+  2. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.
 
-  3. ops/backup.cron: run daily, dump with -Fc to /backup/shop.dump and chain && pg_restore --list. Why: An untested
-  backup is a hope, not a backup.'
-consoles:
-- secops
+  3. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Why: A concurrency
+  group queues runs that share a name.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -118,33 +121,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Production deploys run one at a time and are never cancelled half way
-    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
-      when you are done.'
-    expected_output: Production deploys run one at a time and are never cancelled half way
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
-    title: Terraform state is locked and encrypted without moving it
-    instruction: 'Edit infra/backend.json: the backend settings. Press Check this task when you are done.'
-    expected_output: Terraform state is locked and encrypted without moving it
-  - step: 3
-    task: t3
-    command: '# task:t3'
-    next_on: task_check
     title: The database is dumped daily to the backup volume and the dump is checked
     instruction: 'Edit ops/backup.cron: the schedule, destination and follow-up command. Press Check this task when
       you are done.'
     expected_output: The database is dumped daily to the backup volume and the dump is checked
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
+      when you are done.'
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: Production deploys run one at a time and are never cancelled half way
+    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
+      when you are done.'
+    expected_output: Production deploys run one at a time and are never cancelled half way
 tasks:
 - id: task_1
-  title: Overlapping production deploys, shared Terraform state without locking and a backup job that is never verified
-  description: Repair overlapping production deploys, shared Terraform state without locking and a backup job that
-    is never verified in the project files.
-  background: Three problems were reported on this project. (1) Two merges deployed together and left production
-    half on each version. (2) Two applies ran together and corrupted the state file. (3) The only dump was a week
-    old and unreadable.
+  title: A backup job that is never verified, a runbook nobody can follow at night and overlapping production deploys
+  description: Repair a backup job that is never verified, a runbook nobody can follow at night and overlapping
+    production deploys in the project files.
+  background: Three problems were reported on this project. (1) The only dump was a week old and unreadable. (2)
+    Following the runbook at 3am would delete the database. (3) Two merges deployed together and left production
+    half on each version.
   validation:
     type: custom_script
     script: check.sh

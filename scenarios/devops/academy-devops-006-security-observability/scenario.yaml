@@ -1,5 +1,5 @@
-title: An unpinned third-party action, a registry password in the pipeline file and a failing deploy that alerts
-  nobody
+title: Pods that receive traffic before they are ready, a failing deploy that alerts nobody and a runbook nobody
+  can follow at night
 slug: academy-devops-006-security-observability
 technology: devops
 category: Harden
@@ -12,76 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: An unpinned third-party action, a registry password in the pipeline file and a failing deploy
-  that alerts nobody.
+description: 'CONTEXT: Pods that receive traffic before they are ready, a failing deploy that alerts nobody and
+  a runbook nobody can follow at night.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The deploy action follows a moving branch owned by an
-  outside vendor. (2) An auditor found the registry password committed in the image workflow. (3) The error counter
-  has alerted constantly since last week, so on-call muted it.
+  TICKET: Three problems were reported on this project. (1) Every deploy causes a minute of 502 errors. (2) The
+  error counter has alerted constantly since last week, so on-call muted it. (3) Following the runbook at 3am would
+  delete the database.
 
 
-  OBJECTIVE: Repair an unpinned third-party action, a registry password in the pipeline file and a failing deploy
-  that alerts nobody in the project files.
+  OBJECTIVE: Repair pods that receive traffic before they are ready, a failing deploy that alerts nobody and a runbook
+  nobody can follow at night in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Every third-party action is pinned to a full commit SHA
-- The registry password comes from the secret store and is fed to docker login on stdin
+- The rollout keeps most pods serving and only routes to ready pods
 - The error-rate alert uses a rate, waits before firing and pages
-initial_state: Three problems were reported on this project. (1) The deploy action follows a moving branch owned
-  by an outside vendor. (2) An auditor found the registry password committed in the image workflow. (3) The error
-  counter has alerted constantly since last week, so on-call muted it.
+- The disk-full runbook diagnoses, frees space safely, verifies and escalates
+initial_state: Three problems were reported on this project. (1) Every deploy causes a minute of 502 errors. (2)
+  The error counter has alerted constantly since last week, so on-call muted it. (3) Following the runbook at 3am
+  would delete the database.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: The deploy action
-    follows a moving branch owned by an outside vendor. An auditor found the registry password committed in the
-    image workflow. The error counter has alerted constantly since last week, so on-call muted it.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Every deploy causes
+    a minute of 502 errors. The error counter has alerted constantly since last week, so on-call muted it. Following
+    the runbook at 3am would delete the database.'
 - order: 2
   cost: 10
-  content: 'Where to look. In .github/workflows/deploy.yml, check the uses: line of the outside action. In .github/workflows/image.yml,
-    check the env block and the docker login command. In monitoring/alerts.yml, check the alert expression, duration
-    and severity.'
+  content: Where to look. In deploy/k8s-deployment.yml, check the rolling update settings and container probes.
+    In monitoring/alerts.yml, check the alert expression, duration and severity. In runbooks/disk-full.yml, check
+    owner, the order of the steps and escalation.
 - order: 3
   cost: 20
-  content: 'Background. A branch or tag can be re-pointed by its owner; a commit SHA cannot. Workflow files are
-    source code; secrets belong in the secret store and off the process list. Counters need rate(); for: suppresses
-    blips.'
+  content: 'Background. Without a readiness probe a started container counts as ready. Counters need rate(); for:
+    suppresses blips. A runbook diagnoses before it changes and proves the result.'
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
-    Then .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into
-    docker login --password-stdin. For monitoring/alerts.yml, apply the same thinking to the alert expression, duration
-    and severity.'
+  content: 'Start with deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe
+    on /healthz port 8080. Then monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and
+    severity: page. For runbooks/disk-full.yml, apply the same thinking to owner, the order of the steps and escalation.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
-    .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker
-    login --password-stdin. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity:
-    page. Run `pipeline` until all three pass, then press Check.'
-summary: Repair an unpinned third-party action, a registry password in the pipeline file and a failing deploy that
-  alerts nobody in the project files.
+  content: 'Full solution. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe
+    on /healthz port 8080. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity:
+    page. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+    then verify with df; escalate after 15 minutes. Run `pipeline` until all three pass, then press Check.'
+summary: Repair pods that receive traffic before they are ready, a failing deploy that alerts nobody and a runbook
+  nobody can follow at night in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- sha
-- secret
+- probes
 - alerts
+- runbook
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- A branch or tag can be re-pointed by its owner; a commit SHA cannot.
-- Workflow files are source code; secrets belong in the secret store and off the process list.
+- Without a readiness probe a started container counts as ready.
 - 'Counters need rate(); for: suppresses blips.'
+- A runbook diagnoses before it changes and proves the result.
 environment:
   nodes:
   - role: primary
@@ -92,30 +90,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
-    .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker
-    login --password-stdin. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity:
-    page.'
+  summary: 'deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+    port 8080. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. runbooks/disk-full.yml:
+    set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify
+    with df; escalate after 15 minutes.'
   files_changed:
-  - .github/workflows/deploy.yml
-  - .github/workflows/image.yml
+  - deploy/k8s-deployment.yml
   - monitoring/alerts.yml
+  - runbooks/disk-full.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/deploy.yml: replace @main with the reviewed commit 9f2c1a7b4d5e6f708192a3b4c5d6e7f8091a2b3c.
-  Why: A branch or tag can be re-pointed by its owner; a commit SHA cannot.
+solution_explanation: '1. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe
+  on /healthz port 8080. Why: Without a readiness probe a started container counts as ready.
 
-  2. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker
-  login --password-stdin. Why: Workflow files are source code; secrets belong in the secret store and off the process
-  list.
+  2. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. Why: Counters
+  need rate(); for: suppresses blips.
 
-  3. monitoring/alerts.yml: use expr rate(http_errors_total[5m]) > 0.05, for: 5m and severity: page. Why: Counters
-  need rate(); for: suppresses blips.'
-consoles:
-- secops
+  3. runbooks/disk-full.yml: set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M,
+  then verify with df; escalate after 15 minutes. Why: A runbook diagnoses before it changes and proves the result.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -124,35 +121,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Every third-party action is pinned to a full commit SHA
-    instruction: 'Edit .github/workflows/deploy.yml: the uses: line of the outside action. Press Check this task
-      when you are done.'
-    expected_output: Every third-party action is pinned to a full commit SHA
+    title: The rollout keeps most pods serving and only routes to ready pods
+    instruction: 'Edit deploy/k8s-deployment.yml: the rolling update settings and container probes. Press Check
+      this task when you are done.'
+    expected_output: The rollout keeps most pods serving and only routes to ready pods
   - step: 2
     task: t2
     command: '# task:t2'
-    next_on: task_check
-    title: The registry password comes from the secret store and is fed to docker login on stdin
-    instruction: 'Edit .github/workflows/image.yml: the env block and the docker login command. Press Check this
-      task when you are done.'
-    expected_output: The registry password comes from the secret store and is fed to docker login on stdin
-  - step: 3
-    task: t3
-    command: '# task:t3'
     next_on: task_check
     title: The error-rate alert uses a rate, waits before firing and pages
     instruction: 'Edit monitoring/alerts.yml: the alert expression, duration and severity. Press Check this task
       when you are done.'
     expected_output: The error-rate alert uses a rate, waits before firing and pages
+  - step: 3
+    task: t3
+    command: '# task:t3'
+    next_on: task_check
+    title: The disk-full runbook diagnoses, frees space safely, verifies and escalates
+    instruction: 'Edit runbooks/disk-full.yml: owner, the order of the steps and escalation. Press Check this task
+      when you are done.'
+    expected_output: The disk-full runbook diagnoses, frees space safely, verifies and escalates
 tasks:
 - id: task_1
-  title: An unpinned third-party action, a registry password in the pipeline file and a failing deploy that alerts
-    nobody
-  description: Repair an unpinned third-party action, a registry password in the pipeline file and a failing deploy
-    that alerts nobody in the project files.
-  background: Three problems were reported on this project. (1) The deploy action follows a moving branch owned
-    by an outside vendor. (2) An auditor found the registry password committed in the image workflow. (3) The error
-    counter has alerted constantly since last week, so on-call muted it.
+  title: Pods that receive traffic before they are ready, a failing deploy that alerts nobody and a runbook nobody
+    can follow at night
+  description: Repair pods that receive traffic before they are ready, a failing deploy that alerts nobody and a
+    runbook nobody can follow at night in the project files.
+  background: Three problems were reported on this project. (1) Every deploy causes a minute of 502 errors. (2)
+    The error counter has alerted constantly since last week, so on-call muted it. (3) Following the runbook at
+    3am would delete the database.
   validation:
     type: custom_script
     script: check.sh

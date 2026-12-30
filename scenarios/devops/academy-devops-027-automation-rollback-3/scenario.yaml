@@ -1,5 +1,5 @@
-title: A release with no automatic rollback, a build agent killed for memory and shared Terraform state without
-  locking
+title: A release with no automatic rollback, pods that receive traffic before they are ready and overlapping production
+  deploys
 slug: academy-devops-027-automation-rollback-3
 technology: devops
 category: Optimize
@@ -12,8 +12,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A release with no automatic rollback, a build agent killed for memory and shared Terraform
-  state without locking.
+description: 'CONTEXT: A release with no automatic rollback, pods that receive traffic before they are ready and
+  overlapping production deploys.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
@@ -21,48 +21,52 @@ description: 'CONTEXT: A release with no automatic rollback, a build agent kille
 
 
   TICKET: Three problems were reported on this project. (1) A bad release stayed half installed until somebody noticed.
-  (2) The Maven job dies with OOMKilled. (3) Two applies ran together and corrupted the state file.
+  (2) Every deploy causes a minute of 502 errors. (3) Two merges deployed together and left production half on each
+  version.
 
 
-  OBJECTIVE: Repair a release with no automatic rollback, a build agent killed for memory and shared Terraform state
-  without locking in the project files.
+  OBJECTIVE: Repair a release with no automatic rollback, pods that receive traffic before they are ready and overlapping
+  production deploys in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
 - A failed upgrade rolls itself back within a time limit and history is capped
-- The build pod has memory requested and limited above the Java heap
-- Terraform state is locked and encrypted without moving it
+- The rollout keeps most pods serving and only routes to ready pods
+- Production deploys run one at a time and are never cancelled half way
 initial_state: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
-  noticed. (2) The Maven job dies with OOMKilled. (3) Two applies ran together and corrupted the state file.
+  noticed. (2) Every deploy causes a minute of 502 errors. (3) Two merges deployed together and left production
+  half on each version.
 hints:
 - order: 1
   cost: 0
   content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A bad release stayed
-    half installed until somebody noticed. The Maven job dies with OOMKilled. Two applies ran together and corrupted
-    the state file.'
+    half installed until somebody noticed. Every deploy causes a minute of 502 errors. Two merges deployed together
+    and left production half on each version.'
 - order: 2
   cost: 10
-  content: Where to look. In deploy/release.sh, check the flags on helm upgrade and the shell options. In ci/agent-pod.yml,
-    check heap size versus container memory. In infra/backend.json, check the backend settings.
+  content: Where to look. In deploy/release.sh, check the flags on helm upgrade and the shell options. In deploy/k8s-deployment.yml,
+    check the rolling update settings and container probes. In .github/workflows/prod.yml, check the concurrency
+    settings of the prod job.
 - order: 3
   cost: 20
-  content: Background. --atomic rolls back when the upgrade does not become healthy in time. The JVM heap is only
-    part of the process memory. A backend lock makes concurrent applies wait.
+  content: Background. --atomic rolls back when the upgrade does not become healthy in time. Without a readiness
+    probe a started container counts as ready. A concurrency group queues runs that share a name.
 - order: 4
   cost: 35
   content: 'Start with deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
-    10. Then ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. For infra/backend.json,
-    apply the same thinking to the backend settings.'
+    10. Then deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on
+    /healthz port 8080. For .github/workflows/prod.yml, apply the same thinking to the concurrency settings of the
+    prod job.'
 - order: 5
   cost: 50
   content: 'Full solution. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
-    10. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. infra/backend.json: keep
-    bucket and key, set encrypt: true and add dynamodb_table: tf-locks. Run `pipeline` until all three pass, then
-    press Check.'
-summary: Repair a release with no automatic rollback, a build agent killed for memory and shared Terraform state
-  without locking in the project files.
+    10. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+    port 8080. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Run
+    `pipeline` until all three pass, then press Check.'
+summary: Repair a release with no automatic rollback, pods that receive traffic before they are ready and overlapping
+  production deploys in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -70,13 +74,13 @@ prerequisites:
 tags:
 - devops
 - rollback
-- oom
-- tfstate
+- probes
+- concurrency
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
 - --atomic rolls back when the upgrade does not become healthy in time.
-- The JVM heap is only part of the process memory.
-- A backend lock makes concurrent applies wait.
+- Without a readiness probe a started container counts as ready.
+- A concurrency group queues runs that share a name.
 environment:
   nodes:
   - role: primary
@@ -87,28 +91,28 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. ci/agent-pod.yml:
-    request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. infra/backend.json: keep bucket and key, set
-    encrypt: true and add dynamodb_table: tf-locks.'
+  summary: 'deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. deploy/k8s-deployment.yml:
+    set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz port 8080. .github/workflows/prod.yml:
+    add concurrency: {group: production, cancel-in-progress: false}.'
   files_changed:
   - deploy/release.sh
-  - ci/agent-pod.yml
-  - infra/backend.json
+  - deploy/k8s-deployment.yml
+  - .github/workflows/prod.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
 solution_explanation: '1. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
   10. Why: --atomic rolls back when the upgrade does not become healthy in time.
 
-  2. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why: The JVM heap is only
-  part of the process memory.
+  2. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+  port 8080. Why: Without a readiness probe a started container counts as ready.
 
-  3. infra/backend.json: keep bucket and key, set encrypt: true and add dynamodb_table: tf-locks. Why: A backend
-  lock makes concurrent applies wait.'
-consoles:
-- secops
+  3. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. Why: A concurrency
+  group queues runs that share a name.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -125,24 +129,27 @@ guided_mode:
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The build pod has memory requested and limited above the Java heap
-    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
-    expected_output: The build pod has memory requested and limited above the Java heap
+    title: The rollout keeps most pods serving and only routes to ready pods
+    instruction: 'Edit deploy/k8s-deployment.yml: the rolling update settings and container probes. Press Check
+      this task when you are done.'
+    expected_output: The rollout keeps most pods serving and only routes to ready pods
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Terraform state is locked and encrypted without moving it
-    instruction: 'Edit infra/backend.json: the backend settings. Press Check this task when you are done.'
-    expected_output: Terraform state is locked and encrypted without moving it
+    title: Production deploys run one at a time and are never cancelled half way
+    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
+      when you are done.'
+    expected_output: Production deploys run one at a time and are never cancelled half way
 tasks:
 - id: task_1
-  title: A release with no automatic rollback, a build agent killed for memory and shared Terraform state without
-    locking
-  description: Repair a release with no automatic rollback, a build agent killed for memory and shared Terraform
-    state without locking in the project files.
+  title: A release with no automatic rollback, pods that receive traffic before they are ready and overlapping production
+    deploys
+  description: Repair a release with no automatic rollback, pods that receive traffic before they are ready and
+    overlapping production deploys in the project files.
   background: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
-    noticed. (2) The Maven job dies with OOMKilled. (3) Two applies ran together and corrupted the state file.
+    noticed. (2) Every deploy causes a minute of 502 errors. (3) Two merges deployed together and left production
+    half on each version.
   validation:
     type: custom_script
     script: check.sh

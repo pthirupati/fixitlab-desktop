@@ -1,4 +1,5 @@
-title: Overlapping production deploys, a release with no automatic rollback and a build agent killed for memory
+title: A release with no automatic rollback, pods that receive traffic before they are ready and a registry password
+  in the pipeline file
 slug: academy-devops-017-automation-rollback-2
 technology: devops
 category: Optimize
@@ -11,73 +12,76 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Overlapping production deploys, a release with no automatic rollback and a build agent killed
-  for memory.
+description: 'CONTEXT: A release with no automatic rollback, pods that receive traffic before they are ready and
+  a registry password in the pipeline file.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `pipeline` runs release readiness checks
   over the delivery files. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) Two merges deployed together and left production half
-  on each version. (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies with OOMKilled.
+  TICKET: Three problems were reported on this project. (1) A bad release stayed half installed until somebody noticed.
+  (2) Every deploy causes a minute of 502 errors. (3) An auditor found the registry password committed in the image
+  workflow.
 
 
-  OBJECTIVE: Repair overlapping production deploys, a release with no automatic rollback and a build agent killed
-  for memory in the project files.
+  OBJECTIVE: Repair a release with no automatic rollback, pods that receive traffic before they are ready and a
+  registry password in the pipeline file in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- Production deploys run one at a time and are never cancelled half way
 - A failed upgrade rolls itself back within a time limit and history is capped
-- The build pod has memory requested and limited above the Java heap
-initial_state: Three problems were reported on this project. (1) Two merges deployed together and left production
-  half on each version. (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies with
-  OOMKilled.
+- The rollout keeps most pods serving and only routes to ready pods
+- The registry password comes from the secret store and is fed to docker login on stdin
+initial_state: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
+  noticed. (2) Every deploy causes a minute of 502 errors. (3) An auditor found the registry password committed
+  in the image workflow.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: Two merges deployed
-    together and left production half on each version. A bad release stayed half installed until somebody noticed.
-    The Maven job dies with OOMKilled.'
+  content: 'Run `pipeline` in the workbench console; it names what is wrong. The reports are: A bad release stayed
+    half installed until somebody noticed. Every deploy causes a minute of 502 errors. An auditor found the registry
+    password committed in the image workflow.'
 - order: 2
   cost: 10
-  content: Where to look. In .github/workflows/prod.yml, check the concurrency settings of the prod job. In deploy/release.sh,
-    check the flags on helm upgrade and the shell options. In ci/agent-pod.yml, check heap size versus container
-    memory.
+  content: Where to look. In deploy/release.sh, check the flags on helm upgrade and the shell options. In deploy/k8s-deployment.yml,
+    check the rolling update settings and container probes. In .github/workflows/image.yml, check the env block
+    and the docker login command.
 - order: 3
   cost: 20
-  content: Background. A concurrency group queues runs that share a name. --atomic rolls back when the upgrade does
-    not become healthy in time. The JVM heap is only part of the process memory.
+  content: Background. --atomic rolls back when the upgrade does not become healthy in time. Without a readiness
+    probe a started container counts as ready. Workflow files are source code; secrets belong in the secret store
+    and off the process list.
 - order: 4
   cost: 35
-  content: 'Start with .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
-    Then deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. For ci/agent-pod.yml,
-    apply the same thinking to heap size versus container memory.'
+  content: 'Start with deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+    10. Then deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on
+    /healthz port 8080. For .github/workflows/image.yml, apply the same thinking to the env block and the docker
+    login command.'
 - order: 5
   cost: 50
-  content: 'Full solution. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress:
-    false}. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. ci/agent-pod.yml:
-    request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Run `pipeline` until all three pass, then press
-    Check.'
-summary: Repair overlapping production deploys, a release with no automatic rollback and a build agent killed for
-  memory in the project files.
+  content: 'Full solution. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+    10. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+    port 8080. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it
+    into docker login --password-stdin. Run `pipeline` until all three pass, then press Check.'
+summary: Repair a release with no automatic rollback, pods that receive traffic before they are ready and a registry
+  password in the pipeline file in the project files.
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
 - Basic devops literacy
 tags:
 - devops
-- concurrency
 - rollback
-- oom
+- probes
+- secret
 linked_tutorial: devops-engineering-zero-hero
 what_you_will_learn:
-- A concurrency group queues runs that share a name.
 - --atomic rolls back when the upgrade does not become healthy in time.
-- The JVM heap is only part of the process memory.
+- Without a readiness probe a started container counts as ready.
+- Workflow files are source code; secrets belong in the secret store and off the process list.
 environment:
   nodes:
   - role: primary
@@ -88,28 +92,29 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: '.github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}. deploy/release.sh:
-    add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. ci/agent-pod.yml: request and
-    limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g.'
+  summary: 'deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. deploy/k8s-deployment.yml:
+    set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz port 8080. .github/workflows/image.yml:
+    set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker login --password-stdin.'
   files_changed:
-  - .github/workflows/prod.yml
   - deploy/release.sh
-  - ci/agent-pod.yml
+  - deploy/k8s-deployment.yml
+  - .github/workflows/image.yml
   commands_run:
   - pipeline
   reference_docs: devops-engineering-zero-hero
-solution_explanation: '1. .github/workflows/prod.yml: add concurrency: {group: production, cancel-in-progress: false}.
-  Why: A concurrency group queues runs that share a name.
+solution_explanation: '1. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max
+  10. Why: --atomic rolls back when the upgrade does not become healthy in time.
 
-  2. deploy/release.sh: add set -eu and run helm upgrade with --atomic --timeout 5m --history-max 10. Why: --atomic
-  rolls back when the upgrade does not become healthy in time.
+  2. deploy/k8s-deployment.yml: set maxUnavailable: 0, maxSurge: 1 and add an httpGet readinessProbe on /healthz
+  port 8080. Why: Without a readiness probe a started container counts as ready.
 
-  3. ci/agent-pod.yml: request and limit 4Gi of memory and lower MAVEN_OPTS to -Xmx3g. Why: The JVM heap is only
-  part of the process memory.'
-consoles:
-- secops
+  3. .github/workflows/image.yml: set REGISTRY_PASSWORD to ${{ secrets.REGISTRY_PASSWORD }} and pipe it into docker
+  login --password-stdin. Why: Workflow files are source code; secrets belong in the secret store and off the process
+  list.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -118,33 +123,35 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: Production deploys run one at a time and are never cancelled half way
-    instruction: 'Edit .github/workflows/prod.yml: the concurrency settings of the prod job. Press Check this task
-      when you are done.'
-    expected_output: Production deploys run one at a time and are never cancelled half way
-  - step: 2
-    task: t2
-    command: '# task:t2'
-    next_on: task_check
     title: A failed upgrade rolls itself back within a time limit and history is capped
     instruction: 'Edit deploy/release.sh: the flags on helm upgrade and the shell options. Press Check this task
       when you are done.'
     expected_output: A failed upgrade rolls itself back within a time limit and history is capped
+  - step: 2
+    task: t2
+    command: '# task:t2'
+    next_on: task_check
+    title: The rollout keeps most pods serving and only routes to ready pods
+    instruction: 'Edit deploy/k8s-deployment.yml: the rolling update settings and container probes. Press Check
+      this task when you are done.'
+    expected_output: The rollout keeps most pods serving and only routes to ready pods
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: The build pod has memory requested and limited above the Java heap
-    instruction: 'Edit ci/agent-pod.yml: heap size versus container memory. Press Check this task when you are done.'
-    expected_output: The build pod has memory requested and limited above the Java heap
+    title: The registry password comes from the secret store and is fed to docker login on stdin
+    instruction: 'Edit .github/workflows/image.yml: the env block and the docker login command. Press Check this
+      task when you are done.'
+    expected_output: The registry password comes from the secret store and is fed to docker login on stdin
 tasks:
 - id: task_1
-  title: Overlapping production deploys, a release with no automatic rollback and a build agent killed for memory
-  description: Repair overlapping production deploys, a release with no automatic rollback and a build agent killed
-    for memory in the project files.
-  background: Three problems were reported on this project. (1) Two merges deployed together and left production
-    half on each version. (2) A bad release stayed half installed until somebody noticed. (3) The Maven job dies
-    with OOMKilled.
+  title: A release with no automatic rollback, pods that receive traffic before they are ready and a registry password
+    in the pipeline file
+  description: Repair a release with no automatic rollback, pods that receive traffic before they are ready and
+    a registry password in the pipeline file in the project files.
+  background: Three problems were reported on this project. (1) A bad release stayed half installed until somebody
+    noticed. (2) Every deploy causes a minute of 502 errors. (3) An auditor found the registry password committed
+    in the image workflow.
   validation:
     type: custom_script
     script: check.sh
