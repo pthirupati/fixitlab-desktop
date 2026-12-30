@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, dialog, screen, shell, session, systemPreferen
 const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
-const { menuTemplate, navigateScript } = require('./menu')
+const { menuTemplate, navigateScript, actionScript } = require('./menu')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
 const { followRoute } = require('./throttle')
@@ -19,6 +19,7 @@ let pendingRoute = null // a menu choice made before the app's page was ready
 const launchedAt = Date.now()
 const dataDir = () => process.env.FIXITLAB_DATA_DIR || path.join(app.getPath('userData'), 'data')
 const stateFile = () => path.join(app.getPath('userData'), 'window-state.json')
+const zoomFile = () => path.join(app.getPath('userData'), 'zoom.json')
 let writeLog = null
 const log = (level, message) => (writeLog ||= createLog(dataDir()))(level, message)
 
@@ -49,8 +50,13 @@ function goTo(route) {
   if (!win && backend?.port) openApp()
 }
 
+function act(name) {
+  const target = BrowserWindow.getFocusedWindow() || win
+  if (target && !target.isDestroyed()) target.webContents.executeJavaScript(actionScript(name)).catch(() => {})
+}
+
 function buildMenu() {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ isMac: process.platform === 'darwin', go: goTo })))
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate({ isMac: process.platform === 'darwin', go: goTo, act })))
 }
 
 // The engine only answers requests carrying this; no other program or web page knows it.
@@ -125,6 +131,15 @@ async function createWindow() {
     windowState.track(stateFile(), win)
   }
   win.on('closed', () => { win = null })
+  // Mouse back/forward buttons (Windows and Linux) and the macOS three-finger swipe.
+  win.on('app-command', (_e, command) => {
+    if (command === 'browser-backward') act('back')
+    if (command === 'browser-forward') act('forward')
+  })
+  win.on('swipe', (_e, direction) => {
+    if (direction === 'left') act('back')
+    if (direction === 'right') act('forward')
+  })
   win.on('unresponsive', () => onUnresponsive(win))
   await win.loadURL(splashHtml('Starting FixItLab…'))
 }
@@ -132,6 +147,7 @@ async function createWindow() {
 async function loadApp() {
   lockDownWindow(win, backend.port)
   await win.loadURL(appUrl())
+  if (!SMOKE) windowState.keepZoom(zoomFile(), win.webContents)
   if (pendingRoute) {
     const route = pendingRoute
     pendingRoute = null

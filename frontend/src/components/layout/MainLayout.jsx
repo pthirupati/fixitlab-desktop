@@ -10,6 +10,7 @@ import api from '../../api/client'
 import { FixitLogo } from '../design'
 import { useModalA11y } from '../ConfirmModal'
 import ConnectionBadge from '../../desktop/ConnectionBadge'
+import AppActions from '../../desktop/shell/AppActions'
 import { usePersistentState } from '../../hooks/usePersistentState'
 import { useSearchExtras } from '../../desktop/searchExtras'
 
@@ -226,6 +227,7 @@ export default function MainLayout() {
       >
         Skip to main content
       </a>
+      <AppActions />
       {/* Subtle ambient glow — reference dashboard uses flat dark, not heavy particles */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
         <div className="absolute inset-0 bg-surface-950" />
@@ -448,6 +450,10 @@ export default function MainLayout() {
             <ul className="space-y-2.5 text-sm text-surface-300 m-0 p-0 list-none">
               {[
                 ['⌘ / Ctrl + K', 'Focus global search'],
+                ['⌘ / Ctrl + Shift + P', 'Command palette: go to any page or lab'],
+                ['⌘ / Ctrl + F', 'Find on this page'],
+                ['Alt + ← / →, or ⌘ [ / ]', 'Back and forward'],
+                ['⌘ / Ctrl + plus, minus, 0', 'Zoom (remembered)'],
                 ['⌘ / Ctrl + B', 'Hide or show the sidebar'],
                 ['?', 'Toggle this shortcut sheet'],
                 ['Esc', 'Close dialogs and menus'],
