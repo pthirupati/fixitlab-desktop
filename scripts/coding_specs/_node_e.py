@@ -1030,8 +1030,8 @@ function every(intervalMs, task) {
 
 module.exports = { every };
 """,
-        ("does not drift", "const t0 = Date.now(); const at = []; const stop = m.every(40, async (n) => { at.push([n, Date.now() - t0]); await wait(25); }); await wait(225); stop(); eq(at.map((a) => a[0]), [1, 2, 3, 4, 5]); assert(at[4][1] < 230, 'drifted: ' + at[4][1]);"),
-        ("skips missed slots and stops", "const got = []; let live = 0; const stop = m.every(20, async (n) => { assert(++live === 1, 'overlap'); got.push(n); await wait(50); live--; }); await wait(105); stop(); const count = got.length; await wait(80); eq(got.length, count); eq(got.slice(0, 2), [1, 4]);"))
+        ("does not drift", "const t0 = Date.now(); const at = []; const stop = m.every(120, async (n) => { at.push([n, Date.now() - t0]); await wait(75); }); await wait(675); stop(); eq(at.map((a) => a[0]), [1, 2, 3, 4, 5]); assert(at[4][1] < 690, 'drifted: ' + at[4][1]);"),
+        ("skips missed slots and stops", "const got = []; let live = 0; const stop = m.every(80, async (n) => { assert(++live === 1, 'overlap'); got.push(n); await wait(200); live--; }); await wait(420); stop(); const count = got.length; await wait(320); eq(got.length, count); eq(got.slice(0, 2), [1, 4]);"))
 
     lab("nodejs-lab-38", "honour Cache-Control freshness", """
 Export createCache(port, now): get(path) fetches from the server on `port`, reusing a body while age < max-age (s-maxage wins). Never store
