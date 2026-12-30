@@ -675,7 +675,8 @@ export default function Redirect({ path, rules, children }) {
   while (Object.prototype.hasOwnProperty.call(rules, current)) {
     current = rules[current];
     ⟦if (seen.includes(current)) return <p role="alert">Redirect loop: {[...seen, current].join(' -> ')}</p>;
-    seen.push(current);¦if (seen.length > 50) break;⟧
+    seen.push(current);¦seen.push(current);
+    if (seen.length > 50) break;⟧
   }
   return ⟦children(current)¦children(path)⟧;
 }

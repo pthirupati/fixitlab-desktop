@@ -121,7 +121,7 @@
 
     var render = async function (element, options) {
       var renderer;
-      await act(function () { renderer = TR.create(element, options); });
+      await act(function () { renderer = TR.create(element, Object.assign({ unstable_isConcurrent: true }, options)); });
       mounted.push(renderer);
       return screen(renderer);
     };

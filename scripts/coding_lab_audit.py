@@ -69,7 +69,7 @@ _runtime_cache: dict = {}
 
 def is_tautology(code: str) -> bool:
     c = (code or "").strip()
-    if "assert" not in c and "raise" not in c and "throw" not in c and "expect" not in c:
+    if not any(k in c for k in ("assert", "raise", "throw", "expect", "eq(", "rejects(", "getBy", "waitFor(")):
         return True  # no assertion at all
     return any(p.match(c) for p in _TAUTOLOGY)
 

@@ -17,6 +17,17 @@ from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
 
+# QuickJS has no MessageChannel, which React uses to queue work; Node has its own.
+_PRELUDE = """if (typeof MessageChannel === 'undefined') {
+  globalThis.MessageChannel = function () {
+    var port1 = { onmessage: null };
+    this.port1 = port1;
+    this.port2 = { postMessage: function (data) {
+      setTimeout(function () { if (port1.onmessage) port1.onmessage({ data: data }); }, 0);
+    } };
+  };
+}"""
+
 # coding_spec.runtime values handled here.
 FRAMEWORKS = ("react", "node-api")
 
@@ -33,6 +44,7 @@ def build_harness(framework: str, user_code: str, tests: list[dict], result_pref
                for i, t in enumerate(tests)]
     react = framework == "react"
     parts = [
+        _PRELUDE if react else "",
         _source("react.bundle.js" if react else "sucrase.bundle.js"),
         _source("node_api.js"),
         _source("react_env.js") if react else "",

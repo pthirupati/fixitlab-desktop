@@ -136,7 +136,8 @@ def coding_spec(tech: str, lab: dict, old: dict) -> dict:
         spec["language"] = "javascript"      # a converted lab may still say python
         spec.pop("runtime", None)
     if tech == "java":
-        spec["starter_note"] = old.get("starter_note", "Java concept, JavaScript exercise: you write it in solution.js.")
+        spec["starter_note"] = ("No Java compiler or JVM ships with this app. You write this ex"
+                                "ercise in JavaScript and it is graded as JavaScript: it practises the idea behind the Java task, not Java syntax or the Java libraries.")
     return spec
 
 

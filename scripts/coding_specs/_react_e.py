@@ -752,7 +752,7 @@ export function can(granted, needed) {
 }
 
 export default function Gate({ granted, need, children, fallback = null }) {
-  return can(granted, need) ? ⟦children¦fallback⟧ : fallback;
+  return <>{can(granted, need) ? ⟦children¦fallback⟧ : fallback}</>;
 }
 """,
         ("wildcards", "eq([m.can(['posts:*'], 'posts:delete'), m.can(['posts:*'], 'postsX:delete'), m.can(['*'], 'a:b'), m.can(['posts:read'], 'posts:write')], [true, false, true, false]);"),
