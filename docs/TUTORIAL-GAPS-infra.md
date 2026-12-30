@@ -2,517 +2,690 @@
 
 Written by `tools/measure_tutorial_gaps.py` from the generated website data. Template text (the same block in 5 or more tutorials) is ignored. A tutorial is **thin** when it has fewer than 6 of the 8 kinds of material, or under 350 words of its own. The checks show presence, not quality.
 
-Tutorials in scope: 469. Thin: 0.
-Before this change: 469 tutorials, 407 thin. Existing tutorials improved: 407. New tutorials: 0.
+Tutorials in scope: 641. Thin: 0.
 
 ## By technology
 
 | Technology | Tutorials | Thin | Levels covered | Concept and why | Architecture | Diagram | Worked example | Commands with output | Troubleshooting | Real-world use | Quiz |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| GPU | 33 | 0 | beginner, intermediate, advanced, expert, enterprise | 33/33 | 33/33 | 29/33 | 33/33 | 24/33 | 33/33 | 33/33 | 33/33 |
-| AMD GPU | 7 | 0 | beginner, intermediate, advanced, enterprise | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 | 7/7 |
-| AI Infrastructure | 15 | 0 | beginner, intermediate, advanced, expert, enterprise | 15/15 | 13/15 | 15/15 | 15/15 | 15/15 | 15/15 | 15/15 | 15/15 |
-| AI Engineering | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 9/10 | 8/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
-| AI & Agents | 3 | 0 | beginner | 3/3 | 2/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
-| AI/ML | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Kubernetes | 44 | 0 | beginner, intermediate, advanced, expert, enterprise | 44/44 | 44/44 | 44/44 | 44/44 | 43/44 | 44/44 | 44/44 | 44/44 |
-| Docker | 27 | 0 | beginner, intermediate, advanced, expert, enterprise | 27/27 | 27/27 | 27/27 | 26/27 | 27/27 | 26/27 | 27/27 | 27/27 |
-| Containerd | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 0/10 | 10/10 |
-| Podman | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 0/10 | 10/10 | 10/10 | 10/10 | 10/10 | 0/10 | 10/10 |
-| Linux | 47 | 0 | beginner, intermediate, advanced, expert, enterprise | 47/47 | 46/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 |
-| RHEL Linux | 19 | 0 | beginner, intermediate, advanced, expert, enterprise | 19/19 | 19/19 | 19/19 | 19/19 | 19/19 | 19/19 | 19/19 | 19/19 |
-| Bash | 18 | 0 | beginner, intermediate, advanced, expert, enterprise | 18/18 | 18/18 | 18/18 | 18/18 | 18/18 | 18/18 | 18/18 | 18/18 |
-| Windows | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 14/14 | 14/14 | 14/14 | 14/14 | 10/14 | 14/14 | 14/14 | 14/14 |
-| VMware | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 14/14 | 12/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| OpenStack | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Bare Metal | 31 | 0 | beginner, intermediate, advanced, expert, enterprise | 29/31 | 29/31 | 30/31 | 31/31 | 24/31 | 31/31 | 31/31 | 31/31 |
-| MAAS | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 9/10 | 9/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
-| Datacenter | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| NetApp | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Dell EMC | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Commvault | 4 | 0 | beginner, intermediate, advanced, enterprise | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
-| Networking | 29 | 0 | beginner, intermediate, advanced, expert, enterprise | 29/29 | 28/29 | 29/29 | 29/29 | 28/29 | 29/29 | 29/29 | 29/29 |
+| GPU | 34 | 0 | beginner, intermediate, advanced, expert, enterprise | 34/34 | 34/34 | 34/34 | 34/34 | 34/34 | 34/34 | 34/34 | 34/34 |
+| AMD GPU | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| AI Infrastructure | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| AI Engineering | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| AI & Agents | 3 | 0 | beginner | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 |
+| AI/ML | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| Kubernetes | 44 | 0 | beginner, intermediate, advanced, expert, enterprise | 44/44 | 44/44 | 44/44 | 44/44 | 44/44 | 44/44 | 44/44 | 44/44 |
+| Docker | 27 | 0 | beginner, intermediate, advanced, expert, enterprise | 27/27 | 27/27 | 27/27 | 27/27 | 27/27 | 27/27 | 27/27 | 27/27 |
+| Containerd | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Podman | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Linux | 47 | 0 | beginner, intermediate, advanced, expert, enterprise | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 | 47/47 |
+| RHEL Linux | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| Bash | 26 | 0 | beginner, intermediate, advanced, expert, enterprise | 26/26 | 26/26 | 26/26 | 26/26 | 26/26 | 26/26 | 26/26 | 26/26 |
+| Windows | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| VMware | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| OpenStack | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| Bare Metal | 39 | 0 | beginner, intermediate, advanced, expert, enterprise | 39/39 | 39/39 | 39/39 | 39/39 | 39/39 | 39/39 | 39/39 | 39/39 |
+| MAAS | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| Datacenter | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| NetApp | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| Dell EMC | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| Commvault | 12 | 0 | beginner, intermediate, advanced, enterprise | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 | 12/12 |
+| Networking | 37 | 0 | beginner, intermediate, advanced, expert, enterprise | 37/37 | 37/37 | 37/37 | 37/37 | 37/37 | 37/37 | 37/37 | 37/37 |
 | Cisco | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
 | VyOS | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
-| Nmap | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 14/14 | 8/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| Wireshark | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 14/14 | 6/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| AWS | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 13/14 | 12/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| Azure | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 8/14 | 13/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| GCP | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 11/14 | 12/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
-| Terraform | 14 | 0 | beginner, intermediate, advanced, expert, enterprise | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 | 14/14 |
+| Nmap | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| Wireshark | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| AWS | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| Azure | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| GCP | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| Terraform | 22 | 0 | beginner, intermediate, advanced, expert, enterprise | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 | 22/22 |
+| pfSense | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+| MikroTik | 10 | 0 | beginner, intermediate, advanced, expert, enterprise | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
 
 ## By tutorial
 
 `y` present, `-` missing. Own words excludes template text and code.
 
-| Course | Tutorial | Level | Own words (before) | Concept and why | Architecture | Diagram | Worked example | Commands with output | Troubleshooting | Real-world use | Quiz | State |
+| Course | Tutorial | Level | Own words | Concept and why | Architecture | Diagram | Worked example | Commands with output | Troubleshooting | Real-world use | Quiz | State |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| ai-infrastructure-engineering | `ai-infra-gpu-fundamentals` | beginner | 722 (722) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-engineering | `ai-infra-cuda-rocm` | intermediate | 636 (636) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-engineering | `ai-infra-multi-gpu-clusters` | advanced | 644 (644) | y | y | y | y | - | y | y | y | ok |
-| ai-infrastructure-engineering | `ai-infra-vllm-triton` | expert | 616 (616) | y | y | y | y | - | y | y | y | ok |
-| ai-infrastructure-engineering | `ai-infra-datacenter-design` | enterprise | 709 (709) | y | y | y | y | - | y | y | y | ok |
-| gpu-datacenter-operations | `gpu-dc-nvidia-drivers` | beginner | 755 (755) | y | y | - | y | - | y | y | y | ok |
-| gpu-datacenter-operations | `gpu-dc-thermal-throttling` | intermediate | 747 (747) | y | y | - | y | - | y | y | y | ok |
-| gpu-datacenter-operations | `gpu-dc-monitoring` | advanced | 747 (747) | y | y | y | y | y | y | y | y | ok |
-| gpu-datacenter-operations | `gpu-dc-incident-response` | expert | 747 (747) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m01-gpu-architecture-overview` | beginner | 447 (447) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m02-nvidia-drivers-and-cuda-toolkit` | beginner | 370 (370) | y | y | y | y | - | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m03-nvidia-smi-and-monitoring` | intermediate | 448 (328) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m04-container-gpu-passthrough` | intermediate | 417 (303) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m05-kubernetes-gpu-scheduling` | advanced | 412 (303) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m06-mig-and-multi-tenant-gpus` | advanced | 443 (303) | y | y | y | y | - | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m07-ai-training-workload-basics` | expert | 585 (585) | y | y | - | y | - | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m08-inference-optimization` | expert | 438 (322) | y | y | - | y | - | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m09-troubleshooting-gpu-nodes` | enterprise | 436 (323) | y | y | y | y | y | y | y | y | ok |
-| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m10-enterprise-gpu-operations` | enterprise | 446 (333) | y | y | y | y | y | y | y | y | ok |
-| guides-gpu | `gpu-nvidia-zero-to-hero` | beginner | 718 (718) | y | y | y | y | y | y | y | y | ok |
-| guides-gpu | `nvidia-amd-gpu-troubleshooting` | beginner | 451 (451) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-gpu-node-architecture` | beginner | 406 (406) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-read-the-vital-signs` | beginner | 461 (461) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-hardware-inventory` | intermediate | 898 (325) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-mig-partition` | intermediate | 452 (452) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-free-a-held-gpu` | intermediate | 359 (359) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-driver-qualification` | advanced | 820 (273) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-kernel-update-broke-driver` | advanced | 389 (389) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-xid-triage` | advanced | 448 (448) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-degraded-pcie-link` | advanced | 376 (376) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-node-maintenance-window` | enterprise | 434 (434) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-driver-upgrade` | enterprise | 411 (411) | y | y | y | y | y | y | y | y | ok |
-| nvidia-gpu-track | `track-nvidia-fabric-manager-failure` | enterprise | 386 (386) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-rocm-node-architecture` | beginner | 390 (390) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-hardware-inventory` | intermediate | 829 (270) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-read-the-vital-signs` | intermediate | 887 (307) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-partitioning-power` | advanced | 366 (366) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-ecc-bad-pages` | advanced | 883 (319) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-node-maintenance` | enterprise | 363 (363) | y | y | y | y | y | y | y | y | ok |
-| amd-gpu-track | `track-amd-kernel-update-broke-driver` | enterprise | 867 (306) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-track | `track-ai-infrastructure-architecture` | beginner | 894 (301) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-track | `track-ai-infra-capacity-inventory` | intermediate | 868 (347) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-track | `track-ai-infra-slow-collectives` | intermediate | 840 (295) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-track | `track-ai-infra-gpu-containers` | advanced | 370 (370) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-track | `track-ai-infra-fleet-report` | enterprise | 896 (349) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m01-gpu-fundamentals:-nvidia-and-amd` | beginner | 823 (133) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m02-cuda-rocm-and-driver-lifecycle` | beginner | 738 (115) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m03-gpu-memory-pcie-and-numa` | intermediate | 661 (71) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m04-gpu-monitoring-and-thermal-ops` | intermediate | 690 (61) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m05-vllm-triton-and-nim-inference` | advanced | 826 (188) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m06-kserve-and-kubeflow-on-kubernetes` | advanced | 685 (105) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m07-ray-and-distributed-training` | expert | 701 (104) | y | - | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m08-multi-gpu-clusters-and-scheduling` | expert | 641 (83) | y | y | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m09-ai-datacenter-and-capacity-planning` | enterprise | 933 (339) | y | - | y | y | y | y | y | y | ok |
-| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m10-gpu-incident-response-and-rca` | enterprise | 685 (100) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m01-ml-and-deep-learning-foundations` | beginner | 639 (0) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m02-mlops-pipelines-and-registries` | beginner | 640 (29) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m03-llmops-and-prompt-lifecycle` | intermediate | 586 (0) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m04-generative-ai-system-design` | intermediate | 623 (0) | y | - | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m05-ai-agents-and-tool-use` | advanced | 731 (135) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m06-rag-architecture-and-evals` | advanced | 733 (134) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m07-vector-databases-and-embeddings` | expert | 598 (0) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m08-inference-optimization` | expert | 563 (0) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m09-responsible-ai-and-guardrails` | enterprise | 588 (0) | y | y | y | y | y | y | y | y | ok |
-| ai-engineering-zero-hero | `ai-engineering-zero-hero-m10-enterprise-ai-platform-ops` | enterprise | 572 (0) | - | - | y | y | y | y | y | y | ok |
-| guides-ai-agents | `how-llm-agents-work-loop-tools-memory` | beginner | 1465 (925) | y | y | y | y | y | y | y | y | ok |
-| guides-ai-agents | `mcp-connecting-tools-to-models` | beginner | 1472 (944) | y | y | y | y | y | y | y | y | ok |
-| guides-ai-agents | `building-workflows-with-node-graph-automation` | beginner | 1327 (767) | y | - | y | y | y | y | y | y | ok |
-| ai-ml-track | `track-aiml-evaluate-classifier` | beginner | 866 (284) | y | y | y | y | y | y | y | y | ok |
-| ai-ml-track | `track-aiml-detect-data-drift` | intermediate | 872 (343) | y | y | y | y | y | y | y | y | ok |
-| ai-ml-track | `track-aiml-serving-latency-slo` | advanced | 873 (335) | y | y | y | y | y | y | y | y | ok |
-| ai-ml-track | `track-aiml-release-gate` | enterprise | 857 (318) | y | y | y | y | y | y | y | y | ok |
-| guides-kubernetes | `kubernetes-core-concepts` | beginner | 850 (291) | y | y | y | y | y | y | y | y | ok |
-| guides-kubernetes | `kubernetes-pods-and-deployments` | beginner | 1418 (827) | y | y | y | y | y | y | y | y | ok |
-| guides-kubernetes | `kubernetes-services-and-ingress` | beginner | 1670 (1120) | y | y | y | y | y | y | y | y | ok |
-| guides-kubernetes | `kubernetes-configmaps-secrets-and-probes` | beginner | 1705 (1145) | y | y | y | y | y | y | y | y | ok |
-| guides-kubernetes | `kubernetes-troubleshooting-crashloopbackoff-and-pending` | beginner | 1853 (1319) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m01-cluster-architecture-and-kubectl` | beginner | 603 (29) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m02-pods-deployments-and-services` | beginner | 763 (210) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m03-configmaps-secrets-and-storage` | intermediate | 868 (336) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m04-ingress-tls-and-networking` | intermediate | 893 (347) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m05-rbac-psa-and-network-policies` | advanced | 879 (354) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m06-helm-operators-and-crds` | advanced | 592 (37) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m07-cluster-upgrades-and-ha` | expert | 547 (29) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m08-multi-cluster-and-gitops` | expert | 581 (28) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m09-gpu-scheduling-and-ai-workloads` | enterprise | 799 (262) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m10-production-troubleshooting-and-dr` | enterprise | 582 (29) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m01-pods-deployments-and-services` | beginner | 740 (220) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m02-configmaps-secrets-and-volumes` | beginner | 889 (338) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m03-ingress-tls-and-external-dns` | intermediate | 857 (352) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m04-rbac-psp-psa-and-network-policies` | intermediate | 867 (356) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m05-helm-charts-and-releases` | advanced | 538 (22) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m06-observability:-metrics-logs-traces` | advanced | 559 (39) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m07-cluster-autoscaling-and-quotas` | expert | 549 (31) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m08-gitops-with-argo-cd---flux` | expert | 552 (42) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m09-service-mesh-fundamentals` | enterprise | 851 (324) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m10-multi-cluster-and-disaster-recovery` | enterprise | 860 (331) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-production-zero-to-hero | `k8s-prod-architecture` | beginner | 764 (764) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-production-zero-to-hero | `k8s-prod-networking-storage` | intermediate | 765 (765) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-production-zero-to-hero | `k8s-prod-security` | advanced | 699 (699) | y | y | y | y | - | y | y | y | ok |
-| kubernetes-production-zero-to-hero | `k8s-prod-gpu-scheduling` | expert | 661 (661) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-pods-self-healing` | beginner | 852 (342) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-configmaps-and-secrets` | beginner | 750 (251) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-service-endpoints` | beginner | 726 (260) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-services` | intermediate | 820 (346) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-failed-rollout` | intermediate | 375 (375) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-resources-and-quota` | intermediate | 761 (255) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-rollout-recovery` | intermediate | 686 (252) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-persistent-storage` | intermediate | 715 (261) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-rbac-least-privilege` | advanced | 761 (291) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-autoscaling` | advanced | 717 (234) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-node-not-ready` | advanced | 729 (265) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-node-disk-pressure` | enterprise | 773 (295) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-drain-with-disruption-budget` | enterprise | 712 (244) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-etcd-snapshot` | enterprise | 746 (257) | y | y | y | y | y | y | y | y | ok |
-| kubernetes-track | `track-kubernetes-helm-rollback` | enterprise | 710 (254) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m01-images-layers-and-registries` | beginner | 890 (204) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m02-running-containers-and-port-mapping` | beginner | 829 (166) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m03-volumes-and-bind-mounts` | intermediate | 991 (330) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m04-dockerfile-best-practices` | intermediate | 872 (307) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m05-compose-multi-service-stacks` | advanced | 887 (337) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m06-networking-and-service-discovery` | advanced | 925 (342) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m07-resource-limits-and-health-checks` | expert | 798 (166) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m08-security-scanning-and-rootless-mode` | expert | 746 (166) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m09-ci-cd-image-pipelines` | enterprise | 785 (200) | y | y | y | y | y | y | y | y | ok |
-| docker-containers-zero-hero | `docker-containers-zero-hero-m10-production-orchestration-handoff-to-kube` | enterprise | 727 (166) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-container-lifecycle` | beginner | 882 (340) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-images` | beginner | 815 (324) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-publish-ports` | beginner | 839 (329) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-crashed-containers` | intermediate | 364 (364) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-network-isolation` | intermediate | 802 (317) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-volume-ownership` | intermediate | 800 (293) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-memory-limits` | intermediate | 790 (297) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-least-privilege` | advanced | 737 (286) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-runtime-architecture` | advanced | 719 (256) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-log-rotation` | advanced | 783 (288) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-volume-migration` | enterprise | 818 (318) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-rollback-release` | enterprise | 746 (277) | y | y | y | y | y | y | y | y | ok |
-| docker-track | `track-docker-restart-policies` | enterprise | 750 (286) | y | y | y | y | y | y | y | y | ok |
-| guides-docker | `docker-getting-started` | beginner | 791 (287) | y | y | y | y | y | y | y | y | ok |
-| guides-docker | `docker-images-and-dockerfiles` | beginner | 1575 (1108) | y | y | y | y | y | y | y | y | ok |
-| guides-docker | `docker-containers-volumes-networks` | beginner | 1445 (971) | y | y | y | y | y | y | y | y | ok |
-| guides-docker | `docker-compose-multi-service-apps` | beginner | 1268 (1268) | y | y | y | - | y | - | y | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m01-containerd-architecture` | beginner | 942 (53) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m02-ctr-cli-and-namespaces` | beginner | 809 (130) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m03-cri-with-kubernetes` | intermediate | 822 (38) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m04-image-pull-and-unpack` | intermediate | 820 (201) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m05-snapshots-and-overlays` | advanced | 813 (53) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m06-crictl-debugging-pods` | advanced | 811 (184) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m07-registry-configuration` | expert | 794 (199) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m08-security-and-seccomp` | expert | 790 (53) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m09-performance-tuning` | enterprise | 758 (326) | y | - | y | y | y | y | - | y | ok |
-| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m10-enterprise-container-hosts` | enterprise | 776 (53) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m01-oci-images-and-registries` | beginner | 785 (235) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m02-podman-rootless-containers` | beginner | 748 (212) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m03-pods-systemd-units-and-quadlet` | intermediate | 689 (267) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m04-containerd-architecture` | intermediate | 736 (29) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m05-cri-and-kubernetes-runtime` | advanced | 681 (31) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m06-networking-and-volumes` | advanced | 715 (262) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m07-security-profiles-and-seccomp` | expert | 656 (31) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m08-image-signing-and-sbom` | expert | 733 (235) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m09-migration-from-docker` | enterprise | 632 (30) | y | - | y | y | y | y | - | y | ok |
-| podman-containers-zero-hero | `podman-containers-zero-hero-m10-enterprise-container-hosts` | enterprise | 673 (30) | y | - | y | y | y | y | - | y | ok |
-| guides-linux | `linux-command-line-basics` | beginner | 1031 (330) | y | y | y | y | y | y | y | y | ok |
-| guides-linux | `linux-file-permissions-ownership-deep-dive` | beginner | 1632 (1011) | y | y | y | y | y | y | y | y | ok |
-| guides-linux | `linux-processes-systemd-services` | beginner | 1790 (1258) | y | y | y | y | y | y | y | y | ok |
-| guides-linux | `linux-users-groups-sudo` | beginner | 1628 (1039) | y | y | y | y | y | y | y | y | ok |
-| guides-linux | `linux-disks-lvm-filesystems` | beginner | 1943 (1373) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m01-filesystem-users-and-permissions` | beginner | 719 (155) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m02-systemd-journals-and-boot` | beginner | 687 (124) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m03-storage-lvm-and-raid` | intermediate | 911 (352) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m04-networking-and-firewalld` | intermediate | 816 (280) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m05-selinux-and-apparmor` | advanced | 748 (186) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m06-containers-and-podman-basics` | advanced | 802 (269) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m07-ansible-ad-hoc-and-playbooks` | expert | 514 (30) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m08-performance-tuning-and-cgroups` | expert | 682 (147) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m09-kernel-kdump-and-upgrades` | enterprise | 590 (38) | y | y | y | y | y | y | y | y | ok |
-| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m10-production-incidents-and-leapp` | enterprise | 624 (30) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m01-shell-navigation-and-file-hierarchy` | beginner | 612 (51) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m02-users-groups-and-permissions` | beginner | 682 (155) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m03-package-managers-and-services` | intermediate | 823 (282) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m04-processes-signals-and-systemd` | intermediate | 642 (96) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m05-storage-partitions-and-lvm` | advanced | 885 (352) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m06-networking-dns-and-firewalls` | advanced | 826 (290) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m07-logs-journald-and-troubleshooting` | expert | 572 (38) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m08-shell-scripting-fundamentals` | expert | 555 (29) | y | - | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m09-security-hardening-and-selinux-basics` | enterprise | 690 (190) | y | y | y | y | y | y | y | y | ok |
-| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m10-production-runbooks-and-on-call-drills` | enterprise | 609 (31) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-find-your-way` | beginner | 485 (485) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-reading-logs` | beginner | 469 (469) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-permissions` | beginner | 490 (490) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-users-groups` | beginner | 420 (420) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-processes` | beginner | 398 (398) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-systemd-services` | beginner | 382 (382) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-shared-directory` | intermediate | 409 (409) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-failed-service` | intermediate | 355 (355) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-disk-full` | intermediate | 445 (445) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-sudo` | intermediate | 363 (363) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-cron` | intermediate | 855 (329) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-firewalld` | intermediate | 895 (341) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-network-dns` | intermediate | 357 (357) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-inode-exhaustion` | intermediate | 805 (283) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-unit-dependencies` | intermediate | 822 (263) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-lvm-extend` | advanced | 398 (398) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-cpu-limits` | advanced | 813 (266) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-ssh-key-troubleshooting` | advanced | 784 (274) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-sshd-hardening` | advanced | 815 (270) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-production-handover` | enterprise | 857 (336) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-incident-response-host` | enterprise | 809 (280) | y | y | y | y | y | y | y | y | ok |
-| linux-track | `track-linux-internal-ca-trust` | enterprise | 823 (264) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m01-rhel-subscription-and-repositories` | beginner | 639 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m02-package-management-with-dnf` | beginner | 645 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m03-systemd-targets-and-services` | intermediate | 854 (252) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m04-firewalld-and-selinux` | intermediate | 670 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m05-storage-and-lvm-on-rhel` | advanced | 878 (228) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m06-sssd-and-identity-integration` | advanced | 614 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m07-kernel-tuning-and-kdump` | expert | 634 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m08-auditd-and-compliance` | expert | 614 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m09-patching-and-lifecycle` | enterprise | 611 (0) | y | y | y | y | y | y | y | y | ok |
-| rhel-linux-zero-hero | `rhel-linux-zero-hero-m10-enterprise-rhel-operations` | enterprise | 697 (51) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-packages-and-services` | beginner | 894 (314) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-selinux-web-content` | intermediate | 876 (329) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-time-synchronisation` | intermediate | 869 (264) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-custom-port-firewall` | advanced | 843 (310) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-grow-logical-volumes` | advanced | 827 (267) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-move-ssh-port` | advanced | 827 (263) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-security-patch-window` | enterprise | 895 (334) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-security-advisory-restart` | enterprise | 793 (244) | y | y | y | y | y | y | y | y | ok |
-| rhel-track | `track-rhel-firewalld-source-zones` | enterprise | 845 (266) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m01-shell-syntax-quoting-and-expansion` | beginner | 626 (41) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m02-variables-arrays-and-parameter-expansion` | beginner | 589 (41) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m03-conditionals-tests-and-exit-codes` | intermediate | 580 (41) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m04-loops-functions-and-sourcing` | intermediate | 579 (39) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m05-text-processing-with-awk-sed-grep` | advanced | 598 (39) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m06-process-control-and-job-control` | advanced | 589 (32) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m07-signal-traps-and-error-handling` | expert | 609 (32) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m08-debugging-with-set--x-and-shellcheck` | expert | 585 (33) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m09-production-scripting-patterns` | enterprise | 596 (30) | y | y | y | y | y | y | y | y | ok |
-| bash-shell-zero-hero | `bash-shell-zero-hero-m10-enterprise-automation-and-ci-hooks` | enterprise | 587 (32) | y | y | y | y | y | y | y | y | ok |
-| guides-bash | `bash-scripting-introduction` | beginner | 796 (266) | y | y | y | y | y | y | y | y | ok |
-| guides-bash | `bash-shell-scripting-fundamentals` | beginner | 1260 (685) | y | y | y | y | y | y | y | y | ok |
-| guides-bash | `bash-variables-conditionals-loops` | beginner | 1232 (727) | y | y | y | y | y | y | y | y | ok |
-| guides-bash | `bash-robust-production-scripts` | beginner | 1469 (900) | y | y | y | y | y | y | y | y | ok |
-| shell-scripting-track | `track-shell-loops-and-backups` | beginner | 878 (321) | y | y | y | y | y | y | y | y | ok |
-| shell-scripting-track | `track-shell-exit-status` | intermediate | 888 (303) | y | y | y | y | y | y | y | y | ok |
-| shell-scripting-track | `track-shell-robust-report-script` | advanced | 896 (323) | y | y | y | y | y | y | y | y | ok |
-| shell-scripting-track | `track-shell-scheduled-backup` | enterprise | 878 (335) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m01-server-manager-and-roles` | beginner | 583 (30) | y | y | y | y | - | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m02-active-directory-and-group-policy` | beginner | 720 (150) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m03-dns-and-dhcp-on-windows` | intermediate | 814 (273) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m04-iis-and-reverse-proxy` | intermediate | 568 (30) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m05-powershell-remoting-and-dsc-intro` | advanced | 535 (31) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m06-failover-clustering` | advanced | 598 (28) | y | y | y | y | - | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m07-wsus-and-patch-management` | expert | 561 (30) | y | y | y | y | y | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m08-event-logs-and-performance-counters` | expert | 885 (365) | y | y | y | y | - | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m09-hyper-v-and-nested-virtualization` | enterprise | 552 (30) | y | y | y | y | - | y | y | y | ok |
-| windows-server-zero-hero | `windows-server-zero-hero-m10-hybrid-identity-with-azure-ad` | enterprise | 561 (31) | y | y | y | y | y | y | y | y | ok |
-| windows-track | `track-windows-dhcp-exhausted` | beginner | 790 (233) | y | y | y | y | y | y | y | y | ok |
-| windows-track | `track-windows-account-lockout` | intermediate | 740 (233) | y | y | y | y | y | y | y | y | ok |
-| windows-track | `track-windows-rdp-firewall` | advanced | 815 (298) | y | y | y | y | y | y | y | y | ok |
-| windows-track | `track-windows-gpo-precedence` | enterprise | 796 (282) | y | y | y | y | y | y | y | y | ok |
-| vmware-track | `track-vmware-vm-will-not-start` | beginner | 835 (262) | y | y | y | y | y | y | y | y | ok |
-| vmware-track | `track-vmware-snapshot-chain` | intermediate | 774 (249) | y | y | y | y | y | y | y | y | ok |
-| vmware-track | `track-vmware-placement-and-snapshots` | advanced | 836 (301) | y | y | y | y | y | y | y | y | ok |
-| vmware-track | `track-vmware-host-maintenance` | enterprise | 802 (278) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m01-vcenter-inventory-and-datacenters` | beginner | 578 (30) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m02-esxi-hosts-and-clusters` | beginner | 557 (30) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m03-vm-provisioning-and-templates` | intermediate | 533 (30) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m04-storage:-vmfs-nfs-and-vsan-intro` | intermediate | 792 (264) | y | - | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m05-networking:-vswitches-and-port-groups` | advanced | 683 (159) | y | - | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m06-vmotion-and-drs` | advanced | 557 (29) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m07-ha-admission-control-and-ft-intro` | expert | 585 (42) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m08-snapshots-and-backup-integration` | expert | 866 (327) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m09-monitoring-with-vrealize---aria` | enterprise | 545 (39) | y | y | y | y | y | y | y | y | ok |
-| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m10-troubleshooting-cpu-ready-and-storage-la` | enterprise | 787 (254) | y | y | y | y | y | y | y | y | ok |
-| openstack-track | `track-openstack-quota` | beginner | 747 (230) | y | y | y | y | y | y | y | y | ok |
-| openstack-track | `track-openstack-security-groups` | intermediate | 738 (228) | y | y | y | y | y | y | y | y | ok |
-| openstack-track | `track-openstack-tenant-network` | advanced | 789 (284) | y | y | y | y | y | y | y | y | ok |
-| openstack-track | `track-openstack-drain-hypervisor` | enterprise | 807 (287) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m01-bios-uefi-and-firmware` | beginner | 685 (43) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m02-pxe-ipxe-tftp-and-dhcp` | beginner | 583 (72) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m03-kickstart-cloud-init-and-imaging` | intermediate | 581 (39) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m04-ipmi-redfish-and-bmc-ops` | intermediate | 728 (187) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m05-dell-idrac-hp-ilo-lenovo-xclarity` | advanced | 552 (43) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m06-rack-design-and-datacenter-networking` | advanced | 697 (149) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m07-maas-architecture-and-provisioning` | expert | 569 (52) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m08-metal3-and-bare-metal-kubernetes` | expert | 517 (30) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m09-hardware-and-storage-failures` | enterprise | 761 (246) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m10-real-datacenter-operations` | enterprise | 570 (29) | - | - | y | y | y | y | y | y | ok |
-| bare-metal-maas-engineering | `baremetal-bios-uefi-fundamentals` | beginner | 614 (614) | y | y | y | y | - | y | y | y | ok |
-| bare-metal-maas-engineering | `baremetal-pxe-ipxe-boot` | intermediate | 585 (585) | y | y | y | y | - | y | y | y | ok |
-| bare-metal-maas-engineering | `baremetal-maas-architecture` | advanced | 518 (518) | y | y | y | y | - | y | y | y | ok |
-| bare-metal-maas-engineering | `baremetal-ipmi-bmc-management` | expert | 556 (556) | y | y | - | y | - | y | y | y | ok |
-| bare-metal-maas-engineering | `baremetal-production-operations` | enterprise | 541 (541) | y | y | y | y | - | y | y | y | ok |
-| bare-metal-track | `track-baremetal-hardware-inventory` | beginner | 782 (282) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-track | `track-baremetal-pxe-provisioning` | intermediate | 794 (296) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-track | `track-baremetal-remote-recovery` | advanced | 787 (299) | y | y | y | y | y | y | y | y | ok |
-| bare-metal-track | `track-baremetal-maas-lifecycle` | enterprise | 705 (272) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m01-pxe-boot-and-dhcp-tftp-chain` | beginner | 621 (75) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m02-maas-regions-racks-and-fabrics` | beginner | 567 (44) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m03-commissioning-and-hardware-testing` | intermediate | 528 (33) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m04-ipmi-bmc-power-management` | intermediate | 684 (179) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m05-vlans-subnets-and-static-routes` | advanced | 532 (44) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m06-image-customization-and-cloud-init` | advanced | 780 (235) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m07-gpu-nodes-and-thermal-management` | expert | 515 (34) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m08-juju---ansible-handoff-after-deploy` | expert | 481 (45) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m09-storage-fabrics-and-raid-controllers` | enterprise | 734 (251) | y | y | y | y | y | y | y | y | ok |
-| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m10-production-bare-metal-fleet-ops` | enterprise | 540 (33) | - | - | y | y | y | y | y | y | ok |
-| guides-bare-metal | `baremetal-ipmi-maas-zero-to-hero` | beginner | 542 (542) | y | y | y | y | - | y | y | y | ok |
-| guides-bare-metal | `pxe-boot-ipxe-zero-to-hero` | beginner | 514 (514) | y | y | y | y | - | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m01-maas-architecture-and-components` | beginner | 701 (185) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m02-installation-and-networking` | beginner | 624 (142) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m03-pxe-integration-and-fabrics` | intermediate | 637 (161) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m04-commissioning-and-testing` | intermediate | 587 (162) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m05-deployment-and-curtin` | advanced | 710 (247) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m06-maas-api-and-automation` | advanced | 609 (185) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m07-vlans-subnets-and-dns` | expert | 595 (152) | - | - | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m08-gpu-and-custom-images` | expert | 789 (229) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m09-troubleshooting-pxe-failures` | enterprise | 671 (183) | y | y | y | y | y | y | y | y | ok |
-| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m10-enterprise-fleet-deployments` | enterprise | 749 (247) | y | y | y | y | y | y | y | y | ok |
-| datacenter-track | `track-datacenter-bmc-power` | beginner | 986 (299) | y | y | y | y | y | y | y | y | ok |
-| datacenter-track | `track-datacenter-rack-power-budget` | intermediate | 959 (277) | y | y | y | y | y | y | y | y | ok |
-| datacenter-track | `track-datacenter-thermal-disk-triage` | advanced | 910 (285) | y | y | y | y | y | y | y | y | ok |
-| datacenter-track | `track-datacenter-feed-loss-check` | enterprise | 958 (319) | y | y | y | y | y | y | y | y | ok |
-| netapp-track | `track-netapp-nfs-outage` | beginner | 955 (315) | y | y | y | y | y | y | y | y | ok |
-| netapp-track | `track-netapp-snapshot-space` | intermediate | 896 (272) | y | y | y | y | y | y | y | y | ok |
-| netapp-track | `track-netapp-provision-nfs-volume` | advanced | 862 (273) | y | y | y | y | y | y | y | y | ok |
-| netapp-track | `track-netapp-qos-ceiling` | enterprise | 923 (337) | y | y | y | y | y | y | y | y | ok |
-| dell-emc-track | `track-dellemc-storage-groups` | beginner | 902 (275) | y | y | y | y | y | y | y | y | ok |
-| dell-emc-track | `track-dellemc-masking-view` | intermediate | 825 (266) | y | y | y | y | y | y | y | y | ok |
-| dell-emc-track | `track-dellemc-ports-offline` | advanced | 819 (229) | y | y | y | y | y | y | y | y | ok |
-| dell-emc-track | `track-dellemc-snapvx-test-copy` | enterprise | 898 (291) | y | y | y | y | y | y | y | y | ok |
-| commvault-track | `track-commvault-client-offline` | beginner | 859 (236) | y | y | y | y | y | y | y | y | ok |
-| commvault-track | `track-commvault-onboard-client` | intermediate | 899 (301) | y | y | y | y | y | y | y | y | ok |
-| commvault-track | `track-commvault-retention-and-copies` | advanced | 905 (298) | y | y | y | y | y | y | y | y | ok |
-| commvault-track | `track-commvault-restore-verify` | enterprise | 846 (246) | y | y | y | y | y | y | y | y | ok |
-| guides-networking | `vyos-routing-zero-to-hero` | beginner | 429 (429) | y | y | y | y | - | y | y | y | ok |
-| networking-track | `track-networking-gateway-and-mask` | beginner | 404 (404) | y | y | y | y | y | y | y | y | ok |
-| networking-track | `track-networking-vlan-trunks` | intermediate | 994 (327) | y | y | y | y | y | y | y | y | ok |
-| networking-track | `track-networking-ospf-adjacency` | advanced | 874 (297) | y | y | y | y | y | y | y | y | ok |
-| networking-track | `track-networking-nat-overload` | enterprise | 387 (387) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m01-osi-model-and-packet-flow` | beginner | 638 (32) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m02-ip-addressing-and-subnetting` | beginner | 589 (31) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m03-routing-static-routes-and-ospf-basics` | intermediate | 617 (43) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m04-nat-pat-and-firewall-zones` | intermediate | 600 (41) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m05-vyos-cli-and-configuration-management` | advanced | 592 (32) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m06-vpn-site-to-site-with-ipsec` | advanced | 519 (31) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m07-bgp-fundamentals-for-multi-homing` | expert | 554 (31) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m08-qos-shaping-and-bufferbloat` | expert | 608 (39) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m09-network-troubleshooting-toolkit` | enterprise | 887 (273) | y | y | y | y | y | y | y | y | ok |
-| networking-vyos-zero-hero | `networking-vyos-zero-hero-m10-enterprise-wan-design-patterns` | enterprise | 616 (31) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m01-osi-and-tcp-ip-models` | beginner | 710 (38) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m02-ip-addressing-and-subnetting` | beginner | 688 (30) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m03-routing-and-switching` | intermediate | 665 (29) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m04-dns-and-dhcp` | intermediate | 903 (272) | y | - | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m05-load-balancers-and-proxies` | advanced | 658 (30) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m06-firewalls-and-acls` | advanced | 893 (316) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m07-wireless-fundamentals` | expert | 630 (28) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m08-network-troubleshooting` | expert | 892 (270) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m09-performance-and-qos` | enterprise | 988 (361) | y | y | y | y | y | y | y | y | ok |
-| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m10-enterprise-wan-design` | enterprise | 661 (29) | y | y | y | y | y | y | y | y | ok |
-| vyos-enterprise-networking | `vyos-installation-fundamentals` | beginner | 562 (562) | y | y | y | y | y | y | y | y | ok |
-| vyos-enterprise-networking | `vyos-routing-firewall` | intermediate | 536 (536) | y | y | y | y | y | y | y | y | ok |
-| vyos-enterprise-networking | `vyos-bgp-ospf` | advanced | 554 (554) | y | y | y | y | y | y | y | y | ok |
-| vyos-enterprise-networking | `vyos-isp-scenarios` | expert | 614 (614) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m01-ios-cli-and-device-roles` | beginner | 544 (31) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m02-switching-and-vlans` | beginner | 575 (29) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m03-routing-protocols-overview` | intermediate | 575 (29) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m04-ospf-and-eigrp` | intermediate | 550 (29) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m05-bgp-for-enterprise-wan` | advanced | 523 (30) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m06-acls-and-security-zones` | advanced | 840 (318) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m07-nat-and-load-balancing` | expert | 578 (30) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m08-qos-and-voip` | expert | 565 (29) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m09-automation-with-netmiko` | enterprise | 530 (29) | y | y | y | y | y | y | y | y | ok |
-| cisco-networking-zero-hero | `cisco-networking-zero-hero-m10-enterprise-campus-design` | enterprise | 606 (29) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m01-installation-and-initial-config` | beginner | 565 (37) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m02-interfaces-zones-and-firewall` | beginner | 532 (39) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m03-static-and-dynamic-routing` | intermediate | 621 (76) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m04-ospf-and-bgp-fundamentals` | intermediate | 535 (43) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m05-nat-pat-and-load-balancing` | advanced | 556 (41) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m06-ipsec-and-wireguard-vpn` | advanced | 714 (179) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m07-qos-and-traffic-shaping` | expert | 556 (31) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m08-high-availability-and-vrrp` | expert | 547 (31) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m09-isp-and-wan-design` | enterprise | 525 (31) | y | y | y | y | y | y | y | y | ok |
-| vyos-networking-zero-hero | `vyos-networking-zero-hero-m10-enterprise-troubleshooting` | enterprise | 616 (59) | y | y | y | y | y | y | y | y | ok |
-| nmap-track | `track-nmap-discover-hosts` | beginner | 833 (236) | y | y | y | y | y | y | y | y | ok |
-| nmap-track | `track-nmap-all-ports` | intermediate | 787 (216) | y | y | y | y | y | y | y | y | ok |
-| nmap-track | `track-nmap-certificate-audit` | advanced | 886 (327) | y | y | y | y | y | y | y | y | ok |
-| nmap-track | `track-nmap-targeted-vulnerability-check` | enterprise | 806 (280) | y | y | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m01-host-discovery-and-port-scanning` | beginner | 627 (32) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m02-service-and-version-detection` | beginner | 693 (146) | y | y | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m03-os-fingerprinting` | intermediate | 549 (29) | y | y | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m04-nse-scripts-and-automation` | intermediate | 713 (172) | y | y | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m05-firewall-and-ids-evasion-basics` | advanced | 592 (32) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m06-scan-timing-and-performance` | advanced | 901 (359) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m07-output-formats-and-reporting` | expert | 508 (31) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m08-network-inventory-workflows` | expert | 662 (144) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m09-security-assessment-patterns` | enterprise | 546 (30) | y | - | y | y | y | y | y | y | ok |
-| nmap-zero-hero | `nmap-zero-hero-m10-enterprise-scanning-governance` | enterprise | 558 (30) | y | y | y | y | y | y | y | y | ok |
-| wireshark-track | `track-wireshark-first-capture` | beginner | 857 (311) | y | y | y | y | y | y | y | y | ok |
-| wireshark-track | `track-wireshark-dns-failures` | intermediate | 797 (279) | y | y | y | y | y | y | y | y | ok |
-| wireshark-track | `track-wireshark-arp-spoofing` | advanced | 860 (309) | y | y | y | y | y | y | y | y | ok |
-| wireshark-track | `track-wireshark-cleartext-logins` | enterprise | 835 (275) | y | y | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m01-capture-filters-and-interfaces` | beginner | 571 (31) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m02-display-filters-and-coloring` | beginner | 550 (31) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m03-tcp-udp-session-analysis` | intermediate | 543 (37) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m04-dns-http-and-tls-inspection` | intermediate | 692 (157) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m05-voip-and-application-protocols` | advanced | 539 (31) | y | y | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m06-latency-and-retransmission-analysis` | advanced | 573 (31) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m07-malware-and-anomaly-hunting` | expert | 562 (31) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m08-capture-file-management` | expert | 548 (30) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m09-troubleshooting-production-incidents` | enterprise | 582 (30) | y | - | y | y | y | y | y | y | ok |
-| wireshark-zero-hero | `wireshark-zero-hero-m10-enterprise-packet-capture-design` | enterprise | 594 (31) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m01-iam-accounts-and-organizations` | beginner | 896 (204) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m02-vpc-design-and-security-groups` | beginner | 939 (301) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m03-ec2-amis-and-launch-templates` | intermediate | 608 (9) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m04-s3-iam-policies-and-encryption` | intermediate | 626 (48) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m05-rds-backups-and-multi-az` | advanced | 876 (305) | y | - | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m06-elb-auto-scaling-and-health-checks` | advanced | 542 (10) | - | - | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m07-cloudwatch-metrics-and-alarms` | expert | 545 (0) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m08-lambda-and-event-driven-patterns` | expert | 590 (0) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m09-eks-and-container-workloads` | enterprise | 766 (228) | y | y | y | y | y | y | y | y | ok |
-| aws-cloud-zero-hero | `aws-cloud-zero-hero-m10-well-architected-review-and-cost-ops` | enterprise | 529 (0) | y | y | y | y | y | y | y | y | ok |
-| aws-track | `track-aws-first-s3-bucket` | beginner | 800 (264) | y | y | y | y | y | y | y | y | ok |
-| aws-track | `track-aws-s3-website-403` | intermediate | 354 (354) | y | y | y | y | y | y | y | y | ok |
-| aws-track | `track-aws-network-and-logs` | advanced | 837 (301) | y | y | y | y | y | y | y | y | ok |
-| aws-track | `track-aws-least-privilege-and-encryption` | enterprise | 769 (279) | y | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m01-subscriptions-rbac-and-policies` | beginner | 545 (8) | y | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m02-virtual-networks-and-nsgs` | beginner | 691 (114) | - | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m03-vms-disks-and-availability-sets` | intermediate | 572 (9) | y | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m04-storage-accounts-and-blob-lifecycle` | intermediate | 657 (116) | - | - | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m05-azure-sql-and-backup-policies` | advanced | 838 (289) | y | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m06-load-balancer-and-application-gateway` | advanced | 533 (0) | y | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m07-monitor-alerts-and-log-analytics` | expert | 519 (9) | - | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m08-functions-and-event-grid` | expert | 521 (0) | - | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m09-aks-cluster-operations` | enterprise | 511 (0) | - | y | y | y | y | y | y | y | ok |
-| azure-cloud-zero-hero | `azure-cloud-zero-hero-m10-landing-zones-and-governance` | enterprise | 517 (0) | - | y | y | y | y | y | y | y | ok |
-| azure-track | `track-azure-vm-deallocate` | beginner | 756 (286) | y | y | y | y | y | y | y | y | ok |
-| azure-track | `track-azure-network-and-nsg` | intermediate | 740 (271) | y | y | y | y | y | y | y | y | ok |
-| azure-track | `track-azure-storage-and-locks` | advanced | 727 (260) | y | y | y | y | y | y | y | y | ok |
-| azure-track | `track-azure-snapshot-before-change` | enterprise | 762 (281) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m01-projects-iam-and-org-policies` | beginner | 532 (9) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m02-vpc-subnets-and-firewall-rules` | beginner | 507 (9) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m03-compute-engine-and-instance-groups` | intermediate | 622 (118) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m04-cloud-storage-and-iam-conditions` | intermediate | 736 (216) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m05-cloud-sql-ha-and-pitr` | advanced | 497 (0) | - | - | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m06-load-balancing-and-cloud-cdn` | advanced | 485 (0) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m07-cloud-monitoring-and-slos` | expert | 546 (0) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m08-cloud-functions-and-pub-sub` | expert | 502 (8) | y | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m09-gke-cluster-administration` | enterprise | 489 (0) | - | y | y | y | y | y | y | y | ok |
-| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m10-finops-and-reliability-engineering` | enterprise | 494 (0) | - | - | y | y | y | y | y | y | ok |
-| gcp-track | `track-gcp-disks-and-snapshots` | beginner | 717 (234) | y | y | y | y | y | y | y | y | ok |
-| gcp-track | `track-gcp-private-google-access` | intermediate | 794 (316) | y | y | y | y | y | y | y | y | ok |
-| gcp-track | `track-gcp-guardrails` | advanced | 725 (250) | y | y | y | y | y | y | y | y | ok |
-| gcp-track | `track-gcp-snapshot-restore` | enterprise | 854 (328) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m01-hcl-syntax-and-state-basics` | beginner | 848 (245) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m02-providers-resources-and-data-sources` | beginner | 581 (41) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m03-variables-outputs-and-locals` | intermediate | 562 (39) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m04-modules-and-composition` | intermediate | 711 (184) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m05-remote-state-and-locking` | advanced | 762 (235) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m06-workspaces-and-environments` | advanced | 543 (30) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m07-plan-apply-workflows-in-ci` | expert | 877 (320) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m08-drift-detection-and-import` | expert | 566 (31) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m09-policy-as-code-with-sentinel-opa` | enterprise | 556 (41) | y | y | y | y | y | y | y | y | ok |
-| terraform-iac-zero-hero | `terraform-iac-zero-hero-m10-enterprise-module-registry-patterns` | enterprise | 817 (317) | y | y | y | y | y | y | y | y | ok |
-| terraform-track | `track-terraform-workspaces` | beginner | 855 (326) | y | y | y | y | y | y | y | y | ok |
-| terraform-track | `track-terraform-import-existing` | intermediate | 808 (311) | y | y | y | y | y | y | y | y | ok |
-| terraform-track | `track-terraform-stale-lock` | advanced | 866 (322) | y | y | y | y | y | y | y | y | ok |
-| terraform-track | `track-terraform-hand-off-ownership` | enterprise | 752 (264) | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-engineering | `ai-infra-gpu-fundamentals` | beginner | 722 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-engineering | `ai-infra-cuda-rocm` | intermediate | 636 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-engineering | `ai-infra-multi-gpu-clusters` | advanced | 747 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-engineering | `ai-infra-vllm-triton` | expert | 724 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-engineering | `ai-infra-datacenter-design` | enterprise | 799 | y | y | y | y | y | y | y | y | ok |
+| gpu-datacenter-operations | `gpu-dc-nvidia-drivers` | beginner | 720 | y | y | y | y | y | y | y | y | ok |
+| gpu-datacenter-operations | `gpu-dc-thermal-throttling` | intermediate | 654 | y | y | y | y | y | y | y | y | ok |
+| gpu-datacenter-operations | `gpu-dc-monitoring` | advanced | 597 | y | y | y | y | y | y | y | y | ok |
+| gpu-datacenter-operations | `gpu-dc-incident-response` | expert | 591 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m01-gpu-architecture-overview` | beginner | 444 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m02-nvidia-drivers-and-cuda-toolkit` | beginner | 429 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m03-nvidia-smi-and-monitoring` | intermediate | 443 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m04-container-gpu-passthrough` | intermediate | 411 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m05-kubernetes-gpu-scheduling` | advanced | 399 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m06-mig-and-multi-tenant-gpus` | advanced | 496 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m07-ai-training-workload-basics` | expert | 459 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m08-inference-optimization` | expert | 531 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m09-troubleshooting-gpu-nodes` | enterprise | 426 | y | y | y | y | y | y | y | y | ok |
+| gpu-nvidia-zero-hero | `gpu-nvidia-zero-hero-m10-enterprise-gpu-operations` | enterprise | 399 | y | y | y | y | y | y | y | y | ok |
+| guides-gpu | `gpu-nvidia-zero-to-hero` | beginner | 538 | y | y | y | y | y | y | y | y | ok |
+| guides-gpu | `nvidia-amd-gpu-troubleshooting` | beginner | 451 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-gpu-node-architecture` | beginner | 406 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-read-the-vital-signs` | beginner | 461 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-identify-gpus-and-driver` | beginner | 452 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-hardware-inventory` | intermediate | 898 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-mig-partition` | intermediate | 452 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-free-a-held-gpu` | intermediate | 359 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-driver-qualification` | advanced | 820 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-kernel-update-broke-driver` | advanced | 389 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-xid-triage` | advanced | 448 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-degraded-pcie-link` | advanced | 376 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-node-maintenance-window` | enterprise | 434 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-driver-upgrade` | enterprise | 411 | y | y | y | y | y | y | y | y | ok |
+| nvidia-gpu-track | `track-nvidia-fabric-manager-failure` | enterprise | 386 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-rocm-node-architecture` | beginner | 390 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-find-the-cards` | beginner | 455 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-check-the-software-stack` | beginner | 467 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-hardware-inventory` | intermediate | 829 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-read-the-vital-signs` | intermediate | 921 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-check-xgmi-links` | intermediate | 442 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-partitioning-power` | advanced | 366 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-ecc-bad-pages` | advanced | 883 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-performance-level` | advanced | 437 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-node-maintenance` | enterprise | 363 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-kernel-update-broke-driver` | enterprise | 867 | y | y | y | y | y | y | y | y | ok |
+| amd-gpu-track | `track-amd-rack-power-cap` | enterprise | 411 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infrastructure-architecture` | beginner | 894 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-model-memory` | beginner | 416 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-read-the-job-queue` | beginner | 438 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-capacity-inventory` | intermediate | 868 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-slow-collectives` | intermediate | 840 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-checkpoint-interval` | intermediate | 460 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-gpu-containers` | advanced | 370 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-data-loader-bottleneck` | advanced | 433 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-fair-share-quotas` | advanced | 470 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-fleet-report` | enterprise | 896 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-gpu-chargeback` | enterprise | 422 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-track | `track-ai-infra-inference-autoscaling` | enterprise | 410 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m01-gpu-fundamentals:-nvidia-and-amd` | beginner | 736 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m02-cuda-rocm-and-driver-lifecycle` | beginner | 667 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m03-gpu-memory-pcie-and-numa` | intermediate | 634 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m04-gpu-monitoring-and-thermal-ops` | intermediate | 664 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m05-vllm-triton-and-nim-inference` | advanced | 682 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m06-kserve-and-kubeflow-on-kubernetes` | advanced | 608 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m07-ray-and-distributed-training` | expert | 628 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m08-multi-gpu-clusters-and-scheduling` | expert | 595 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m09-ai-datacenter-and-capacity-planning` | enterprise | 624 | y | y | y | y | y | y | y | y | ok |
+| ai-infrastructure-zero-hero | `ai-infrastructure-zero-hero-m10-gpu-incident-response-and-rca` | enterprise | 618 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m01-ml-and-deep-learning-foundations` | beginner | 640 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m02-mlops-pipelines-and-registries` | beginner | 615 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m03-llmops-and-prompt-lifecycle` | intermediate | 585 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m04-generative-ai-system-design` | intermediate | 623 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m05-ai-agents-and-tool-use` | advanced | 601 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m06-rag-architecture-and-evals` | advanced | 605 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m07-vector-databases-and-embeddings` | expert | 603 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m08-inference-optimization` | expert | 559 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m09-responsible-ai-and-guardrails` | enterprise | 589 | y | y | y | y | y | y | y | y | ok |
+| ai-engineering-zero-hero | `ai-engineering-zero-hero-m10-enterprise-ai-platform-ops` | enterprise | 575 | y | y | y | y | y | y | y | y | ok |
+| guides-ai-agents | `how-llm-agents-work-loop-tools-memory` | beginner | 1285 | y | y | y | y | y | y | y | y | ok |
+| guides-ai-agents | `mcp-connecting-tools-to-models` | beginner | 1292 | y | y | y | y | y | y | y | y | ok |
+| guides-ai-agents | `building-workflows-with-node-graph-automation` | beginner | 1327 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-evaluate-classifier` | beginner | 866 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-class-imbalance` | beginner | 425 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-reproducible-training` | beginner | 391 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-detect-data-drift` | intermediate | 872 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-overfitting-early-stop` | intermediate | 412 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-target-leakage` | intermediate | 413 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-serving-latency-slo` | advanced | 873 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-test-set-contamination` | advanced | 388 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-choose-a-threshold` | advanced | 429 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-release-gate` | enterprise | 857 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-model-rollback` | enterprise | 447 | y | y | y | y | y | y | y | y | ok |
+| ai-ml-track | `track-aiml-alert-on-quality` | enterprise | 412 | y | y | y | y | y | y | y | y | ok |
+| guides-kubernetes | `kubernetes-core-concepts` | beginner | 850 | y | y | y | y | y | y | y | y | ok |
+| guides-kubernetes | `kubernetes-pods-and-deployments` | beginner | 1418 | y | y | y | y | y | y | y | y | ok |
+| guides-kubernetes | `kubernetes-services-and-ingress` | beginner | 1400 | y | y | y | y | y | y | y | y | ok |
+| guides-kubernetes | `kubernetes-configmaps-secrets-and-probes` | beginner | 1435 | y | y | y | y | y | y | y | y | ok |
+| guides-kubernetes | `kubernetes-troubleshooting-crashloopbackoff-and-pending` | beginner | 1583 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m01-cluster-architecture-and-kubectl` | beginner | 607 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m02-pods-deployments-and-services` | beginner | 588 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m03-configmaps-secrets-and-storage` | intermediate | 567 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m04-ingress-tls-and-networking` | intermediate | 588 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m05-rbac-psa-and-network-policies` | advanced | 567 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m06-helm-operators-and-crds` | advanced | 598 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m07-cluster-upgrades-and-ha` | expert | 549 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m08-multi-cluster-and-gitops` | expert | 585 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m09-gpu-scheduling-and-ai-workloads` | enterprise | 571 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-deep-zero-hero | `kubernetes-deep-zero-hero-m10-production-troubleshooting-and-dr` | enterprise | 579 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m01-pods-deployments-and-services` | beginner | 559 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m02-configmaps-secrets-and-volumes` | beginner | 589 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m03-ingress-tls-and-external-dns` | intermediate | 543 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m04-rbac-psp-psa-and-network-policies` | intermediate | 552 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m05-helm-charts-and-releases` | advanced | 550 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m06-observability:-metrics-logs-traces` | advanced | 553 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m07-cluster-autoscaling-and-quotas` | expert | 548 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m08-gitops-with-argo-cd---flux` | expert | 546 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m09-service-mesh-fundamentals` | enterprise | 565 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-platform-zero-hero | `kubernetes-platform-zero-hero-m10-multi-cluster-and-disaster-recovery` | enterprise | 562 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-production-zero-to-hero | `k8s-prod-architecture` | beginner | 615 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-production-zero-to-hero | `k8s-prod-networking-storage` | intermediate | 609 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-production-zero-to-hero | `k8s-prod-security` | advanced | 622 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-production-zero-to-hero | `k8s-prod-gpu-scheduling` | expert | 511 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-pods-self-healing` | beginner | 852 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-configmaps-and-secrets` | beginner | 758 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-service-endpoints` | beginner | 726 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-services` | intermediate | 820 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-failed-rollout` | intermediate | 375 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-resources-and-quota` | intermediate | 761 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-rollout-recovery` | intermediate | 727 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-persistent-storage` | intermediate | 725 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-rbac-least-privilege` | advanced | 761 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-autoscaling` | advanced | 717 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-node-not-ready` | advanced | 729 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-node-disk-pressure` | enterprise | 773 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-drain-with-disruption-budget` | enterprise | 711 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-etcd-snapshot` | enterprise | 746 | y | y | y | y | y | y | y | y | ok |
+| kubernetes-track | `track-kubernetes-helm-rollback` | enterprise | 719 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m01-images-layers-and-registries` | beginner | 725 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m02-running-containers-and-port-mapping` | beginner | 708 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m03-volumes-and-bind-mounts` | intermediate | 705 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m04-dockerfile-best-practices` | intermediate | 602 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m05-compose-multi-service-stacks` | advanced | 594 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m06-networking-and-service-discovery` | advanced | 623 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m07-resource-limits-and-health-checks` | expert | 669 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m08-security-scanning-and-rootless-mode` | expert | 615 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m09-ci-cd-image-pipelines` | enterprise | 625 | y | y | y | y | y | y | y | y | ok |
+| docker-containers-zero-hero | `docker-containers-zero-hero-m10-production-orchestration-handoff-to-kube` | enterprise | 588 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-container-lifecycle` | beginner | 882 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-images` | beginner | 815 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-publish-ports` | beginner | 839 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-crashed-containers` | intermediate | 364 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-network-isolation` | intermediate | 806 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-volume-ownership` | intermediate | 800 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-memory-limits` | intermediate | 790 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-least-privilege` | advanced | 737 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-runtime-architecture` | advanced | 730 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-log-rotation` | advanced | 783 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-volume-migration` | enterprise | 818 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-rollback-release` | enterprise | 746 | y | y | y | y | y | y | y | y | ok |
+| docker-track | `track-docker-restart-policies` | enterprise | 750 | y | y | y | y | y | y | y | y | ok |
+| guides-docker | `docker-getting-started` | beginner | 791 | y | y | y | y | y | y | y | y | ok |
+| guides-docker | `docker-images-and-dockerfiles` | beginner | 1323 | y | y | y | y | y | y | y | y | ok |
+| guides-docker | `docker-containers-volumes-networks` | beginner | 1445 | y | y | y | y | y | y | y | y | ok |
+| guides-docker | `docker-compose-multi-service-apps` | beginner | 1338 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m01-containerd-architecture` | beginner | 942 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m02-ctr-cli-and-namespaces` | beginner | 809 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m03-cri-with-kubernetes` | intermediate | 822 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m04-image-pull-and-unpack` | intermediate | 820 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m05-snapshots-and-overlays` | advanced | 813 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m06-crictl-debugging-pods` | advanced | 811 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m07-registry-configuration` | expert | 794 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m08-security-and-seccomp` | expert | 790 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m09-performance-tuning` | enterprise | 758 | y | y | y | y | y | y | y | y | ok |
+| containerd-runtime-zero-hero | `containerd-runtime-zero-hero-m10-enterprise-container-hosts` | enterprise | 776 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m01-oci-images-and-registries` | beginner | 785 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m02-podman-rootless-containers` | beginner | 748 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m03-pods-systemd-units-and-quadlet` | intermediate | 689 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m04-containerd-architecture` | intermediate | 736 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m05-cri-and-kubernetes-runtime` | advanced | 681 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m06-networking-and-volumes` | advanced | 715 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m07-security-profiles-and-seccomp` | expert | 656 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m08-image-signing-and-sbom` | expert | 733 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m09-migration-from-docker` | enterprise | 632 | y | y | y | y | y | y | y | y | ok |
+| podman-containers-zero-hero | `podman-containers-zero-hero-m10-enterprise-container-hosts` | enterprise | 673 | y | y | y | y | y | y | y | y | ok |
+| guides-linux | `linux-command-line-basics` | beginner | 1031 | y | y | y | y | y | y | y | y | ok |
+| guides-linux | `linux-file-permissions-ownership-deep-dive` | beginner | 1632 | y | y | y | y | y | y | y | y | ok |
+| guides-linux | `linux-processes-systemd-services` | beginner | 1790 | y | y | y | y | y | y | y | y | ok |
+| guides-linux | `linux-users-groups-sudo` | beginner | 1628 | y | y | y | y | y | y | y | y | ok |
+| guides-linux | `linux-disks-lvm-filesystems` | beginner | 1943 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m01-filesystem-users-and-permissions` | beginner | 617 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m02-systemd-journals-and-boot` | beginner | 617 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m03-storage-lvm-and-raid` | intermediate | 607 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m04-networking-and-firewalld` | intermediate | 582 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m05-selinux-and-apparmor` | advanced | 600 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m06-containers-and-podman-basics` | advanced | 564 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m07-ansible-ad-hoc-and-playbooks` | expert | 512 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m08-performance-tuning-and-cgroups` | expert | 574 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m09-kernel-kdump-and-upgrades` | enterprise | 601 | y | y | y | y | y | y | y | y | ok |
+| linux-rhcsa-rhce-zero-hero | `linux-rhcsa-rhce-zero-hero-m10-production-incidents-and-leapp` | enterprise | 635 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m01-shell-navigation-and-file-hierarchy` | beginner | 600 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m02-users-groups-and-permissions` | beginner | 572 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m03-package-managers-and-services` | intermediate | 571 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m04-processes-signals-and-systemd` | intermediate | 585 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m05-storage-partitions-and-lvm` | advanced | 573 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m06-networking-dns-and-firewalls` | advanced | 571 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m07-logs-journald-and-troubleshooting` | expert | 578 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m08-shell-scripting-fundamentals` | expert | 563 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m09-security-hardening-and-selinux-basics` | enterprise | 536 | y | y | y | y | y | y | y | y | ok |
+| linux-sysadmin-zero-hero | `linux-sysadmin-zero-hero-m10-production-runbooks-and-on-call-drills` | enterprise | 620 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-find-your-way` | beginner | 485 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-reading-logs` | beginner | 469 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-permissions` | beginner | 490 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-users-groups` | beginner | 420 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-processes` | beginner | 398 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-systemd-services` | beginner | 382 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-shared-directory` | intermediate | 409 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-failed-service` | intermediate | 355 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-disk-full` | intermediate | 445 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-sudo` | intermediate | 363 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-cron` | intermediate | 855 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-firewalld` | intermediate | 895 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-network-dns` | intermediate | 357 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-inode-exhaustion` | intermediate | 806 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-unit-dependencies` | intermediate | 822 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-lvm-extend` | advanced | 398 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-cpu-limits` | advanced | 813 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-ssh-key-troubleshooting` | advanced | 784 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-sshd-hardening` | advanced | 815 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-production-handover` | enterprise | 857 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-incident-response-host` | enterprise | 809 | y | y | y | y | y | y | y | y | ok |
+| linux-track | `track-linux-internal-ca-trust` | enterprise | 823 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m01-rhel-subscription-and-repositories` | beginner | 650 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m02-package-management-with-dnf` | beginner | 649 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m03-systemd-targets-and-services` | intermediate | 600 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m04-firewalld-and-selinux` | intermediate | 679 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m05-storage-and-lvm-on-rhel` | advanced | 659 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m06-sssd-and-identity-integration` | advanced | 618 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m07-kernel-tuning-and-kdump` | expert | 643 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m08-auditd-and-compliance` | expert | 616 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m09-patching-and-lifecycle` | enterprise | 611 | y | y | y | y | y | y | y | y | ok |
+| rhel-linux-zero-hero | `rhel-linux-zero-hero-m10-enterprise-rhel-operations` | enterprise | 653 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-packages-and-services` | beginner | 894 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-users-groups-shared-folder` | beginner | 417 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-read-journal-and-fix-service` | beginner | 405 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-selinux-web-content` | intermediate | 876 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-time-synchronisation` | intermediate | 869 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-open-https-in-firewalld` | intermediate | 427 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-custom-port-firewall` | advanced | 843 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-grow-logical-volumes` | advanced | 827 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-move-ssh-port` | advanced | 827 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-security-patch-window` | enterprise | 895 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-security-advisory-restart` | enterprise | 795 | y | y | y | y | y | y | y | y | ok |
+| rhel-track | `track-rhel-firewalld-source-zones` | enterprise | 845 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m01-shell-syntax-quoting-and-expansion` | beginner | 639 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m02-variables-arrays-and-parameter-expansion` | beginner | 597 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m03-conditionals-tests-and-exit-codes` | intermediate | 587 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m04-loops-functions-and-sourcing` | intermediate | 588 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m05-text-processing-with-awk-sed-grep` | advanced | 610 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m06-process-control-and-job-control` | advanced | 592 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m07-signal-traps-and-error-handling` | expert | 621 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m08-debugging-with-set--x-and-shellcheck` | expert | 587 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m09-production-scripting-patterns` | enterprise | 606 | y | y | y | y | y | y | y | y | ok |
+| bash-shell-zero-hero | `bash-shell-zero-hero-m10-enterprise-automation-and-ci-hooks` | enterprise | 593 | y | y | y | y | y | y | y | y | ok |
+| guides-bash | `bash-scripting-introduction` | beginner | 796 | y | y | y | y | y | y | y | y | ok |
+| guides-bash | `bash-shell-scripting-fundamentals` | beginner | 1260 | y | y | y | y | y | y | y | y | ok |
+| guides-bash | `bash-variables-conditionals-loops` | beginner | 1232 | y | y | y | y | y | y | y | y | ok |
+| guides-bash | `bash-robust-production-scripts` | beginner | 1469 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-loops-and-backups` | beginner | 878 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-variables-and-quoting` | beginner | 417 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-arguments-and-tests` | beginner | 357 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-exit-status` | intermediate | 888 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-summarise-many-logs` | intermediate | 401 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-functions-and-return-codes` | intermediate | 420 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-robust-report-script` | advanced | 896 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-dry-run-before-delete` | advanced | 426 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-script-reports-false-success` | advanced | 354 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-scheduled-backup` | enterprise | 878 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-service-health-check` | enterprise | 355 | y | y | y | y | y | y | y | y | ok |
+| shell-scripting-track | `track-shell-backup-with-rotation` | enterprise | 400 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m01-server-manager-and-roles` | beginner | 594 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m02-active-directory-and-group-policy` | beginner | 616 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m03-dns-and-dhcp-on-windows` | intermediate | 575 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m04-iis-and-reverse-proxy` | intermediate | 568 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m05-powershell-remoting-and-dsc-intro` | advanced | 547 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m06-failover-clustering` | advanced | 618 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m07-wsus-and-patch-management` | expert | 563 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m08-event-logs-and-performance-counters` | expert | 556 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m09-hyper-v-and-nested-virtualization` | enterprise | 561 | y | y | y | y | y | y | y | y | ok |
+| windows-server-zero-hero | `windows-server-zero-hero-m10-hybrid-identity-with-azure-ad` | enterprise | 566 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-dhcp-exhausted` | beginner | 790 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-services-powershell` | beginner | 351 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-new-starter-account` | beginner | 467 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-account-lockout` | intermediate | 740 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-share-permissions` | intermediate | 452 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-dns-publish-app` | intermediate | 446 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-rdp-firewall` | advanced | 815 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-scheduled-automation` | advanced | 434 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-firewall-scoped-rule` | advanced | 430 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-gpo-precedence` | enterprise | 796 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-offboard-leaver` | enterprise | 351 | y | y | y | y | y | y | y | y | ok |
+| windows-track | `track-windows-domain-password-policy` | enterprise | 440 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-vm-will-not-start` | beginner | 835 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-create-first-vm` | beginner | 422 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-deploy-from-template` | beginner | 427 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-snapshot-chain` | intermediate | 774 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-resize-a-vm` | intermediate | 420 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-grow-storage` | intermediate | 448 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-placement-and-snapshots` | advanced | 836 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-least-privilege-access` | advanced | 442 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-early-warning-alarms` | advanced | 428 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-host-maintenance` | enterprise | 802 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-change-with-rollback` | enterprise | 462 | y | y | y | y | y | y | y | y | ok |
+| vmware-track | `track-vmware-publish-standard-image` | enterprise | 421 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m01-vcenter-inventory-and-datacenters` | beginner | 587 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m02-esxi-hosts-and-clusters` | beginner | 562 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m03-vm-provisioning-and-templates` | intermediate | 539 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m04-storage:-vmfs-nfs-and-vsan-intro` | intermediate | 579 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m05-networking:-vswitches-and-port-groups` | advanced | 570 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m06-vmotion-and-drs` | advanced | 575 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m07-ha-admission-control-and-ft-intro` | expert | 596 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m08-snapshots-and-backup-integration` | expert | 572 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m09-monitoring-with-vrealize---aria` | enterprise | 545 | y | y | y | y | y | y | y | y | ok |
+| vmware-vsphere-zero-hero | `vmware-vsphere-zero-hero-m10-troubleshooting-cpu-ready-and-storage-la` | enterprise | 570 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-quota` | beginner | 747 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-launch-first-instance` | beginner | 356 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-volume-lifecycle` | beginner | 425 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-security-groups` | intermediate | 733 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-publish-service` | intermediate | 376 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-readonly-auditor` | intermediate | 440 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-tenant-network` | advanced | 789 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-heat-stack-lifecycle` | advanced | 461 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-capacity-and-quota-review` | advanced | 463 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-drain-hypervisor` | enterprise | 807 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-replace-server-keep-address` | enterprise | 376 | y | y | y | y | y | y | y | y | ok |
+| openstack-track | `track-openstack-prove-a-volume-backup` | enterprise | 352 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m01-bios-uefi-and-firmware` | beginner | 699 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m02-pxe-ipxe-tftp-and-dhcp` | beginner | 547 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m03-kickstart-cloud-init-and-imaging` | intermediate | 590 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m04-ipmi-redfish-and-bmc-ops` | intermediate | 583 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m05-dell-idrac-hp-ilo-lenovo-xclarity` | advanced | 556 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m06-rack-design-and-datacenter-networking` | advanced | 584 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m07-maas-architecture-and-provisioning` | expert | 545 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m08-metal3-and-bare-metal-kubernetes` | expert | 510 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m09-hardware-and-storage-failures` | enterprise | 548 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-datacenter-zero-hero | `bare-metal-datacenter-zero-hero-m10-real-datacenter-operations` | enterprise | 565 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-maas-engineering | `baremetal-bios-uefi-fundamentals` | beginner | 692 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-maas-engineering | `baremetal-pxe-ipxe-boot` | intermediate | 656 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-maas-engineering | `baremetal-maas-architecture` | advanced | 585 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-maas-engineering | `baremetal-ipmi-bmc-management` | expert | 659 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-maas-engineering | `baremetal-production-operations` | enterprise | 619 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-hardware-inventory` | beginner | 782 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-first-health-check` | beginner | 420 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-record-network-and-pci` | beginner | 423 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-pxe-provisioning` | intermediate | 794 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-firmware-update` | intermediate | 445 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-mirror-data-disks` | intermediate | 454 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-remote-recovery` | advanced | 787 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-striped-mirror-with-spare` | advanced | 472 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-vendor-support-bundle` | advanced | 450 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-maas-lifecycle` | enterprise | 705 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-maas-recycle-node` | enterprise | 436 | y | y | y | y | y | y | y | y | ok |
+| bare-metal-track | `track-baremetal-handover-acceptance` | enterprise | 452 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m01-pxe-boot-and-dhcp-tftp-chain` | beginner | 587 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m02-maas-regions-racks-and-fabrics` | beginner | 569 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m03-commissioning-and-hardware-testing` | intermediate | 522 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m04-ipmi-bmc-power-management` | intermediate | 544 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m05-vlans-subnets-and-static-routes` | advanced | 531 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m06-image-customization-and-cloud-init` | advanced | 503 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m07-gpu-nodes-and-thermal-management` | expert | 511 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m08-juju---ansible-handoff-after-deploy` | expert | 479 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m09-storage-fabrics-and-raid-controllers` | enterprise | 517 | y | y | y | y | y | y | y | y | ok |
+| baremetal-maas-zero-hero | `baremetal-maas-zero-hero-m10-production-bare-metal-fleet-ops` | enterprise | 546 | y | y | y | y | y | y | y | y | ok |
+| guides-bare-metal | `baremetal-ipmi-maas-zero-to-hero` | beginner | 407 | y | y | y | y | y | y | y | y | ok |
+| guides-bare-metal | `pxe-boot-ipxe-zero-to-hero` | beginner | 418 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m01-maas-architecture-and-components` | beginner | 547 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m02-installation-and-networking` | beginner | 511 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m03-pxe-integration-and-fabrics` | intermediate | 509 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m04-commissioning-and-testing` | intermediate | 455 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m05-deployment-and-curtin` | advanced | 491 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m06-maas-api-and-automation` | advanced | 453 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m07-vlans-subnets-and-dns` | expert | 483 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m08-gpu-and-custom-images` | expert | 521 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m09-troubleshooting-pxe-failures` | enterprise | 518 | y | y | y | y | y | y | y | y | ok |
+| maas-provisioning-zero-hero | `maas-provisioning-zero-hero-m10-enterprise-fleet-deployments` | enterprise | 536 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-bmc-power` | beginner | 986 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-find-the-server` | beginner | 449 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-bmc-event-log` | beginner | 434 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-rack-power-budget` | intermediate | 959 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-cabling-audit` | intermediate | 455 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-place-a-new-server` | intermediate | 463 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-thermal-disk-triage` | advanced | 910 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-inlet-temperature-excursion` | advanced | 371 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-ups-runtime` | advanced | 465 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-feed-loss-check` | enterprise | 958 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-rack-maintenance-precheck` | enterprise | 442 | y | y | y | y | y | y | y | y | ok |
+| datacenter-track | `track-datacenter-incident-timeline` | enterprise | 426 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-nfs-outage` | beginner | 955 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-cluster-walkthrough` | beginner | 368 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-present-a-lun` | beginner | 449 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-snapshot-space` | intermediate | 896 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-thin-provisioning-and-autosize` | intermediate | 366 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-snapshot-policy-and-restore` | intermediate | 475 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-provision-nfs-volume` | advanced | 862 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-protect-with-snapmirror` | advanced | 436 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-move-a-lif-for-maintenance` | advanced | 440 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-qos-ceiling` | enterprise | 923 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-lock-down-a-share` | enterprise | 424 | y | y | y | y | y | y | y | y | ok |
+| netapp-track | `track-netapp-recover-from-ransomware` | enterprise | 488 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-storage-groups` | beginner | 902 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-register-and-zone-a-host` | beginner | 368 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-grow-a-servers-storage` | beginner | 423 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-masking-view` | intermediate | 825 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-limit-a-noisy-workload` | intermediate | 443 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-least-privilege-users` | intermediate | 438 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-ports-offline` | advanced | 819 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-snapshot-lifetimes` | advanced | 445 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-srdf-split-for-testing` | advanced | 452 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-snapvx-test-copy` | enterprise | 898 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-srdf-failover-drill` | enterprise | 436 | y | y | y | y | y | y | y | y | ok |
+| dell-emc-track | `track-dellemc-decommission-a-server` | enterprise | 433 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-client-offline` | beginner | 859 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-first-backup-and-restore` | beginner | 422 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-schedule-a-new-server` | beginner | 437 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-onboard-client` | intermediate | 923 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-backup-waiting-for-space` | intermediate | 436 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-restore-an-older-version` | intermediate | 439 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-retention-and-copies` | advanced | 905 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-restore-from-the-second-copy` | advanced | 419 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-mediaagent-outage` | advanced | 406 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-restore-verify` | enterprise | 846 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-backup-before-a-change` | enterprise | 416 | y | y | y | y | y | y | y | y | ok |
+| commvault-track | `track-commvault-rebuild-a-dead-server` | enterprise | 434 | y | y | y | y | y | y | y | y | ok |
+| guides-networking | `vyos-routing-zero-to-hero` | beginner | 404 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-gateway-and-mask` | beginner | 404 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-interface-shut` | beginner | 381 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-name-resolution` | beginner | 424 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-vlan-trunks` | intermediate | 994 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-dhcp-pool-repair` | intermediate | 374 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-acl-first-match` | intermediate | 354 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-ospf-adjacency` | advanced | 874 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-backup-route` | advanced | 377 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-mtu-large-packets` | advanced | 413 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-nat-overload` | enterprise | 387 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-roll-back-a-change` | enterprise | 352 | y | y | y | y | y | y | y | y | ok |
+| networking-track | `track-networking-new-subnet-routes` | enterprise | 392 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m01-osi-model-and-packet-flow` | beginner | 648 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m02-ip-addressing-and-subnetting` | beginner | 593 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m03-routing-static-routes-and-ospf-basics` | intermediate | 617 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m04-nat-pat-and-firewall-zones` | intermediate | 605 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m05-vyos-cli-and-configuration-management` | advanced | 590 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m06-vpn-site-to-site-with-ipsec` | advanced | 515 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m07-bgp-fundamentals-for-multi-homing` | expert | 552 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m08-qos-shaping-and-bufferbloat` | expert | 611 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m09-network-troubleshooting-toolkit` | enterprise | 647 | y | y | y | y | y | y | y | y | ok |
+| networking-vyos-zero-hero | `networking-vyos-zero-hero-m10-enterprise-wan-design-patterns` | enterprise | 621 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m01-osi-and-tcp-ip-models` | beginner | 700 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m02-ip-addressing-and-subnetting` | beginner | 697 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m03-routing-and-switching` | intermediate | 674 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m04-dns-and-dhcp` | intermediate | 666 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m05-load-balancers-and-proxies` | advanced | 658 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m06-firewalls-and-acls` | advanced | 604 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m07-wireless-fundamentals` | expert | 633 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m08-network-troubleshooting` | expert | 659 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m09-performance-and-qos` | enterprise | 670 | y | y | y | y | y | y | y | y | ok |
+| tcpip-networking-zero-hero | `tcpip-networking-zero-hero-m10-enterprise-wan-design` | enterprise | 670 | y | y | y | y | y | y | y | y | ok |
+| vyos-enterprise-networking | `vyos-installation-fundamentals` | beginner | 453 | y | y | y | y | y | y | y | y | ok |
+| vyos-enterprise-networking | `vyos-routing-firewall` | intermediate | 429 | y | y | y | y | y | y | y | y | ok |
+| vyos-enterprise-networking | `vyos-bgp-ospf` | advanced | 458 | y | y | y | y | y | y | y | y | ok |
+| vyos-enterprise-networking | `vyos-isp-scenarios` | expert | 519 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m01-ios-cli-and-device-roles` | beginner | 541 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m02-switching-and-vlans` | beginner | 581 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m03-routing-protocols-overview` | intermediate | 583 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m04-ospf-and-eigrp` | intermediate | 547 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m05-bgp-for-enterprise-wan` | advanced | 519 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m06-acls-and-security-zones` | advanced | 551 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m07-nat-and-load-balancing` | expert | 584 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m08-qos-and-voip` | expert | 571 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m09-automation-with-netmiko` | enterprise | 524 | y | y | y | y | y | y | y | y | ok |
+| cisco-networking-zero-hero | `cisco-networking-zero-hero-m10-enterprise-campus-design` | enterprise | 611 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m01-installation-and-initial-config` | beginner | 563 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m02-interfaces-zones-and-firewall` | beginner | 533 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m03-static-and-dynamic-routing` | intermediate | 582 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m04-ospf-and-bgp-fundamentals` | intermediate | 525 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m05-nat-pat-and-load-balancing` | advanced | 559 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m06-ipsec-and-wireguard-vpn` | advanced | 565 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m07-qos-and-traffic-shaping` | expert | 556 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m08-high-availability-and-vrrp` | expert | 549 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m09-isp-and-wan-design` | enterprise | 528 | y | y | y | y | y | y | y | y | ok |
+| vyos-networking-zero-hero | `vyos-networking-zero-hero-m10-enterprise-troubleshooting` | enterprise | 596 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-discover-hosts` | beginner | 833 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-read-a-port-scan` | beginner | 358 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-choose-the-ports` | beginner | 428 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-all-ports` | intermediate | 787 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-version-detection-disguise` | intermediate | 462 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-save-and-search-results` | intermediate | 419 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-certificate-audit` | advanced | 886 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-udp-services` | advanced | 407 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-hosts-that-ignore-ping` | advanced | 443 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-targeted-vulnerability-check` | enterprise | 806 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-scan-from-a-target-list` | enterprise | 457 | y | y | y | y | y | y | y | y | ok |
+| nmap-track | `track-nmap-remote-access-hardening-review` | enterprise | 438 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m01-host-discovery-and-port-scanning` | beginner | 634 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m02-service-and-version-detection` | beginner | 580 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m03-os-fingerprinting` | intermediate | 553 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m04-nse-scripts-and-automation` | intermediate | 574 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m05-firewall-and-ids-evasion-basics` | advanced | 599 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m06-scan-timing-and-performance` | advanced | 579 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m07-output-formats-and-reporting` | expert | 510 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m08-network-inventory-workflows` | expert | 549 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m09-security-assessment-patterns` | enterprise | 547 | y | y | y | y | y | y | y | y | ok |
+| nmap-zero-hero | `nmap-zero-hero-m10-enterprise-scanning-governance` | enterprise | 563 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-first-capture` | beginner | 857 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-who-is-talking` | beginner | 464 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-connection-outcomes` | beginner | 442 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-dns-failures` | intermediate | 797 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-find-retransmissions` | intermediate | 459 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-follow-a-server-error` | intermediate | 440 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-arp-spoofing` | advanced | 860 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-slow-server-or-network` | advanced | 480 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-receiver-window-closed` | advanced | 465 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-cleartext-logins` | enterprise | 835 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-rogue-dhcp-server` | enterprise | 462 | y | y | y | y | y | y | y | y | ok |
+| wireshark-track | `track-wireshark-tls-version-rejected` | enterprise | 471 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m01-capture-filters-and-interfaces` | beginner | 572 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m02-display-filters-and-coloring` | beginner | 550 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m03-tcp-udp-session-analysis` | intermediate | 540 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m04-dns-http-and-tls-inspection` | intermediate | 573 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m05-voip-and-application-protocols` | advanced | 538 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m06-latency-and-retransmission-analysis` | advanced | 575 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m07-malware-and-anomaly-hunting` | expert | 568 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m08-capture-file-management` | expert | 548 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m09-troubleshooting-production-incidents` | enterprise | 592 | y | y | y | y | y | y | y | y | ok |
+| wireshark-zero-hero | `wireshark-zero-hero-m10-enterprise-packet-capture-design` | enterprise | 594 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m01-iam-accounts-and-organizations` | beginner | 743 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m02-vpc-design-and-security-groups` | beginner | 668 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m03-ec2-amis-and-launch-templates` | intermediate | 641 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m04-s3-iam-policies-and-encryption` | intermediate | 624 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m05-rds-backups-and-multi-az` | advanced | 613 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m06-elb-auto-scaling-and-health-checks` | advanced | 568 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m07-cloudwatch-metrics-and-alarms` | expert | 577 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m08-lambda-and-event-driven-patterns` | expert | 622 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m09-eks-and-container-workloads` | enterprise | 571 | y | y | y | y | y | y | y | y | ok |
+| aws-cloud-zero-hero | `aws-cloud-zero-hero-m10-well-architected-review-and-cost-ops` | enterprise | 565 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-first-s3-bucket` | beginner | 800 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-iam-first-user` | beginner | 399 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-start-stop-and-tag` | beginner | 402 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-s3-website-403` | intermediate | 354 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-security-group-web` | intermediate | 394 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-add-a-data-disk` | intermediate | 482 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-network-and-logs` | advanced | 834 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-rotate-access-key` | advanced | 420 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-private-subnet-egress` | advanced | 420 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-least-privilege-and-encryption` | enterprise | 769 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-recover-from-versioning` | enterprise | 420 | y | y | y | y | y | y | y | y | ok |
+| aws-track | `track-aws-leaked-access-key` | enterprise | 422 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m01-subscriptions-rbac-and-policies` | beginner | 573 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m02-virtual-networks-and-nsgs` | beginner | 617 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m03-vms-disks-and-availability-sets` | intermediate | 613 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m04-storage-accounts-and-blob-lifecycle` | intermediate | 577 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m05-azure-sql-and-backup-policies` | advanced | 590 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m06-load-balancer-and-application-gateway` | advanced | 564 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m07-monitor-alerts-and-log-analytics` | expert | 551 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m08-functions-and-event-grid` | expert | 556 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m09-aks-cluster-operations` | enterprise | 548 | y | y | y | y | y | y | y | y | ok |
+| azure-cloud-zero-hero | `azure-cloud-zero-hero-m10-landing-zones-and-governance` | enterprise | 550 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-vm-deallocate` | beginner | 756 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-group-account-container` | beginner | 350 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-resize-and-start` | beginner | 435 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-network-and-nsg` | intermediate | 740 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-data-disk-swap` | intermediate | 452 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-rule-priority` | intermediate | 453 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-storage-and-locks` | advanced | 727 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-least-privilege` | advanced | 440 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-vault-rotation` | advanced | 447 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-snapshot-before-change` | enterprise | 762 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-retire-server` | enterprise | 480 | y | y | y | y | y | y | y | y | ok |
+| azure-track | `track-azure-cost-cleanup` | enterprise | 437 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m01-projects-iam-and-org-policies` | beginner | 571 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m02-vpc-subnets-and-firewall-rules` | beginner | 539 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m03-compute-engine-and-instance-groups` | intermediate | 532 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m04-cloud-storage-and-iam-conditions` | intermediate | 556 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m05-cloud-sql-ha-and-pitr` | advanced | 532 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m06-load-balancing-and-cloud-cdn` | advanced | 512 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m07-cloud-monitoring-and-slos` | expert | 581 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m08-cloud-functions-and-pub-sub` | expert | 534 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m09-gke-cluster-administration` | enterprise | 524 | y | y | y | y | y | y | y | y | ok |
+| gcp-cloud-zero-hero | `gcp-cloud-zero-hero-m10-finops-and-reliability-engineering` | enterprise | 521 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-disks-and-snapshots` | beginner | 717 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-first-instance` | beginner | 434 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-bucket-housekeeping` | beginner | 422 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-private-google-access` | intermediate | 794 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-resize-instance` | intermediate | 454 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-firewall-priority` | intermediate | 424 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-guardrails` | advanced | 725 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-least-privilege` | advanced | 423 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-bucket-lockdown` | advanced | 440 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-snapshot-restore` | enterprise | 854 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-retire-server` | enterprise | 436 | y | y | y | y | y | y | y | y | ok |
+| gcp-track | `track-gcp-cost-cleanup` | enterprise | 437 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m01-hcl-syntax-and-state-basics` | beginner | 639 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m02-providers-resources-and-data-sources` | beginner | 579 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m03-variables-outputs-and-locals` | intermediate | 564 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m04-modules-and-composition` | intermediate | 560 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m05-remote-state-and-locking` | advanced | 564 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m06-workspaces-and-environments` | advanced | 548 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m07-plan-apply-workflows-in-ci` | expert | 602 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m08-drift-detection-and-import` | expert | 566 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m09-policy-as-code-with-sentinel-opa` | enterprise | 558 | y | y | y | y | y | y | y | y | ok |
+| terraform-iac-zero-hero | `terraform-iac-zero-hero-m10-enterprise-module-registry-patterns` | enterprise | 533 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-workspaces` | beginner | 855 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-first-apply` | beginner | 438 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-variables-outputs` | beginner | 411 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-import-existing` | intermediate | 808 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-review-drift` | intermediate | 426 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-count-to-for-each` | intermediate | 446 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-stale-lock` | advanced | 866 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-replace-one-instance` | advanced | 396 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-migrate-to-remote-state` | advanced | 366 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-hand-off-ownership` | enterprise | 752 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-rebuild-lost-state` | enterprise | 450 | y | y | y | y | y | y | y | y | ok |
+| terraform-track | `track-terraform-recover-partial-apply` | enterprise | 435 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m01-installation-and-interfaces` | beginner | 523 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m02-firewall-rules-and-nat` | beginner | 502 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m03-vpn-ipsec-and-openvpn` | intermediate | 490 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m04-routing-and-vlans` | intermediate | 519 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m05-high-availability-carp` | advanced | 493 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m06-traffic-shaping` | advanced | 456 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m07-monitoring-and-logs` | expert | 460 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m08-package-ecosystem` | expert | 477 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m09-backup-and-restore` | enterprise | 460 | y | y | y | y | y | y | y | y | ok |
+| pfsense-firewall-zero-hero | `pfsense-firewall-zero-hero-m10-enterprise-edge-design` | enterprise | 444 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m01-routeros-basics-and-winbox` | beginner | 468 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m02-interfaces-and-bridging` | beginner | 509 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m03-firewall-and-mangle` | intermediate | 470 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m04-routing-and-ospf` | intermediate | 443 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m05-bgp-for-isps` | advanced | 525 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m06-wireless-and-capsman` | advanced | 446 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m07-vpn-and-tunneling` | expert | 440 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m08-scripts-and-automation` | expert | 479 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m09-monitoring-and-netwatch` | enterprise | 442 | y | y | y | y | y | y | y | y | ok |
+| mikrotik-router-zero-hero | `mikrotik-router-zero-hero-m10-enterprise-wisp-design` | enterprise | 459 | y | y | y | y | y | y | y | y | ok |
