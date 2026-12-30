@@ -505,6 +505,7 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
     listing = False
     list_user = None
     nonint = False
+    edit = False
     i = 0
     rest = list(args)
     while i < len(rest) and rest[i].startswith("-"):
@@ -519,6 +520,8 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
             list_user = rest[i + 1]
             i += 2
             continue
+        elif a in ("-e", "--edit"):
+            edit = True
         elif a in ("-n", "--non-interactive"):
             nonint = True
         elif a in ("-E", "-H", "-i", "-s", "-S", "-v", "-k", "-K", "--preserve-env"):
@@ -532,6 +535,8 @@ def cmd_sudo(shell, args: list[str]) -> CmdOut:
                         f"usage: sudo [-bEHknPS] [-r role] [-t type] [-C num] [-D directory] [-g group] [-h host] [-p prompt] [-R directory] [-T timeout] [-u user] [VAR=value] [-i|-s] [<command>]", 1)
         i += 1
     cmdv = rest[i:]
+    if edit and cmdv:
+        cmdv = ["sudoedit", *cmdv]
     banner = _sudo_syntax_banner(state)
     if banner is not None:
         return banner
@@ -591,10 +596,8 @@ def cmd_visudo(shell, args: list[str]) -> CmdOut:
     if state.current_user != "root":
         return fail("visudo: /etc/sudoers: Permission denied", 1)
     if not check:
-        path = fpath or "/etc/sudoers"
-        from .editor_mode import EditorSession
-        state.editor = EditorSession(ap(state, path), state.read_file(path) or "", "vi")
-        return CmdOut("__EDITOR__", 0)
+        from .editor_mode import visudo
+        return CmdOut(visudo(shell, fpath or "/etc/sudoers"), 0)
     files = [ap(state, fpath)] if fpath else sudoers_files(state)
     out, bad = [], False
     for f in files:
@@ -800,9 +803,8 @@ def cmd_crontab(shell, args: list[str]) -> CmdOut:
         remove_node(state, spool)
         return ok("")
     if o.get("e"):
-        from .editor_mode import EditorSession
-        state.editor = EditorSession(spool, state.read_file(spool) or "", "vi")
-        return CmdOut("__EDITOR__", 0)
+        from .editor_mode import crontab
+        return CmdOut(crontab(shell, user), 0)
     if len(operands) == 1 or (not operands and getattr(shell, "_stdin", None) is not None):
         text = state.read_file(operands[0]) if operands and operands[0] != "-" else (getattr(shell, "_stdin", None) or "")
         if text is None:

@@ -1,3 +1,4 @@
+import { useCommandEditor } from '../editor/useCommandEditor'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Lock, Router, Server, Monitor, Layers, Info, ChevronDown, ChevronRight } from 'lucide-react'
 import { netlabApi } from '../../api/netlab'
@@ -156,6 +157,11 @@ export default function NetlabConsole({
     if (inputRef.current) inputRef.current.focus()
   }
 
+  const editorDevice = useRef('')
+  const editor = useCommandEditor({
+    save: (file, content) => netlabApi.editorSave(sessionId, { device: editorDevice.current, path: file.path, content }),
+  })
+
   // Lines run strictly in order: a fast typist never loses a command, and each device keeps its own scrollback on the engine.
   const runLine = (line) => {
     const target = current
@@ -164,6 +170,7 @@ export default function NetlabConsole({
       setPending((p) => ({ ...p, [target]: [{ prompt: dev?.prompt || '$', cmd: line, out: '', ok: true, pending: true }] }))
       try {
         const res = await netlabApi.cli(sessionId, target, line)
+        if (res?.editor) { editorDevice.current = target; editor.open(res.editor) }
         if (res?.state) setState(res.state)
         else if (res?.ok === false) {
           setPending((p) => ({ ...p, [target]: [{ prompt: dev?.prompt || '$', cmd: line, out: res.error || 'The engine rejected the request.', ok: false }] }))
@@ -286,6 +293,7 @@ export default function NetlabConsole({
   return (
     <div className={simPanelRoot(embedded, 'bg-[#0b1220] text-slate-200')} data-testid="netlab-console">
       <LabChromeBar title="Network Lab Console" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
+      {editor.overlay}
       <div className="flex flex-1 min-h-0">
         <main className="flex-1 min-w-0 flex flex-col">
           {state.lab_ticket && (

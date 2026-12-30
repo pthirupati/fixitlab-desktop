@@ -48,13 +48,20 @@ class TerminalLineEditor:
             if ch != "\t":
                 self.second_tab = False
             if self._esc_buf:
-                self._esc_buf += ch
-                if self._try_escape(events):
-                    self._esc_buf = ""
-                elif len(self._esc_buf) > 8:
-                    self._esc_buf = ""
-                i += 1
-                continue
+                if ch == "\x1b":               # Esc again: start over
+                    self._esc_buf = ch
+                    i += 1
+                    continue
+                if (ch < " " or ch == "\x7f") and not (self._esc_buf == "\x1b" and ch in "\x7f\b"):
+                    self._esc_buf = ""          # a control key ends an unfinished sequence and still counts
+                else:
+                    self._esc_buf += ch
+                    if self._try_escape(events):
+                        self._esc_buf = ""
+                    elif len(self._esc_buf) > 16:
+                        self._esc_buf = ""
+                    i += 1
+                    continue
             if ch == "\x1b":
                 self._esc_buf = ch
                 i += 1
@@ -140,66 +147,100 @@ class TerminalLineEditor:
                 events.append(("search", self._search_display()))
                 i += 1
                 continue
-            events.extend(self._insert(ch))
+            if ch >= " " or ch == "\n":
+                events.extend(self._insert(ch))
             i += 1
+        # A sequence arrives in one piece, so an Esc left over on its own was the Esc key: it must not eat the next key.
+        if self._esc_buf == "\x1b" and data.endswith("\x1b"):
+            self._esc_buf = ""
         return events
 
     def _try_escape(self, events: list[tuple[str, str]]) -> bool:
+        """Act on the escape sequence read so far; False while it is still incomplete."""
         seq = self._esc_buf
-        # Arrow keys CSI
-        m = re.fullmatch(r"\x1b\[([A-D])", seq)
-        if m:
-            d = m.group(1)
-            if d == "A":
-                events.extend(self._history_up())
-            elif d == "B":
-                events.extend(self._history_down())
-            elif d == "C":
-                events.extend(self._move_right())
-            elif d == "D":
-                events.extend(self._move_left())
-            return True
-        # SS3 arrows
-        m = re.fullmatch(r"\x1bO([A-D])", seq)
-        if m:
-            self._esc_buf = "\x1b[" + m.group(1)
-            return self._try_escape(events)
-        if seq == "\x1b[3~":  # Delete
-            if self.cursor < len(self.buffer):
-                self.buffer = self.buffer[: self.cursor] + self.buffer[self.cursor + 1:]
-                events.append(("redraw_line", self.buffer))
-            return True
-        if seq in ("\x1b[1;5D", "\x1bb"):  # Ctrl/Alt+Left: word back
-            j = self.cursor
-            while j > 0 and self.buffer[j - 1] == " ":
-                j -= 1
-            while j > 0 and self.buffer[j - 1] != " ":
-                j -= 1
-            self.cursor = j
-            events.append(("redraw_line", self.buffer))
-            return True
-        if seq in ("\x1b[1;5C", "\x1bf"):  # Ctrl/Alt+Right: word forward
-            j = self.cursor
-            while j < len(self.buffer) and self.buffer[j] == " ":
-                j += 1
-            while j < len(self.buffer) and self.buffer[j] != " ":
-                j += 1
-            self.cursor = j
-            events.append(("redraw_line", self.buffer))
-            return True
-        # Home / End
-        if seq in ("\x1b[H", "\x1b[1~", "\x1b[7~"):
+        intro = seq[1]
+        if intro == "[":
+            if len(seq) == 2 or not "\x40" <= seq[-1] <= "\x7e":
+                return False
+            self._csi(seq[2:-1], seq[-1], events)
+        elif intro == "O":
+            if len(seq) == 2:
+                return False
+            self._csi("", seq[2], events)
+        else:
+            self._alt(intro, events)
+        return True
+
+    def _csi(self, params: str, final: str, events: list[tuple[str, str]]) -> None:
+        """Arrows, Home, End and Delete act; every other key (PageUp, Insert, F-keys, Shift+arrows) is ignored."""
+        fields = params.split(";")
+        modifier = fields[1] if len(fields) > 1 else ""
+        word = modifier in ("3", "5")   # Alt or Ctrl
+        if final in "ABCD" and modifier:
+            if word and final == "D":
+                events.extend(self._word_left())
+            elif word and final == "C":
+                events.extend(self._word_right())
+        elif final == "A":
+            events.extend(self._history_up())
+        elif final == "B":
+            events.extend(self._history_down())
+        elif final == "C":
+            events.extend(self._move_right())
+        elif final == "D":
+            events.extend(self._move_left())
+        elif final == "H" or (final == "~" and fields[0] in ("1", "7")):
             events.extend(self._home())
-            return True
-        if seq in ("\x1b[F", "\x1b[4~", "\x1b[8~"):
+        elif final == "F" or (final == "~" and fields[0] in ("4", "8")):
             events.extend(self._end())
-            return True
-        # Incomplete CSI — wait for more
-        if re.fullmatch(r"\x1b\[?\d*;?\d*[~A-D]?$", seq) and len(seq) < 8:
-            return False
-        if seq in ("\x1b[1;5", "\x1b[1;"):
-            return False
-        return seq.startswith("\x1b") and len(seq) >= 3
+        elif final == "~" and fields[0] == "3" and self.cursor < len(self.buffer):
+            self.buffer = self.buffer[: self.cursor] + self.buffer[self.cursor + 1:]
+            events.append(("redraw_line", self.buffer))
+
+    def _alt(self, key: str, events: list[tuple[str, str]]) -> None:
+        if key == "b":
+            events.extend(self._word_left())
+        elif key == "f":
+            events.extend(self._word_right())
+        elif key == "d":
+            end = self._word_end(self.cursor)
+            self._kill = self.buffer[self.cursor:end]
+            self.buffer = self.buffer[: self.cursor] + self.buffer[end:]
+            events.append(("redraw_line", self.buffer))
+        elif key in "\x7f\b":
+            start = self._word_start(self.cursor)
+            self._kill = self.buffer[start:self.cursor]
+            self.buffer = self.buffer[:start] + self.buffer[self.cursor:]
+            self.cursor = start
+            events.append(("redraw_line", self.buffer))
+        elif key == "." and self.history:
+            words = self.history[-1].split()
+            if words:
+                self.buffer = self.buffer[: self.cursor] + words[-1] + self.buffer[self.cursor:]
+                self.cursor += len(words[-1])
+                events.append(("redraw_line", self.buffer))
+
+    def _word_start(self, j: int) -> int:
+        while j > 0 and self.buffer[j - 1] == " ":
+            j -= 1
+        while j > 0 and self.buffer[j - 1] != " ":
+            j -= 1
+        return j
+
+    def _word_end(self, j: int) -> int:
+        while j < len(self.buffer) and self.buffer[j] == " ":
+            j += 1
+        while j < len(self.buffer) and self.buffer[j] != " ":
+            j += 1
+        return j
+
+    def _word_left(self) -> list[tuple[str, str]]:
+        self.cursor = self._word_start(self.cursor)
+        return [("redraw_line", self.buffer)]
+
+    def _word_right(self) -> list[tuple[str, str]]:
+        self.cursor = self._word_end(self.cursor)
+        return [("redraw_line", self.buffer)]
 
     def _insert(self, ch: str) -> list[tuple[str, str]]:
         if self.cursor >= len(self.buffer):

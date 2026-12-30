@@ -1,3 +1,4 @@
+import { useCommandEditor } from '../../components/editor/useCommandEditor'
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
@@ -51,6 +52,14 @@ function Player({ slug }) {
   const [draft, setDraft] = useState(null)
   const [error, setError] = useState('')
 
+  const saveLessonFile = async (file, content, options) => tutorialApi.lessonEditor(slug, { action: 'write', content, ...options })
+  saveLessonFile.endsSession = async () => {
+    const res = await tutorialApi.lessonEditor(slug, { action: 'finish' })
+    if (res?.transcript) setTerminal({ prompt: res.prompt, transcript: res.transcript.slice(-100) })
+    return res
+  }
+  const editor = useCommandEditor({ save: saveLessonFile })
+
   usePageTitle(lesson?.title || 'Lesson', lesson?.summary || '')
 
   useEffect(() => {
@@ -78,6 +87,7 @@ function Player({ slug }) {
         prompt: res.prompt,
         transcript: [...t.transcript, { cmd: command, output: res.output, prompt: t.prompt }].slice(-100),
       }))
+      if (res.editor) editor.open(res.editor)
       return true
     } catch (e) {
       failed(e)
@@ -208,6 +218,7 @@ function Player({ slug }) {
 
         <div className="lg:sticky lg:top-4 min-w-0">
           {error && <p role="alert" className="text-sm text-accent-red mb-2">{error}</p>}
+          {editor.overlay}
           <LessonTerminal
             prompt={terminal.prompt}
             transcript={terminal.transcript}

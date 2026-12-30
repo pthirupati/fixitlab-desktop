@@ -768,59 +768,6 @@ class NetworkingToolTests(SimpleTestCase):
         self.assertIn("hi", out)
 
 
-class EditorPersistenceTests(SimpleTestCase):
-    def _drain(self, holder):
-        import queue
-        while True:
-            try:
-                holder._out_q.get_nowait()
-            except queue.Empty:
-                break
-
-    def test_ctrl_o_then_ctrl_x_persists(self):
-        """Regression: Ctrl+O cleared `modified`, so Ctrl+X discarded edits."""
-        sim = BaseRHELSimulator()
-        sim.shell.state.write_file("/tmp/edit.conf", "original")
-        sim.shell.run("nano /tmp/edit.conf")
-        holder = sim.create_stream()
-        self._drain(holder)
-        holder.send(b"PREFIX-")       # type characters
-        holder.send(b"\x0f")          # Ctrl+O write out (clears modified flag)
-        holder.send(b"\x18")          # Ctrl+X exit
-        self.assertIsNone(sim.shell.state.editor)
-        content = sim.shell.state.read_file("/tmp/edit.conf")
-        self.assertIn("PREFIX-", content)
-
-    def test_modified_on_exit_persists(self):
-        sim = BaseRHELSimulator()
-        sim.shell.state.write_file("/tmp/edit2.conf", "orig")
-        sim.shell.run("nano /tmp/edit2.conf")
-        holder = sim.create_stream()
-        self._drain(holder)
-        holder.send(b"ADDED")
-        holder.send(b"\x18")          # Ctrl+X without explicit write
-        content = sim.shell.state.read_file("/tmp/edit2.conf")
-        self.assertIn("ADDED", content)
-
-    def test_vi_wq_persists(self):
-        sim = BaseRHELSimulator()
-        sim.shell.state.write_file("/tmp/v.conf", "vcontent")
-        sim.shell.run("vi /tmp/v.conf")
-        holder = sim.create_stream()
-        self._drain(holder)
-        holder.send(b"NEW")
-        holder.send(b":wq\r")
-        self.assertIn("NEW", sim.shell.state.read_file("/tmp/v.conf"))
-
-    def test_editor_session_dirty_after_ctrl_o(self):
-        from apps.labs.provisioner.simulation.editor_mode import EditorSession
-        ed = EditorSession("/tmp/f", "x")
-        ed.process("abc")
-        ed.process("\x0f")  # Ctrl+O
-        self.assertFalse(ed.modified)
-        self.assertTrue(ed.dirty)  # still flagged for save-on-close
-
-
 class ProvisionerTests(TestCase):
     def test_run_validation_via_resource_lookup(self):
         from unittest.mock import MagicMock

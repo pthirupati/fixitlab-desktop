@@ -42,6 +42,6 @@ export class Shell {
   }
 
   async run(rawLine, onWrite) {
-    await this._bridge.run(rawLine, onWrite)
+    return this._bridge.run(rawLine, onWrite)
   }
 }

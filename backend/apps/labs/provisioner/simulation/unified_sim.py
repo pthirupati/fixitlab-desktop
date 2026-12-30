@@ -88,7 +88,7 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
 
     def _create_shell_stream(self) -> SimulationStreamHolder:
         engine = self
-        get_ed, save_ed, clear_ed = self._stream_callbacks()
+        get_ed, clear_ed = self._stream_callbacks()
 
         def handler(line: str) -> str:
             out = engine._handle_shell(line)
@@ -108,7 +108,6 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
             prompt=engine.shell.prompt,
             dynamic_prompt=lambda: engine.shell.prompt,
             get_editor_state=get_ed,
-            save_editor=save_ed,
             clear_editor=clear_ed,
             banner=lab_server_banner(engine.simulation_type, engine.scenario_slug),
             shell=engine.shell,
@@ -128,7 +127,7 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
 
     def _create_boot_stream(self) -> SimulationStreamHolder:
         engine = self
-        get_ed, save_ed, clear_ed = self._stream_callbacks()
+        get_ed, clear_ed = self._stream_callbacks()
 
         def handler(line: str) -> str:
             return engine._handle_boot(line)
@@ -153,7 +152,6 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
             prompt="grub> ",
             dynamic_prompt=dyn_prompt,
             get_editor_state=get_ed,
-            save_editor=save_ed,
             clear_editor=clear_ed,
         )
         engine._stream_holder = holder

@@ -1578,6 +1578,31 @@ export function createLinuxShell(vm, opts = {}) {
     }
   }
 
+  /* ----- what the console's editor needs to open a file, with the account's write permission ----- */
+  let editorCount = 0
+  const editorFor = (command, path) => {
+    const node = path ? vfs.resolveNode(path) : null
+    const file = node && node.type === 'file' ? node : null
+    const user = lookupUser(env.USER)
+    const root = env.USER === 'root'
+    const own = file && user && file.uid === user.uid
+    // a new file needs a directory the account may write to: its home or /tmp
+    const creatable = root || /^\/(tmp|var\/tmp)\//.test(path || '') || (path || '').startsWith(`${user?.home || `/home/${env.USER}`}/`)
+    const modeBits = parseInt(file?.mode || '0644', 8)
+    const writable = !path || root || (file ? Boolean(modeBits & (own ? 0o200 : 0o002)) : creatable)
+    editorCount += 1
+    return {
+      id: `linux-${editorCount}`,
+      tool: command === 'nano' ? 'nano' : command === 'view' ? 'view' : 'vim',
+      path: path || '',
+      title: path || '[No Name]',
+      content: file ? file.content : '',
+      new: Boolean(path) && !file,
+      readonly: command === 'view' || !writable || Boolean(file && !(modeBits & 0o200)),
+      writable,
+    }
+  }
+
   /* ----- editor save hook (used by VmwareConsole overlay) ----- */
   const saveFile = (path, content) => {
     const p = abs(path)
@@ -2256,13 +2281,18 @@ export function createLinuxShell(vm, opts = {}) {
       const f = positional[0]
       if (!f) {
         // open scratch buffer
-        editor = { tool: lc === 'nano' ? 'nano' : 'vi', path: null, content: '' }
+        editor = editorFor(lc, null)
       } else {
         const p = abs(f)
         const node = vfs.resolveNode(p)
         if (node && node.type === 'dir') emit(`${lc}: ${f}: Is a directory`)
-        else editor = { tool: lc === 'nano' ? 'nano' : 'vi', path: p, content: node && node.type === 'file' ? node.content : '' }
+        else editor = editorFor(lc, p)
       }
+    }
+
+    else if (lc === 'visudo') {
+      if (env.USER !== 'root') emit('visudo: /etc/sudoers: Permission denied')
+      else editor = { ...editorFor('vi', '/etc/sudoers'), readonly: false }
     }
 
     /* =================== system info =================== */
@@ -3089,7 +3119,12 @@ export function createLinuxShell(vm, opts = {}) {
       while (rest.length && rest[0].startsWith('-')) { if (rest[0] === '-u') rest = rest.slice(2); else rest = rest.slice(1) }
       const cmdline = rest.join(' ')
       if (!cmdline) emit('usage: sudo command')
-      else { const r = run(cmdline); return { ...r, prompt: prompt() } }
+      else {
+        const r = run(cmdline)
+        // the file was opened through sudo: root may write it (a 0440 file still asks for :w!)
+        const editor = r.editor && { ...r.editor, writable: true, readonly: r.editor.tool === 'view' }
+        return { ...r, ...(editor ? { editor } : {}), prompt: prompt() }
+      }
     }
     else if (lc === 'last' || lc === 'lastlog' || lc === 'who' || lc === 'w') {
       if (lc === 'w') emit(['14:22:01 up 14 days,  3:22,  1 user,  load average: 0.08, 0.12, 0.09', 'USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT', `${env.USER.padEnd(8)} pts/0    ${gw}      08:01    0.00s  0.04s  0.00s w`])
@@ -3322,7 +3357,7 @@ export function createLinuxShell(vm, opts = {}) {
       if (has('-l')) {
         const node = vfs.resolveNode('/var/spool/cron/root')
         emit(node && node.content ? node.content.replace(/\n$/, '') : 'no crontab for root')
-      } else if (has('-e')) emit('crontab: installing new crontab (use vi /var/spool/cron/root to edit)')
+      } else if (has('-e')) editor = { ...editorFor('vi', `/var/spool/cron/${env.USER}`), writable: true, readonly: false, new: false }
       else if (has('-r')) { const node = vfs.resolveNode('/var/spool/cron/root'); if (node) node.content = ''; emit('') }
       else emit('usage: crontab [-u user] file\n       crontab [ -e | -l | -r ]')
     }

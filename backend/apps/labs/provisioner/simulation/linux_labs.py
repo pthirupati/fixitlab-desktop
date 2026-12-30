@@ -404,7 +404,7 @@ register(Lab(
               "systemctl restart reportd"]],
     limits=["Units run as modelled processes; there is no cgroup accounting, ExecStartPre= or socket activation.",
             "Only Requires=/Wants=/BindsTo= dependencies, User=/Group=, WorkingDirectory=, EnvironmentFile= and ExecStart= are evaluated at start.",
-            "systemctl edit needs an interactive editor and is not available; create drop-ins with a file editor."],
+            "systemctl edit opens the lab's editor on a drop-in (override.conf) and reloads systemd when you leave it."],
 ))
 
 

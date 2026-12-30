@@ -38,6 +38,7 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Any
 
+from apps.labs.editor_core import apply_frame
 from common import sql_guard
 
 # ── Tunables ─────────────────────────────────────────────────────────────────
@@ -582,12 +583,33 @@ def run_terminal(session_id: str, definition: dict, command: str) -> dict:
     with _LOCK:
         sess.commands += 1
         sess.touched = time.time()
-    return {
+    reply = {
         "ok": True,
         "output": _truncate(_normalize(output)),
         "prompt": _safe_prompt(engine),
         "commands": sess.commands,
     }
+    opened = getattr(_editor_owner(engine), "editor", None)
+    if opened is not None:
+        reply["output"] = reply["output"].replace("__EDITOR__", "").strip("\n")
+        reply["editor"] = opened.describe()
+    return reply
+
+
+def _editor_owner(engine: Any) -> Any:
+    return getattr(getattr(engine, "shell", None), "state", None)
+
+
+def run_editor(session_id: str, definition: dict, frame: dict) -> dict:
+    """A write or quit from the editor open over a terminal playground."""
+    sess = _get_or_create(session_id, definition)
+    owner = _editor_owner(sess.engine)
+    if owner is None:
+        return {"ok": False, "message": "This playground has no editor session.", "done": ""}
+    result = apply_frame(owner, frame)
+    if result.get("done"):
+        result["done"] = _truncate(_normalize(result["done"]))
+    return {**result, "prompt": _safe_prompt(sess.engine)}
 
 
 def _safe_prompt(engine: Any) -> str:

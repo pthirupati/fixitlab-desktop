@@ -16,6 +16,7 @@ from __future__ import annotations
 import copy
 import time
 
+from apps.labs.editor_core import console_request, descriptor
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 
 from . import netlab_boot as boot
@@ -157,6 +158,15 @@ def drop_session(session_id: str) -> None:
 # actions
 # ---------------------------------------------------------------------------
 
+def _editor(state: dict, devname: str, request: dict) -> dict | None:
+    """The one file a lab host keeps on disk is the resolver file; anything else gets the console's own answer."""
+    if request["path"] != "/etc/resolv.conf":
+        return None
+    text = linux.resolv_text(state["devices"][devname])
+    return {"ok": True, "device": devname, "output": "", "accepted": True, "message": "", "prompt": linux.prompt(state, devname),
+            "editor": descriptor("/etc/resolv.conf", text, tool=request["tool"], readonly=request["readonly"], line=request["line"])}
+
+
 @sim_store.locked
 def apply_action(session_id: str, action: str, payload: dict | None = None) -> dict:
     """`cli` {device, line}: run one console line on one device. `reset` is refused in graded labs."""
@@ -174,6 +184,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         if len(line) > 400:
             return {"ok": False, "error": "line too long"}
         d = state["devices"][devname]
+        request = console_request(line) if d["os"] != "ios" else None
+        if request:
+            opened = _editor(state, devname, request)
+            if opened:
+                return opened
         before = cisco.prompt(state, devname) if d["os"] == "ios" else linux.prompt(state, devname)
         res = (cisco.run if d["os"] == "ios" else linux.run)(state, devname, line)
         if res.get("clear"):
@@ -186,6 +201,13 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         state["seq"] = state.get("seq", 0) + 1
         _save(str(session_id), entry)
         return {"ok": True, "device": devname, "output": res["out"], "prompt": res["prompt"], "accepted": res["ok"], "message": "" if res["ok"] else "command rejected"}
+    if action == "editor_save":
+        devname = str(payload.get("device") or state.get("console") or "")
+        if devname not in state["devices"] or str(payload.get("path") or "") != "/etc/resolv.conf":
+            return {"ok": False, "error": "E212: Can't open file for writing"}
+        linux._write_resolv(linux.Sh(state, devname), str(payload.get("content") or "")[:2000])
+        _save(str(session_id), entry)
+        return {"ok": True, "message": "Saved /etc/resolv.conf"}
     if action == "complete":
         devname = str(payload.get("device") or state.get("console") or "")
         if devname not in state["devices"]:

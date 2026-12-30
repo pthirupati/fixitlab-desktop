@@ -4,6 +4,8 @@ import {
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { refreshSession } from '../api/client'
+import LazyTerminalEditor from './editor/LazyTerminalEditor'
+import { EDITOR_OSC, createEditorChannel } from './editor/terminalChannel'
 
 const WS_NO_RECONNECT = new Set([1000, 4001, 4003, 4004, 4005, 4008, 4500])
 
@@ -210,6 +212,25 @@ function LabTerminal({
   const activeProfile = TERMINAL_PROFILES[activeTab.profileKey] || TERMINAL_PROFILES.linux
   const activeProfileRef = useRef(activeProfile)
   activeProfileRef.current = activeProfile
+  // vi/nano: the server opens the editor over this pane; see editor/terminalChannel.js.
+  const [editorFile, setEditorFile] = useState(null)
+  const channelRef = useRef(null)
+  if (!channelRef.current) {
+    channelRef.current = createEditorChannel({
+      onOpen: setEditorFile,
+      send: (frame) => {
+        const ws = wsRef.current
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false
+        ws.send(JSON.stringify(frame))
+        return true
+      },
+    })
+  }
+  const closeEditor = useCallback(() => {
+    channelRef.current.close()
+    setEditorFile(null)
+    requestAnimationFrame(() => xtermRef.current?.focus?.())
+  }, [])
 
   useImperativeHandle(ref, () => ({
     sendCommand(text) {
@@ -260,6 +281,7 @@ function LabTerminal({
       term.loadAddon(fitAddon)
       term.loadAddon(new WebLinksAddon())
       term.open(mountNode)
+      term.parser?.registerOscHandler?.(EDITOR_OSC, (data) => channelRef.current.receive(data))
       fitAddon.fit()
       xtermRef.current = term
       fitAddonRef.current = fitAddon
@@ -291,7 +313,7 @@ function LabTerminal({
       }
 
       const sendResize = () => {
-        if (!isCloud || !shellReadyRef.current) return
+        if (!(isCloud || isSimulation) || !shellReadyRef.current) return
         if (wsRef.current?.readyState === WebSocket.OPEN && term.cols && term.rows) {
           wsRef.current.send(JSON.stringify({ resize: { cols: term.cols, rows: term.rows } }))
         }
@@ -566,6 +588,8 @@ function LabTerminal({
 
       cleanup = () => {
         disposed = true
+        channelRef.current.close()
+        setEditorFile(null)
         document.removeEventListener('visibilitychange', onVisibility)
         if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current)
         if (resizeDebounceRef.current) clearTimeout(resizeDebounceRef.current)
@@ -658,7 +682,17 @@ function LabTerminal({
   }
 
   return (
-    <div className={`flex flex-col min-h-0 min-w-0 ${fullscreen ? 'fixed inset-3 z-[9999] rounded-lg border border-accent-cyan/40 shadow-2xl' : ''} ${className}`}>
+    <div className={`flex flex-col min-h-0 min-w-0 ${fullscreen ? 'fixed inset-3 z-[9999] rounded-lg border border-accent-cyan/40 shadow-2xl' : 'relative'} ${className}`}>
+      {editorFile && (
+        <LazyTerminalEditor
+          key={editorFile.id}
+          session={editorFile}
+          fontSize={fontSize}
+          write={(content, options) => channelRef.current.request({ action: 'write', content, ...options })}
+          finish={(choice) => channelRef.current.request({ action: 'finish', choice })}
+          onClose={closeEditor}
+        />
+      )}
       {label && (
         <div className="shrink-0 px-2 py-1 text-[10px] sm:text-xs font-medium text-accent-cyan border-b border-surface-800 bg-surface-900/90">
           {label}
