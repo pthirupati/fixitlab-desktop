@@ -113,9 +113,9 @@ def prepare_database() -> bool:
         recovery.apply_choice(choice)
         recovery.check_database(choice)
         # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
-        seed.install_bundled_catalog()
+        fresh = seed.install_bundled_catalog()
         lifecycle.refuse_newer_database()  # before anything writes to it
-        lifecycle.backup_before_upgrade()
+        lifecycle.backup_before_upgrade(fresh=fresh)
         # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
         migrate_if_needed()
 

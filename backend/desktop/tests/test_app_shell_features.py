@@ -101,6 +101,14 @@ class UpgradeCopyTests(_Scratch, SimpleTestCase):
             self.assertEqual(db.execute("select n from progress").fetchone(), (7,))
         self.assertEqual(config_store.load()["app_version"], "9.0.0")
 
+    def test_a_database_made_a_moment_ago_is_not_copied(self):
+        database = self.data / "fixitlab.sqlite3"
+        database.write_bytes(b"x" * 100)
+        with override_settings(DATABASES={"default": {"NAME": database}}, FIXITLAB_APP_VERSION="9.0.0"):
+            self.assertIsNone(lifecycle.backup_before_upgrade(fresh=True))
+        self.assertFalse((self.data / "backups").exists())
+        self.assertEqual(config_store.load()["app_version"], "9.0.0")
+
 
 class FailedUpgradeCopyTests(_Scratch, SimpleTestCase):
     def test_a_full_disk_stops_the_upgrade_and_leaves_no_half_copy(self):

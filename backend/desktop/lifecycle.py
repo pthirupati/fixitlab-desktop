@@ -46,9 +46,10 @@ def refuse_newer_database() -> None:
                      "cannot read all of it. Nothing was changed. Install the FixItLab you used last to carry on.")
 
 
-def backup_before_upgrade() -> Path | None:
+def backup_before_upgrade(fresh: bool = False) -> Path | None:
     """Copy the database before a new version migrates it. Covers every way of updating,
-    including a Windows installer or an app replaced by hand."""
+    including a Windows installer or an app replaced by hand. A database created a moment ago (`fresh`) holds nothing of
+    the learner's: copying it only doubled the size of a new install."""
     version = str(getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0"))
     previous = config_store.load()["app_version"]
     if previous == version:
@@ -57,7 +58,7 @@ def backup_before_upgrade() -> Path | None:
         _forget_other_builds_cache(previous)
     database = Path(str(settings.DATABASES["default"]["NAME"]))
     copy = None
-    if database.is_file() and database.stat().st_size:
+    if not fresh and database.is_file() and database.stat().st_size:
         from .self_update import _copy_database
 
         folder = Path(settings.DATA_DIR) / "backups"
