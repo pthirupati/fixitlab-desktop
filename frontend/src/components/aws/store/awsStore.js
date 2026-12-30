@@ -1247,6 +1247,11 @@ export const useAwsStore = create(
       // Guarded: SG cannot be deleted if attached to a live instance or referenced by another SG.
       deleteSecurityGroup: (id) => {
         const { securityGroups, instances } = get()
+        if (securityGroups.find((g) => g.id === id)?.name === 'default') {
+          const err = dependencyViolation('DeleteSecurityGroup', `the specified group: "${id}" name: "default" cannot be deleted by a user`)
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
         const attached = instances.some((i) => i.state !== 'terminated' && (i.securityGroups || []).includes(id))
         if (attached) {
           const err = dependencyViolation('DeleteSecurityGroup', `resource ${id} has a dependent object`)
@@ -1411,6 +1416,12 @@ export const useAwsStore = create(
         return ok()
       },
       detachInternetGateway: (id) => {
+        const vpcId = get().internetGateways.find((g) => g.id === id)?.vpcId
+        if (get().instances.some((i) => i.vpcId === vpcId && i.publicIp && (i.state === 'running' || i.state === 'pending'))) {
+          const err = dependencyViolation('DetachInternetGateway', `Network ${vpcId} has some mapped public address(es). Please unmap those public address(es) before detaching the gateway.`)
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
         set((s) => ({ internetGateways: s.internetGateways.map((g) => (g.id === id ? { ...g, vpcId: null, state: 'detached' } : g)) }))
         get()._syncAction('detach_internet_gateway', { igw_id: id })
         return ok()
@@ -1489,6 +1500,11 @@ export const useAwsStore = create(
         const rtb = routeTables.find((r) => r.id === id)
         if (rtb?.main) {
           const err = dependencyViolation('DeleteRouteTable', `The main route table '${id}' cannot be deleted.`)
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
+        if ((rtb?.associations || []).some((a) => get().subnets.some((sn) => sn.id === a))) {
+          const err = dependencyViolation('DeleteRouteTable', `The routeTable '${id}' has dependencies and cannot be deleted.`)
           get().pushFlash('error', err.str)
           return fail(err)
         }
@@ -1683,6 +1699,12 @@ export const useAwsStore = create(
         return snap
       },
       deleteSnapshot: (id) => {
+        const ami = (get().amis || []).find((a) => (a.snapshotIds || []).includes(id) || (a.blockDeviceMappings || []).some((m) => m.snapshotId === id))
+        if (ami) {
+          const err = dependencyViolation('DeleteSnapshot', `The snapshot ${id} is currently in use by ${ami.id}`)
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
         set((s) => ({ snapshots: (s.snapshots || []).filter((x) => x.id !== id) }))
         get()._syncAction('delete_snapshot', { snapshot_id: id })
         return ok()
@@ -1777,6 +1799,11 @@ export const useAwsStore = create(
         return tg
       },
       deleteTargetGroup: (id) => {
+        if ((get().loadBalancers || []).some((lb) => (lb.targetGroups || []).includes(id))) {
+          const err = dependencyViolation('DeleteTargetGroup', 'Target group is currently in use by a listener or a rule')
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
         set((s) => ({ targetGroups: (s.targetGroups || []).filter((x) => x.id !== id) }))
         get()._syncAction('delete_target_group', { id })
         return ok()
@@ -1901,6 +1928,11 @@ export const useAwsStore = create(
           get().pushFlash('error', err.str)
           return fail(err)
         }
+        if (bucket && (bucket.noncurrent || []).length > 0) {
+          const err = bucketNotEmpty('DeleteBucket', 'The bucket you tried to delete is not empty. You must delete all versions in the bucket.')
+          get().pushFlash('error', err.str)
+          return fail(err)
+        }
         set((s) => ({ s3Buckets: s.s3Buckets.filter((b) => b.name !== name) }))
         get()._syncAction('delete_bucket', { name })
         return ok()
@@ -1972,7 +2004,9 @@ export const useAwsStore = create(
         return ok()
       },
       deleteIamPolicy: (name) => {
-        set((s) => ({ iamPolicies: s.iamPolicies.filter((p) => p.name !== name) }))
+        // Like the IAM console, deleting a policy detaches it from every user, group and role first.
+        const detach = (rows) => (rows || []).map((r) => ((r.policies || []).includes(name) ? { ...r, policies: r.policies.filter((p) => p !== name) } : r))
+        set((s) => ({ iamPolicies: s.iamPolicies.filter((p) => p.name !== name), iamUsers: detach(s.iamUsers), iamGroups: detach(s.iamGroups), iamRoles: detach(s.iamRoles) }))
         get()._syncAction('delete_iam_policy', { name })
         return ok()
       },

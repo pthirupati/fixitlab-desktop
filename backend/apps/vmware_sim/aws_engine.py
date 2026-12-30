@@ -1084,10 +1084,15 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return done
 
     # ── graded labs: refuse shortcuts / requests AWS would reject, then the lab-only actions ──
-    from . import aws_guards, aws_lab_ops
+    from . import aws_guards, aws_iam_delete, aws_lab_ops
     refusal = aws_guards.guard(state, action, payload)
     if refusal:
         return refusal
+    done = aws_iam_delete.apply(state, action, payload)
+    if done is not None:
+        if done.get("ok"):
+            _save(session_id, entry)
+        return done
     if state.get("graded"):
         refusal = aws_lab_ops.guard(state, action, payload)
         if refusal:

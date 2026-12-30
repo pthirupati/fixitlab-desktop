@@ -22,7 +22,7 @@ from .docker_tmpl import GoStruct
 
 PROJECT_DIR = "/srv/app"
 REG_HOST_DEFAULT = "registry.local:5000"
-UNSUPPORTED = ("import", "swarm", "service", "node", "stack", "secret", "config", "context", "trust", "plugin", "manifest", "scout",
+UNSUPPORTED = ("import", "secret", "config", "context", "trust", "plugin", "manifest", "scout",
                "search", "checkpoint", "sbom", "init", "debug", "model")
 
 
@@ -1856,7 +1856,7 @@ def cmd_network(state: dict, args: list[str]) -> Out:
             return o.err(f"Error response from daemon: network with name {name} already exists", 1)
         if driver not in ("bridge", "overlay", "macvlan", "ipvlan"):
             return o.err(f"Error response from daemon: plugin \"{driver}\" not found", 1)
-        if driver == "overlay":
+        if driver == "overlay" and not rtm.rt(state).get("swarm"):
             return o.err("Error response from daemon: This node is not a swarm manager. Use \"docker swarm init\" or \"docker swarm join\" to connect this node to swarm and try again.", 1)
         if subnet:
             if not re.fullmatch(r"\d+\.\d+\.\d+\.\d+/\d+", subnet) or int(subnet.split("/")[1]) > 30:
@@ -1874,6 +1874,8 @@ def cmd_network(state: dict, args: list[str]) -> Out:
         if gw:
             net["gateway"] = gw
         net["attachable"] = _on(opts, "--attachable")
+        if driver == "overlay":
+            net["scope"] = "swarm"
         net["labels"] = dict(x.partition("=")[::2] for x in opts.get("--label", []))
         net["options"] = dict(x.partition("=")[::2] for x in opts.get("--opt", []))
         if _opt(opts, "--ip-range"):
@@ -2997,7 +2999,7 @@ def cmd_info(state: dict, args: list[str]) -> Out:
                 "CgroupVersion": "2", "DockerRootDir": a.get("data-root", "/var/lib/docker"), "LiveRestoreEnabled": bool(a.get("live-restore")), "NCPU": HOST_CPUS, "MemTotal": 8342429696,
                 "Name": "lab-docker-01", "OperatingSystem": "Debian GNU/Linux 12 (bookworm)", "OSType": "linux", "Architecture": "x86_64", "KernelVersion": "6.1.0-21-amd64",
                 "RegistryConfig": {"InsecureRegistryCIDRs": ["127.0.0.0/8"], "IndexConfigs": {}, "Mirrors": a.get("registry-mirrors") or []}, "SecurityOptions": ["name=seccomp,profile=builtin", "name=cgroupns"],
-                "Swarm": {"LocalNodeState": "inactive"}, "Debug": bool(a.get("debug"))}
+                "Swarm": {"LocalNodeState": "active" if rtm.rt(state).get("swarm") else "inactive"}, "Debug": bool(a.get("debug"))}
         try:
             o.p(docker_tmpl.render(fmt, data))
         except docker_tmpl.TemplateError as exc:
@@ -3240,10 +3242,15 @@ def dispatch_top(state: dict, sub: str, args: list[str]) -> Out:
 
 
 def _dispatch(state: dict, sub: str, args: list[str]) -> Out:
+    from . import docker_swarm
     o = Out()
+    if docker_swarm.swarm(state):
+        docker_swarm.reconcile(state)   # the orchestrator replaces what stopped since the last command
+    if sub in docker_swarm.COMMANDS:
+        return docker_swarm.COMMANDS[sub](state, args)
     if sub in ("", "help", "--help", "-h"):
         return o.err("Usage:  docker [OPTIONS] COMMAND\n\nA self-sufficient runtime for containers\n\nCommands available in this lab terminal:\n  run create start stop restart kill rm ps logs inspect exec stats top port update pause unpause rename wait cp diff commit attach events\n"
-                     "  pull push tag images rmi history build login logout save load export\n  network volume system image container builder buildx compose version info\n\nRun 'docker COMMAND --help' for more information on a command.", 0)
+                     "  pull push tag images rmi history build login logout save load export\n  network volume system image container builder buildx compose swarm node service stack version info\n\nRun 'docker COMMAND --help' for more information on a command.", 0)
     if args and args[-1] in ("--help",) and sub in USAGE and sub not in ("run", "create", "ps", "logs", "inspect", "exec", "build", "update"):
         return _out_help(sub)
     if sub in ("run", "create"):
@@ -3292,7 +3299,7 @@ def _dispatch(state: dict, sub: str, args: list[str]) -> Out:
     if sub in table_:
         return table_[sub](state, args)
     if sub in UNSUPPORTED:
-        return o.err(f"docker {sub}: not available in this lab environment (swarm, secrets, plugins and trust need a multi-node daemon)", 1)
+        return o.err(f"docker {sub}: not available in this lab environment (secrets, configs, plugins and trust are not modelled)", 1)
     return o.err(f"docker: '{sub}' is not a docker command.\nSee 'docker --help'", 1)
 
 
