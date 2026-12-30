@@ -29,6 +29,7 @@ from . import k8s_ctl as C
 from . import k8s_describe as D
 from . import k8s_gpu
 from . import k8s_hami
+from . import k8s_ray
 from . import k8s_kubectl_ext as KX
 from . import k8s_model as M
 from .k8s_model import K8sError
@@ -104,6 +105,7 @@ CHARTS: dict[str, dict] = {
 CHARTS["nvidia/gpu-operator"] = k8s_gpu.OPERATOR_CHART
 CHARTS["rocm/gpu-operator-charts"] = k8s_gpu.AMD_OPERATOR_CHART
 CHARTS.update(k8s_hami.CHARTS)
+CHARTS[k8s_ray.CHART_REF] = k8s_ray.CHART
 
 FLAG_VALUE = {"-n", "--namespace", "--set", "--set-string", "-f", "--values", "--version", "--revision", "--timeout", "-o", "--output", "--repo",
               "--description", "--kube-context", "--max", "--history-max", "-l", "--selector"}
@@ -522,6 +524,8 @@ def cmd_install(ctx: Any, a: HArgs, upgrade: bool = False) -> None:
         st.setdefault("hami_charts", [])
         if chart not in st["hami_charts"]:
             st["hami_charts"].append(chart)
+    if chart == k8s_ray.CHART_REF:
+        k8s_ray.install(st)
     if chart == "rocm/gpu-operator-charts":
         k8s_gpu.register_images(st)
         st["amd_operator_crds"] = True  # Helm installs the DeviceConfig CRD with the chart, and keeps it afterwards

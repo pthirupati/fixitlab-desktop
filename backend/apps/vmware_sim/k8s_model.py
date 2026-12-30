@@ -103,7 +103,11 @@ def crd_version(crd: dict) -> str:
 
 
 def _custom_kinds() -> dict[str, tuple]:
-    return {kind: (d["spec"]["names"]["plural"], f'{d["spec"]["group"]}/{crd_version(d)}', d["spec"]["scope"] == "Namespaced",
+    extra: dict = {}
+    if (_ACTIVE.get() or {}).get("openshift"):
+        from . import k8s_openshift
+        extra = dict(k8s_openshift.KINDS)
+    return extra | {kind: (d["spec"]["names"]["plural"], f'{d["spec"]["group"]}/{crd_version(d)}', d["spec"]["scope"] == "Namespaced",
                    tuple(d["spec"]["names"].get("shortNames") or ()))
             for kind, d in custom_definitions().items()}
 

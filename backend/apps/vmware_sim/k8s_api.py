@@ -233,6 +233,9 @@ def validate(state: dict, o: dict, old: dict | None, create: bool, filename: str
         k8s_crd.admit(custom, o, create, filename)
         return
     spec = o.get("spec") or {}
+    if kind in ("Route", "SecurityContextConstraints"):
+        from . import k8s_openshift
+        k8s_openshift.validate(o, inv)
     if kind == "CustomResourceDefinition":
         k8s_crd.validate_definition(state, o, old, inv)
     if kind == "RuntimeClass":

@@ -150,7 +150,9 @@ def _quota_missing(state: dict, ns: str, pod: dict) -> str | None:
 
 def admit_pod(state: dict, ns: str, pod: dict) -> str | None:
     """Pod Security, LimitRange defaulting and validation, then ResourceQuota. Returns the API error text or None."""
-    refused = k8s_admission.admit(state, ns, pod) or k8s_sched.admit_runtime(state, pod)
+    from . import k8s_openshift
+    refused = (k8s_openshift.admit(state, ns, pod) or k8s_admission.admit(state, ns, pod)
+               or k8s_sched.admit_runtime(state, pod))
     if refused:
         return refused
     apply_vpa(state, ns, pod)

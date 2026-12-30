@@ -103,7 +103,7 @@ def _int_or_percent(v: Any, total: int, round_up: bool) -> int:
 
 def _gc(state: dict) -> None:
     owners = {}
-    for kind in ("Deployment", "ReplicaSet", "DaemonSet", "StatefulSet", "Job", "CronJob"):
+    for kind in ("Deployment", "ReplicaSet", "DaemonSet", "StatefulSet", "Job", "CronJob", *M.custom_definitions()):
         for o in M.objs(state, kind).values():
             owners[o["metadata"]["uid"]] = o
     for kind in ("ReplicaSet", "Job", "Pod"):
@@ -969,6 +969,11 @@ def _app_outcome(state: dict, pod: dict, c: dict, defn: dict, env: dict) -> dict
     ns = M.ns_of(pod)
     log = []
     fail = None
+    from . import k8s_openshift
+    denied = k8s_openshift.root_error(state, pod, defn)
+    if denied:
+        log.extend(denied)
+        fail = {"code": 1, "reason": "Error"}
     for var in defn.get("env_required") or []:
         if var not in env or env[var] == "":
             log.append(f"FATAL config: required environment variable {var} is not set")
@@ -1658,7 +1663,7 @@ def _service_accounts(state: dict) -> None:
 @M.scoped
 def reconcile(state: dict) -> None:
     from . import k8s_ctl_ext as X
-    from . import k8s_gpu, k8s_hami, k8s_kubeadm
+    from . import k8s_gpu, k8s_hami, k8s_kubeadm, k8s_ray
     if state.get("uninitialized"):
         return
     from . import k8s_sched
@@ -1676,6 +1681,7 @@ def reconcile(state: dict) -> None:
             _deployments(state)
             _replicasets(state)
             X.workloads(state)
+            k8s_ray.sync(state)
         k8s_gpu.sync(state)
         k8s_hami.sync(state)
         if scheduler_up:
@@ -1684,6 +1690,7 @@ def reconcile(state: dict) -> None:
         _kubelet(state)
         _statuses(state)
         X.statuses(state)
+        k8s_ray.statuses(state)
         X.autoscalers(state)
         _endpoints(state)
         if controllers_up:

@@ -1576,6 +1576,9 @@ def exec_in_pod(ctx: Ctx, pod: dict, cname: str, argv: list[str]) -> tuple[str, 
     defn = defn or {}
     prog = argv[0]
     from . import k8s_gpu
+    if prog == "ray" and M.labels_of(pod).get("ray.io/cluster") and C._binary_exists(defn, prog):
+        from . import k8s_ray
+        return k8s_ray.exec_ray(st, pod, argv[1:])
     if prog in k8s_gpu.TOOLS:
         text, rc = k8s_gpu.exec_tool(st, pod, c, argv)
         if rc and "command terminated with exit code" not in text:
@@ -2314,7 +2317,7 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     # Provider changes (an add-on, a node pool) move the cluster too, so they count as much as object changes.
     before_sig = json.dumps([state.get("objs", {}), state.get("cloud")], sort_keys=True, default=str)
     from . import k8s_kubeadm
-    down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "helm", "kwokctl", "scheduler-explain") else ""
+    down = k8s_kubeadm.api_error(state) if prog in ("k", "kubectl", "oc", "helm", "kwokctl", "scheduler-explain") else ""
     if down and tokens[1:2] not in (["config"], ["version"]):
         return down, 1
     if state.get("cloud"):
@@ -2330,6 +2333,9 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
         elif prog in ("aws", "az", "gcloud"):
             from . import k8s_managed
             k8s_managed.run(ctx, tokens)
+        elif prog == "oc" and state.get("openshift"):
+            from . import k8s_openshift
+            k8s_openshift.run(ctx, tokens)
         elif prog == "kwokctl":
             from . import k8s_kwok
             text_, out.rc = k8s_kwok.command(state, tokens[1:])
@@ -2357,7 +2363,7 @@ def _run_pipeline(state: dict, seg: str, stdin: str) -> tuple[str, int]:
     text = out.text()
     rc = out.rc
     for p in parts[1:]:
-        if p.split(None, 1)[0] in ("k", "kubectl"):
+        if p.split(None, 1)[0] in ("k", "kubectl") or (p.split(None, 1)[0] == "oc" and state.get("openshift")):
             # `... --dry-run=client -o yaml | kubectl apply -f -`: the previous output becomes this command's stdin
             try:
                 ptoks = shlex.split(p)

@@ -7,6 +7,7 @@ from typing import Any
 
 from . import k8s_api as A
 from . import k8s_crd
+from . import k8s_openshift
 from . import k8s_ctl as C
 from . import k8s_model as M
 from . import k8s_net as N
@@ -134,8 +135,10 @@ def _cnames(tpl_spec: dict) -> str:
 
 @M.scoped
 def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: bool) -> tuple[list[str], list[list[str]]]:
-    if kind in M.custom_definitions() or kind in ("CustomResourceDefinition", "RuntimeClass"):
-        if kind == "CustomResourceDefinition":
+    if kind in M.custom_definitions() or kind in ("CustomResourceDefinition", "RuntimeClass", "Route", "SecurityContextConstraints"):
+        if kind in ("Route", "SecurityContextConstraints"):
+            H, R = k8s_openshift.columns(kind, items)
+        elif kind == "CustomResourceDefinition":
             H, R = ["NAME", "CREATED AT"], [[M.name_of(o), o["metadata"].get("creationTimestamp", "")] for o in items]
         elif kind == "RuntimeClass":
             H, R = ["NAME", "HANDLER", "AGE"], [[M.name_of(o), o.get("handler", ""), M.age(state, o)] for o in items]

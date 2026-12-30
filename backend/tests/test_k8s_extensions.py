@@ -281,3 +281,87 @@ class GpuFaultTests(GpuCase):
         res = self.run_line("ssh gpu-worker-1 nvml-mock-ctl fabric-health --gpu 0 healthy")
         self.assertNotEqual(res["exit_code"], 0)
         self.assertIn("not modelled", res["output"])
+
+
+class OpenShiftTests(GpuCase):
+    profile = "openshift"
+
+    def test_projects_and_routes(self):
+        self.assertIn('Now using project "shop"', self.ok("oc new-project shop"))
+        self.assertIn('Using project "shop"', self.ok("oc project"))
+        self.assertIn("shop", self.ok("oc get projects"))
+        self.ok("oc create deployment web --image=nginx:1.27")
+        self.ok("oc expose deployment web --port=80")
+        self.assertIn("route.route.openshift.io/web exposed", self.ok("oc expose service web"))
+        self.assertIn("web-shop.apps.ocp.lab.example.com", self.ok("oc get routes"))
+        out = self.run_line("oc new-app nginx")
+        self.assertNotEqual(out["exit_code"], 0)
+        self.assertIn("not modelled", out["output"])
+
+    def test_a_root_image_needs_the_anyuid_scc(self):
+        self.ok("oc new-project shop")
+        self.ok("oc create deployment web --image=nginx:1.27")
+        self.settle()
+        self.assertIn("CrashLoopBackOff", self.ok("oc get pods"))
+        self.assertIn('added: "default"', self.ok("oc adm policy add-scc-to-user anyuid -z default"))
+        self.ok("oc rollout restart deployment/web")
+        self.settle()
+        out = self.ok("oc get pods")
+        self.assertIn("Running", out)
+        self.assertNotIn("CrashLoopBackOff", out)
+
+    def test_privileged_pods_are_refused(self):
+        self.ok("oc new-project shop")
+        self.apply("apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: x, namespace: shop}\n")
+        self.assertTrue(self.act("save_manifest", name="p.yaml", text=(
+            "apiVersion: v1\nkind: Pod\nmetadata: {name: p, namespace: shop}\nspec:\n  containers:\n  - name: c\n"
+            "    image: ubuntu:22.04\n    securityContext: {privileged: true}\n"))["ok"])
+        out = self.run_line("oc apply -f p.yaml")
+        self.assertIn("unable to validate against any security context constraint", out["output"])
+
+    def test_a_plain_cluster_has_no_oc_or_routes(self):
+        self.assertTrue(self.act("create_cluster", name="plain", profile="small")["ok"])
+        self.assertEqual(self.run_line("oc get pods")["exit_code"], 127)
+        self.assertIn("resource type", self.run_line("kubectl get routes")["output"])
+
+
+RAY = """apiVersion: ray.io/v1
+kind: RayCluster
+metadata: {name: train}
+spec:
+  headGroupSpec:
+    template:
+      spec:
+        containers:
+        - {name: ray-head, image: 'rayproject/ray:2.41.0', resources: {limits: {cpu: 1, memory: 2Gi}}}
+  workerGroupSpecs:
+  - groupName: gpu
+    replicas: 2
+    template:
+      spec:
+        containers:
+        - {name: ray-worker, image: 'rayproject/ray:2.41.0', resources: {limits: {cpu: 2, memory: 4Gi, nvidia.com/gpu: 4}}}
+"""
+
+
+class RayClusterTests(GpuCase):
+    profile = "nvidia-gpu"
+
+    def test_the_operator_builds_the_cluster_and_ray_status_reports_it(self):
+        self.ok(INSTALL)
+        self.ok("helm repo add kuberay https://ray-project.github.io/kuberay-helm/")
+        self.ok("helm install kuberay-operator kuberay/kuberay-operator")
+        self.settle()
+        self.apply(RAY)
+        self.settle()
+        table = self.ok("kubectl get raycluster")
+        self.assertRegex(table, r"DESIRED WORKERS\s+AVAILABLE WORKERS")
+        self.assertRegex(table, r"train\s+2\s+2\s+5\s+10Gi\s+8\s+ready")
+        pods = self.ok("kubectl get pods -o name").split()
+        head = next(p for p in pods if "train-head" in p)
+        status = self.ok(f"kubectl exec {head.split('/')[1]} -- ray status")
+        self.assertIn("8.0 GPU", status)
+        self.assertEqual(len([p for p in pods if "gpu-worker" in p]), 2)
+        self.ok("kubectl delete raycluster train")
+        self.settle()
+        self.assertNotIn("train-", self.run_line("kubectl get pods,svc")["output"])
