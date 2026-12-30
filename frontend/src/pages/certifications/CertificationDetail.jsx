@@ -10,10 +10,11 @@ import { usePageTitle } from '../../hooks/usePageTitle'
 import { certApi } from '../../api/certifications'
 import PageBreadcrumbs from '../../components/PageBreadcrumbs'
 
-function ProgressBar({ percent }) {
+function ProgressBar({ percent, label }) {
   const p = Math.min(100, Math.max(0, Number(percent) || 0))
   return (
-    <div className="h-2 rounded-full bg-surface-800 overflow-hidden w-full">
+    <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}
+      className="h-2 rounded-full bg-surface-800 overflow-hidden w-full">
       <div className="h-full bg-accent-cyan rounded-full transition-all" style={{ width: `${p}%` }} />
     </div>
   )
@@ -44,7 +45,11 @@ export default function CertificationDetail() {
     setLoading(true)
     certApi
       .detail(slug)
-      .then((data) => setDetail(data))
+      .then((data) => {
+        setDetail(data)
+        // The clock ran out while this page was closed; show what it was graded as.
+        if (data?.last_result) setResult((current) => current || data.last_result)
+      })
       .catch(() => setDetail(null))
       .finally(() => setLoading(false))
   }, [slug])
@@ -255,7 +260,7 @@ export default function CertificationDetail() {
               )}
             </div>
           </div>
-          <ProgressBar percent={detail.overall_percent} />
+          <ProgressBar percent={detail.overall_percent} label={`${detail.code} readiness`} />
         </FixitPanel>
 
         {/* Active exam panel */}
@@ -268,8 +273,8 @@ export default function CertificationDetail() {
               </button>
             </div>
             <p className="text-sm text-surface-400 mb-4">
-              Open each lab below, complete it, then come back to this page: the exam timer keeps running and is resumed here. When you finish (or time runs out) the exam is
-              graded on the labs you completed during this window. Tab switches and paste events are noted on
+              Open each lab below and complete it; the clock stays on screen inside the lab. When you finish (or time runs out) the exam is
+              graded on the labs you completed during this window. Hints and solutions are off for these labs until then. Tab switches and paste events are noted on
               your result (report-only — they do not block submission).
             </p>
             <ul className="space-y-2">
@@ -328,7 +333,7 @@ export default function CertificationDetail() {
                   {o.completed_scenarios}/{o.total_scenarios} · {o.percent}%
                 </span>
               </div>
-              <ProgressBar percent={o.percent} />
+              <ProgressBar percent={o.percent} label={o.title} />
               <ul className="mt-3 grid sm:grid-cols-2 gap-x-6 gap-y-1.5">
                 {o.scenarios.map((s) => (
                   <li key={s.slug}>

@@ -22,6 +22,12 @@ export const certApi = {
     return data
   },
 
+  /** Running exams (and any just graded because their time ran out). */
+  async activeExam() {
+    const { data } = await api.get('/certifications/exam/active/', { silentError: true })
+    return data // { exams, finished }
+  },
+
   async submitExam(id) {
     const { data } = await api.post(`/certifications/exam/${id}/submit/`)
     return data

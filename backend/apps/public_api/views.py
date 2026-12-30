@@ -28,6 +28,7 @@ from apps.question_bank.serializers import (
 )
 from apps.labs.companions import has_vcenter
 from apps.labs.crosstech import consoles_for
+from apps.certifications.views import exam_covers
 from apps.labs.models import LabSession
 from apps.labs.serializers import LabSessionSerializer
 from apps.labs.capacity import at_global_capacity
@@ -2443,6 +2444,9 @@ class LabHintsView(APIView):
         session = get_object_or_404(
             LabSession, pk=session_id, user=request.user, status="RUNNING"
         )
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
         if getattr(session.scenario, "interview_mode", False):
             return Response(
                 {
@@ -2493,6 +2497,9 @@ class LabAiHintView(APIView):
         session = get_object_or_404(
             LabSession, pk=session_id, user=request.user, status="RUNNING"
         )
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
         scenario = session.scenario
         interview_mode = bool(getattr(scenario, "interview_mode", False))
 
@@ -3086,7 +3093,10 @@ class ExpiredSessionSolutionView(APIView):
             session.status = "EXPIRED"
             session.ended_at = timezone.now()
             session.save()
-        elif not _solution_unlock_allowed(session):
+        if exam_covers(request.user, session.scenario):
+            return Response({"error": "Hints and solutions are off while this lab is part of a running exam.",
+                             "code": "EXAM_IN_PROGRESS"}, status=403)
+        if not _solution_unlock_allowed(session):
             return Response(
                 {"error": "Solution only available after session ends, time expires, or hints are exhausted"},
                 status=status.HTTP_403_FORBIDDEN,
