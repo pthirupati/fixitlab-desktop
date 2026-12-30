@@ -53,3 +53,17 @@ carry the step. Regenerate it after changing lab solutions:
 
     python tools/verify_labs.py --all --record-changes
     python tools/build_change_steps.py build/labverify/results.json
+
+## Design decisions
+
+- Doors, not engines: engines are also driven by faults and ticket fulfilment, which are not learner changes.
+- A company system is a scored lab. A rule that stops a Python exercise or a playground would only confuse.
+- Routine, reversible work is pre-approved, as a real company would: a normal change for every `systemctl restart`
+  would bury the learning.
+- Removing containers, pods, images, snapshots or monitoring rules is not "delete": they are disposable or housekeeping.
+- On network devices, entering configuration mode is the change.
+- Reboot and power off at a GRUB, initramfs, rescue or emergency prompt are not held: the system is already down.
+- A change covers the lab unless it names systems, so a fix on a second node is not refused.
+- One lab's change never blocks another lab, so calendar collisions between labs are not rejected.
+- The change step comes from one generated table, not from edits to every lab file.
+- Known gap: editing a configuration file, or a script that changes things, is not classified.
