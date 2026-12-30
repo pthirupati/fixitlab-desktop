@@ -151,6 +151,13 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
         </button>
       </div>
 
+      {['hi', 'te'].includes(round?.language) && (
+        <p className="text-xs text-surface-400 m-0">
+          This interview was spoken in {round.language === 'hi' ? 'Hindi' : 'Telugu'}. The scorecard labels and some of the written
+          notes are in English.
+        </p>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {[
           ['Overall', r.overall_score],

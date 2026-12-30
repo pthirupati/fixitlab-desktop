@@ -12,6 +12,7 @@ import { PageHeader } from '../components/design'
 import { interviewsApi } from '../api/interviews'
 import { XpLevelCard, StreakWidget, BadgeWall } from '../components/engagement'
 import LearningPreferencesCard from '../desktop/LearningPreferencesCard'
+import AccessibilityCard from '../components/settings/AccessibilityCard'
 
 /**
  * Local profile. FixItLab Desktop has a single local user, so this page only holds
@@ -119,6 +120,8 @@ export default function Profile() {
       </div>
 
       <LearningPreferencesCard />
+
+      <AccessibilityCard />
 
       <div className="glass-card p-6">
         <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">

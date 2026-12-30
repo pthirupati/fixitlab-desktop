@@ -50,6 +50,7 @@ _OPENING_CONTROL = ("clarify_request", "repeat_request", "meta_question", "think
 _ROLE_TITLES = {
     "recruiter_screen": "Talent Partner", "hiring_manager": "Engineering Manager", "technical_deep_dive": "Senior Engineer",
     "system_design": "Staff Engineer", "behavioural": "Engineering Manager", "bar_raiser": "Bar Raiser",
+    "customer_discovery": "Solutions Lead", "decomposition": "Staff Engineer",
 }
 _MAX_HISTORY = 6
 MAX_THREAD_TURNS = 8

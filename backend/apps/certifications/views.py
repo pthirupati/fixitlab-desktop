@@ -511,7 +511,7 @@ class ExamStartView(APIView):
             "expires_at": attempt.expires_at,
             "seconds_remaining": max(0, remaining),
             "score": attempt.score,
-            "scenarios": attempt.results.get("scenarios", []),
+            "scenarios": _review_rows(attempt),
             "proctoring": attempt.results.get("proctoring") or {
                 "tab_switches": 0,
                 "paste_events": 0,
@@ -571,6 +571,54 @@ class ExamProctoringView(APIView):
                 "paste_events": proctor.get("paste_events", 0),
             },
         })
+
+
+def _review_rows(attempt):
+    """The exam's labs with the learner's flags and, while it runs, which are solved so far (for the review screen)."""
+    rows = attempt.results.get("scenarios", [])
+    flagged = set(attempt.results.get("flagged", []))
+    done = None
+    if attempt.status == "in_progress":
+        done = _completed_scenario_ids(attempt.user, [s["scenario_id"] for s in rows], since=attempt.started_at)
+    return [{**s, "flagged": s["slug"] in flagged, **({} if done is None else {"completed": s["scenario_id"] in done})}
+            for s in rows]
+
+
+class ExamFlagView(APIView):
+    """POST /api/certifications/exam/<uuid>/flag/ {slug, flagged} - mark a lab to come back to before submitting."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, attempt_id):
+        attempt = ExamAttempt.objects.filter(id=attempt_id, user=request.user).first()
+        if attempt is None:
+            return Response({"error": "Attempt not found"}, status=404)
+        if attempt.status != "in_progress":
+            return Response({"error": "Attempt is not in progress"}, status=400)
+        slug = request.data.get("slug")
+        if slug not in [s["slug"] for s in attempt.results.get("scenarios", [])]:
+            return Response({"error": "That lab is not part of this exam"}, status=400)
+        flagged = [s for s in attempt.results.get("flagged", []) if s != slug]
+        if request.data.get("flagged", True) is not False:
+            flagged.append(slug)
+        attempt.results["flagged"] = flagged
+        attempt.save(update_fields=["results"])
+        return Response({"flagged": flagged})
+
+
+class ExamHistoryView(APIView):
+    """GET /api/certifications/<slug>/attempts/ - this learner's finished attempts, newest first."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, slug):
+        attempts = (ExamAttempt.objects.filter(user=request.user, track__slug=slug)
+                    .exclude(status="in_progress").order_by("-started_at")[:50])
+        return Response({"attempts": [{
+            "id": str(a.id), "status": a.status, "score": a.score, "started_at": a.started_at, "submitted_at": a.submitted_at,
+            "scenarios": [{"slug": s["slug"], "title": s["title"], "passed": bool(s.get("passed")),
+                           "flagged": s["slug"] in a.results.get("flagged", [])} for s in a.results.get("scenarios", [])],
+        } for a in attempts]})
 
 
 class ExamDetailView(APIView):

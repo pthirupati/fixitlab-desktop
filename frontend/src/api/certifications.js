@@ -28,6 +28,16 @@ export const certApi = {
     return data // { exams, finished }
   },
 
+  async flagExamLab(id, slug, flagged) {
+    const { data } = await api.post(`/certifications/exam/${id}/flag/`, { slug, flagged })
+    return data // { flagged: [slug] }
+  },
+
+  async attempts(slug) {
+    const { data } = await api.get(`/certifications/${slug}/attempts/`, { silentError: true })
+    return data // { attempts }
+  },
+
   async submitExam(id) {
     const { data } = await api.post(`/certifications/exam/${id}/submit/`)
     return data

@@ -41,7 +41,7 @@ PERSONAS = {
 
 def _valid_kinds(round_kinds) -> list[str]:
     """Optional per-round conversation kinds (v2 engine only): recruiter_screen, hiring_manager, technical_deep_dive, system_design,
-    behavioural, bar_raiser.  The stored ``round_type`` is unchanged (no schema change); the kind lives in ``round.metadata['v2_kind']``."""
+    behavioural, bar_raiser, customer_discovery, decomposition.  The stored ``round_type`` is unchanged (no schema change); the kind lives in ``round.metadata['v2_kind']``."""
     if not isinstance(round_kinds, (list, tuple)):
         return []
     from apps.interviews.services.v2.adapter import ROUND_KINDS, v2_enabled

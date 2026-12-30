@@ -1743,7 +1743,7 @@ class LabHistoryView(APIView):
 
 
 class SearchView(APIView):
-    """Search scenarios by keyword."""
+    """Search labs and tutorials by keyword."""
     permission_classes = [AllowAny]
 
     def get(self, request):
@@ -1767,7 +1767,14 @@ class SearchView(APIView):
                 "difficulty": s.difficulty,
                 "is_practice": s.is_practice,
             })
-        return Response({"results": data, "query": q})
+        from apps.tutorials.models import Tutorial
+        wanted = Q()
+        for word in q.split()[:8]:
+            wanted &= (Q(title__icontains=word) | Q(slug__icontains=word) | Q(course_title__icontains=word))
+        tutorials = [{"title": t["title"], "slug": t["slug"], "course": t["course_title"]}
+                     for t in Tutorial.objects.filter(wanted, is_published=True).order_by("title")
+                     .values("title", "slug", "course_title")[:8]]
+        return Response({"results": data, "tutorials": tutorials, "query": q})
 
 
 class AcceptLegalTermsView(APIView):
