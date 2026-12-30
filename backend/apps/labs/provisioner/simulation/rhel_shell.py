@@ -201,6 +201,9 @@ class RHELShell:
         h = self.state.hostname
         cwd = self.state.cwd
         user = self.state.users.get(u)
+        ps1 = self.state.env.get("PS1")
+        if ps1:
+            return self._render_ps1(ps1)
         # bash's \W, as in RHEL's default PS1: "~" at home, otherwise only the last directory name.
         if cwd == (user.home if user else f"/home/{u}"):
             disp = "~"
@@ -208,6 +211,57 @@ class RHELShell:
             disp = cwd.rstrip("/").rsplit("/", 1)[-1] or "/"
         sym = "#" if u == "root" else "$"
         return f"[{u}@{h} {disp}]{sym} "
+
+    _PS1_ESCAPE = re.compile(r"\\([uhHwW$nterdts!#\\\[\]]|0[0-7]{2})")
+
+    def _render_ps1(self, ps1: str) -> str:
+        state = self.state
+        user = state.users.get(state.current_user)
+        home = user.home if user else f"/home/{state.current_user}"
+        cwd = state.cwd
+        short = "~" + cwd[len(home):] if cwd == home or cwd.startswith(home + "/") else cwd
+        last = "~" if cwd == home else (cwd.rstrip("/").rsplit("/", 1)[-1] or "/")
+        values = {"u": state.current_user, "h": state.hostname.split(".")[0], "H": state.hostname, "w": short, "W": last,
+                  "$": "#" if state.current_user == "root" else "$", "n": "\r\n", "e": "\x1b", "r": "\r", "\\": "\\",
+                  "[": "", "]": "", "t": time.strftime("%H:%M:%S"), "d": time.strftime("%a %b %d"), "s": "bash",
+                  "!": str(len(state.__dict__.get("history", [])) + 1), "#": str(len(state.__dict__.get("history", [])) + 1)}
+        return self._PS1_ESCAPE.sub(lambda m: chr(int(m.group(1), 8)) if m.group(1)[0] == "0" and len(m.group(1)) == 3
+                                    else values[m.group(1)], ps1)
+
+    def load_rc(self) -> None:
+        """What a new login takes from ~/.bashrc: assignments, `export`, `alias`, `unalias` and `umask`.
+
+        Other commands in the file are not run: opening a terminal must not change the lab."""
+        user = self.state.users.get(self.state.current_user)
+        text = self.state.read_file((user.home if user else "/root").rstrip("/") + "/.bashrc")
+        status = self.state.last_exit_code
+        for line in (text or "").splitlines()[:200]:
+            line = line.strip()
+            if "$(" in line or "`" in line or self._split_operators(line) is not None:
+                continue
+            if re.match(r"(export\s+[A-Za-z_]\w*=|[A-Za-z_]\w*=|alias\s|unalias\s|umask\s)", line):
+                self.run(line)
+        self.state.last_exit_code = status
+
+    def _cmd_source(self, p: list[str]) -> str:
+        """`source FILE` / `. FILE`: the file's lines run in this shell, so variables and aliases stay."""
+        if len(p) < 2:
+            self.state.last_exit_code = 2
+            return "bash: source: filename argument required"
+        content = self.state.read_file(p[1])
+        if content is None:
+            self.state.last_exit_code = 1
+            return f"bash: {p[1]}: No such file or directory"
+        from . import shell_lang
+        self.state.last_exit_code = 0
+        if shell_lang.is_compound(content):
+            return shell_lang.run_compound(self, content, script=True)
+        out = []
+        for line in content.splitlines()[:500]:
+            said = self.run(line) if line.strip() else ""
+            if said:
+                out.append(str(said))
+        return "\n".join(out)
 
     def run(self, line: str) -> str:
         """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
@@ -469,6 +523,8 @@ class RHELShell:
         cmd = parts[0]
         dispatch = {
             "pwd": self._cmd_pwd,
+            "source": self._cmd_source,
+            ".": self._cmd_source,
             "cd": self._cmd_cd,
             "ls": self._cmd_ls,
             "cat": self._cmd_cat,
@@ -1023,8 +1079,8 @@ class RHELShell:
         """
         line = self._expand_braces(line)
         line = self._expand_arith(line)
-        line = self._expand_command_subst(line)
-        line = self._expand_vars(line)
+        line = self._expand_command_subst(line, protect=True)
+        line = self._expand_vars(line, protect=True)
         line = self._expand_tilde(line)
         line = self._expand_globs(line)
         return line
@@ -1122,15 +1178,23 @@ class RHELShell:
                 return "0"
         return self._ARITH_RE.sub(ev, line)
 
-    def _expand_command_subst(self, line: str, inside_double: bool = False) -> str:
+    @staticmethod
+    def _shield(value: str, double: bool) -> str:
+        """Expanded text is data: escape what the later passes (pipes, redirections, quote removal) would read as syntax."""
+        if double:
+            return value.replace("\\", "\\\\").replace('"', '\\"')
+        return re.sub(r"""([\\|&;<>()'"`$#~])""", r"\\\1", value)
+
+    def _expand_command_subst(self, line: str, inside_double: bool = False, protect: bool = False) -> str:
         """Resolve ``$(cmd)`` and ``` `cmd` ``` by running the inner command."""
         if "$(" not in line and "`" not in line:
             return line
 
         def run_inner(inner: str) -> str:
             out = str(self.run(inner.strip()))
-            if not double:
-                return bounded(" ".join(out.split()))  # unquoted: word splitting collapses whitespace and newlines
+            if not double:  # unquoted: word splitting collapses whitespace and newlines
+                out = " ".join(out.split())
+                return bounded(self._shield(out, False) if protect else out)
             out = out.rstrip("\n")
             if not inside_double:  # the quotes are still on the line, so the text must not be able to close them
                 out = out.replace("\\", "\\\\").replace('"', '\\"')
@@ -1181,7 +1245,7 @@ class RHELShell:
             i += 1
         return out
 
-    def _expand_vars(self, line: str) -> str:
+    def _expand_vars(self, line: str, protect: bool = False) -> str:
         """Substitute ``$VAR`` / ``${VAR}`` from the environment.
 
         Single-quoted spans are preserved literally; everything else (including
@@ -1211,13 +1275,20 @@ class RHELShell:
         out = ""
         i = 0
         n = len(line)
+        double = False
+
+        def put(value: str) -> str:
+            return self._shield(value, double) if protect else value
+
         while i < n:
             ch = line[i]
             if ch == "\\" and i + 1 < n:
                 out += line[i:i + 2]  # \$ \' \" stay escaped for the later shlex pass
                 i += 2
                 continue
-            if ch == "'":
+            if ch == '"':
+                double = not double
+            if ch == "'" and not double:
                 j = line.find("'", i + 1)
                 if j == -1:
                     out += line[i:]
@@ -1242,9 +1313,9 @@ class RHELShell:
                                     env[name] = word
                             else:  # ${VAR:+word}: word only when VAR is set (and non-empty with the colon form)
                                 val = "" if unset else word
-                            out = bounded(out + val)
+                            out = bounded(out + put(val))
                         else:
-                            out = bounded(out + lookup(body))
+                            out = bounded(out + put(lookup(body)))
                         i = j + 1
                         continue
                 if nxt == "?":
@@ -1252,7 +1323,7 @@ class RHELShell:
                     i += 2
                     continue
                 if (nxt.isdigit() or nxt in "#@*") and nxt in env:  # set inside scripts and functions
-                    out = bounded(out + env[nxt])
+                    out = bounded(out + put(env[nxt]))
                     i += 2
                     continue
                 # in a script an argument that was not given is empty (and $# is 0), as in bash
@@ -1262,7 +1333,7 @@ class RHELShell:
                     continue
                 m = re.match(r"[A-Za-z_][A-Za-z0-9_]*", line[i + 1:])
                 if m:
-                    out = bounded(out + lookup(m.group(0)))
+                    out = bounded(out + put(lookup(m.group(0))))
                     i += 1 + m.end()
                     continue
             out += ch

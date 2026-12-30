@@ -13,6 +13,7 @@ import datetime as _dt
 import hashlib
 import operator
 import re
+import shlex
 import time
 from typing import Callable, Optional
 
@@ -110,6 +111,108 @@ def expand_alias(state, line: str) -> str:
     if name in al and name in ("ls", "grep", "egrep", "fgrep") and al[name] != DEFAULT_ALIASES[name]:
         return al[name] + (" " + first[1] if len(first) > 1 else "")
     return line
+
+
+_BLUE, _GREEN, _CYAN, _RED, _OFF = "\x1b[01;34m", "\x1b[01;32m", "\x1b[01;36m", "\x1b[01;31m", "\x1b[0m"
+
+
+def colorize(shell, line: str, out: str) -> str:
+    """Colour `ls`, `grep` and `systemctl` output on its way to the screen; pipes, files and scripts get plain text."""
+    from . import shell_lang
+
+    line = line.strip()
+    if not out or "\x1b" in out or "\n" in line or shell_lang.is_compound(line) or shell._split_operators(line) is not None:  # noqa: SLF001
+        return out
+    stages = shell._split_pipes(line)  # noqa: SLF001
+    if ">" in re.sub(r"'[^']*'|\"[^\"]*\"", "", stages[-1]):
+        return out
+    try:
+        words = shlex.split(stages[-1])
+    except ValueError:
+        return out
+    if words[:1] == ["sudo"]:
+        words = words[1:]
+    if not words:
+        return out
+    if words[0] == "systemctl":
+        return _color_systemctl(words[1:], out)
+    expansion = shlex.split(aliases(shell.state).get(words[0], words[0])) or [words[0]]
+    words = expansion + words[1:]
+    mode = next((w for w in reversed(words) if w.startswith("--color")), "")
+    if not mode or mode.endswith(("=never", "=none")):
+        return out
+    if words[0] == "ls" and len(stages) == 1:
+        return _color_ls(shell, words[1:], out)
+    if words[0] in ("grep", "egrep", "fgrep"):
+        return _color_grep(words, out)
+    return out
+
+
+def _paint(state, path: str, name: str) -> str:
+    entry = state.vfs.get(path)
+    if isinstance(entry, dict) and entry.get("type") in ("link", "symlink"):
+        return _CYAN + name + _OFF
+    if state.is_dir(path):
+        return _BLUE + name + _OFF
+    mode = str(entry.get("mode", "")) if isinstance(entry, dict) else ""
+    if len(mode) >= 3 and any(c in "1357" for c in mode[-3:]):
+        return _GREEN + name + _OFF
+    return name
+
+
+def _color_ls(shell, args: list[str], out: str) -> str:
+    state = shell.state
+    operands = [a for a in args if not a.startswith("-")]
+    long_format = any(a.startswith("-") and not a.startswith("--") and ("l" in a or "n" in a) for a in args)
+    here = state.resolve_path(operands[0]) if len(operands) == 1 else state.cwd
+    if len(operands) == 1 and not state.is_dir(here):
+        here = state.cwd
+
+    def at(name: str) -> str:
+        return state.resolve_path(name if name.startswith("/") else f"{here.rstrip('/')}/{name}")
+
+    lines = []
+    for text in out.split("\n"):
+        if text.endswith(":") and state.is_dir(state.resolve_path(text[:-1])):
+            here = state.resolve_path(text[:-1])
+        elif long_format:
+            found = re.match(r"^([dlbcps-][rwxsStT-]{9}[.+]?\s.*?\s(?:\d{1,2}:\d\d|\d{4})\s)(.+?)( -> .*)?$", text)
+            if found:
+                head, name, link = found.group(1), found.group(2), found.group(3) or ""
+                painted = _CYAN + name + _OFF if link else _paint(state, at(name), name)
+                text = head + painted + link
+        elif not text.startswith("ls:"):
+            text = "".join(t if not t or t.isspace() else _paint(state, at(t), t) for t in re.split(r"(\s+)", text))
+        lines.append(text)
+    return "\n".join(lines)
+
+
+def _color_grep(words: list[str], out: str) -> str:
+    flags = "".join(w[1:] for w in words[1:] if re.fullmatch(r"-[A-Za-z]+", w))
+    if set(flags) & set("vclqL"):
+        return out
+    given = [words[i + 1] for i, w in enumerate(words[:-1]) if w == "-e"]
+    pattern = given[0] if given else next((w for w in words[1:] if not w.startswith("-")), "")
+    if not pattern:
+        return out
+    if "F" in flags or words[0] == "fgrep":
+        pattern = re.escape(pattern)
+    elif not (set(flags) & set("EP")) and words[0] != "egrep":
+        pattern = re.sub(r"\\([|(){}+?])|([|(){}+?])", lambda m: m.group(1) or "\\" + m.group(2), pattern)
+    try:
+        found = re.compile(pattern, re.I if "i" in flags else 0)
+    except re.error:
+        return out
+    return "\n".join(found.sub(lambda m: _RED + m.group(0) + _OFF if m.group(0) else "", text) for text in out.split("\n"))
+
+
+def _color_systemctl(args: list[str], out: str) -> str:
+    verb = next((a for a in args if not a.startswith("-")), "")
+    if verb not in ("", "status", "list-units", "list-unit-files") and "--failed" not in args:
+        return out
+    out = re.sub(r"\bactive \((?:running|exited|listening|waiting)\)", lambda m: _GREEN + m.group(0) + _OFF, out)
+    out = re.sub(r"(?<![\w-])failed(?: \([^)\n]*\))?", lambda m: _RED + m.group(0) + _OFF, out)
+    return out
 
 
 def cmd_alias(shell, args):

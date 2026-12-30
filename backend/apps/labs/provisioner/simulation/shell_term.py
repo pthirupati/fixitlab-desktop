@@ -63,7 +63,8 @@ WORDS = {
                      "--set-default-zone=", "--state", "--zone="],
     "nmcli": ["connection", "device", "general", "networking", "radio", "monitor"],
     "semanage": ["boolean", "fcontext", "port", "login", "user", "permissive"],
-    "git": ["add", "branch", "checkout", "clone", "commit", "diff", "fetch", "init", "log", "merge", "pull", "push", "rebase", "reset", "status"],
+    "git": ["add", "bisect", "blame", "branch", "checkout", "cherry-pick", "clone", "commit", "diff", "fetch", "init", "log", "merge", "pull", "push",
+            "rebase", "reflog", "remote", "reset", "restore", "revert", "show", "stash", "status", "switch", "tag"],
     "podman": ["build", "exec", "images", "inspect", "logs", "ps", "pull", "rm", "run", "start", "stop"],
     "journalctl": ["-b", "-f", "-k", "-n", "-p", "-u", "--since", "--until", "--no-pager", "--list-boots", "-xe"],
     "rpm": ["-q", "-qa", "-qf", "-qi", "-ql", "-V", "-Va", "-i", "-U", "-e", "--import"],
@@ -78,6 +79,45 @@ WORDS = {
 SUBCOMMANDS = {"dnf", "yum", "ip", "nmcli", "semanage", "git", "podman", "timedatectl", "hostnamectl", "setenforce"}
 USER_ARG_CMDS = {"usermod", "userdel", "passwd", "chage", "id", "groups", "su", "finger", "faillock", "loginctl"}
 GROUP_ARG_CMDS = {"groupmod", "groupdel", "gpasswd", "chgrp"}
+_K8S_KINDS = ["all", "clusterrole", "clusterrolebinding", "configmaps", "cronjobs", "daemonsets", "deployments", "endpoints", "events", "hpa",
+              "ingress", "jobs", "namespaces", "networkpolicies", "nodes", "persistentvolumeclaims", "persistentvolumes", "pods", "replicasets",
+              "role", "rolebinding", "secrets", "serviceaccounts", "services", "statefulsets", "storageclass"]
+_DOCKER_VERBS = ["build", "commit", "cp", "create", "exec", "history", "images", "inspect", "kill", "login", "logs", "network", "port", "ps",
+                 "pull", "push", "restart", "rm", "rmi", "run", "start", "stats", "stop", "system", "tag", "top", "volume"]
+# Programs with nested subcommands: a dict is the next level, a list is the last one.
+TREES: dict = {
+    "kubectl": {**{v: [] for v in ["apply", "attach", "cluster-info", "cordon", "cp", "diff", "drain", "exec", "explain", "expose", "logs",
+                                   "port-forward", "replace", "run", "uncordon", "version"]},
+                **{v: _K8S_KINDS for v in ["annotate", "autoscale", "create", "delete", "describe", "edit", "get", "label", "patch", "scale", "taint",
+                                           "wait"]},
+                "api-resources": [], "auth": ["can-i", "whoami"], "top": ["nodes", "pods"],
+                "config": ["current-context", "get-contexts", "set-context", "use-context", "view"],
+                "rollout": ["history", "pause", "restart", "resume", "status", "undo"], "set": ["env", "image", "resources", "serviceaccount"]},
+    "docker": {**{v: [] for v in _DOCKER_VERBS}, "compose": ["build", "config", "down", "exec", "logs", "ps", "pull", "restart", "up"],
+               "network": ["connect", "create", "disconnect", "inspect", "ls", "rm"], "volume": ["create", "inspect", "ls", "prune", "rm"],
+               "system": ["df", "events", "info", "prune"]},
+    "terraform": {**{v: [] for v in ["apply", "console", "destroy", "fmt", "force-unlock", "graph", "import", "init", "output", "plan",
+                                     "providers", "refresh", "show", "taint", "untaint", "validate", "version"]},
+                  "state": ["list", "mv", "pull", "push", "rm", "show"], "workspace": ["delete", "list", "new", "select", "show"]},
+    "aws": {"ec2": ["authorize-security-group-ingress", "create-security-group", "create-tags", "describe-instances", "describe-security-groups",
+                    "describe-subnets", "describe-volumes", "describe-vpcs", "reboot-instances", "revoke-security-group-ingress", "run-instances",
+                    "start-instances", "stop-instances", "terminate-instances"],
+            "s3": ["cp", "ls", "mb", "mv", "presign", "rb", "rm", "sync"],
+            "s3api": ["create-bucket", "get-bucket-policy", "list-buckets", "put-bucket-policy", "put-public-access-block"],
+            "iam": ["attach-role-policy", "create-role", "create-user", "get-role", "list-roles", "list-users", "list-attached-role-policies"],
+            "sts": ["assume-role", "get-caller-identity"], "rds": ["describe-db-instances", "modify-db-instance"],
+            "lambda": ["get-function", "invoke", "list-functions", "update-function-configuration"], "eks": ["describe-cluster", "list-clusters"],
+            "logs": ["describe-log-groups", "filter-log-events", "tail"], "cloudwatch": ["describe-alarms", "get-metric-statistics"],
+            "autoscaling": ["describe-auto-scaling-groups", "set-desired-capacity", "update-auto-scaling-group"],
+            "elbv2": ["describe-load-balancers", "describe-target-groups", "describe-target-health"],
+            "route53": ["change-resource-record-sets", "list-hosted-zones", "list-resource-record-sets"]},
+}
+TREE_FLAGS = {
+    "kubectl": ["--all-namespaces", "--namespace=", "--output=", "--selector=", "--show-labels", "-A", "-f", "-n", "-o", "-w"],
+    "docker": ["--all", "--detach", "--name", "--publish", "--rm", "--volume", "-a", "-d", "-f", "-it", "-p", "-v"],
+    "terraform": ["-auto-approve", "-out=", "-target=", "-var=", "-var-file="],
+    "aws": ["--instance-ids", "--output", "--profile", "--query", "--region"],
+}
 DIR_ONLY = {"cd", "pushd", "rmdir"}
 CMD_ARG = {"man", "which", "type", "whatis", "command", "sudo", "watch", "time", "nohup", "nice", "exec", "env", "xargs", "help", "apropos"}
 
@@ -151,8 +191,24 @@ def _units(shell) -> list[str]:
     return sorted(names)
 
 
+def _tree_candidates(cmd: str, words: list[str], cur: str) -> list[str]:
+    """Candidates for `cur` after `words` (what follows the program name)."""
+    node = TREES[cmd]
+    if cur.startswith("-"):
+        return [f for f in TREE_FLAGS[cmd] if f.startswith(cur)]
+    for word in words:
+        if isinstance(node, dict) and word in node:
+            node = node[word]
+        elif not word.startswith("-") and not isinstance(node, dict):
+            return []              # past the last level: names and files
+    return [w for w in node if w.startswith(cur)]
+
+
 def complete(shell, buf: str) -> tuple[list[str], str]:
     """(candidates as full replacement words, the partial word being completed).  Candidates end with '/' for directories."""
+    own = getattr(shell, "complete_line", None)
+    if own is not None:
+        return own(buf)
     toks, new_word = _split_tokens(buf)
     if new_word:
         toks.append("")
@@ -176,6 +232,10 @@ def complete(shell, buf: str) -> tuple[list[str], str]:
         return [f"${k}" for k in sorted(shell.state.env) if f"${k}".startswith(cur)], cur
     if cmd in CMD_ARG and idx == 1 and not cur.startswith("-"):
         return [c for c in command_names(shell) if c.startswith(cur)], cur
+    if cmd in TREES:
+        hits = _tree_candidates(cmd, stoks[1:-1], cur)
+        if hits:
+            return hits, cur
     if cmd == "systemctl":
         pos = [t for t in stoks[1:-1] if not t.startswith("-")]
         if cur.startswith("-"):
@@ -227,7 +287,7 @@ def _escape(word: str) -> str:
     return re.sub(r"([ \t'\"\\&;()<>|*?\[\]$`!#])", r"\\\1", word)
 
 
-def tab_complete(shell, buf: str, second: bool) -> dict:
+def tab_complete(shell, buf: str, second: bool, columns: int = 80) -> dict:
     """Result: {"buffer": new buffer, "list": text to print before redrawing or None, "bell": bool}."""
     try:
         cands, partial = complete(shell, buf)
@@ -237,18 +297,19 @@ def tab_complete(shell, buf: str, second: bool) -> dict:
     if not cands:
         return {"buffer": buf, "list": None, "bell": True}
     raw = re.search(r"(\S*)$", buf).group(1)
+    escape = getattr(shell, "escape_word", _escape)
     head = buf[: len(buf) - len(raw)]
     if len(cands) == 1:
         c = cands[0]
         suffix = "" if c.endswith("/") or c.endswith("=") else " "
-        return {"buffer": head + _escape(c) + suffix, "list": None, "bell": False}
+        return {"buffer": head + escape(c) + suffix, "list": None, "bell": False}
     prefix = _common_prefix(cands)
     if len(prefix) > len(partial):
-        return {"buffer": head + _escape(prefix), "list": None, "bell": False}
+        return {"buffer": head + escape(prefix), "list": None, "bell": False}
     if not second:
         return {"buffer": buf, "list": None, "bell": True}
     width = max(len(c) for c in cands) + 2
-    cols = max(1, 80 // width)
+    cols = max(1, columns // width)
     rows = []
     per = -(-len(cands) // cols)
     for r in range(per):
@@ -257,8 +318,30 @@ def tab_complete(shell, buf: str, second: bool) -> dict:
 
 
 # --------------------------------------------------------------------------- history
+def _history_file(shell) -> str:
+    state = shell.state
+    account = getattr(state, "users", {}).get(getattr(state, "current_user", ""))
+    return (account.home if account else "/root").rstrip("/") + "/.bash_history"
+
+
+def _file_history(shell) -> list[str]:
+    read = getattr(shell.state, "read_file", None)
+    text = read(_history_file(shell)) if read else None
+    return [ln for ln in (text or "").splitlines() if ln.strip()][-1000:]
+
+
 def hist(shell) -> list[str]:
-    return shell.state.__dict__.setdefault("history", [])
+    """The session's history, started from ~/.bash_history as bash does."""
+    store = shell.state.__dict__
+    if "history" not in store:
+        store["history"] = _file_history(shell)
+    return store["history"]
+
+
+def save_history(shell) -> None:
+    lines = hist(shell)[-1000:]
+    if lines:
+        shell.state.write_file(_history_file(shell), "\n".join(lines) + "\n")
 
 
 def record_history(shell, line: str) -> None:
@@ -342,7 +425,11 @@ def cmd_history(shell, p: list[str]) -> str:
             del h[n - 1]
             return ""
         return f"bash: history: {n}: history position out of range"
-    if args and args[0] in ("-w", "-a", "-r", "-n"):
+    if args and args[0] in ("-w", "-a"):
+        save_history(shell)
+        return ""
+    if args and args[0] in ("-r", "-n"):
+        h.extend(ln for ln in _file_history(shell) if ln not in h)
         return ""
     if args and not args[0].isdigit():
         return f"bash: history: {args[0]}: numeric argument required"

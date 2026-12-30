@@ -738,6 +738,41 @@ def _is_gpu_node_lab(slug: str) -> bool:
     return LABS.has_lab(slug or "")
 
 
+class _GpuNodeLines:
+    """Tab completion and `!!` history for the GPU node's prompt, which has no RHELShell behind it."""
+
+    def __init__(self, session_id: str):
+        self.session_id = session_id
+        self.state = SimpleNamespace(history=list(self._node().get("history", [])))
+
+    def _node(self) -> dict:
+        from apps.vmware_sim import gpu_engine
+        entry = gpu_engine._load(self.session_id)
+        return entry["state"] if entry else {}
+
+    def complete_line(self, buf: str) -> tuple[list[str], str]:
+        from apps.vmware_sim import gpu_shell
+        cur = re.search(r"(\S*)$", buf).group(1)
+        before = buf[: len(buf) - len(cur)].split()
+        while before[:1] == ["sudo"]:
+            before = before[1:]
+        if (not before or before[-1] in ("|", ";", "&&", "||")) and "/" not in cur:
+            return sorted(c for c in gpu_shell.COMMANDS if c.startswith(cur)), cur
+        node = self._node()
+        directory, slash, base = cur.rpartition("/")
+        root = gpu_shell.norm(node, directory or ("/" if slash else "."))
+        prefix = root.rstrip("/") + "/"
+        found = set()
+        for path in [*node.get("fs", {}), *node.get("dirs", [])]:
+            if not path.startswith(prefix) or path == prefix:
+                continue
+            name, deeper, _ = path[len(prefix):].partition("/")
+            if name.startswith(base) and (base.startswith(".") or not name.startswith(".")):
+                folder = deeper or gpu_shell.is_dir(node, prefix + name)
+                found.add(directory + slash + name + ("/" if folder else ""))
+        return sorted(found), cur
+
+
 def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
     from apps.vmware_sim import gpu_engine
 
@@ -763,7 +798,8 @@ def _gpu_node_stream(session_id: str, slug: str) -> SimulationStreamHolder:
 
     return SimulationStreamHolder(handler, prompt=prompt(), dynamic_prompt=prompt, banner=f"{hostname} - GPU node",
                                   get_editor_state=lambda: opened.editor,
-                                  clear_editor=lambda: setattr(opened, "editor", None))
+                                  clear_editor=lambda: setattr(opened, "editor", None),
+                                  completer=_GpuNodeLines(session_id))
 
 
 class SimulationProvisioner:

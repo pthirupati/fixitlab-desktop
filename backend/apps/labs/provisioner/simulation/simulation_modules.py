@@ -4717,6 +4717,35 @@ def _register_terraform(engine: "UnifiedSimulationEngine", shell: RHELShell) -> 
     shell.register_handler(handler)
 
 
+def powershell_candidates(world: dict, buf: str) -> tuple[list[str], str]:
+    """Tab in a graded Windows lab: cmdlet names, their parameters, then paths on the console's host."""
+    from apps.vmware_sim import windows_graded
+    from apps.vmware_sim.windows_model import fs_dir_entries
+    from apps.vmware_sim.windows_ps import CMDLETS
+
+    windows_graded._load()  # noqa: SLF001 - registers the cmdlets
+    cur = re.search(r"(\S*)$", buf).group(1)
+    segment = re.split(r"[|;{(]", buf)[-1].split()
+    if not segment or (len(segment) == 1 and cur):
+        return sorted(s.name for low, s in CMDLETS.items() if low.startswith(cur.lower())), cur
+    if cur.startswith("-"):
+        spec = CMDLETS.get(segment[0].lower())
+        names = [f"-{p}" for p in (spec.params if spec else {})]
+        return [n for n in names if n.startswith(cur.lower())], cur
+    win = world.get("win") or {}
+    host = (world.get("hosts") or {}).get(win.get("console")) or {}
+    quoteless = cur.strip("\"'")
+    directory, slash, base = quoteless.rpartition("\\")
+    path = directory or win.get("cwd", "C:\\")
+    if directory and ":" not in directory:
+        path = win.get("cwd", "C:\\").rstrip("\\") + "\\" + directory
+    if path.endswith(":"):
+        path += "\\"
+    found = [directory + slash + name + ("\\" if node.get("type") == "dir" else "")
+             for name, node in fs_dir_entries(host.get("fs") or {}, path) if name.lower().startswith(base.lower())]
+    return found, cur
+
+
 def _register_windows(engine: "UnifiedSimulationEngine", shell: RHELShell) -> None:
     """A PowerShell / cmd surface for `simulation_type: windows` terminal labs.
 
@@ -4778,8 +4807,17 @@ def _register_windows(engine: "UnifiedSimulationEngine", shell: RHELShell) -> No
                 cwd = ((entry or {}).get("state", {}).get("world", {}).get("win", {}) or {}).get("cwd", "C:\\Users\\Administrator")
                 return f"PS {cwd}> "
 
+            def _graded_complete(buf: str) -> tuple[list[str], str]:
+                sid = _graded_sid()
+                if sid:
+                    _we.get_state(sid, _slug)
+                entry = _we._load_session(sid) if sid else None
+                return powershell_candidates((entry or {}).get("state", {}).get("world") or {}, buf)
+
             shell._raw_line_handler = _graded_line
             shell._prompt_override = _graded_prompt
+            shell.complete_line = _graded_complete
+            shell.escape_word = lambda word: "'" + word + "'" if " " in word else word
 
     def handler(parts, line):  # noqa: C901 — single dispatch surface
         raw = line.strip()
