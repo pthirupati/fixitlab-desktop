@@ -23,6 +23,7 @@ TEMPLATE_SLUG = "azure-nsg-blocks-ssh"
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.test_settings")
+import solution_text  # noqa: E402
 
 STUB = """#!/usr/bin/env bash
 # Microsoft Azure training-model lab — validation runs in-process through apps.vmware_sim.azure_engine
@@ -75,8 +76,12 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict]) -> dict:
     d["guided_mode"] = {"authored": True, "enabled": True, "steps": guided_steps(tasks)}
     d["tasks"] = [{"id": "task_1", "title": spec["title"], "description": spec["summary"], "background": spec["symptom"],
                    "validation": {"type": "custom_script", "script": "check.sh", "error_message": spec["fail"]}}]
-    d["solution"] = {"summary": spec["solution"], "files_changed": [], "commands_run": [spec["solution"]],
+    d["solution"] = {"summary": spec["solution"], "files_changed": [],
+                     "commands_run": solution_text.split(slug, spec["solution"])[0] or [spec["solution"]],
                      "reference_docs": "azure-cloud-zero-hero"}
+    written = str(old.get("solution_explanation") or "")
+    prefix = written[:written.find("Reference solution")] if "Reference solution" in written else ""
+    d["solution_explanation"] = prefix + solution_text.explanation(slug, spec["solution"])
     d["limitations"] = spec.get("limits") or LIM
     d.pop("is_active", None)
     d.pop("retired_reason", None)
