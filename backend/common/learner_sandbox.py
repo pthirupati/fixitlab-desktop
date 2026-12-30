@@ -40,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 from pathlib import Path
 
 from django.conf import settings
@@ -99,6 +100,14 @@ def _holds_home(path: str, home: str) -> bool:
     return path == "/" or (home + "/").startswith(path + "/")
 
 
+def _model_server_ports() -> list[int]:
+    try:
+        configured = urllib.parse.urlparse(os.environ.get("OLLAMA_URL", "")).port
+    except ValueError:
+        configured = None
+    return sorted({11434, configured or 11434})
+
+
 def profile(argv: list[str], cwd: str) -> str:
     # Never re-open the whole home folder (or a parent of it) because a runtime sits directly in it.
     home = os.path.realpath(str(Path.home()))
@@ -111,6 +120,8 @@ def profile(argv: list[str], cwd: str) -> str:
         "(allow default)",
         "(deny network*)",
         '(allow network-outbound (remote ip "localhost:*"))',
+        # The local AI model server can delete and download models for anyone who reaches it. Later rules win.
+        *(f'(deny network-outbound (remote ip "localhost:{port}"))' for port in _model_server_ports()),
         "(deny file-write*)",
         f'(allow file-write* {_subpaths(writable)} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
         f'(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath {_quote(home)}))',
