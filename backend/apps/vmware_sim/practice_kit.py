@@ -204,8 +204,9 @@ def retopic(mapping: dict[str, list[str]], faults: dict[str, Fault], topics: dic
             used = {frozenset(v) for s, v in out.items() if s != slug}
             pair = pairs[i % len(pairs)]
             others = [k for k in out[slug] if k in general] + general[i % len(general):] + general[:i % len(general)]
-            for extra in others:
-                combo = [*pair, extra]
+            others = list(dict.fromkeys(others))
+            for extra in itertools.combinations(others, 3 - size):
+                combo = [*pair, *extra]
                 if (frozenset(combo) not in used and not any(c <= frozenset(combo) for c in clashes)
                         and any(faults[k].keep for k in combo)):
                     out[slug] = combo

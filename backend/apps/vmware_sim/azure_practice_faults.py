@@ -508,3 +508,16 @@ def _(st):
 
 
 BY_KEY = catalogue(FAULTS)
+
+# lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
+TOPICS = {
+    "nsg": ("nsg_ssh", "nsg_https", "nsg_priority", "nsg_assoc"),
+    "identity": ("role_excess", "role_blob", "kv_policy", "sa_sharedkey"),
+    "storage-accounts": ("sa_public_blob", "sa_firewall", "sa_sharedkey", "sa_container", "role_blob"),
+    "vnet": ("peering", "route_blackhole", "route_nva", "service_endpoint"),
+    "monitoring": ("alert_disabled", "alert_threshold", "alert_receiver", "alert_action"),
+    "managed-disks": ("disk_grow", "disk_attach", "disk_orphan", "disk_snapshot", "disk_restore"),
+    "virtual-machines": ("vm_start", "vm_resize", "vm_billing"),
+    "backup": ("disk_snapshot", "disk_restore"),
+    "load-balancer": ("lb_rule",),
+}
