@@ -4,6 +4,7 @@ const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed } = require('./security')
 const { menuTemplate, navigateScript, actionScript } = require('./menu')
+const { recoveryDialog, confirmReset } = require('./recovery')
 const { ensureMediaAccess } = require('./media')
 const windowState = require('./windowState')
 const { followRoute } = require('./throttle')
@@ -202,11 +203,25 @@ function logStartup(engineMs) {
   log('INFO', `startup: ready in ${Date.now() - launchedAt} ms (engine ${engineMs} ms), app processes ${memoryMb} MB, version ${app.getVersion()}`)
 }
 
-async function start() {
-  if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
-  watchForCrashes()
-  buildMenu()
-  await createWindow()
+/** The engine could not open the database: let the person choose what to do. Resolves with the choice, or null. */
+async function askRecovery(info) {
+  const { options, choices } = recoveryDialog(info)
+  for (;;) {
+    const { response } = await dialog.showMessageBox(options)
+    const choice = choices[response]
+    if (choice === 'folder') { await shell.openPath(dataDir()); continue }
+    if (choice !== 'reset') return choice
+    if ((await dialog.showMessageBox(confirmReset())).response === 1) return choice
+  }
+}
+
+async function start(recover = '') {
+  if (!recover) {
+    if (!app.isPackaged && process.platform === 'darwin') app.dock.setIcon(path.join(__dirname, '..', 'assets', 'icon.png'))
+    watchForCrashes()
+    buildMenu()
+    await createWindow()
+  }
   backend = new Backend({
     isPackaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -218,6 +233,7 @@ async function start() {
            FIXITLAB_LAUNCH_TOKEN: launchToken,
            // The engine leaves by itself if this process dies without stopping it.
            FIXITLAB_PARENT_PID: String(process.pid),
+           ...(recover ? { FIXITLAB_RECOVER: recover } : {}),
            ...updateEnv({ isPackaged: app.isPackaged, execPath: process.execPath, pid: process.pid, args: process.argv.slice(1) }) },
   })
   let started = false
@@ -244,6 +260,13 @@ async function start() {
   } catch (err) {
     log('ERROR', `could not start: ${err.message}`)
     if (SMOKE) { console.log('SMOKE_RESULT ' + JSON.stringify({ ok: false, error: String(err.message || err) })); return shutdown(1) }
+    await new Promise((r) => setTimeout(r, 300)) // the engine's last words may still be on their way
+    if (backend?.recovery) {
+      const choice = await askRecovery(backend.recovery)
+      if (!choice) return shutdown(1)
+      await backend.stop(3000)
+      return start(choice)
+    }
     await dialog.showMessageBox({ type: 'error', message: 'FixItLab could not start.',
       detail: `${err.message}\n\n${(backend?.logTail || []).slice(-8).join('\n')}` })
     shutdown(1)
@@ -273,4 +296,4 @@ app.on('activate', () => { if (!win && backend?.port) openApp() })
 // Ctrl+C or a logout: stop labs the same way as Quit.
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => shutdown(0))
 
-if (gotLock) app.whenReady().then(start)
+if (gotLock) app.whenReady().then(() => start())

@@ -10,7 +10,10 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from . import backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
+from . import (
+    auto_backup, backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, recovery, self_update,
+    ui_state, updater, workspaces,
+)
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
@@ -282,6 +285,45 @@ class BackupView(_LoopbackOnly):
             # Absurd nesting, half a UTF-16 pair and the like. The restore is one
             # transaction, so nothing was changed.
             return Response({"error": "The backup file is damaged."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class BackupsView(_LoopbackOnly):
+    """Automatic backup files and copies of the database. POST {"action": ...} to act on them."""
+
+    def get(self, request):
+        conf = config_store.load()
+        return Response({
+            "enabled": conf["auto_backup"], "keep": conf["backup_keep"],
+            "folder": conf["backup_folder"], "default_folder": str(auto_backup.default_folder()),
+            "files": auto_backup.list_files(), "copies": recovery.list_copies(), "pending": recovery.pending(),
+        })
+
+    def post(self, request):
+        data = request.data
+        action = data.get("action")
+        try:
+            if action == "settings":
+                updates = {k2: data[k1] for k1, k2 in (("enabled", "auto_backup"), ("keep", "backup_keep")) if k1 in data}
+                config_store.save(updates)
+                if "folder" in data:
+                    auto_backup.set_folder(data["folder"])
+            elif action == "now":
+                if auto_backup.write(ensure_local_user()) is None:
+                    raise backup.BackupError("There is no progress to back up yet.")
+            elif action == "restore-file":
+                return Response(backup.restore_backup(ensure_local_user(), auto_backup.read(data.get("name"))))
+            elif action == "restore-copy":
+                recovery.request_restore(data.get("name"))
+            elif action == "cancel-restore":
+                recovery.cancel_restore()
+            else:
+                raise backup.BackupError("Unknown action.")
+        except OSError as exc:
+            return Response({"error": f"Could not write the file ({exc.strerror or 'disk error'})."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        except (ValueError, RecursionError, IntegrityError, DataError, OverflowError) as exc:
+            return Response({"error": str(exc)[:300]}, status=status.HTTP_400_BAD_REQUEST)
+        return self.get(request)
 
 
 class ShutdownView(_LoopbackOnly):

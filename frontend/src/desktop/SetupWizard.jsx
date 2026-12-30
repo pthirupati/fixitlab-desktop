@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { desktopApi, errMsg, openExternal } from './api'
 import { ChoiceCard, Pill, Spinner, Stat } from './ui'
 import OllamaPanel from './OllamaPanel'
+import RestoreOnFirstRun from './RestoreOnFirstRun'
 import { FixitLogo } from '../components/design'
 
 const STEPS = ['Welcome', 'Your computer', 'Labs', 'AI interviews', 'Ready']
@@ -87,6 +88,7 @@ export default function SetupWizard({ onDone }) {
                 <li>Your data stays on this machine.</li>
                 <li>The app only goes online to check for new scenarios and updates.</li>
               </ul>
+              <RestoreOnFirstRun />
             </section>
           )}
 

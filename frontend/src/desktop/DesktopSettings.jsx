@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
+import AutoBackupSection from './AutoBackupSection'
 import BackupSection from './BackupSection'
 import StorageSection from './StorageSection'
 import RemoveDownloadsDialog from '../components/interviews/RemoveDownloadsDialog'
@@ -265,6 +266,7 @@ export default function DesktopSettings() {
       <StorageSection key={freed} onRemoved={async () => { await load(); setFreed((n) => n + 1) }} />
 
       <BackupSection />
+      <AutoBackupSection />
 
       <Section title="About &amp; privacy">
         <dl className="text-sm text-surface-300 grid grid-cols-[auto,1fr] gap-x-4 gap-y-1.5 m-0">

@@ -27,6 +27,9 @@ DEFAULTS = {
     "catalog_version": "",      # version of the content the local DB was seeded from
     "packs": {},                # installed content packs: {pack_id: version}
     "app_version": "",          # version that last opened the database
+    "auto_backup": True,        # write a weekly backup file of progress
+    "backup_folder": "",        # "" = backups/auto in the data folder
+    "backup_keep": 5,           # automatic backups kept
 }
 _ALLOWED = {
     "lab_runtime": {"auto", "docker", "simulation"},
@@ -60,7 +63,7 @@ def save(updates: dict) -> dict:
                 continue
             if key in _ALLOWED and not (isinstance(value, str) and value in _ALLOWED[key]):
                 raise ValueError(f"Invalid value for {key}: {value!r}")
-            if key in ("setup_complete", "telemetry", "offer_model_removal", "auto_update") and not isinstance(value, bool):
+            if key in ("setup_complete", "telemetry", "offer_model_removal", "auto_update", "auto_backup") and not isinstance(value, bool):
                 raise ValueError(f"{key} must be a boolean")
             if key in ("packs", "downloaded_models", "installed_tools") and not (isinstance(value, dict) and all(
                     isinstance(k, str) and isinstance(v, str) for k, v in value.items())):
@@ -69,6 +72,10 @@ def save(updates: dict) -> dict:
                 raise ValueError(f"{key} must be a string")
             if key == "ollama_model" and (not isinstance(value, str) or len(value) > 100):
                 raise ValueError("ollama_model must be a short string")
+            if key == "backup_keep" and not (type(value) is int and 1 <= value <= 52):
+                raise ValueError("backup_keep must be a number from 1 to 52")
+            if key == "backup_folder" and not (isinstance(value, str) and (not value or os.path.isabs(value))):
+                raise ValueError("backup_folder must be a full path")
             current[key] = value
         path = _path()
         fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")
