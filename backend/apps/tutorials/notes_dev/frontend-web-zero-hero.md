@@ -545,9 +545,9 @@ The policy allows only same-origin scripts, the cookie is hidden from JavaScript
 
 It was inserted with `innerHTML` or `dangerouslySetInnerHTML`. Render it as text, or if rich text is required sanitise it with a maintained library such as DOMPurify.
 
-**2. The console shows `Refused to execute inline script` after adding a CSP.**
+**2. After adding a CSP the console reports `Executing inline script violates the following Content Security Policy directive`.**
 
-The page relies on inline scripts the policy forbids. Move them to files or add a per-response nonce; do not fall back to `'unsafe-inline'`. Trial changes with `Content-Security-Policy-Report-Only`.
+The page relies on inline scripts the policy forbids (older Chrome versions word the message `Refused to execute inline script`). Move them to files or add a per-response nonce; do not fall back to `'unsafe-inline'`. Trial changes with `Content-Security-Policy-Report-Only`.
 
 **3. Stolen session tokens follow a script injection.**
 
