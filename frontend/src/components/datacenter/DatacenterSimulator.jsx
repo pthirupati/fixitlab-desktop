@@ -16,6 +16,7 @@ import SupportDeskPanel from './SupportDeskPanel'
 import GpuHallPanel from './GpuHallPanel'
 import GpuSitePanel from './GpuSitePanel'
 import DcAssetPanel from './DcAssetPanel'
+import PartsPanel from './PartsPanel'
 import EstateBrowser from '../company/EstateBrowser'
 import { lazyWithRetry } from '../../utils/lazyWithRetry'
 import {
@@ -1482,6 +1483,7 @@ export default function DatacenterSimulator({
                 ['bios', 'BIOS/UEFI'],
                 ['bmc', selectedServer.bmc?.product || 'iDRAC/iLO'],
                 ['service', 'Service'],
+                ['parts', 'Parts'],
                 ['inventory', 'CMDB'],
                 ['storage', 'Storage'],
                 ['pxe', 'PXE/MAAS'],
@@ -1506,6 +1508,17 @@ export default function DatacenterSimulator({
                     `MB ${op}`,
                     selectedServer.id,
                   )}
+                />
+              </div>
+            )}
+
+            {drawerTab === 'parts' && (
+              <div className="dc-drawer-section">
+                <PartsPanel
+                  key={selectedServer.id}
+                  busy={busy}
+                  spares={st.spares || []}
+                  call={(action, payload) => panelCall(() => datacenterApi.action(sessionId, action, { asset_id: selectedServer.id, ...payload }))}
                 />
               </div>
             )}
