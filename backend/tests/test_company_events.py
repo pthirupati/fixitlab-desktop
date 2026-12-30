@@ -1,0 +1,191 @@
+"""One failure, followed end to end: event, dependants, alerts, one incident, every view, recovery."""
+
+from django.test import override_settings
+
+from apps.itsm import assets, company, operations, service_mgmt
+from apps.itsm.models import ItsmTicket
+from apps.labs.provisioner.simulation import company_env, event_bus, sim_store
+from apps.labs.provisioner.simulation.rhel_os import RHELOSState
+from apps.labs.provisioner.simulation.rhel_shell import RHELShell
+from apps.vmware_sim import engine as vmw
+from apps.vmware_sim import monitoring_engine as monitoring
+
+from .test_sim_store import LOCMEM, SimStoreTestCase
+
+
+@override_settings(CACHES=LOCMEM)
+class _Case(SimStoreTestCase):
+    def items(self, user=None):
+        return {i["id"]: i for i in company.snapshot(user or self.user)["items"]}
+
+    def incidents(self, user=None):
+        return list(ItsmTicket.objects.filter(user=user or self.user, ticket_type="incident", scenario__isnull=True))
+
+
+class ConsoleFaultTests(_Case):
+    def test_a_machine_powered_off_in_vcenter_travels_everywhere_and_recovers(self):
+        sid = str(self._session(lab_hosts=[{"name": "api-prod-01", "ip": "10.20.30.42"}]).id)
+        vmw.get_state(sid)
+        self.assertEqual(self.incidents(), [])
+        self.assertTrue(vmw.apply_action(sid, "power_off", {"vm_name": "api-prod-01"})["ok"])
+
+        [ticket] = self.incidents()  # raised by the event itself, before anyone looked
+        self.assertEqual((ticket.action_params["ci"], ticket.priority), ("api-prod-01", "1"))
+        self.assertIn("svc-web", ticket.action_params["affected"])
+        self.assertIsNotNone(ticket.sla_due_at)
+        order = ticket.action_params["recovery_order"]
+        self.assertLess(order.index("api-prod-01"), order.index("svc-api"))
+        self.assertLess(order.index("svc-api"), order.index("svc-web"))
+
+        view = company.snapshot(self.user)
+        items = {i["id"]: i for i in view["items"]}
+        self.assertEqual([items[i]["status"] for i in ("api-prod-01", "svc-api", "svc-web")],
+                         ["down", "degraded", "degraded"])
+        alerts = {a["ci"]: a for a in view["alerts"]}
+        self.assertEqual((alerts["api-prod-01"]["kind"], alerts["svc-web"]["kind"]), ("cause", "symptom"))
+        self.assertEqual(alerts["svc-web"]["incident"], ticket.number)
+        target = next(t for t in monitoring.get_state(sid)["prometheus"]["targets"]
+                      if t["labels"].get("host") == "api-prod-01")
+        self.assertEqual(target["health"], "down")
+
+        self.assertTrue(vmw.apply_action(sid, "power_on", {"vm_name": "api-prod-01"})["ok"])
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.state, "resolved")
+        self.assertEqual(company.snapshot(self.user)["alerts"], [])
+        self.assertEqual(len(self.incidents()), 1)
+
+    def test_one_users_fault_is_not_another_users(self):
+        other = self._user("sam")
+        mine, theirs = str(self._session().id), str(self._session(other).id)
+        vmw.get_state(mine)
+        vmw.get_state(theirs)
+        vmw.apply_action(mine, "power_off", {"vm_name": "api-prod-01"})
+        self.assertEqual(self.incidents(other), [])
+        self.assertEqual(self.items(other)["api-prod-01"]["status"], "up")
+        self.assertEqual(company_env.outages(theirs), [])
+
+
+class DrillTests(_Case):
+    def test_an_array_failure_is_one_incident_and_leaves_labs_alone(self):
+        sid = str(self._session().id)
+        operations.drill(self.user, "netapp-01", "down")
+        items = self.items()
+        for ident in ("ds-01", "esxi-01", "web-prod-01", "svc-db", "svc-web"):
+            self.assertEqual(items[ident]["status"], "degraded", ident)
+        [ticket] = self.incidents()
+        self.assertEqual((ticket.action_params["ci"], ticket.priority), ("netapp-01", "1"))
+        self.assertIsNone(company_env.outage(sid, "netapp-01"))
+
+        operations.drill(self.user, "netapp-01", "up")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.state, "resolved")
+        self.assertEqual({i["status"] for i in self.items().values()}, {"up"})
+
+    def test_a_lost_cluster_node_degrades_the_cluster_and_all_of_them_take_it_down(self):
+        operations.drill(self.user, "node2", "down")
+        self.assertEqual(self.items()["fixitlab-prod"]["status"], "degraded")
+        self.assertEqual(self.items()["node3"]["status"], "up")
+        for node in ("node1", "node3"):
+            operations.drill(self.user, node, "down")
+        self.assertEqual(self.items()["fixitlab-prod"]["status"], "down")
+
+    def test_a_cause_reported_late_takes_over_its_symptom(self):
+        operations.drill(self.user, "api-prod-01", "down")
+        operations.drill(self.user, "esxi-01", "down")
+        states = {t.action_params["ci"]: t.state for t in self.incidents()}
+        self.assertEqual(states["api-prod-01"], "cancelled")
+        self.assertEqual(states["esxi-01"], "new")
+
+
+class TerminalTests(_Case):
+    def shell(self, sid, hostname):
+        state = RHELOSState(hostname=hostname)
+        state.session_id = sid
+        return RHELShell(state=state)
+
+    def test_a_service_stopped_in_the_terminal_takes_the_business_service_down(self):
+        sid = str(self._session().id)
+        shell = self.shell(sid, "web01")
+        shell.run("systemctl start nginx")
+        self.assertEqual(self.incidents(), [])
+        shell.run("systemctl stop nginx")
+        items = self.items()
+        self.assertEqual((items["svc-web"]["status"], items["web-prod-01"]["status"]), ("down", "up"))
+        [ticket] = self.incidents()
+        self.assertEqual(ticket.action_params["ci"], "svc-web")
+        shell.run("systemctl start nginx")
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.state, "resolved")
+
+    def test_powering_off_in_the_terminal_is_an_outage(self):
+        sid = str(self._session().id)
+        self.shell(sid, "db-prod-01").run("poweroff")
+        self.assertIsNotNone(company_env.outage(sid, "db-prod-01"))
+        self.assertEqual(self.items()["svc-db"]["status"], "degraded")
+        self.assertEqual([t.action_params["ci"] for t in self.incidents()], ["db-prod-01"])
+
+    def test_a_scratch_server_reports_nothing(self):
+        sid = str(self._session().id)
+        shell = self.shell(sid, "rhel-sim")
+        shell.run("systemctl start nginx")
+        shell.run("systemctl stop nginx")
+        self.assertEqual(event_bus.faults(sid), [])
+        self.assertEqual(self.incidents(), [])
+
+
+class HardwareAndSeedTests(_Case):
+    def test_a_failed_part_reported_by_a_console_save_raises_an_alert(self):
+        sid = str(self._session().id)
+        floor = {"servers": [{"id": "s1", "hostname": "db-prod-01", "power_state": "on", "components": {}}]}
+        sim_store.save(sid, "datacenter", {"state": floor}, user=self.user)
+        floor["servers"][0]["components"] = {"psu": "failed"}
+        sim_store.save(sid, "datacenter", {"state": floor})
+        self.assertIn(("db-prod-01", "degraded"), {(f["name"], f["status"]) for f in event_bus.faults(sid)})
+        self.assertTrue([a for a in company.snapshot(self.user)["alerts"] if a["ci"] == "db-prod-01"])
+
+    def test_a_machine_a_lab_starts_broken_opens_no_incident(self):
+        sid = str(self._session().id)
+        floor = {"servers": [{"id": "s1", "hostname": "db-prod-01", "power_state": "off", "components": {}}]}
+        sim_store.save(sid, "datacenter", {"state": floor}, user=self.user)
+        operations.reconcile(self.user)
+        self.assertEqual(self.incidents(), [])
+
+
+class ServiceManagementTests(_Case):
+    def test_service_levels_assets_releases_and_improvements_come_from_the_records(self):
+        operations.drill(self.user, "db-prod-01", "down")
+        operations.drill(self.user, "db-prod-01", "up")
+        operations.drill(self.user, "db-prod-01", "down")
+        operations.drill(self.user, "db-prod-01", "up")
+        page = service_mgmt.overview(self.user)
+        db = next(s for s in page["service_levels"]["services"] if s["id"] == "svc-db")
+        self.assertEqual(db["incidents"], 2)
+        self.assertIn("repeat:db-prod-01", {s["key"] for s in page["suggestions"]})
+
+        with self.assertRaisesMessage(ValueError, "still carries"):
+            assets.set_lifecycle(self.user, "esxi-01", "retired", "End of support reached.")
+        assets.set_lifecycle(self.user, "esxi-01", "repair", "Fan replacement booked.")
+        self.assertEqual(self.items()["esxi-01"]["lifecycle"], "repair")
+
+        release = service_mgmt.create_release(self.user, {
+            "name": "Orders API 2.4", "cis": ["svc-api"], "plan": "Deploy the new image through CI/CD.",
+            "backout": "Redeploy the previous image tag."})
+        service_mgmt.step_release(release, {"op": "test", "notes": "Smoke tests passed in staging."}, user=self.user)
+        with self.assertRaisesMessage(ValueError, "needs a change"):
+            service_mgmt.step_release(release, {"op": "deploy", "notes": "Rolled out the new image."}, user=self.user)
+
+        item = service_mgmt.create_improvement(self.user, {"title": "Add a standby database"})
+        service_mgmt.step_improvement(item, {"op": "start"}, user=self.user)
+        service_mgmt.step_improvement(item, {"op": "complete", "notes": "Standby built and tested."}, user=self.user)
+        self.assertEqual(item.state, "resolved")
+
+    def test_the_operations_page_is_served_and_refusals_are_explained(self):
+        from rest_framework.test import APIClient
+
+        client = APIClient()
+        client.force_authenticate(self.user)
+        self.assertTrue(client.get("/api/itsm/company/operations/").json()["simulated"])
+        page = client.post("/api/itsm/company/drills/", {"ci": "esxi-02", "status": "down"}, format="json").json()
+        self.assertEqual(page["incidents"][0]["ci"], "esxi-02")
+        refused = client.post("/api/itsm/company/drills/", {"ci": "nothing", "status": "down"}, format="json")
+        self.assertEqual((refused.status_code, refused.json()["error"]), (400, "No such configuration item."))

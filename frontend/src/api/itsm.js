@@ -9,6 +9,15 @@ export const itsmApi = {
 
   // The company inventory, with the user's running labs laid over it.
   getCompany: () => api.get('/itsm/company/', { silentError: true }),
+  // Service operations: alerts, incidents, service levels, assets, releases and improvements.
+  getOperations: () => api.get('/itsm/company/operations/', { silentError: true }),
+  drill: (ci, status) => api.post('/itsm/company/drills/', { ci, status }),
+  setAssetLifecycle: (ci, lifecycle, note) => api.post('/itsm/company/assets/', { ci, lifecycle, note }),
+  createRelease: (payload) => api.post('/itsm/company/releases/', payload),
+  stepRelease: (id, payload) => api.post(`/itsm/company/releases/${id}/`, payload),
+  createImprovement: (payload) => api.post('/itsm/company/improvements/', payload),
+  stepImprovement: (id, op, notes) => api.post(`/itsm/company/improvements/${id}/`, { op, notes }),
+
   // Incidents raised from a company item that is down or degraded.
   raiseCompanyIncident: (ci) => api.post('/itsm/company/incidents/', { ci }),
   resolveCompanyIncident: (ticketId, notes) => api.post(`/itsm/company/incidents/${ticketId}/resolve/`, { notes }),

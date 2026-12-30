@@ -322,8 +322,8 @@ export function BucketDetail() {
                   <div className="aws-kv"><span className="k">Requests</span><span className="v">{Math.max(17, bucket.objects.length * 12)}</span></div>
                 </div>
               </div>
-              <MetricChart title="Bucket size bytes" unit="B" color="#1d8102" base={Math.max(1, totalSize)} variance={Math.max(1024, totalSize / 6)} />
-              <MetricChart title="Number of objects" unit="" color="#0073bb" base={Math.max(1, bucket.objects.length)} variance={6} />
+              <MetricChart title="Bucket size bytes" unit="B" color="#1d8102" current={totalSize} />
+              <MetricChart title="Number of objects" unit="" color="#0073bb" current={bucket.objects.length} />
               <MetricChart title="All requests" unit="" color="#ff9900" base={Math.max(20, bucket.objects.length * 8)} variance={80} />
             </div>
           )}

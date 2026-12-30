@@ -4,6 +4,23 @@ One environment is one lab session. Each console saves its own state through `si
 crosses from one technology to another, and what does not. A link is listed only where code makes a change in one
 change the behaviour of another. A page that only lists another module's data is marked as a view.
 
+## One event bus, one dependency graph
+
+`labs/provisioner/simulation/event_bus.py` is the one path a change takes out of the place where it happened.
+
+| Source | How it reaches the bus |
+|---|---|
+| Any console | `sim_store` compares the resource rows on every save; a row that goes from healthy to degraded, down or gone is recorded, and dropped when it is healthy again |
+| Terminal | `shutdown`, `poweroff`, `reboot`, and watched services of a company machine stopping or starting |
+| Injected fault, drill, or anything that changes no resource | `event_bus.emit(env_id, name, "down"\|"degraded"\|"up", source=..., reason=..., kind=..., unit=...)` |
+
+`itsm/company.py` lays those faults on the CMDB and propagates them along `depends_on` (a cluster degrades with a lost
+node and is down when all are). `itsm/operations.py` derives alerts from that view and keeps one incident per cause:
+priority from the business services lost, SLA clock, affected items, recovery order and runbook. A symptom gets no
+incident of its own. When every affected item is healthy the incident is resolved, unless someone has taken it up.
+A fault a lab was seeded with raises no incident. Failure drills are kept in the user's company environment and never
+touch a lab. Everything is simulated.
+
 ## The shared mechanism
 
 | Part | What it does | Where |

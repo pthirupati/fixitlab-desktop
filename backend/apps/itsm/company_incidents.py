@@ -26,6 +26,10 @@ def _item(user, ci_id: str) -> tuple[dict, list[dict]]:
     return item, items
 
 
+def team_for(item: dict) -> str:
+    return _TEAM_FOR_OWNER.get(item["owner"], C.TEAM_SERVICE_DESK)
+
+
 @transaction.atomic
 def raise_incident(user, ci_id: str) -> ItsmTicket:
     item, items = _item(user, ci_id)
@@ -47,7 +51,7 @@ def raise_incident(user, ci_id: str) -> ItsmTicket:
     return open_ticket(
         user=user, short_description=f"{item['name']} is {item['status']}", description="\n".join(evidence),
         priority=C.PRIORITY_HIGH if item["status"] == "down" else C.PRIORITY_MODERATE,
-        assignment_group=_TEAM_FOR_OWNER.get(item["owner"], C.TEAM_SERVICE_DESK),
+        assignment_group=team_for(item),
         action_params={"ci": ci_id}, author_user=user,
     )
 

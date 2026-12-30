@@ -4,6 +4,8 @@ from django.test import override_settings
 
 from apps.itsm import company, company_incidents
 from apps.itsm.change import _schedule_problems
+from apps.itsm.models import ItsmTicket
+from apps.itsm.services import transition_ticket
 from apps.vmware_sim import engine as vmw
 from apps.vmware_sim import soc_engine
 
@@ -19,15 +21,18 @@ class CompanyIncidentTests(SimStoreTestCase):
         vmw.get_state(sid)
         vmw.apply_action(sid, "power_off", {"vm_name": "api-prod-01"})
 
-        ticket = company_incidents.raise_incident(self.user, "api-prod-01")
-        self.assertEqual(ticket.priority, "2")
+        # Event correlation raised it from the power-off itself: a second one is refused.
+        ticket = ItsmTicket.objects.get(user=self.user, scenario__isnull=True)
+        self.assertEqual(ticket.priority, "1")
         self.assertIn("api-prod-01 is down", ticket.description)
         with self.assertRaisesMessage(ValueError, "already open"):
             company_incidents.raise_incident(self.user, "api-prod-01")
         with self.assertRaisesMessage(ValueError, "still down"):
             company_incidents.resolve_incident(ticket, user=self.user, notes="Powered the machine on again.")
+        transition_ticket(ticket, "in_progress", user=self.user)  # worked by hand: recovery leaves it to the learner
 
         vmw.apply_action(sid, "power_on", {"vm_name": "api-prod-01"})
+        ticket.refresh_from_db()
         company_incidents.resolve_incident(ticket, user=self.user, notes="Powered the machine on again.")
         self.assertEqual(ticket.state, "resolved")
 

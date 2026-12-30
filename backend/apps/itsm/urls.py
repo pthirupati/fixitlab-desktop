@@ -4,6 +4,11 @@ from django.urls import path
 
 from .views import (
     ItsmAskBotView,
+    ItsmAssetView,
+    ItsmDrillView,
+    ItsmImprovementView,
+    ItsmOperationsView,
+    ItsmReleaseView,
     ItsmChangeStepView,
     ItsmChangeView,
     ItsmCompanyIncidentView,
@@ -22,6 +27,13 @@ from .views import (
 
 urlpatterns = [
     path("company/", ItsmCompanyView.as_view(), name="itsm-company"),
+    path("company/operations/", ItsmOperationsView.as_view(), name="itsm-company-operations"),
+    path("company/drills/", ItsmDrillView.as_view(), name="itsm-company-drill"),
+    path("company/assets/", ItsmAssetView.as_view(), name="itsm-company-asset"),
+    path("company/releases/", ItsmReleaseView.as_view(), name="itsm-company-release"),
+    path("company/releases/<uuid:ticket_id>/", ItsmReleaseView.as_view(), name="itsm-company-release-step"),
+    path("company/improvements/", ItsmImprovementView.as_view(), name="itsm-company-improvement"),
+    path("company/improvements/<uuid:ticket_id>/", ItsmImprovementView.as_view(), name="itsm-company-improvement-step"),
     path("company/incidents/", ItsmCompanyIncidentView.as_view(), name="itsm-company-incident"),
     path("company/incidents/<uuid:ticket_id>/resolve/", ItsmCompanyResolveView.as_view(), name="itsm-company-resolve"),
     path("tickets/<uuid:ticket_id>/changes/", ItsmChangeView.as_view(), name="itsm-change"),

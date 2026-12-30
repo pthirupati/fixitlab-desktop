@@ -43,19 +43,32 @@ CATALOGUE = [
     _ci("api-prod-01", "api-prod-01", "vm", "Linux", ip="10.20.30.42", depends_on=["esxi-01", "ds-01"]),
     _ci("db-prod-01", "db-prod-01", "vm", "Database", ip="10.20.30.43", depends_on=["esxi-02", "ds-02"]),
     _ci("monitor-prod-01", "monitor-prod-01", "vm", "Monitoring", ip="10.20.30.44", depends_on=["esxi-02", "ds-02"]),
-    _ci("fixitlab-prod", "fixitlab-prod", "k8s_cluster", "Platform", note="API https://k8s.fixitlab.local:6443"),
-    _ci("node1", "node1", "k8s_node", "Platform", depends_on=["fixitlab-prod"], note="control plane"),
-    _ci("node2", "node2", "k8s_node", "Platform", depends_on=["fixitlab-prod"], note="worker"),
-    _ci("node3", "node3", "k8s_node", "Platform", depends_on=["fixitlab-prod"], note="worker"),
+    # A cluster depends on its members: it degrades when one is lost and is down when all are.
+    _ci("fixitlab-prod", "fixitlab-prod", "k8s_cluster", "Platform", depends_on=["node1", "node2", "node3"],
+        note="API https://k8s.fixitlab.local:6443"),
+    _ci("node1", "node1", "k8s_node", "Platform", note="control plane"),
+    _ci("node2", "node2", "k8s_node", "Platform", note="worker"),
+    _ci("node3", "node3", "k8s_node", "Platform", note="worker"),
     _ci("backup-01", "commvault", "backup", "Backup", depends_on=["esxi-01", "esxi-02"],
         note="Protects the production VMs"),
     _ci("svc-web", "Customer web shop", "service", "Application", depends_on=["web-prod-01", "svc-api"]),
     _ci("svc-api", "Orders API", "service", "Application", depends_on=["api-prod-01", "svc-db", "fixitlab-prod"]),
     _ci("svc-db", "Orders database", "service", "Database", depends_on=["db-prod-01"]),
     _ci("svc-mon", "Monitoring", "service", "Monitoring", depends_on=["monitor-prod-01"]),
+    _ci("svc-cicd", "CI/CD pipelines", "service", "Application", depends_on=["app-prod-01"]),
+    _ci("svc-psft", "PeopleSoft HR and finance", "service", "Application", depends_on=["db-prod-01"]),
+    _ci("svc-mesh", "Service mesh", "service", "Platform", depends_on=["app-prod-01"]),
 ]
 
 SERVER_KINDS = ("hypervisor", "vm", "k8s_node")
+
+# A service stopping on a company machine is that business service going down; any other unit degrades the machine.
+SERVICE_UNITS = {
+    **{("db-prod-01", unit): "svc-db" for unit in ("postgresql", "mysqld", "mariadb")},
+    **{("web-prod-01", unit): "svc-web" for unit in ("nginx", "httpd", "apache2")},
+    **{("api-prod-01", unit): "svc-api" for unit in ("nginx", "app", "docker")},
+    **{("monitor-prod-01", unit): "svc-mon" for unit in ("prometheus", "grafana-server")},
+}
 
 
 # Resource kinds that can be a company CI, matched by name.
@@ -69,14 +82,14 @@ def _live(rows: list[dict]) -> dict:
     """{short name: {status, ip, serial, usage, patches, backup...}} from a lab's resource index.
 
     One machine is one entry however an engine spells it ("esxi-01" and "esxi-01.fixitlab.local")."""
-    from apps.labs.provisioner.simulation import sim_graph
+    from apps.labs.provisioner.simulation import company_machines, sim_graph
 
     out: dict[str, dict] = {}
     for row in rows:
         if row["kind"] not in OVERLAY_KINDS and row["kind"] != "backup_client":
             continue
         attrs = row["attrs"]
-        item = out.setdefault(sim_graph.short_name(row["name"]), {"status": "up", "engines": []})
+        item = out.setdefault(company_machines.canonical(row["name"]), {"status": "up", "engines": []})
         if row["engine"] not in item["engines"]:
             item["engines"].append(row["engine"])
         if row["kind"] == "backup_client":
@@ -136,17 +149,32 @@ def _activity(session_id: str, lab: str) -> list[dict]:
     return out
 
 
+DRILL = "Failure drill"
+
+
+def _sessions(user):
+    return (
+        LabSession.objects.filter(user=user, status__in=["PROVISIONING", "RUNNING"])
+        .select_related("scenario").order_by("-started_at")[:5]
+    )
+
+
+def faults(user) -> list[dict]:
+    """Everything that went wrong and has not recovered: in the running labs and in the user's failure drills."""
+    from apps.labs.provisioner.simulation import event_bus
+
+    envs = [(str(s.id), s.scenario.title) for s in _sessions(user)]
+    envs.append((event_bus.company_env_id(user), DRILL))
+    return [{**fault, "lab": title, "session_id": env} for env, title in envs for fault in event_bus.active(env)]
+
+
 def _lab_overlay(user) -> tuple[list, dict]:
     """The user's running labs, and {short ci name: live facts + lab title} for every company CI one of them holds."""
     from apps.labs.provisioner.simulation import company_machines, sim_store
     from apps.labs.provisioner.simulation.server_identity import list_servers
 
     labs, seen, machines = [], {}, {}
-    sessions = (
-        LabSession.objects.filter(user=user, status__in=["PROVISIONING", "RUNNING"])
-        .select_related("scenario").order_by("-started_at")[:5]
-    )
-    for session in sessions:
+    for session in _sessions(user):
         sid = str(session.id)
         title = session.scenario.title
         rows = sim_store.resources(sid)
@@ -200,6 +228,7 @@ def _open_tickets(user) -> list[dict]:
         {
             "id": str(t.pk),
             "ci": "" if t.scenario else (t.action_params or {}).get("ci", ""),
+            "affected": [] if t.scenario else (t.action_params or {}).get("affected", []),
             "number": t.number,
             "type": t.ticket_type,
             "state": t.state,
@@ -232,20 +261,54 @@ def _discovered(items: list[dict], seen: dict) -> list[dict]:
     return out
 
 
-def snapshot(user) -> dict:
+def _fault_target(fault: dict, by_id: dict, by_name: dict) -> str:
+    """The configuration item a fault is on, or "" when it is on nothing the company records."""
+    if fault.get("ci"):
+        return fault["ci"] if fault["ci"] in by_id else ""
+    if fault.get("unit"):
+        service = SERVICE_UNITS.get((fault["name"], fault["unit"]))
+        if service:
+            return service
+    return by_name.get(fault["name"], "")
+
+
+def _apply_faults(items: list[dict], by_name: dict, active: list[dict]) -> None:
     from apps.labs.provisioner.simulation import sim_graph
+
+    by_id = {i["id"]: i for i in items}
+    for item in items:
+        item["faults"] = []
+    for fault in active:
+        item = by_id.get(_fault_target(fault, by_id, by_name))
+        if item is None:
+            continue
+        status = fault["status"]
+        if fault.get("unit") and item["kind"] != "service":
+            status = "degraded"  # one stopped unit does not take the whole machine down
+        item["faults"].append({"status": status, "reason": fault["reason"], "source": fault["source"],
+                               "lab": fault["lab"], "since": fault["at"]})
+        item["status"] = sim_graph.worst([item["status"], status])
+        item["lab"] = item["lab"] or fault["lab"]
+
+
+def snapshot(user, *, series: bool = True) -> dict:
+    """The company as it is now. ``series=False`` leaves the usage history alone (used when only health is needed)."""
+    from apps.labs.provisioner.simulation import company_machines, sim_graph
+
+    from . import assets, operations
 
     labs, seen, machines = _lab_overlay(user)
     records = inventory.records()
     records += _discovered(records, seen)
     # A running lab's facts go to one record per machine name: the first that carries it.
     facts_for: dict[str, dict] = {}
-    claimed = set()
+    by_name: dict[str, str] = {}
     for record in records:
-        name = sim_graph.short_name(record["name"])
-        if name in seen and name not in claimed:
-            claimed.add(name)
-            facts_for[record["id"]] = seen[name]
+        name = company_machines.canonical(record["name"])
+        if name not in by_name:
+            by_name[name] = record["id"]
+            if name in seen:
+                facts_for[record["id"]] = seen[name]
     items = []
     for record in records:
         live = facts_for.get(record["id"]) or {}
@@ -255,11 +318,18 @@ def snapshot(user) -> dict:
         item["serial"] = live.get("serial") or record.get("serial", "")
         item["ip"] = live.get("ip") or record["ip"]
         items.append(item)
+    _apply_faults(items, by_name, faults(user))
+    assets.apply(user, items)
 
     effective = sim_graph.propagate(items)
+    by_id = {i["id"]: i for i in items}
+    for item in items:
+        members = [by_id[d] for d in item["depends_on"] if d in by_id] if item["kind"] == "k8s_cluster" else []
+        if members and all(effective[m["id"]]["status"] == "down" or m["status"] == "down" for m in members):
+            effective[item["id"]]["status"] = "down"
     for item in items:
         item.update(effective[item["id"]])
-        if item["kind"] in SERVER_KINDS:
+        if item["kind"] in SERVER_KINDS and series:
             live = facts_for.get(item["id"]) or {}
             running = item["status"] != "down"
             item["cpu"] = _series(user, item["name"], "cpu", live.get("cpu_samples") or []) if running else []
@@ -268,7 +338,10 @@ def snapshot(user) -> dict:
     findings = [f for lab in labs for f in lab.pop("findings")]
     protection = [p for lab in labs for p in lab.pop("protection")]
     activity = sorted((e for lab in labs for e in lab.pop("activity")), key=lambda e: e["at"], reverse=True)
+    tickets = _open_tickets(user)
     return {"company": COMPANY, "items": items, "labs": labs, "findings": findings, "protection": protection,
-            "tickets": _open_tickets(user),
+            "tickets": tickets,
+            "alerts": operations.alerts(items, tickets),
             "activity": activity[:MAX_ACTIVITY],
-            "machines": sorted(machines.values(), key=lambda m: m["name"])}
+            "machines": sorted(machines.values(), key=lambda m: m["name"]),
+            "simulated": True}

@@ -11,7 +11,7 @@ import shlex
 import time
 from typing import Callable
 
-from . import company_env, guest_platform
+from . import company_env, event_bus, guest_platform
 from .lw_core import CmdOut
 from .rhel_os import RHELOSState
 from .scenario_presets import apply_scenario_preset
@@ -266,6 +266,7 @@ class RHELShell:
     def run(self, line: str) -> str:
         """Run one typed line. Whatever it asks for, the terminal answers with a message, never a Python error."""
         self._depth = getattr(self, "_depth", 0) + 1
+        on, before = self.state, {}
         try:
             if self._depth == 1:
                 self.state.sync_hypervisor()
@@ -277,6 +278,8 @@ class RHELShell:
                 self._run_line_hooks()
                 svc_runtime.baseline(self.state)
                 svc_runtime.sync(self.state)
+                on = self.state
+                before = event_bus.terminal_services(on)
             return self._run_line(line)
         except (ShellLimit, RecursionError, ValueError, IndexError, OverflowError) as exc:
             if self._depth > 1 and isinstance(exc, (ShellLimit, RecursionError)):
@@ -293,7 +296,23 @@ class RHELShell:
             if self._depth == 1:
                 self._run_line_hooks()
                 svc_runtime.sync(self.state)
+                self._report_services(on, before)
             self._depth -= 1
+
+    @staticmethod
+    def _report_services(state, before: dict) -> None:
+        """Services of a company machine this line stopped or started, onto the event bus."""
+        try:
+            event_bus.observe_services(state, before)
+        except Exception:  # the company view must never break the terminal
+            logger.warning("could not report service changes", exc_info=True)
+
+    @staticmethod
+    def _report_power(state, on: bool) -> None:
+        try:
+            event_bus.terminal_power(state, on)
+        except Exception:
+            logger.warning("could not report a power change", exc_info=True)
 
     def _run_line(self, line: str) -> str:
         # Heredoc support: `cat > file <<EOF\n...body...\nEOF` (and `<<-`,
@@ -7567,6 +7586,7 @@ class RHELShell:
             record_guest_power(sid, action)
         except Exception:
             pass
+        self._report_power(self.state, action != "poweroff")
         if action != "poweroff":
             return
         try:

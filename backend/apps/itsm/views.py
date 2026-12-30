@@ -19,6 +19,7 @@ from apps.billing.subscription_utils import (
 from apps.labs.models import LabSession
 from apps.question_bank.models import Scenario
 
+from . import assets, operations, service_mgmt
 from . import change as change_control
 from . import company
 from . import constants as C
@@ -364,6 +365,7 @@ class ItsmCompanyView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
+        operations.reconcile(request.user)  # a lab that ended took its faults with it
         return Response(company.snapshot(request.user))
 
 
@@ -394,3 +396,69 @@ class ItsmCompanyResolveView(APIView):
         except ValueError as exc:
             return Response({"error": str(exc)}, status=400)
         return Response(serialize_ticket(ticket, include_notes=True))
+
+
+class ItsmOperationsView(APIView):
+    """GET /api/itsm/company/operations/ — alerts, incidents, service levels, assets, releases and improvements."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        operations.reconcile(request.user)
+        return Response(service_mgmt.overview(request.user))
+
+
+class _CompanyStepView(APIView):
+    """A company operation: do it, answer with the page's new figures, or say why it was refused."""
+
+    permission_classes = [IsAuthenticated]
+
+    def perform(self, request, ticket):
+        raise NotImplementedError
+
+    def post(self, request, ticket_id=None):
+        ticket = None
+        if ticket_id is not None:
+            ticket = _get_user_ticket(request.user, ticket_id)
+            if not ticket:
+                return Response({"error": "Record not found"}, status=404)
+        try:
+            self.perform(request, ticket)
+        except ValueError as exc:
+            return Response({"error": str(exc)}, status=400)
+        return Response(service_mgmt.overview(request.user))
+
+
+class ItsmDrillView(_CompanyStepView):
+    """POST company/drills/ {"ci", "status": "down"|"degraded"|"up"} — a simulated failure of a company item."""
+
+    def perform(self, request, ticket):
+        operations.drill(request.user, str(request.data.get("ci") or ""), str(request.data.get("status") or ""))
+
+
+class ItsmAssetView(_CompanyStepView):
+    """POST company/assets/ {"ci", "lifecycle", "note"}."""
+
+    def perform(self, request, ticket):
+        assets.set_lifecycle(request.user, str(request.data.get("ci") or ""),
+                             str(request.data.get("lifecycle") or ""), str(request.data.get("note") or ""))
+
+
+class ItsmReleaseView(_CompanyStepView):
+    """POST company/releases/ to plan a release; POST company/releases/<id>/ {"op", "notes"} to move it on."""
+
+    def perform(self, request, ticket):
+        if ticket is None:
+            service_mgmt.create_release(request.user, request.data)
+        else:
+            service_mgmt.step_release(ticket, request.data, user=request.user)
+
+
+class ItsmImprovementView(_CompanyStepView):
+    """POST company/improvements/ to record one; POST company/improvements/<id>/ {"op", "notes"}."""
+
+    def perform(self, request, ticket):
+        if ticket is None:
+            service_mgmt.create_improvement(request.user, request.data)
+        else:
+            service_mgmt.step_improvement(ticket, request.data, user=request.user)

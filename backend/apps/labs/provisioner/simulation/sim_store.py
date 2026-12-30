@@ -65,6 +65,8 @@ ENGINE_MODULES = (
     "apps.vmware_sim.wireshark_engine",
     "apps.labs.provisioner.simulation.server_identity",
     "apps.labs.provisioner.simulation.company_env",
+    "apps.labs.provisioner.simulation.event_bus",
+    "apps.itsm.assets",
     "apps.labs.provisioner.simulation.aws_bridge",
     "apps.labs.provisioner.simulation.azure_bridge",
     "apps.labs.provisioner.simulation.commvault_bridge",
@@ -368,10 +370,14 @@ def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> 
                    if i in old and old[i]["status"] != r["status"]]
         changes += [("resource.added", r, "") for i, r in new.items() if i not in old]
         changes += [("resource.removed", r, r["status"]) for i, r in old.items() if i not in new]
+        from . import event_bus
         from .company_env import note_changes
 
-        note_changes(env_id, spec.name, old, new)  # also sees a reboot or a resize, which change no status
+        moved = note_changes(env_id, spec.name, old, new)  # also sees a reboot or a resize, which change no status
+        moved = event_bus.note_changes(env_id, spec.name, old, new) or moved
         if not changes:
+            if moved:
+                event_bus.dispatch(env_id)
             return
         from .server_identity import new_trace_id, publish_event
 
@@ -381,6 +387,8 @@ def _publish_changes(env_id: str, spec: EngineSpec, before: str, after: str) -> 
                 "engine": spec.name, "resource_id": row["id"], "kind": row["kind"], "name": row["name"],
                 "status": "" if kind == "resource.removed" else row["status"], "previous": previous,
             }, trace_id=trace_id)
+        if moved:
+            event_bus.dispatch(env_id)
     except Exception:
         logger.debug("simulator store: could not publish changes for %s", env_id, exc_info=True)
 

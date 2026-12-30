@@ -26,6 +26,7 @@ export default function CiDetail({ ci, byId, items, onSelect, links = true, chil
       <h2 className="font-semibold text-surface-100">{ci.name} <span className="text-surface-500 font-normal">{kindLabel(ci.kind)}</span></h2>
       {ci.note && <p className="text-surface-400">{ci.note}</p>}
       {ci.impacted_by?.length > 0 && <p className="text-surface-300">Affected by {ci.impacted_by.join(', ')}</p>}
+      {(ci.faults || []).map((f) => <p key={`${f.source}:${f.reason}`} className="text-accent-amber">{f.reason} ({f.lab})</p>)}
       <dl className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-1">
         {FIELDS.filter(([key]) => ci[key]).map(([key, label]) => (
           <div key={key}><dt className="text-surface-500 text-xs">{label}</dt><dd className="text-surface-200 break-words">{ci[key]}</dd></div>

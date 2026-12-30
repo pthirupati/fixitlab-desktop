@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { itsmApi } from '../api/itsm'
 import CiDetail from '../components/company/CiDetail'
+import SimulationNote from '../components/company/SimulationNote'
 import { kindLabel, locationText, matches } from '../components/company/estate'
 import { useCompany } from '../components/company/useCompany'
 import { usePageTitle } from '../hooks/usePageTitle'
@@ -71,8 +72,12 @@ export default function CompanyCmdb() {
           <p className="text-sm text-surface-400">
             Every configuration item in the company and what depends on it. Machines held by a running lab show that lab&apos;s state.
           </p>
+          <SimulationNote />
         </div>
-        <button type="button" onClick={load} className="btn-secondary text-sm">Refresh</button>
+        <div className="flex gap-2">
+          <Link to="/service-operations" className="btn-secondary text-sm">Service operations</Link>
+          <button type="button" onClick={load} className="btn-secondary text-sm">Refresh</button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -93,7 +98,8 @@ export default function CompanyCmdb() {
       {ci && (
         <CiDetail ci={ci} byId={byId} items={data.items} onSelect={setSelected}>
           {upkeep(ci) && <p className="text-surface-400">{upkeep(ci)}</p>}
-          {ci.status !== 'up' && (
+          {ci.incident && <p className="text-surface-300">Covered by {ci.incident}</p>}
+          {ci.status !== 'up' && !ci.incident && (
             <button type="button" className="btn-primary text-xs" onClick={() => act(() => itsmApi.raiseCompanyIncident(ci.id))}>
               Raise incident
             </button>
