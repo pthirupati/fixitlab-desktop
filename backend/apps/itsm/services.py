@@ -351,6 +351,29 @@ def update_problem(problem: ItsmTicket, payload: dict, *, user) -> ItsmTicket:
     return problem
 
 
+# Request catalogue: action -> (approver, or "" when a catalogue policy pre-approves it).
+_REQUEST_APPROVER = {"add_disk": "", "restore_file": "", "add_nic": "Network service owner (Hana Novak)",
+                     "open_port": "Security (Aisha Khan)"}
+
+
+def _approve_request(sub: ItsmTicket) -> str:
+    """Record the approval of a service request. Returns why it cannot be approved, or ""."""
+    if sub.action_kind not in _REQUEST_APPROVER:
+        return ""
+    if sub.action_kind == "add_disk":
+        try:
+            size = int((sub.action_params or {}).get("size_gb") or 50)
+        except (ValueError, TypeError):
+            return "More information needed: give the disk size in GiB as a number."
+        if size > 500:
+            return "Not approved (simulated): more than 500 GiB needs a capacity review. Ask for 500 GiB or less."
+    approver = _REQUEST_APPROVER[sub.action_kind]
+    add_note(sub, f"Approved by {approver} (simulated)." if approver else
+             "Pre-approved by the service request catalogue (policy REQ-001).", kind=ItsmWorkNote.KIND_STATE,
+             author="Approvals (simulated)")
+    return ""
+
+
 @transaction.atomic
 def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
     """Simulate the assigned team actioning a sub-ticket → mutate sim + resolve.
@@ -371,6 +394,12 @@ def fulfil_sub_ticket(sub: ItsmTicket) -> ItsmTicket:
         sub.save(update_fields=["state", "updated_at"])
         add_note(sub, f"{team} picked up the request.", kind=ItsmWorkNote.KIND_SYSTEM, author=team)
 
+    refusal = _approve_request(sub)
+    if refusal:
+        add_note(sub, refusal, kind=ItsmWorkNote.KIND_SYSTEM, author=team)
+        sub.state = C.STATE_ON_HOLD
+        sub.save(update_fields=["state", "updated_at"])
+        return sub
     outcome = run_team_action(sub.action_kind, session_id, sub.action_params or {})
     add_note(sub, outcome.note, kind=ItsmWorkNote.KIND_SYSTEM, author=team)
     sub.action_result = outcome.result or {}

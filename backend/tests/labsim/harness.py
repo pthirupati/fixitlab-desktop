@@ -66,6 +66,22 @@ class Client:
             return r.status_code, {"error": r.content[:200].decode(errors="replace")}
 
 
+def record_changes() -> set:
+    """Permit every change-controlled action and note its class, to generate the table of labs that need a change."""
+    from apps.itsm import change, policy
+
+    seen: set = set()
+
+    def recording(session_id, action, target="", *, declared_only=False):
+        info = change.scope(session_id) if session_id else {"controlled": False, "strict": []}
+        if info["controlled"] and (action in policy.NORMAL or action in info["strict"]):
+            seen.add(action)
+        return None
+
+    change.blocked = recording
+    return seen
+
+
 def console_url(console, sid):
     return f"/api/vmware/{console + '/' if console else ''}sessions/{sid}/"
 
@@ -218,6 +234,9 @@ class Runner:
 
     def type_shown(self, sid, commands):
         """Type the shown commands, filling <IP> and <COUNT> from what the first one prints, as the text says to."""
+        if commands and commands[0].startswith("chg ") and any("<IP>" in c for c in commands):
+            self.terminal(sid, commands[:1])
+            commands = commands[1:]
         if any("<IP>" in c for c in commands):
             first, commands = self.terminal(sid, commands[:1])[1:], commands[1:]
             found = re.search(r"^\s*(\d+)\s+(\d+\.\d+\.\d+\.\d+)\s*$", first[0][1], re.M)
@@ -273,6 +292,7 @@ class Runner:
             solution.apply_terminal(self, sid)
 
     def run_scored(self, scenario, solution):
+        from apps.itsm import lab_steps
         from apps.labs.models import LabSession
         result = {"slug": scenario.slug, "tech": scenario.technology.slug, "scored": True, "failures": [],
                   "solution": solution.source if solution else None}
@@ -303,7 +323,13 @@ class Runner:
                 said = self.terminal(sid, ["check.sh"])[1][1]
                 if "FAIL:" not in said:
                     result["failures"].append(f"check.sh in the terminal on the fresh lab: {said[-160:]!r}")
-            # 2. the documented solution must pass
+            # 2. the documented solution must pass. A console lab whose fix is change controlled presses Raise change
+            # first; a lab solved from the shown commands types the `chg` line they start with.
+            typed = solution.kind == "terminal" and self.shown_commands(scenario)
+            if lab_steps.actions_for(scenario.slug) and not typed:
+                code, body = self.client.call("post", f"/api/itsm/sessions/{sid}/change/", {"wait": True})
+                if code != 201:
+                    result["failures"].append(f"raise change: HTTP {code} {str(body)[:200]}")
             if solution.kind == "cross":
                 sides = list(solution.data)
                 self.apply_cross(sid, solution, sides[:1])

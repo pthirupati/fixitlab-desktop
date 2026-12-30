@@ -4,6 +4,9 @@ from django.urls import path
 
 from .views import (
     ItsmAskBotView,
+    ItsmCalendarView,
+    ItsmKnowledgeView,
+    ItsmSessionChangeView,
     ItsmChangeStepView,
     ItsmChangeView,
     ItsmCompanyIncidentView,
@@ -28,6 +31,9 @@ urlpatterns = [
     path("changes/<uuid:ticket_id>/", ItsmChangeStepView.as_view(), name="itsm-change-step"),
     path("tickets/<uuid:ticket_id>/problems/", ItsmProblemView.as_view(), name="itsm-problem"),
     path("problems/<uuid:ticket_id>/", ItsmProblemStepView.as_view(), name="itsm-problem-step"),
+    path("sessions/<uuid:session_id>/change/", ItsmSessionChangeView.as_view(), name="itsm-session-change"),
+    path("calendar/", ItsmCalendarView.as_view(), name="itsm-calendar"),
+    path("knowledge/", ItsmKnowledgeView.as_view(), name="itsm-knowledge"),
     path("meta/", ItsmMetaView.as_view(), name="itsm-meta"),
     path("scenario/<int:scenario_id>/", ScenarioItsmTicketView.as_view(), name="itsm-scenario-ticket"),
     path("tickets/<uuid:ticket_id>/", ItsmTicketDetailView.as_view(), name="itsm-ticket-detail"),
