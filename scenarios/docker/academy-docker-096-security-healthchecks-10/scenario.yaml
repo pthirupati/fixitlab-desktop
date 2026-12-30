@@ -1,5 +1,5 @@
-title: 'Docker: the site image ships a secret file, notify leaks its SMTP password and the compose front end is
-  on the wrong port'
+title: 'Docker: the status image has no built-in health check, gateway has no health check and the compose front
+  end is on the wrong port'
 slug: academy-docker-096-security-healthchecks-10
 technology: docker
 category: Build
@@ -21,17 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  2. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-  and the service accepts SMTP_PASSWORD_FILE.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
   3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.
 
 
-  OBJECTIVE: Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `notify`
-  reads its password from a read-only mounted file, not from the environment; `docker compose` serves the front
-  service on port 9490.
+  OBJECTIVE: Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; `docker compose` serves the front service on port 9490.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,45 +41,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Keep secrets out of the build context
-- Deliver a secret as a mounted file
+- Bake a health check into an image
+- Define a health check that exercises the service
 - Change a compose service and apply it
-initial_state: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+initial_state: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built
+  from the project Dockerfile.
 
-  2. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-  and the service accepts SMTP_PASSWORD_FILE.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
   3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker history acme/site:1.0;
-    docker run --rm acme/site:1.0 ls -a /app (2) docker inspect -f '{{.Config.Env}}' notify (3) docker compose ps;
-    read docker-compose.yml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Healthcheck}}'
+    acme/status:1.0 (2) docker inspect -f '{{.State.Health}}' gateway (3) docker compose ps; read docker-compose.yml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) COPY . . copies the whole build context and there is no .dockerignore.
-    (2) The secret was passed with -e. (3) docker-compose.yml publishes 9491 instead of 9490.'
+  content: 'What is wrong underneath: (1) The Dockerfile has no HEALTHCHECK instruction. (2) No HEALTHCHECK is defined
+    for `gateway`. (3) docker-compose.yml publishes 9491 instead of 9490.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Create .dockerignore containing .env (Files tab), then docker build
-    -t acme/site:1.1 . (2) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.
-    (3) Change the published port in docker-compose.yml to 9490:80 and run docker compose up -d.'
+  content: 'How to approach each repair: (1) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit
+    1` to the Dockerfile and build acme/status:1.1. (2) docker rm -f gateway; run it with --health-cmd "curl -f
+    http://localhost/ || exit 1" --health-interval 5s (3) Change the published port in docker-compose.yml to 9490:80
+    and run docker compose up -d.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) acme/site:1.1 is built from the project without the .env file.
-    (2) `notify` reads its password from a read-only mounted file, not from the environment. (3) `docker compose`
-    serves the front service on port 9490.'
+  content: 'What has to be true when you finish: (1) acme/status:1.1 carries its own HTTP HEALTHCHECK. (2) `gateway`
+    has a passing HTTP health check and serves port 9420. (3) `docker compose` serves the front service on port
+    9490.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit .dockerignore so that it reads:\n.env\ndocker build -t acme/site:1.1 .\ndocker\
-    \ rm -f notify\ndocker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro\
-    \ -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password acme/notify:1.0\nEdit docker-compose.yml so that it reads:\n\
-    services:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\
-    \ndocker compose up -d"
-summary: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `notify`
-  reads its password from a read-only mounted file, not from the environment; `docker compose` serves the front
-  service on port 9490.'
+  content: "Full solution:\nEdit Dockerfile so that it reads:\nFROM nginx:1.25\nEXPOSE 80\nHEALTHCHECK --interval=10s\
+    \ CMD curl -f http://localhost/ || exit 1\ndocker build -t acme/status:1.1 .\ndocker rm -f gateway\ndocker run\
+    \ -d --name gateway -p 9420:80 --health-cmd \"curl -f http://localhost/ || exit 1\" --health-interval 5s nginx:1.25\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image:\
+    \ nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
+summary: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; `docker compose` serves the front service on port 9490.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,8 +90,8 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- .dockerignore
-- Environment variables are visible to anyone with Docker access
+- The HEALTHCHECK instruction
+- --health-cmd options
 - compose up recreates only what changed
 environment:
   nodes:
@@ -109,42 +109,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "Edit .dockerignore so that it reads:\n.env\ndocker build -t acme/site:1.1 .\ndocker rm -f notify\ndocker\
-    \ run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password\
-    \ acme/notify:1.0\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
-    \  front:\n    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
+  summary: "Edit Dockerfile so that it reads:\nFROM nginx:1.25\nEXPOSE 80\nHEALTHCHECK --interval=10s CMD curl -f\
+    \ http://localhost/ || exit 1\ndocker build -t acme/status:1.1 .\ndocker rm -f gateway\ndocker run -d --name\
+    \ gateway -p 9420:80 --health-cmd \"curl -f http://localhost/ || exit 1\" --health-interval 5s nginx:1.25\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image:\
+    \ nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
   files_changed:
-  - .dockerignore
+  - Dockerfile
   - docker-compose.yml
   commands_run:
-  - docker build -t acme/site:1.1 .
-  - docker rm -f notify
-  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0
+  - docker build -t acme/status:1.1 .
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
   - docker compose up -d
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies\
-  \ the whole build context and there is no .dockerignore.\nEdit .dockerignore so that it reads:\n.env\ndocker build\
-  \ -t acme/site:1.1 .\n\n2. `notify` reads its password from a read-only mounted file, not from the environment.\
-  \ Cause: The secret was passed with -e.\ndocker rm -f notify\ndocker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro\
-  \ -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password acme/notify:1.0\n\n3. `docker compose` serves the front service\
-  \ on port 9490. Cause: docker-compose.yml publishes 9491 instead of 9490.\nEdit docker-compose.yml so that it\
-  \ reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n    image: nginx:1.25\n    ports:\n      -\
-  \ \"9490:80\"\ndocker compose up -d"
+solution_explanation: "1. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK\
+  \ instruction.\nEdit Dockerfile so that it reads:\nFROM nginx:1.25\nEXPOSE 80\nHEALTHCHECK --interval=10s CMD\
+  \ curl -f http://localhost/ || exit 1\ndocker build -t acme/status:1.1 .\n\n2. `gateway` has a passing HTTP health\
+  \ check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.\ndocker rm -f gateway\ndocker run\
+  \ -d --name gateway -p 9420:80 --health-cmd \"curl -f http://localhost/ || exit 1\" --health-interval 5s nginx:1.25\n\
+  \n3. `docker compose` serves the front service on port 9490. Cause: docker-compose.yml publishes 9491 instead\
+  \ of 9490.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n  front:\n\
+  \    image: nginx:1.25\n    ports:\n      - \"9490:80\"\ndocker compose up -d"
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the site image ships a secret file, notify leaks its SMTP password and the compose front end is
-    on the wrong port'
-  description: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; `notify`
-    reads its password from a read-only mounted file, not from the environment; `docker compose` serves the front
-    service on port 9490.'
-  background: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  title: 'Docker: the status image has no built-in health check, gateway has no health check and the compose front
+    end is on the wrong port'
+  description: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has
+    a passing HTTP health check and serves port 9420; `docker compose` serves the front service on port 9490.'
+  background: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from
+    the project Dockerfile.
 
-    2. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-    and the service accepts SMTP_PASSWORD_FILE.
+    2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.
 
     3. The compose stack in the project publishes its front end on the wrong port: the agreed address is http://localhost:9490.'
   validation:

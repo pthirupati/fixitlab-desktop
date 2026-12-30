@@ -1,5 +1,5 @@
-title: 'Docker: the compose services do not restart, checkout is broken by release 2.1 and docs does not answer
-  on 9380'
+title: 'Docker: billing exits for missing settings, the compose services do not restart and chatty fills the disk
+  with logs'
 slug: academy-docker-003-operate-compose
 technology: docker
 category: Build
@@ -21,16 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
-  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
-  unless stopped.
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
 
-  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380 is served by `docs`.
+  OBJECTIVE: Resolve every reported problem: `billing` runs with the settings from billing.env and answers on port
+  9330; Both compose services are running with a restart policy, set in docker-compose.yml; `chatty` rotates its
+  logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,44 +41,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
+- Pass configuration to a container with an env file
 - Declare restart behaviour in the compose file
-- Roll a service back to a known good image tag
-- Map a host port to the port the application really listens on
-initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+- Configure container log rotation
+initial_state: '1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept
+  in billing.env in the project folder.
 
-  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
-  unless stopped.
+  2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
+  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
-    (2) docker ps -a; docker logs checkout; docker images acme/checkout (3) docker port docs; docker inspect -f
-    '{{.Config.ExposedPorts}}' docs
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker logs billing; then read
+    billing.env in the Files tab (2) docker compose ps; read docker-compose.yml (3) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) Image 2.1 requires a setting
-    that was never provisioned. (3) Host port 9380 is mapped to container port 80 while the application listens
-    on 3000.'
+  content: 'What is wrong underneath: (1) `billing` was run without its environment settings. (2) The compose file
+    sets no restart policy. (3) `chatty` uses json-file logging with no rotation options.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
-    up -d. (2) docker rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy. (3) The
-    application listens on 3000 inside the container: recreate with -p 9380:3000.'
+  content: 'How to approach each repair: (1) Remove the dead container and run it again with --env-file billing.env.
+    (2) Add `restart: unless-stopped` under each service and run docker compose up -d. (3) Log options are fixed
+    at creation: docker rm -f chatty, then run it with --log-opt max-size=10m --log-opt max-file=3.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
-    in docker-compose.yml. (2) `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. (3) http://localhost:9380
-    is served by `docs`.'
+  content: 'What has to be true when you finish: (1) `billing` runs with the settings from billing.env and answers
+    on port 9330. (2) Both compose services are running with a restart policy, set in docker-compose.yml. (3) `chatty`
+    rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+  content: "Full solution:\ndocker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file billing.env\
+    \ acme/billing:1.0\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
     \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
-    \   - \"9492:80\"\ndocker compose up -d\ndocker rm -f checkout\ndocker run -d --name checkout --restart unless-stopped\
-    \ -p 9440:9440 acme/checkout:2.0\ndocker rm -f docs\ndocker run -d --name docs -p 9380:3000 acme/docs:1.0"
-summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380 is served by `docs`.'
+    \   - \"9492:80\"\ndocker compose up -d\ndocker rm -f chatty\ndocker run -d --name chatty --restart unless-stopped\
+    \ --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine"
+summary: 'Resolve every reported problem: `billing` runs with the settings from billing.env and answers on port
+  9330; Both compose services are running with a restart policy, set in docker-compose.yml; `chatty` rotates its
+  logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -88,9 +90,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
+- Reading a startup error and supplying the environment
 - Compose service options
-- Why immutable version tags matter
-- Port publishing
+- Log driver options cannot be changed in place
 environment:
   nodes:
   - role: primary
@@ -107,43 +109,45 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
-    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
-    \ndocker compose up -d\ndocker rm -f checkout\ndocker run -d --name checkout --restart unless-stopped -p 9440:9440\
-    \ acme/checkout:2.0\ndocker rm -f docs\ndocker run -d --name docs -p 9380:3000 acme/docs:1.0"
+  summary: "docker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0\n\
+    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
+    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
+    \ up -d\ndocker rm -f chatty\ndocker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt\
+    \ max-file=3 redis:7-alpine"
   files_changed:
   - docker-compose.yml
   commands_run:
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
   - docker compose up -d
-  - docker rm -f checkout
-  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
-  - docker rm -f docs
-  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
-  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
-  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. `checkout` is rolled back to acme/checkout:2.0 and\
-  \ answers on port 9440. Cause: Image 2.1 requires a setting that was never provisioned.\ndocker rm -f checkout\n\
-  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0\n\n3. http://localhost:9380\
-  \ is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application listens on 3000.\n\
-  docker rm -f docs\ndocker run -d --name docs -p 9380:3000 acme/docs:1.0"
+solution_explanation: "1. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing`\
+  \ was run without its environment settings.\ndocker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file\
+  \ billing.env acme/billing:1.0\n\n2. Both compose services are running with a restart policy, set in docker-compose.yml.\
+  \ Cause: The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n\
+  \    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n3. `chatty` rotates its logs (max-size 50m or less,\
+  \ max-file 5 or less) and keeps its restart policy. Cause: `chatty` uses json-file logging with no rotation options.\n\
+  docker rm -f chatty\ndocker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3\
+  \ redis:7-alpine"
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the compose services do not restart, checkout is broken by release 2.1 and docs does not answer
-    on 9380'
-  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
-    docker-compose.yml; `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380
-    is served by `docs`.'
-  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  title: 'Docker: billing exits for missing settings, the compose services do not restart and chatty fills the disk
+    with logs'
+  description: 'Resolve every reported problem: `billing` runs with the settings from billing.env and answers on
+    port 9330; Both compose services are running with a restart policy, set in docker-compose.yml; `chatty` rotates
+    its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy.'
+  background: '1. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept
+    in billing.env in the project folder.
 
-    2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
-    restarting unless stopped.
+    2. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-    3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
+    3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
   validation:
     type: custom_script
     script: check.sh

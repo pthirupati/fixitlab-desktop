@@ -1,4 +1,4 @@
-title: 'Docker: renderer runs as root, mailer will not come back after a reboot and billing exits for missing settings'
+title: 'Docker: renderer runs as root, netagent runs privileged and mailer will not come back after a reboot'
 slug: academy-docker-018-observability-rootless-2
 technology: docker
 category: Build
@@ -22,15 +22,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
 
 
   OBJECTIVE: Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
-  `mailer` restarts by itself after a crash or host reboot; `billing` runs with the settings from billing.env and
-  answers on port 9330.
+  `netagent` runs without --privileged, with only the NET_ADMIN capability added; `mailer` restarts by itself after
+  a crash or host reboot.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,34 +40,35 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Run a service as an unprivileged user
+- Replace privileged mode with a single capability
 - Give a long-running service a restart policy
-- Pass configuration to a container with an env file
 initial_state: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.'
+  3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker exec renderer id (2)
-    docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' mailer (3) docker logs billing; then read billing.env
-    in the Files tab
+    docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.CapAdd}}' netagent (3) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}'
+    mailer
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) Neither the image nor the run command sets a user, so the process is uid
-    0. (2) `mailer` was started without any restart policy. (3) `billing` was run without its environment settings.'
+    0. (2) `netagent` was given every capability instead of NET_ADMIN alone. (3) `mailer` was started without any
+    restart policy.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) docker rm -f renderer; docker run -d --name renderer --user 10001:10001
-    -p 9350:9350 acme/renderer:1.0 (2) Restart policy is a runtime setting you can change in place: docker update
-    --restart unless-stopped mailer. (3) Remove the dead container and run it again with --env-file billing.env.'
+    -p 9350:9350 acme/renderer:1.0 (2) docker rm -f netagent; docker run -d --name netagent --cap-add NET_ADMIN
+    -p 9340:9340 acme/netagent:1.0 (3) Restart policy is a runtime setting you can change in place: docker update
+    --restart unless-stopped mailer.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) `renderer` runs as a non-root user and still answers on port
-    9350. (2) `mailer` restarts by itself after a crash or host reboot. (3) `billing` runs with the settings from
-    billing.env and answers on port 9330.'
+    9350. (2) `netagent` runs without --privileged, with only the NET_ADMIN capability added. (3) `mailer` restarts
+    by itself after a crash or host reboot.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -77,14 +77,14 @@ hints:
 
     docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker update --restart unless-stopped mailer
+    docker rm -f netagent
 
-    docker rm billing
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
-summary: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350; `mailer`
-  restarts by itself after a crash or host reboot; `billing` runs with the settings from billing.env and answers
-  on port 9330.'
+    docker update --restart unless-stopped mailer'
+summary: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350; `netagent`
+  runs without --privileged, with only the NET_ADMIN capability added; `mailer` restarts by itself after a crash
+  or host reboot.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,8 +96,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - The --user option
+- Linux capabilities in containers
 - How Docker restart policies behave
-- Reading a startup error and supplying the environment
 environment:
   nodes:
   - role: primary
@@ -118,18 +118,18 @@ solution:
 
     docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker update --restart unless-stopped mailer
+    docker rm -f netagent
 
-    docker rm billing
+    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+    docker update --restart unless-stopped mailer'
   files_changed: []
   commands_run:
   - docker rm -f renderer
   - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker rm -f netagent
+  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
   - docker update --restart unless-stopped mailer
-  - docker rm billing
-  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the
   image nor the run command sets a user, so the process is uid 0.
@@ -139,33 +139,31 @@ solution_explanation: '1. `renderer` runs as a non-root user and still answers o
   docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  2. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
+  2. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause: `netagent` was given
+  every capability instead of NET_ADMIN alone.
 
-  docker update --restart unless-stopped mailer
+  docker rm -f netagent
+
+  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
 
 
-  3. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
-  its environment settings.
+  3. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
 
-  docker rm billing
-
-  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+  docker update --restart unless-stopped mailer'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: renderer runs as root, mailer will not come back after a reboot and billing exits for missing
-    settings'
+  title: 'Docker: renderer runs as root, netagent runs privileged and mailer will not come back after a reboot'
   description: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
-    `mailer` restarts by itself after a crash or host reboot; `billing` runs with the settings from billing.env
-    and answers on port 9330.'
+    `netagent` runs without --privileged, with only the NET_ADMIN capability added; `mailer` restarts by itself
+    after a crash or host reboot.'
   background: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-    2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+    2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
 
-    3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-    in the project folder.'
+    3. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.'
   validation:
     type: custom_script
     script: check.sh

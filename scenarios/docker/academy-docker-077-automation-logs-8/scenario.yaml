@@ -1,4 +1,5 @@
-title: 'Docker: finished CI containers pile up, reporting is frozen and the compose services do not restart'
+title: 'Docker: chatty fills the disk with logs, finished CI containers pile up and collector can overwrite host
+  configuration'
 slug: academy-docker-077-automation-logs-8
 technology: docker
 category: Build
@@ -20,17 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
   but must be kept as audit evidence.
 
-  2. `reporting` (port 9470) shows as up, yet every request hangs.
+  3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
 
-  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-
-  OBJECTIVE: Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
-  container stays; `reporting` answers on port 9470 again; Both compose services are running with a restart policy,
-  set in docker-compose.yml.
+  OBJECTIVE: Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+  and keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container
+  stays; `collector` mounts the host configuration directory read-only.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,42 +42,51 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
+- Configure container log rotation
 - Prune by label without collateral damage
-- Tell a paused container from a running one
-- Declare restart behaviour in the compose file
-initial_state: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
-  also stopped but must be kept as audit evidence.
+- Mount host configuration read-only
+initial_state: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-  2. `reporting` (port 9470) shows as up, yet every request hangs.
+  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
-  3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+  3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps -a --filter label=purpose=ci-job
-    (2) docker ps (read the STATUS column) (3) docker compose ps; read docker-compose.yml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty (2) docker ps -a --filter label=purpose=ci-job (3) docker inspect -f '{{.Mounts}}' collector
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) CI jobs were run without --rm. (2) The container was left paused after
-    a maintenance window. (3) The compose file sets no restart policy.'
+  content: 'What is wrong underneath: (1) `chatty` uses json-file logging with no rotation options. (2) CI jobs
+    were run without --rm. (3) The bind mount was made without :ro.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker container prune -f --filter label=purpose=ci-job (2) docker
-    unpause reporting (3) Add `restart: unless-stopped` under each service and run docker compose up -d.'
+  content: 'How to approach each repair: (1) Log options are fixed at creation: docker rm -f chatty, then run it
+    with --log-opt max-size=10m --log-opt max-file=3. (2) docker container prune -f --filter label=purpose=ci-job
+    (3) docker rm -f collector; docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) All stopped containers labelled purpose=ci-job are removed;
-    the audit container stays. (2) `reporting` answers on port 9470 again. (3) Both compose services are running
-    with a restart policy, set in docker-compose.yml.'
+  content: 'What has to be true when you finish: (1) `chatty` rotates its logs (max-size 50m or less, max-file 5
+    or less) and keeps its restart policy. (2) All stopped containers labelled purpose=ci-job are removed; the audit
+    container stays. (3) `collector` mounts the host configuration directory read-only.'
 - order: 5
   cost: 60
-  content: "Full solution:\ndocker container prune -f --filter label=purpose=ci-job\ndocker unpause reporting\n\
-    Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n\
-    \  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose\
-    \ up -d"
-summary: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
-  container stays; `reporting` answers on port 9470 again; Both compose services are running with a restart policy,
-  set in docker-compose.yml.'
+  content: 'Full solution:
+
+    docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
+summary: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and
+  keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container stays;
+  `collector` mounts the host configuration directory read-only.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -86,9 +97,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
+- Log driver options cannot be changed in place
 - Filtered prune
-- pause and unpause
-- Compose service options
+- The ro mount flag
 environment:
   nodes:
   - role: primary
@@ -105,38 +116,59 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "docker container prune -f --filter label=purpose=ci-job\ndocker unpause reporting\nEdit docker-compose.yml\
-    \ so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart: unless-stopped\n  front:\n\
-    \    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\ndocker compose up -d"
-  files_changed:
-  - docker-compose.yml
+  summary: 'docker rm -f chatty
+
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+    docker container prune -f --filter label=purpose=ci-job
+
+    docker rm -f collector
+
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
+  files_changed: []
   commands_run:
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
   - docker container prune -f --filter label=purpose=ci-job
-  - docker unpause reporting
-  - docker compose up -d
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. All stopped containers labelled purpose=ci-job are removed; the audit container stays.\
-  \ Cause: CI jobs were run without --rm.\ndocker container prune -f --filter label=purpose=ci-job\n\n2. `reporting`\
-  \ answers on port 9470 again. Cause: The container was left paused after a maintenance window.\ndocker unpause\
-  \ reporting\n\n3. Both compose services are running with a restart policy, set in docker-compose.yml. Cause: The\
-  \ compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image:\
-  \ redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-  \    ports:\n      - \"9492:80\"\ndocker compose up -d"
+solution_explanation: '1. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy. Cause: `chatty` uses json-file logging with no rotation options.
+
+  docker rm -f chatty
+
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+
+
+  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job
+
+
+  3. `collector` mounts the host configuration directory read-only. Cause: The bind mount was made without :ro.
+
+  docker rm -f collector
+
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: finished CI containers pile up, reporting is frozen and the compose services do not restart'
-  description: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the
-    audit container stays; `reporting` answers on port 9470 again; Both compose services are running with a restart
-    policy, set in docker-compose.yml.'
-  background: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
-    also stopped but must be kept as audit evidence.
+  title: 'Docker: chatty fills the disk with logs, finished CI containers pile up and collector can overwrite host
+    configuration'
+  description: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+    and keeps its restart policy; All stopped containers labelled purpose=ci-job are removed; the audit container
+    stays; `collector` mounts the host configuration directory read-only.'
+  background: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-    2. `reporting` (port 9470) shows as up, yet every request hangs.
+    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.
 
-    3. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.'
+    3. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.'
   validation:
     type: custom_script
     script: check.sh

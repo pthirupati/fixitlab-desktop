@@ -1,4 +1,4 @@
-title: 'Docker: the wiki volume has no backup, portal cannot resolve its cache and chatty fills the disk with logs'
+title: 'Docker: collector can overwrite host configuration, notes loses data on redeploy and reporting is frozen'
 slug: academy-docker-054-troubleshoot-volumes-6
 technology: docker
 category: Build
@@ -20,17 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
-  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+  3. `reporting` (port 9470) shows as up, yet every request hangs.
 
 
-  OBJECTIVE: Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `portal`
-  reaches `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or less, max-file
-  5 or less) and keeps its restart policy.
+  OBJECTIVE: Resolve every reported problem: `collector` mounts the host configuration directory read-only; `notes`
+  stores /var/lib/notes on the named volume notes-data; `reporting` answers on port 9470 again.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,57 +39,48 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Back up a named volume from a helper container
-- Use a user-defined network for name resolution
-- Configure container log rotation
-initial_state: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
-  on the host.
+- Mount host configuration read-only
+- Keep state in a named volume
+- Tell a paused container from a running one
+initial_state: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+  It only reads it.
 
-  2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+  2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
-  3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+  3. `reporting` (port 9470) shows as up, yet every request hangs.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker volume ls; docker run
-    --rm -v wiki-data:/data alpine ls /data (2) docker logs portal; docker network ls (3) docker inspect -f '{{.HostConfig.LogConfig}}'
-    chatty
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
+    collector (2) docker inspect -f '{{.Mounts}}' notes (3) docker ps (read the STATUS column)
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) No archive of the volume exists. (2) Both containers are on the default
-    bridge, which has no DNS for container names. (3) `chatty` uses json-file logging with no rotation options.'
+  content: 'What is wrong underneath: (1) The bind mount was made without :ro. (2) The data directory is inside
+    the container''s writable layer. (3) The container was left paused after a maintenance window.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
-    alpine tar czf /backup/wiki.tgz -C /data . (2) Create a user-defined network, connect ledger-cache to it, and
-    recreate portal with --network. (3) Log options are fixed at creation: docker rm -f chatty, then run it with
-    --log-opt max-size=10m --log-opt max-file=3.'
+  content: 'How to approach each repair: (1) docker rm -f collector; docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro
+    redis:7-alpine (2) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
+    acme/notes:1.0 (3) docker unpause reporting'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.
-    (2) `portal` reaches `ledger-cache` by name and answers on port 9390. (3) `chatty` rotates its logs (max-size
-    50m or less, max-file 5 or less) and keeps its restart policy.'
+  content: 'What has to be true when you finish: (1) `collector` mounts the host configuration directory read-only.
+    (2) `notes` stores /var/lib/notes on the named volume notes-data. (3) `reporting` answers on port 9470 again.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
+    docker rm -f collector
 
-    docker network create finance
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-    docker network connect finance ledger-cache
+    docker rm -f notes
 
-    docker rm portal
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-
-    docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
-summary: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data; `portal`
-  reaches `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or less, max-file
-  5 or less) and keeps its restart policy.'
+    docker unpause reporting'
+summary: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `notes`
+  stores /var/lib/notes on the named volume notes-data; `reporting` answers on port 9470 again.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -101,9 +91,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Archiving volumes with tar
-- Embedded DNS on user-defined networks
-- Log driver options cannot be changed in place
+- The ro mount flag
+- Writable layer versus volumes
+- pause and unpause
 environment:
   nodes:
   - role: primary
@@ -120,71 +110,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C
-    /data .
+  summary: 'docker rm -f collector
 
-    docker network create finance
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
-    docker network connect finance ledger-cache
+    docker rm -f notes
 
-    docker rm portal
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
 
-    docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-
-    docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+    docker unpause reporting'
   files_changed: []
   commands_run:
-  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
-  - docker network create finance
-  - docker network connect finance ledger-cache
-  - docker rm portal
-  - docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
-  - docker rm -f chatty
-  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker rm -f notes
+  - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+  - docker unpause reporting
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the
-  volume exists.
+solution_explanation: '1. `collector` mounts the host configuration directory read-only. Cause: The bind mount was
+  made without :ro.
 
-  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
+  docker rm -f collector
 
-
-  2. `portal` reaches `ledger-cache` by name and answers on port 9390. Cause: Both containers are on the default
-  bridge, which has no DNS for container names.
-
-  docker network create finance
-
-  docker network connect finance ledger-cache
-
-  docker rm portal
-
-  docker run -d --name portal --network finance -p 9390:9390 acme/portal:1.0
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
 
 
-  3. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart policy. Cause: `chatty`
-  uses json-file logging with no rotation options.
+  2. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is inside the container''s
+  writable layer.
 
-  docker rm -f chatty
+  docker rm -f notes
 
-  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine'
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+
+
+  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
+
+  docker unpause reporting'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the wiki volume has no backup, portal cannot resolve its cache and chatty fills the disk with
-    logs'
-  description: 'Resolve every reported problem: /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data;
-    `portal` reaches `ledger-cache` by name and answers on port 9390; `chatty` rotates its logs (max-size 50m or
-    less, max-file 5 or less) and keeps its restart policy.'
-  background: '1. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
-    on the host.
+  title: 'Docker: collector can overwrite host configuration, notes loses data on redeploy and reporting is frozen'
+  description: 'Resolve every reported problem: `collector` mounts the host configuration directory read-only; `notes`
+    stores /var/lib/notes on the named volume notes-data; `reporting` answers on port 9470 again.'
+  background: '1. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
 
-    2. `portal` (port 9390) exits with a name resolution error although `ledger-cache` is running.
+    2. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
-    3. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.'
+    3. `reporting` (port 9470) shows as up, yet every request hangs.'
   validation:
     type: custom_script
     script: check.sh

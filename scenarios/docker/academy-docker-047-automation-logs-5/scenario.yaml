@@ -1,5 +1,5 @@
-title: 'Docker: finished CI containers pile up, mailer will not come back after a reboot and notify leaks its SMTP
-  password'
+title: 'Docker: chatty fills the disk with logs, collector can overwrite host configuration and docs does not answer
+  on 9380'
 slug: academy-docker-047-automation-logs-5
 technology: docker
 category: Build
@@ -21,18 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-  but must be kept as audit evidence.
+  1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
 
-  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-  and the service accepts SMTP_PASSWORD_FILE.
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
 
 
-  OBJECTIVE: Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
-  container stays; `mailer` restarts by itself after a crash or host reboot; `notify` reads its password from a
-  read-only mounted file, not from the environment.
+  OBJECTIVE: Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+  and keeps its restart policy; `collector` mounts the host configuration directory read-only; http://localhost:9380
+  is served by `docs`.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,50 +41,55 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Prune by label without collateral damage
-- Give a long-running service a restart policy
-- Deliver a secret as a mounted file
-initial_state: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
-  also stopped but must be kept as audit evidence.
+- Configure container log rotation
+- Mount host configuration read-only
+- Map a host port to the port the application really listens on
+initial_state: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg. It
+  only reads it.
 
-  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-  and the service accepts SMTP_PASSWORD_FILE.'
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps -a --filter label=purpose=ci-job
-    (2) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' mailer (3) docker inspect -f '{{.Config.Env}}' notify
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.LogConfig}}'
+    chatty (2) docker inspect -f '{{.Mounts}}' collector (3) docker port docs; docker inspect -f '{{.Config.ExposedPorts}}'
+    docs
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) CI jobs were run without --rm. (2) `mailer` was started without any restart
-    policy. (3) The secret was passed with -e.'
+  content: 'What is wrong underneath: (1) `chatty` uses json-file logging with no rotation options. (2) The bind
+    mount was made without :ro. (3) Host port 9380 is mapped to container port 80 while the application listens
+    on 3000.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker container prune -f --filter label=purpose=ci-job (2) Restart
-    policy is a runtime setting you can change in place: docker update --restart unless-stopped mailer. (3) Recreate
-    with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.'
+  content: 'How to approach each repair: (1) Log options are fixed at creation: docker rm -f chatty, then run it
+    with --log-opt max-size=10m --log-opt max-file=3. (2) docker rm -f collector; docker run -d --name collector
+    -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine (3) The application listens on 3000 inside the container: recreate
+    with -p 9380:3000.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) All stopped containers labelled purpose=ci-job are removed;
-    the audit container stays. (2) `mailer` restarts by itself after a crash or host reboot. (3) `notify` reads
-    its password from a read-only mounted file, not from the environment.'
+  content: 'What has to be true when you finish: (1) `chatty` rotates its logs (max-size 50m or less, max-file 5
+    or less) and keeps its restart policy. (2) `collector` mounts the host configuration directory read-only. (3)
+    http://localhost:9380 is served by `docs`.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker container prune -f --filter label=purpose=ci-job
+    docker rm -f chatty
 
-    docker update --restart unless-stopped mailer
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    docker rm -f notify
+    docker rm -f collector
 
-    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0'
-summary: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the audit
-  container stays; `mailer` restarts by itself after a crash or host reboot; `notify` reads its password from a
-  read-only mounted file, not from the environment.'
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
+summary: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and
+  keeps its restart policy; `collector` mounts the host configuration directory read-only; http://localhost:9380
+  is served by `docs`.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,9 +100,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Filtered prune
-- How Docker restart policies behave
-- Environment variables are visible to anyone with Docker access
+- Log driver options cannot be changed in place
+- The ro mount flag
+- Port publishing
 environment:
   nodes:
   - role: primary
@@ -115,57 +119,63 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker container prune -f --filter label=purpose=ci-job
+  summary: 'docker rm -f chatty
 
-    docker update --restart unless-stopped mailer
+    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
-    docker rm -f notify
+    docker rm -f collector
 
-    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0'
+    docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+    docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
   files_changed: []
   commands_run:
-  - docker container prune -f --filter label=purpose=ci-job
-  - docker update --restart unless-stopped mailer
-  - docker rm -f notify
-  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-    acme/notify:1.0
+  - docker rm -f chatty
+  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
+  - docker rm -f collector
+  - docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. All stopped containers labelled purpose=ci-job are removed; the audit container stays.
-  Cause: CI jobs were run without --rm.
+solution_explanation: '1. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
+  policy. Cause: `chatty` uses json-file logging with no rotation options.
 
-  docker container prune -f --filter label=purpose=ci-job
+  docker rm -f chatty
 
-
-  2. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
-
-  docker update --restart unless-stopped mailer
+  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
 
-  3. `notify` reads its password from a read-only mounted file, not from the environment. Cause: The secret was
-  passed with -e.
+  2. `collector` mounts the host configuration directory read-only. Cause: The bind mount was made without :ro.
 
-  docker rm -f notify
+  docker rm -f collector
 
-  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
-  acme/notify:1.0'
+  docker run -d --name collector -v /srv/appcfg:/etc/appcfg:ro redis:7-alpine
+
+
+  3. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application
+  listens on 3000.
+
+  docker rm -f docs
+
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: finished CI containers pile up, mailer will not come back after a reboot and notify leaks its
-    SMTP password'
-  description: 'Resolve every reported problem: All stopped containers labelled purpose=ci-job are removed; the
-    audit container stays; `mailer` restarts by itself after a crash or host reboot; `notify` reads its password
-    from a read-only mounted file, not from the environment.'
-  background: '1. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is
-    also stopped but must be kept as audit evidence.
+  title: 'Docker: chatty fills the disk with logs, collector can overwrite host configuration and docs does not
+    answer on 9380'
+  description: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
+    and keeps its restart policy; `collector` mounts the host configuration directory read-only; http://localhost:9380
+    is served by `docs`.'
+  background: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
 
-    2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+    2. `collector` (redis:7-alpine) has write access to the host directory /srv/appcfg, mounted at /etc/appcfg.
+    It only reads it.
 
-    3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
-    and the service accepts SMTP_PASSWORD_FILE.'
+    3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
   validation:
     type: custom_script
     script: check.sh

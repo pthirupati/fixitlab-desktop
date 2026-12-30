@@ -1,5 +1,5 @@
-title: 'Docker: the exporter release is not in the registry, finished CI containers pile up and the status image
-  has no built-in health check'
+title: 'Docker: the exporter release is not in the registry, checkout is broken by release 2.1 and docs does not
+  answer on 9380'
 slug: academy-docker-089-backup-registry-9
 technology: docker
 category: Build
@@ -24,16 +24,14 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
   Credentials are in registry-credentials.txt.
 
-  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-  but must be kept as audit evidence.
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
-  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-  Dockerfile.
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
 
 
   OBJECTIVE: Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/status:1.1 carries
-  its own HTTP HEALTHCHECK.
+  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380 is served by `docs`.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -44,36 +42,36 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Publish a versioned image to a private registry
-- Prune by label without collateral damage
-- Bake a health check into an image
+- Roll a service back to a known good image tag
+- Map a host port to the port the application really listens on
 initial_state: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
   registry.local:5000. Credentials are in registry-credentials.txt.
 
-  2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-  but must be kept as audit evidence.
+  2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it restarting
+  unless stopped.
 
-  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-  Dockerfile.'
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker images acme/exporter;
-    cat registry-credentials.txt (2) docker ps -a --filter label=purpose=ci-job (3) docker inspect -f '{{.Config.Healthcheck}}'
-    acme/status:1.0
+    cat registry-credentials.txt (2) docker ps -a; docker logs checkout; docker images acme/checkout (3) docker
+    port docs; docker inspect -f '{{.Config.ExposedPorts}}' docs
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) The image was never tagged for and pushed to the private registry. (2)
-    CI jobs were run without --rm. (3) The Dockerfile has no HEALTHCHECK instruction.'
+    Image 2.1 requires a setting that was never provisioned. (3) Host port 9380 is mapped to container port 80 while
+    the application listens on 3000.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-    and docker push it. (2) docker container prune -f --filter label=purpose=ci-job (3) Add `HEALTHCHECK --interval=10s
-    CMD curl -f http://localhost/ || exit 1` to the Dockerfile and build acme/status:1.1.'
+    and docker push it. (2) docker rm -f checkout, then run acme/checkout:2.0 with the same port and restart policy.
+    (3) The application listens on 3000 inside the container: recreate with -p 9380:3000.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
-    (2) All stopped containers labelled purpose=ci-job are removed; the audit container stays. (3) acme/status:1.1
-    carries its own HTTP HEALTHCHECK.'
+    (2) `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. (3) http://localhost:9380 is served
+    by `docs`.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -84,20 +82,15 @@ hints:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
-    docker container prune -f --filter label=purpose=ci-job
+    docker rm -f checkout
 
-    Edit Dockerfile so that it reads:
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
-    FROM nginx:1.25
+    docker rm -f docs
 
-    EXPOSE 80
-
-    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
-
-    docker build -t acme/status:1.1 .'
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
 summary: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/status:1.1 carries
-  its own HTTP HEALTHCHECK.'
+  `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380 is served by `docs`.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -109,8 +102,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - Registry references, login, tag and push
-- Filtered prune
-- The HEALTHCHECK instruction
+- Why immutable version tags matter
+- Port publishing
 environment:
   nodes:
   - role: primary
@@ -133,25 +126,22 @@ solution:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
-    docker container prune -f --filter label=purpose=ci-job
+    docker rm -f checkout
 
-    Edit Dockerfile so that it reads:
+    docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
-    FROM nginx:1.25
+    docker rm -f docs
 
-    EXPOSE 80
-
-    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
-
-    docker build -t acme/status:1.1 .'
-  files_changed:
-  - Dockerfile
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
+  files_changed: []
   commands_run:
   - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
   - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
   - docker push registry.local:5000/acme/exporter:1.4.0
-  - docker container prune -f --filter label=purpose=ci-job
-  - docker build -t acme/status:1.1 .
+  - docker rm -f checkout
+  - docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
   Cause: The image was never tagged for and pushed to the private registry.
@@ -163,41 +153,37 @@ solution_explanation: '1. The local image acme/exporter:1.0 is published as regi
   docker push registry.local:5000/acme/exporter:1.4.0
 
 
-  2. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
-  run without --rm.
+  2. `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440. Cause: Image 2.1 requires a setting
+  that was never provisioned.
 
-  docker container prune -f --filter label=purpose=ci-job
+  docker rm -f checkout
+
+  docker run -d --name checkout --restart unless-stopped -p 9440:9440 acme/checkout:2.0
 
 
-  3. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
+  3. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application
+  listens on 3000.
 
-  Edit Dockerfile so that it reads:
+  docker rm -f docs
 
-  FROM nginx:1.25
-
-  EXPOSE 80
-
-  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
-
-  docker build -t acme/status:1.1 .'
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the exporter release is not in the registry, finished CI containers pile up and the status image
-    has no built-in health check'
+  title: 'Docker: the exporter release is not in the registry, checkout is broken by release 2.1 and docs does not
+    answer on 9380'
   description: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-    All stopped containers labelled purpose=ci-job are removed; the audit container stays; acme/status:1.1 carries
-    its own HTTP HEALTHCHECK.'
+    `checkout` is rolled back to acme/checkout:2.0 and answers on port 9440; http://localhost:9380 is served by
+    `docs`.'
   background: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
     registry.local:5000. Credentials are in registry-credentials.txt.
 
-    2. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
-    but must be kept as audit evidence.
+    2. Since release 2.1 `checkout` (port 9440) keeps restarting. Roll back to the last good version and keep it
+    restarting unless stopped.
 
-    3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-    Dockerfile.'
+    3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
   validation:
     type: custom_script
     script: check.sh

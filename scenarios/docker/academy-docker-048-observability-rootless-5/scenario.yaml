@@ -1,4 +1,4 @@
-title: 'Docker: indexer has no memory limit, netagent runs privileged and the site image ships a secret file'
+title: 'Docker: renderer runs as root, the worker image defaults to root and notify leaks its SMTP password'
 slug: academy-docker-048-observability-rootless-5
 technology: docker
 category: Build
@@ -20,17 +20,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.
 
 
-  OBJECTIVE: Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
-  and keeps running; `netagent` runs without --privileged, with only the NET_ADMIN capability added; acme/site:1.1
-  is built from the project without the .env file.
+  OBJECTIVE: Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+  acme/worker:1.1 declares a non-root default user; `notify` reads its password from a read-only mounted file, not
+  from the environment.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,53 +41,63 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Cap the memory of a container without killing it
-- Replace privileged mode with a single capability
-- Keep secrets out of the build context
-initial_state: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512
-  MiB and it needs about 200 MiB.
+- Run a service as an unprivileged user
+- Set a safe default user in the image
+- Deliver a secret as a mounted file
+initial_state: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-  2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+  2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+  --user.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker stats --no-stream; docker
-    inspect -f '{{.HostConfig.Memory}}' indexer (2) docker inspect -f '{{.HostConfig.Privileged}} {{.HostConfig.CapAdd}}'
-    netagent (3) docker history acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker exec renderer id (2)
+    docker inspect -f '{{.Config.User}}' acme/worker:1.0 (3) docker inspect -f '{{.Config.Env}}' notify
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `indexer` runs with unlimited memory. (2) `netagent` was given every capability
-    instead of NET_ADMIN alone. (3) COPY . . copies the whole build context and there is no .dockerignore.'
+  content: 'What is wrong underneath: (1) Neither the image nor the run command sets a user, so the process is uid
+    0. (2) The Dockerfile has no USER instruction. (3) The secret was passed with -e.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker update --memory 384m --memory-swap 384m indexer (2) docker rm
-    -f netagent; docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0 (3) Create .dockerignore
-    containing .env (Files tab), then docker build -t acme/site:1.1 .'
+  content: 'How to approach each repair: (1) docker rm -f renderer; docker run -d --name renderer --user 10001:10001
+    -p 9350:9350 acme/renderer:1.0 (2) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
+    (3) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `indexer` (working set 200 MiB) has a memory limit of at most
-    512 MiB and keeps running. (2) `netagent` runs without --privileged, with only the NET_ADMIN capability added.
-    (3) acme/site:1.1 is built from the project without the .env file.'
+  content: 'What has to be true when you finish: (1) `renderer` runs as a non-root user and still answers on port
+    9350. (2) acme/worker:1.1 declares a non-root default user. (3) `notify` reads its password from a read-only
+    mounted file, not from the environment.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker update --memory 384m --memory-swap 384m indexer
+    docker rm -f renderer
 
-    docker rm -f netagent
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+    Edit Dockerfile so that it reads:
 
-    Edit .dockerignore so that it reads:
+    FROM python:3.12-slim
 
-    .env
+    WORKDIR /srv
 
-    docker build -t acme/site:1.1 .'
-summary: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB
-  and keeps running; `netagent` runs without --privileged, with only the NET_ADMIN capability added; acme/site:1.1
-  is built from the project without the .env file.'
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
+summary: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350; acme/worker:1.1
+  declares a non-root default user; `notify` reads its password from a read-only mounted file, not from the environment.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -97,9 +108,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Setting memory limits above the working set
-- Linux capabilities in containers
-- .dockerignore
+- The --user option
+- The USER instruction
+- Environment variables are visible to anyone with Docker access
 environment:
   nodes:
   - role: primary
@@ -116,62 +127,86 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker update --memory 384m --memory-swap 384m indexer
+  summary: 'docker rm -f renderer
 
-    docker rm -f netagent
+    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
-    docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+    Edit Dockerfile so that it reads:
 
-    Edit .dockerignore so that it reads:
+    FROM python:3.12-slim
 
-    .env
+    WORKDIR /srv
 
-    docker build -t acme/site:1.1 .'
+    COPY worker.py ./
+
+    USER 10001
+
+    CMD ["python", "worker.py"]
+
+    docker build -t acme/worker:1.1 .
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
   files_changed:
-  - .dockerignore
+  - Dockerfile
   commands_run:
-  - docker update --memory 384m --memory-swap 384m indexer
-  - docker rm -f netagent
-  - docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
-  - docker build -t acme/site:1.1 .
+  - docker rm -f renderer
+  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  - docker build -t acme/worker:1.1 .
+  - docker rm -f notify
+  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
-  Cause: `indexer` runs with unlimited memory.
+solution_explanation: '1. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the
+  image nor the run command sets a user, so the process is uid 0.
 
-  docker update --memory 384m --memory-swap 384m indexer
+  docker rm -f renderer
 
-
-  2. `netagent` runs without --privileged, with only the NET_ADMIN capability added. Cause: `netagent` was given
-  every capability instead of NET_ADMIN alone.
-
-  docker rm -f netagent
-
-  docker run -d --name netagent --cap-add NET_ADMIN -p 9340:9340 acme/netagent:1.0
+  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
 
 
-  3. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
-  and there is no .dockerignore.
+  2. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
 
-  Edit .dockerignore so that it reads:
+  Edit Dockerfile so that it reads:
 
-  .env
+  FROM python:3.12-slim
 
-  docker build -t acme/site:1.1 .'
+  WORKDIR /srv
+
+  COPY worker.py ./
+
+  USER 10001
+
+  CMD ["python", "worker.py"]
+
+  docker build -t acme/worker:1.1 .
+
+
+  3. `notify` reads its password from a read-only mounted file, not from the environment. Cause: The secret was
+  passed with -e.
+
+  docker rm -f notify
+
+  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+  acme/notify:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: indexer has no memory limit, netagent runs privileged and the site image ships a secret file'
-  description: 'Resolve every reported problem: `indexer` (working set 200 MiB) has a memory limit of at most 512
-    MiB and keeps running; `netagent` runs without --privileged, with only the NET_ADMIN capability added; acme/site:1.1
-    is built from the project without the .env file.'
-  background: '1. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB
-    and it needs about 200 MiB.
+  title: 'Docker: renderer runs as root, the worker image defaults to root and notify leaks its SMTP password'
+  description: 'Resolve every reported problem: `renderer` runs as a non-root user and still answers on port 9350;
+    acme/worker:1.1 declares a non-root default user; `notify` reads its password from a read-only mounted file,
+    not from the environment.'
+  background: '1. `renderer` (port 9350) processes uploads from the internet while running as root.
 
-    2. The audit flags `netagent` (port 9340): it runs privileged, although it only manages network interfaces.
+    2. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
+    --user.
 
-    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+    3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+    and the service accepts SMTP_PASSWORD_FILE.'
   validation:
     type: custom_script
     script: check.sh

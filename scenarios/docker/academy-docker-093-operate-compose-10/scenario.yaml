@@ -1,4 +1,5 @@
-title: 'Docker: reporting is frozen, mailer will not come back after a reboot and thumbnailer is OOM killed'
+title: 'Docker: the compose services do not restart, billing exits for missing settings and indexer has no memory
+  limit'
 slug: academy-docker-093-operate-compose-10
 technology: docker
 category: Build
@@ -20,15 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `reporting` (port 9470) shows as up, yet every request hangs.
+  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
-  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.
 
 
-  OBJECTIVE: Resolve every reported problem: `reporting` answers on port 9470 again; `mailer` restarts by itself
-  after a crash or host reboot; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.
+  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  `billing` runs with the settings from billing.env and answers on port 9330; `indexer` (working set 200 MiB) has
+  a memory limit of at most 512 MiB and keeps running.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,48 +42,45 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Tell a paused container from a running one
-- Give a long-running service a restart policy
-- Recognise an OOM kill and size the limit correctly
-initial_state: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+- Declare restart behaviour in the compose file
+- Pass configuration to a container with an env file
+- Cap the memory of a container without killing it
+initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-  2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+  2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+  in the project folder.
 
-  3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+  3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+  about 200 MiB.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps (read the STATUS column)
-    (2) docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' mailer (3) docker inspect -f '{{.State.OOMKilled}}
-    {{.State.ExitCode}}' thumbnailer
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
+    (2) docker logs billing; then read billing.env in the Files tab (3) docker stats --no-stream; docker inspect
+    -f '{{.HostConfig.Memory}}' indexer
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The container was left paused after a maintenance window. (2) `mailer`
-    was started without any restart policy. (3) `thumbnailer` is limited to 128 MiB, below its working set, so the
-    kernel kills it (exit 137).'
+  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) `billing` was run without
+    its environment settings. (3) `indexer` runs with unlimited memory.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker unpause reporting (2) Restart policy is a runtime setting you
-    can change in place: docker update --restart unless-stopped mailer. (3) docker update --memory 512m --memory-swap
-    512m thumbnailer, then docker start thumbnailer.'
+  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
+    up -d. (2) Remove the dead container and run it again with --env-file billing.env. (3) docker update --memory
+    384m --memory-swap 384m indexer'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `reporting` answers on port 9470 again. (2) `mailer` restarts
-    by itself after a crash or host reboot. (3) `thumbnailer` runs within a 300-768 MiB limit and answers on port
-    9320.'
+  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
+    in docker-compose.yml. (2) `billing` runs with the settings from billing.env and answers on port 9330. (3) `indexer`
+    (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
 - order: 5
   cost: 60
-  content: 'Full solution:
-
-    docker unpause reporting
-
-    docker update --restart unless-stopped mailer
-
-    docker update --memory 512m --memory-swap 512m thumbnailer
-
-    docker start thumbnailer'
-summary: 'Resolve every reported problem: `reporting` answers on port 9470 again; `mailer` restarts by itself after
-  a crash or host reboot; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.'
+  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
+    \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
+    \   - \"9492:80\"\ndocker compose up -d\ndocker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file\
+    \ billing.env acme/billing:1.0\ndocker update --memory 384m --memory-swap 384m indexer"
+summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
+  `billing` runs with the settings from billing.env and answers on port 9330; `indexer` (working set 200 MiB) has
+  a memory limit of at most 512 MiB and keeps running.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,9 +91,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- pause and unpause
-- How Docker restart policies behave
-- Reading OOMKilled and exit code 137
+- Compose service options
+- Reading a startup error and supplying the environment
+- Setting memory limits above the working set
 environment:
   nodes:
   - role: primary
@@ -109,50 +110,43 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker unpause reporting
-
-    docker update --restart unless-stopped mailer
-
-    docker update --memory 512m --memory-swap 512m thumbnailer
-
-    docker start thumbnailer'
-  files_changed: []
+  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
+    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
+    \ndocker compose up -d\ndocker rm billing\ndocker run -d --name billing -p 9330:9330 --env-file billing.env\
+    \ acme/billing:1.0\ndocker update --memory 384m --memory-swap 384m indexer"
+  files_changed:
+  - docker-compose.yml
   commands_run:
-  - docker unpause reporting
-  - docker update --restart unless-stopped mailer
-  - docker update --memory 512m --memory-swap 512m thumbnailer
-  - docker start thumbnailer
+  - docker compose up -d
+  - docker rm billing
+  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  - docker update --memory 384m --memory-swap 384m indexer
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance
-  window.
-
-  docker unpause reporting
-
-
-  2. `mailer` restarts by itself after a crash or host reboot. Cause: `mailer` was started without any restart policy.
-
-  docker update --restart unless-stopped mailer
-
-
-  3. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
-  128 MiB, below its working set, so the kernel kills it (exit 137).
-
-  docker update --memory 512m --memory-swap 512m thumbnailer
-
-  docker start thumbnailer'
+solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
+  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
+  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
+  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. `billing` runs with the settings from billing.env\
+  \ and answers on port 9330. Cause: `billing` was run without its environment settings.\ndocker rm billing\ndocker\
+  \ run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0\n\n3. `indexer` (working set 200\
+  \ MiB) has a memory limit of at most 512 MiB and keeps running. Cause: `indexer` runs with unlimited memory.\n\
+  docker update --memory 384m --memory-swap 384m indexer"
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: reporting is frozen, mailer will not come back after a reboot and thumbnailer is OOM killed'
-  description: 'Resolve every reported problem: `reporting` answers on port 9470 again; `mailer` restarts by itself
-    after a crash or host reboot; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320.'
-  background: '1. `reporting` (port 9470) shows as up, yet every request hangs.
+  title: 'Docker: the compose services do not restart, billing exits for missing settings and indexer has no memory
+    limit'
+  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
+    docker-compose.yml; `billing` runs with the settings from billing.env and answers on port 9330; `indexer` (working
+    set 200 MiB) has a memory limit of at most 512 MiB and keeps running.'
+  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
 
-    2. After last week''s reboot the `mailer` queue stayed down until someone started it by hand.
+    2. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
+    in the project folder.
 
-    3. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.'
+    3. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
+    about 200 MiB.'
   validation:
     type: custom_script
     script: check.sh

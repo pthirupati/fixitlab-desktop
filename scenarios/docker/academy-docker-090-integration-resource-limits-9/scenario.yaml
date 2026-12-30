@@ -1,4 +1,4 @@
-title: 'Docker: the compose services do not restart, indexer has no memory limit and edge has a writable root filesystem'
+title: 'Docker: thumbnailer is OOM killed, jobrunner can fork without bound and finished CI containers pile up'
 slug: academy-docker-090-integration-resource-limits-9
 technology: docker
 category: Build
@@ -20,18 +20,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
 
-  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with a read-only
-  root filesystem and a tmpfs at /tmp.
+  OBJECTIVE: Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `jobrunner` has a process limit of at most 512; All stopped containers labelled purpose=ci-job are removed; the
+  audit container stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,46 +40,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Declare restart behaviour in the compose file
-- Cap the memory of a container without killing it
-- Run with an immutable root filesystem
-initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+- Recognise an OOM kill and size the limit correctly
+- Contain fork bombs with a PID limit
+- Prune by label without collateral damage
+initial_state: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-  about 200 MiB.
+  2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or lower.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.'
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
-    (2) docker stats --no-stream; docker inspect -f '{{.HostConfig.Memory}}' indexer (3) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
-    edge
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.State.OOMKilled}}
+    {{.State.ExitCode}}' thumbnailer (2) docker inspect -f '{{.HostConfig.PidsLimit}}' jobrunner (3) docker ps -a
+    --filter label=purpose=ci-job
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) `indexer` runs with unlimited
-    memory. (3) `edge` runs with the default writable layer.'
+  content: 'What is wrong underneath: (1) `thumbnailer` is limited to 128 MiB, below its working set, so the kernel
+    kills it (exit 137). (2) `jobrunner` has no PID limit. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
-    up -d. (2) docker update --memory 384m --memory-swap 384m indexer (3) docker rm -f edge; docker run -d --name
-    edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  content: 'How to approach each repair: (1) docker update --memory 512m --memory-swap 512m thumbnailer, then docker
+    start thumbnailer. (2) docker update --pids-limit 200 jobrunner (3) docker container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
-    in docker-compose.yml. (2) `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running.
-    (3) `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
+  content: 'What has to be true when you finish: (1) `thumbnailer` runs within a 300-768 MiB limit and answers on
+    port 9320. (2) `jobrunner` has a process limit of at most 512. (3) All stopped containers labelled purpose=ci-job
+    are removed; the audit container stays.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
-    \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
-    \   - \"9492:80\"\ndocker compose up -d\ndocker update --memory 384m --memory-swap 384m indexer\ndocker rm -f\
-    \ edge\ndocker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0"
+  content: 'Full solution:
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer
+
+    docker update --pids-limit 200 jobrunner
+
+    docker container prune -f --filter label=purpose=ci-job'
 cross_technology: true
-summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running; `edge` runs with a read-only
-  root filesystem and a tmpfs at /tmp.'
+summary: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320;
+  `jobrunner` has a process limit of at most 512; All stopped containers labelled purpose=ci-job are removed; the
+  audit container stays.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,9 +93,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Compose service options
-- Setting memory limits above the working set
-- --read-only together with --tmpfs
+- Reading OOMKilled and exit code 137
+- The pids cgroup limit
+- Filtered prune
 environment:
   nodes:
   - role: primary
@@ -110,43 +112,53 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
-    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
-    \ndocker compose up -d\ndocker update --memory 384m --memory-swap 384m indexer\ndocker rm -f edge\ndocker run\
-    \ -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0"
-  files_changed:
-  - docker-compose.yml
+  summary: 'docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer
+
+    docker update --pids-limit 200 jobrunner
+
+    docker container prune -f --filter label=purpose=ci-job'
+  files_changed: []
   commands_run:
-  - docker compose up -d
-  - docker update --memory 384m --memory-swap 384m indexer
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  - docker update --memory 512m --memory-swap 512m thumbnailer
+  - docker start thumbnailer
+  - docker update --pids-limit 200 jobrunner
+  - docker container prune -f --filter label=purpose=ci-job
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
-  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
-  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. `indexer` (working set 200 MiB) has a memory limit\
-  \ of at most 512 MiB and keeps running. Cause: `indexer` runs with unlimited memory.\ndocker update --memory 384m\
-  \ --memory-swap 384m indexer\n\n3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge`\
-  \ runs with the default writable layer.\ndocker rm -f edge\ndocker run -d --name edge --read-only --tmpfs /tmp\
-  \ -p 9360:9360 acme/edge:1.0"
+solution_explanation: '1. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer`
+  is limited to 128 MiB, below its working set, so the kernel kills it (exit 137).
+
+  docker update --memory 512m --memory-swap 512m thumbnailer
+
+  docker start thumbnailer
+
+
+  2. `jobrunner` has a process limit of at most 512. Cause: `jobrunner` has no PID limit.
+
+  docker update --pids-limit 200 jobrunner
+
+
+  3. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the compose services do not restart, indexer has no memory limit and edge has a writable root
-    filesystem'
-  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
-    docker-compose.yml; `indexer` (working set 200 MiB) has a memory limit of at most 512 MiB and keeps running;
-    `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
-  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  title: 'Docker: thumbnailer is OOM killed, jobrunner can fork without bound and finished CI containers pile up'
+  description: 'Resolve every reported problem: `thumbnailer` runs within a 300-768 MiB limit and answers on port
+    9320; `jobrunner` has a process limit of at most 512; All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays.'
+  background: '1. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-    2. `indexer` has no memory ceiling and has twice starved the host; policy allows it at most 512 MiB and it needs
-    about 200 MiB.
+    2. A bug in `jobrunner` can fork until the host runs out of process IDs; security wants a ceiling of 512 or
+    lower.
 
-    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.'
+    3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,4 @@
-title: 'Docker: the compose services do not restart, thumbnailer is OOM killed and the site image ships a secret
-  file'
+title: 'Docker: transcoder hogs every CPU, thumbnailer is OOM killed and notify leaks its SMTP password'
 slug: academy-docker-030-integration-resource-limits-3
 technology: docker
 category: Build
@@ -21,16 +20,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
   2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.
 
 
-  OBJECTIVE: Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320; acme/site:1.1 is built from the project
-  without the .env file.
+  OBJECTIVE: Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs within
+  a 300-768 MiB limit and answers on port 9320; `notify` reads its password from a read-only mounted file, not from
+  the environment.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,45 +40,53 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Declare restart behaviour in the compose file
+- Limit the CPU share of a noisy neighbour
 - Recognise an OOM kill and size the limit correctly
-- Keep secrets out of the build context
-initial_state: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+- Deliver a secret as a mounted file
+initial_state: '1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
   2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-  3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+  3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+  and the service accepts SMTP_PASSWORD_FILE.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker compose ps; read docker-compose.yml
-    (2) docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' thumbnailer (3) docker history acme/site:1.0;
-    docker run --rm acme/site:1.0 ls -a /app
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.NanoCpus}}'
+    transcoder (2) docker inspect -f '{{.State.OOMKilled}} {{.State.ExitCode}}' thumbnailer (3) docker inspect -f
+    '{{.Config.Env}}' notify
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The compose file sets no restart policy. (2) `thumbnailer` is limited
-    to 128 MiB, below its working set, so the kernel kills it (exit 137). (3) COPY . . copies the whole build context
-    and there is no .dockerignore.'
+  content: 'What is wrong underneath: (1) `transcoder` has no CPU limit. (2) `thumbnailer` is limited to 128 MiB,
+    below its working set, so the kernel kills it (exit 137). (3) The secret was passed with -e.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add `restart: unless-stopped` under each service and run docker compose
-    up -d. (2) docker update --memory 512m --memory-swap 512m thumbnailer, then docker start thumbnailer. (3) Create
-    .dockerignore containing .env (Files tab), then docker build -t acme/site:1.1 .'
+  content: 'How to approach each repair: (1) docker update --cpus 1 transcoder (2) docker update --memory 512m --memory-swap
+    512m thumbnailer, then docker start thumbnailer. (3) Recreate with -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro
+    -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Both compose services are running with a restart policy, set
-    in docker-compose.yml. (2) `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. (3) acme/site:1.1
-    is built from the project without the .env file.'
+  content: 'What has to be true when you finish: (1) `transcoder` is limited to 1.5 CPUs or fewer. (2) `thumbnailer`
+    runs within a 300-768 MiB limit and answers on port 9320. (3) `notify` reads its password from a read-only mounted
+    file, not from the environment.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n\
-    \    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n   \
-    \   - \"9492:80\"\ndocker compose up -d\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker\
-    \ start thumbnailer\nEdit .dockerignore so that it reads:\n.env\ndocker build -t acme/site:1.1 ."
+  content: 'Full solution:
+
+    docker update --cpus 1 transcoder
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
 cross_technology: true
-summary: 'Resolve every reported problem: Both compose services are running with a restart policy, set in docker-compose.yml;
-  `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320; acme/site:1.1 is built from the project
-  without the .env file.'
+summary: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs within
+  a 300-768 MiB limit and answers on port 9320; `notify` reads its password from a read-only mounted file, not from
+  the environment.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -89,9 +97,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Compose service options
+- CPU limits with docker update
 - Reading OOMKilled and exit code 137
-- .dockerignore
+- Environment variables are visible to anyone with Docker access
 environment:
   nodes:
   - role: primary
@@ -108,42 +116,60 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: "Edit docker-compose.yml so that it reads:\nservices:\n  queue:\n    image: redis:7-alpine\n    restart:\
-    \ unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n    ports:\n      - \"9492:80\"\
-    \ndocker compose up -d\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\
-    Edit .dockerignore so that it reads:\n.env\ndocker build -t acme/site:1.1 ."
-  files_changed:
-  - docker-compose.yml
-  - .dockerignore
+  summary: 'docker update --cpus 1 transcoder
+
+    docker update --memory 512m --memory-swap 512m thumbnailer
+
+    docker start thumbnailer
+
+    docker rm -f notify
+
+    docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0'
+  files_changed: []
   commands_run:
-  - docker compose up -d
+  - docker update --cpus 1 transcoder
   - docker update --memory 512m --memory-swap 512m thumbnailer
   - docker start thumbnailer
-  - docker build -t acme/site:1.1 .
+  - docker rm -f notify
+  - docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+    acme/notify:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: "1. Both compose services are running with a restart policy, set in docker-compose.yml. Cause:\
-  \ The compose file sets no restart policy.\nEdit docker-compose.yml so that it reads:\nservices:\n  queue:\n \
-  \   image: redis:7-alpine\n    restart: unless-stopped\n  front:\n    image: nginx:1.25\n    restart: unless-stopped\n\
-  \    ports:\n      - \"9492:80\"\ndocker compose up -d\n\n2. `thumbnailer` runs within a 300-768 MiB limit and\
-  \ answers on port 9320. Cause: `thumbnailer` is limited to 128 MiB, below its working set, so the kernel kills\
-  \ it (exit 137).\ndocker update --memory 512m --memory-swap 512m thumbnailer\ndocker start thumbnailer\n\n3. acme/site:1.1\
-  \ is built from the project without the .env file. Cause: COPY . . copies the whole build context and there is\
-  \ no .dockerignore.\nEdit .dockerignore so that it reads:\n.env\ndocker build -t acme/site:1.1 ."
+solution_explanation: '1. `transcoder` is limited to 1.5 CPUs or fewer. Cause: `transcoder` has no CPU limit.
+
+  docker update --cpus 1 transcoder
+
+
+  2. `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320. Cause: `thumbnailer` is limited to
+  128 MiB, below its working set, so the kernel kills it (exit 137).
+
+  docker update --memory 512m --memory-swap 512m thumbnailer
+
+  docker start thumbnailer
+
+
+  3. `notify` reads its password from a read-only mounted file, not from the environment. Cause: The secret was
+  passed with -e.
+
+  docker rm -f notify
+
+  docker run -d --name notify -p 9450:9450 -v /srv/smtp/smtp_password:/run/secrets/smtp_password:ro -e SMTP_PASSWORD_FILE=/run/secrets/smtp_password
+  acme/notify:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the compose services do not restart, thumbnailer is OOM killed and the site image ships a secret
-    file'
-  description: 'Resolve every reported problem: Both compose services are running with a restart policy, set in
-    docker-compose.yml; `thumbnailer` runs within a 300-768 MiB limit and answers on port 9320; acme/site:1.1 is
-    built from the project without the .env file.'
-  background: '1. Neither service of the compose stack (`queue`, `front`) comes back after a reboot.
+  title: 'Docker: transcoder hogs every CPU, thumbnailer is OOM killed and notify leaks its SMTP password'
+  description: 'Resolve every reported problem: `transcoder` is limited to 1.5 CPUs or fewer; `thumbnailer` runs
+    within a 300-768 MiB limit and answers on port 9320; `notify` reads its password from a read-only mounted file,
+    not from the environment.'
+  background: '1. `transcoder` is allowed to use every CPU on the host and other services stall when it is busy.
 
     2. `thumbnailer` (port 9320) dies within seconds of starting; it needs roughly 300 MiB.
 
-    3. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.'
+    3. `docker inspect notify` (port 9450) shows the SMTP password. The secret also exists on the host as /srv/smtp/smtp_password,
+    and the service accepts SMTP_PASSWORD_FILE.'
   validation:
     type: custom_script
     script: check.sh

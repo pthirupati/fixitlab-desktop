@@ -1,4 +1,5 @@
-title: 'Docker: edge has a writable root filesystem, the site image ships a secret file and reporting is frozen'
+title: 'Docker: the status image has no built-in health check, gateway has no health check and docs does not answer
+  on 9380'
 slug: academy-docker-006-security-healthchecks
 technology: docker
 category: Build
@@ -20,16 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
+  Dockerfile.
 
-  2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
-  3. `reporting` (port 9470) shows as up, yet every request hangs.
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
 
 
-  OBJECTIVE: Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; acme/site:1.1
-  is built from the project without the .env file; `reporting` answers on port 9470 again.
+  OBJECTIVE: Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; http://localhost:9380 is served by `docs`.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,52 +41,60 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Run with an immutable root filesystem
-- Keep secrets out of the build context
-- Tell a paused container from a running one
-initial_state: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
-  scratch files to /tmp.
+- Bake a health check into an image
+- Define a health check that exercises the service
+- Map a host port to the port the application really listens on
+initial_state: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built
+  from the project Dockerfile.
 
-  2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+  2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports no
+  health status.
 
-  3. `reporting` (port 9470) shows as up, yet every request hangs.'
+  3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
-    edge (2) docker history acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app (3) docker ps (read the STATUS
-    column)
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.Healthcheck}}'
+    acme/status:1.0 (2) docker inspect -f '{{.State.Health}}' gateway (3) docker port docs; docker inspect -f '{{.Config.ExposedPorts}}'
+    docs
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `edge` runs with the default writable layer. (2) COPY . . copies the whole
-    build context and there is no .dockerignore. (3) The container was left paused after a maintenance window.'
+  content: 'What is wrong underneath: (1) The Dockerfile has no HEALTHCHECK instruction. (2) No HEALTHCHECK is defined
+    for `gateway`. (3) Host port 9380 is mapped to container port 80 while the application listens on 3000.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp
-    -p 9360:9360 acme/edge:1.0 (2) Create .dockerignore containing .env (Files tab), then docker build -t acme/site:1.1
-    . (3) docker unpause reporting'
+  content: 'How to approach each repair: (1) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit
+    1` to the Dockerfile and build acme/status:1.1. (2) docker rm -f gateway; run it with --health-cmd "curl -f
+    http://localhost/ || exit 1" --health-interval 5s (3) The application listens on 3000 inside the container:
+    recreate with -p 9380:3000.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `edge` runs with a read-only root filesystem and a tmpfs at
-    /tmp. (2) acme/site:1.1 is built from the project without the .env file. (3) `reporting` answers on port 9470
-    again.'
+  content: 'What has to be true when you finish: (1) acme/status:1.1 carries its own HTTP HEALTHCHECK. (2) `gateway`
+    has a passing HTTP health check and serves port 9420. (3) http://localhost:9380 is served by `docs`.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker rm -f edge
+    Edit Dockerfile so that it reads:
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    FROM nginx:1.25
 
-    Edit .dockerignore so that it reads:
+    EXPOSE 80
 
-    .env
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    docker build -t acme/site:1.1 .
+    docker build -t acme/status:1.1 .
 
-    docker unpause reporting'
-summary: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; acme/site:1.1
-  is built from the project without the .env file; `reporting` answers on port 9470 again.'
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
+summary: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has a passing
+  HTTP health check and serves port 9420; http://localhost:9380 is served by `docs`.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -95,9 +105,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- --read-only together with --tmpfs
-- .dockerignore
-- pause and unpause
+- The HEALTHCHECK instruction
+- --health-cmd options
+- Port publishing
 environment:
   nodes:
   - role: primary
@@ -114,60 +124,78 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f edge
+  summary: 'Edit Dockerfile so that it reads:
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    FROM nginx:1.25
 
-    Edit .dockerignore so that it reads:
+    EXPOSE 80
 
-    .env
+    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-    docker build -t acme/site:1.1 .
+    docker build -t acme/status:1.1 .
 
-    docker unpause reporting'
+    docker rm -f gateway
+
+    docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+
+    docker rm -f docs
+
+    docker run -d --name docs -p 9380:3000 acme/docs:1.0'
   files_changed:
-  - .dockerignore
+  - Dockerfile
   commands_run:
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
-  - docker build -t acme/site:1.1 .
-  - docker unpause reporting
+  - docker build -t acme/status:1.1 .
+  - docker rm -f gateway
+  - docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval
+    5s nginx:1.25
+  - docker rm -f docs
+  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with
-  the default writable layer.
+solution_explanation: '1. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK
+  instruction.
 
-  docker rm -f edge
+  Edit Dockerfile so that it reads:
 
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  FROM nginx:1.25
 
+  EXPOSE 80
 
-  2. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
-  and there is no .dockerignore.
+  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-  Edit .dockerignore so that it reads:
-
-  .env
-
-  docker build -t acme/site:1.1 .
+  docker build -t acme/status:1.1 .
 
 
-  3. `reporting` answers on port 9470 again. Cause: The container was left paused after a maintenance window.
+  2. `gateway` has a passing HTTP health check and serves port 9420. Cause: No HEALTHCHECK is defined for `gateway`.
 
-  docker unpause reporting'
+  docker rm -f gateway
+
+  docker run -d --name gateway -p 9420:80 --health-cmd "curl -f http://localhost/ || exit 1" --health-interval 5s
+  nginx:1.25
+
+
+  3. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application
+  listens on 3000.
+
+  docker rm -f docs
+
+  docker run -d --name docs -p 9380:3000 acme/docs:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: edge has a writable root filesystem, the site image ships a secret file and reporting is frozen'
-  description: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp;
-    acme/site:1.1 is built from the project without the .env file; `reporting` answers on port 9470 again.'
-  background: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
-    scratch files to /tmp.
+  title: 'Docker: the status image has no built-in health check, gateway has no health check and docs does not answer
+    on 9380'
+  description: 'Resolve every reported problem: acme/status:1.1 carries its own HTTP HEALTHCHECK; `gateway` has
+    a passing HTTP health check and serves port 9420; http://localhost:9380 is served by `docs`.'
+  background: '1. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from
+    the project Dockerfile.
 
-    2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
+    2. The load balancer cannot tell whether `gateway` (nginx:1.25, port 9420) is healthy: the container reports
+    no health status.
 
-    3. `reporting` (port 9470) shows as up, yet every request hangs.'
+    3. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,4 +1,5 @@
-title: 'Docker: notes loses data on redeploy, the wiki volume has no backup and edge has a writable root filesystem'
+title: 'Docker: the site image ships a secret file, the exporter release is not in the registry and notes loses
+  data on redeploy'
 slug: academy-docker-081-learn-images-layers-9
 technology: docker
 category: Learn
@@ -20,17 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+  1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
 
 
-  OBJECTIVE: Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; /srv/wiki-backups/wiki.tgz
-  holds the files of volume wiki-data; `edge` runs with a read-only root filesystem and a tmpfs at /tmp.
+  OBJECTIVE: Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The
+  local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `notes` stores /var/lib/notes
+  on the named volume notes-data.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,52 +41,59 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
+- Keep secrets out of the build context
+- Publish a versioned image to a private registry
 - Keep state in a named volume
-- Back up a named volume from a helper container
-- Run with an immutable root filesystem
-initial_state: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+initial_state: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
-  the host.
+  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  Credentials are in registry-credentials.txt.
 
-  3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.'
+  3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Mounts}}'
-    notes (2) docker volume ls; docker run --rm -v wiki-data:/data alpine ls /data (3) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
-    edge
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker history acme/site:1.0;
+    docker run --rm acme/site:1.0 ls -a /app (2) docker images acme/exporter; cat registry-credentials.txt (3) docker
+    inspect -f '{{.Mounts}}' notes
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The data directory is inside the container''s writable layer. (2) No archive
-    of the volume exists. (3) `edge` runs with the default writable layer.'
+  content: 'What is wrong underneath: (1) COPY . . copies the whole build context and there is no .dockerignore.
+    (2) The image was never tagged for and pushed to the private registry. (3) The data directory is inside the
+    container''s writable layer.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
-    acme/notes:1.0 (2) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz
-    -C /data . (3) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  content: 'How to approach each repair: (1) Create .dockerignore containing .env (Files tab), then docker build
+    -t acme/site:1.1 . (2) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+    and docker push it. (3) docker rm -f notes; docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes
+    acme/notes:1.0'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `notes` stores /var/lib/notes on the named volume notes-data.
-    (2) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. (3) `edge` runs with a read-only root filesystem
-    and a tmpfs at /tmp.'
+  content: 'What has to be true when you finish: (1) acme/site:1.1 is built from the project without the .env file.
+    (2) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. (3) `notes` stores
+    /var/lib/notes on the named volume notes-data.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
+    Edit .dockerignore so that it reads:
+
+    .env
+
+    docker build -t acme/site:1.1 .
+
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
     docker rm -f notes
 
-    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-
-    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
-
-    docker rm -f edge
-
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
-summary: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; /srv/wiki-backups/wiki.tgz
-  holds the files of volume wiki-data; `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
+summary: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The local
+  image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `notes` stores /var/lib/notes
+  on the named volume notes-data.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -96,9 +104,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
+- .dockerignore
+- Registry references, login, tag and push
 - Writable layer versus volumes
-- Archiving volumes with tar
-- --read-only together with --tmpfs
 environment:
   nodes:
   - role: primary
@@ -115,59 +123,73 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f notes
+  summary: 'Edit .dockerignore so that it reads:
 
-    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
+    .env
 
-    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
+    docker build -t acme/site:1.1 .
 
-    docker rm -f edge
+    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
-  files_changed: []
+    docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+    docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker rm -f notes
+
+    docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
+  files_changed:
+  - .dockerignore
   commands_run:
+  - docker build -t acme/site:1.1 .
+  - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+  - docker push registry.local:5000/acme/exporter:1.4.0
   - docker rm -f notes
   - docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
-    .
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory
-  is inside the container''s writable layer.
+solution_explanation: '1. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies
+  the whole build context and there is no .dockerignore.
+
+  Edit .dockerignore so that it reads:
+
+  .env
+
+  docker build -t acme/site:1.1 .
+
+
+  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
+  was never tagged for and pushed to the private registry.
+
+  docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+
+  docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+
+  docker push registry.local:5000/acme/exporter:1.4.0
+
+
+  3. `notes` stores /var/lib/notes on the named volume notes-data. Cause: The data directory is inside the container''s
+  writable layer.
 
   docker rm -f notes
 
-  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0
-
-
-  2. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
-
-  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .
-
-
-  3. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with the default writable
-  layer.
-
-  docker rm -f edge
-
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0'
+  docker run -d --name notes -p 9410:9410 -v notes-data:/var/lib/notes acme/notes:1.0'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: notes loses data on redeploy, the wiki volume has no backup and edge has a writable root filesystem'
-  description: 'Resolve every reported problem: `notes` stores /var/lib/notes on the named volume notes-data; /srv/wiki-backups/wiki.tgz
-    holds the files of volume wiki-data; `edge` runs with a read-only root filesystem and a tmpfs at /tmp.'
-  background: '1. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.
+  title: 'Docker: the site image ships a secret file, the exporter release is not in the registry and notes loses
+    data on redeploy'
+  description: 'Resolve every reported problem: acme/site:1.1 is built from the project without the .env file; The
+    local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0; `notes` stores /var/lib/notes
+    on the named volume notes-data.'
+  background: '1. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-    2. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
-    on the host.
+    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+    Credentials are in registry-credentials.txt.
 
-    3. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch
-    files to /tmp.'
+    3. Every redeploy of `notes` (port 9410) wipes the notes. They must live in a volume called `notes-data`.'
   validation:
     type: custom_script
     script: check.sh

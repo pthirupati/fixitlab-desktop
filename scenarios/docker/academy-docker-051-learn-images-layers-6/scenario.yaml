@@ -1,5 +1,4 @@
-title: 'Docker: edge has a writable root filesystem, renderer runs as root and the status image has no built-in
-  health check'
+title: 'Docker: proxy runs a floating tag, the site image ships a secret file and finished CI containers pile up'
 slug: academy-docker-051-learn-images-layers-6
 technology: docker
 category: Learn
@@ -21,17 +20,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write scratch files
-  to /tmp.
+  1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
-  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+  2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-  Dockerfile.
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.
 
 
-  OBJECTIVE: Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `renderer`
-  runs as a non-root user and still answers on port 9350; acme/status:1.1 carries its own HTTP HEALTHCHECK.
+  OBJECTIVE: Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/site:1.1
+  is built from the project without the .env file; All stopped containers labelled purpose=ci-job are removed; the
+  audit container stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,59 +41,55 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Run with an immutable root filesystem
-- Run a service as an unprivileged user
-- Bake a health check into an image
-initial_state: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
-  scratch files to /tmp.
+- Pin a deployment to a specific tag
+- Keep secrets out of the build context
+- Prune by label without collateral damage
+initial_state: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+  approved release is 1.25.
 
-  2. `renderer` (port 9350) processes uploads from the internet while running as root.
+  2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-  3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-  Dockerfile.'
+  3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+  but must be kept as audit evidence.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.ReadonlyRootfs}}'
-    edge (2) docker exec renderer id (3) docker inspect -f '{{.Config.Healthcheck}}' acme/status:1.0
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker ps --format '{{.Names}}
+    {{.Image}}' (2) docker history acme/site:1.0; docker run --rm acme/site:1.0 ls -a /app (3) docker ps -a --filter
+    label=purpose=ci-job
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `edge` runs with the default writable layer. (2) Neither the image nor
-    the run command sets a user, so the process is uid 0. (3) The Dockerfile has no HEALTHCHECK instruction.'
+  content: 'What is wrong underneath: (1) The container uses the mutable `latest` tag. (2) COPY . . copies the whole
+    build context and there is no .dockerignore. (3) CI jobs were run without --rm.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) docker rm -f edge; docker run -d --name edge --read-only --tmpfs /tmp
-    -p 9360:9360 acme/edge:1.0 (2) docker rm -f renderer; docker run -d --name renderer --user 10001:10001 -p 9350:9350
-    acme/renderer:1.0 (3) Add `HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1` to the Dockerfile
-    and build acme/status:1.1.'
+  content: 'How to approach each repair: (1) docker pull nginx:1.25, then recreate proxy from it. (2) Create .dockerignore
+    containing .env (Files tab), then docker build -t acme/site:1.1 . (3) docker container prune -f --filter label=purpose=ci-job'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `edge` runs with a read-only root filesystem and a tmpfs at
-    /tmp. (2) `renderer` runs as a non-root user and still answers on port 9350. (3) acme/status:1.1 carries its
-    own HTTP HEALTHCHECK.'
+  content: 'What has to be true when you finish: (1) `proxy` runs the pinned image nginx:1.25 on port 9460. (2)
+    acme/site:1.1 is built from the project without the .env file. (3) All stopped containers labelled purpose=ci-job
+    are removed; the audit container stays.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    docker rm -f edge
+    docker pull nginx:1.25
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    docker rm -f proxy
 
-    docker rm -f renderer
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+    Edit .dockerignore so that it reads:
 
-    Edit Dockerfile so that it reads:
+    .env
 
-    FROM nginx:1.25
+    docker build -t acme/site:1.1 .
 
-    EXPOSE 80
-
-    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
-
-    docker build -t acme/status:1.1 .'
-summary: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp; `renderer`
-  runs as a non-root user and still answers on port 9350; acme/status:1.1 carries its own HTTP HEALTHCHECK.'
+    docker container prune -f --filter label=purpose=ci-job'
+summary: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/site:1.1 is
+  built from the project without the .env file; All stopped containers labelled purpose=ci-job are removed; the
+  audit container stays.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -104,9 +100,9 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- --read-only together with --tmpfs
-- The --user option
-- The HEALTHCHECK instruction
+- latest is only a default tag name
+- .dockerignore
+- Filtered prune
 environment:
   nodes:
   - role: primary
@@ -123,75 +119,69 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f edge
+  summary: 'docker pull nginx:1.25
 
-    docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+    docker rm -f proxy
 
-    docker rm -f renderer
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+    Edit .dockerignore so that it reads:
 
-    Edit Dockerfile so that it reads:
+    .env
 
-    FROM nginx:1.25
+    docker build -t acme/site:1.1 .
 
-    EXPOSE 80
-
-    HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
-
-    docker build -t acme/status:1.1 .'
+    docker container prune -f --filter label=purpose=ci-job'
   files_changed:
-  - Dockerfile
+  - .dockerignore
   commands_run:
-  - docker rm -f edge
-  - docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
-  - docker rm -f renderer
-  - docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
-  - docker build -t acme/status:1.1 .
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker build -t acme/site:1.1 .
+  - docker container prune -f --filter label=purpose=ci-job
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `edge` runs with a read-only root filesystem and a tmpfs at /tmp. Cause: `edge` runs with
-  the default writable layer.
+solution_explanation: '1. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable
+  `latest` tag.
 
-  docker rm -f edge
+  docker pull nginx:1.25
 
-  docker run -d --name edge --read-only --tmpfs /tmp -p 9360:9360 acme/edge:1.0
+  docker rm -f proxy
 
-
-  2. `renderer` runs as a non-root user and still answers on port 9350. Cause: Neither the image nor the run command
-  sets a user, so the process is uid 0.
-
-  docker rm -f renderer
-
-  docker run -d --name renderer --user 10001:10001 -p 9350:9350 acme/renderer:1.0
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  3. acme/status:1.1 carries its own HTTP HEALTHCHECK. Cause: The Dockerfile has no HEALTHCHECK instruction.
+  2. acme/site:1.1 is built from the project without the .env file. Cause: COPY . . copies the whole build context
+  and there is no .dockerignore.
 
-  Edit Dockerfile so that it reads:
+  Edit .dockerignore so that it reads:
 
-  FROM nginx:1.25
+  .env
 
-  EXPOSE 80
+  docker build -t acme/site:1.1 .
 
-  HEALTHCHECK --interval=10s CMD curl -f http://localhost/ || exit 1
 
-  docker build -t acme/status:1.1 .'
+  3. All stopped containers labelled purpose=ci-job are removed; the audit container stays. Cause: CI jobs were
+  run without --rm.
+
+  docker container prune -f --filter label=purpose=ci-job'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: edge has a writable root filesystem, renderer runs as root and the status image has no built-in
-    health check'
-  description: 'Resolve every reported problem: `edge` runs with a read-only root filesystem and a tmpfs at /tmp;
-    `renderer` runs as a non-root user and still answers on port 9350; acme/status:1.1 carries its own HTTP HEALTHCHECK.'
-  background: '1. Hardening policy: `edge` (port 9360) must not be able to modify its own filesystem. It does write
-    scratch files to /tmp.
+  title: 'Docker: proxy runs a floating tag, the site image ships a secret file and finished CI containers pile
+    up'
+  description: 'Resolve every reported problem: `proxy` runs the pinned image nginx:1.25 on port 9460; acme/site:1.1
+    is built from the project without the .env file; All stopped containers labelled purpose=ci-job are removed;
+    the audit container stays.'
+  background: '1. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The
+    approved release is 1.25.
 
-    2. `renderer` (port 9350) processes uploads from the internet while running as root.
+    2. The image acme/site:1.0 built from the project folder contains /app/.env with a deploy token.
 
-    3. Every team that runs acme/status:1.0 forgets the health check; it belongs in the image built from the project
-    Dockerfile.'
+    3. Dozens of finished CI containers (label purpose=ci-job) clutter the host. `migration-2024` is also stopped
+    but must be kept as audit evidence.'
   validation:
     type: custom_script
     script: check.sh

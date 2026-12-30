@@ -1,5 +1,5 @@
-title: 'Docker: chatty fills the disk with logs, the exporter release is not in the registry and ledger cannot write
-  its volume'
+title: 'Docker: the exporter release is not in the registry, proxy runs a floating tag and ledger cannot write its
+  volume'
 slug: academy-docker-001-learn-images-layers
 technology: docker
 category: Learn
@@ -21,18 +21,18 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
-
-  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
+  1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
   Credentials are in registry-credentials.txt.
+
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
   3. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
   be kept.
 
 
-  OBJECTIVE: Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
-  and keeps its restart policy; The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  `ledger` runs as its non-root user on volume ledger-data.
+  OBJECTIVE: Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+  `proxy` runs the pinned image nginx:1.25 on port 9460; `ledger` runs as its non-root user on volume ledger-data.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -42,45 +42,41 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of a Docker host, not a real daemon: applications are scripted behaviours and time is a logical
   clock.'
 objectives:
-- Configure container log rotation
 - Publish a versioned image to a private registry
+- Pin a deployment to a specific tag
 - Fix volume ownership without running the service as root
-initial_state: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+initial_state: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
+  registry.local:5000. Credentials are in registry-credentials.txt.
 
-  2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
-  Credentials are in registry-credentials.txt.
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
   3. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
   be kept.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.HostConfig.LogConfig}}'
-    chatty (2) docker images acme/exporter; cat registry-credentials.txt (3) docker logs ledger; docker run --rm
-    -v ledger-data:/data alpine ls -ln /data
+  content: Treat the 3 reports separately and inspect before changing anything. (1) docker images acme/exporter;
+    cat registry-credentials.txt (2) docker ps --format '{{.Names}} {{.Image}}' (3) docker logs ledger; docker run
+    --rm -v ledger-data:/data alpine ls -ln /data
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) `chatty` uses json-file logging with no rotation options. (2) The image
-    was never tagged for and pushed to the private registry. (3) The files in the volume belong to root, and the
-    application user cannot write them.'
+  content: 'What is wrong underneath: (1) The image was never tagged for and pushed to the private registry. (2)
+    The container uses the mutable `latest` tag. (3) The files in the volume belong to root, and the application
+    user cannot write them.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Log options are fixed at creation: docker rm -f chatty, then run it
-    with --log-opt max-size=10m --log-opt max-file=3. (2) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
-    and docker push it. (3) Fix ownership from a throw-away container: docker run --rm -v ledger-data:/data alpine
-    chown -R 10002:10002 /data, then docker start ledger.'
+  content: 'How to approach each repair: (1) docker login, then docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
+    and docker push it. (2) docker pull nginx:1.25, then recreate proxy from it. (3) Fix ownership from a throw-away
+    container: docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data, then docker start ledger.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) `chatty` rotates its logs (max-size 50m or less, max-file 5
-    or less) and keeps its restart policy. (2) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
-    (3) `ledger` runs as its non-root user on volume ledger-data.'
+  content: 'What has to be true when you finish: (1) The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
+    (2) `proxy` runs the pinned image nginx:1.25 on port 9460. (3) `ledger` runs as its non-root user on volume
+    ledger-data.'
 - order: 5
   cost: 60
   content: 'Full solution:
-
-    docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
 
     docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
@@ -88,12 +84,17 @@ hints:
 
     docker push registry.local:5000/acme/exporter:1.4.0
 
+    docker pull nginx:1.25
+
+    docker rm -f proxy
+
+    docker run -d --name proxy -p 9460:80 nginx:1.25
+
     docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
     docker start ledger'
-summary: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and
-  keeps its restart policy; The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-  `ledger` runs as its non-root user on volume ledger-data.'
+summary: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+  `proxy` runs the pinned image nginx:1.25 on port 9460; `ledger` runs as its non-root user on volume ledger-data.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -104,8 +105,8 @@ tags:
 - hands-on
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
-- Log driver options cannot be changed in place
 - Registry references, login, tag and push
+- latest is only a default tag name
 - Volume files keep their numeric owner
 environment:
   nodes:
@@ -123,45 +124,49 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'docker rm -f chatty
-
-    docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
-
-    docker login -u deploy -p lab-push-token-7f3a registry.local:5000
+  summary: 'docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
     docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
 
     docker push registry.local:5000/acme/exporter:1.4.0
+
+    docker pull nginx:1.25
+
+    docker rm -f proxy
+
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
     docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
 
     docker start ledger'
   files_changed: []
   commands_run:
-  - docker rm -f chatty
-  - docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
   - docker login -u deploy -p lab-push-token-7f3a registry.local:5000
   - docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
   - docker push registry.local:5000/acme/exporter:1.4.0
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
   - docker run --rm -v ledger-data:/data alpine chown -R 10002:10002 /data
   - docker start ledger
   reference_docs: docker-containers-zero-hero
-solution_explanation: '1. `chatty` rotates its logs (max-size 50m or less, max-file 5 or less) and keeps its restart
-  policy. Cause: `chatty` uses json-file logging with no rotation options.
-
-  docker rm -f chatty
-
-  docker run -d --name chatty --restart unless-stopped --log-opt max-size=10m --log-opt max-file=3 redis:7-alpine
-
-
-  2. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0. Cause: The image
-  was never tagged for and pushed to the private registry.
+solution_explanation: '1. The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0.
+  Cause: The image was never tagged for and pushed to the private registry.
 
   docker login -u deploy -p lab-push-token-7f3a registry.local:5000
 
   docker tag acme/exporter:1.0 registry.local:5000/acme/exporter:1.4.0
 
   docker push registry.local:5000/acme/exporter:1.4.0
+
+
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
+
+  docker pull nginx:1.25
+
+  docker rm -f proxy
+
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
   3. `ledger` runs as its non-root user on volume ledger-data. Cause: The files in the volume belong to root, and
@@ -175,15 +180,15 @@ consoles:
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: chatty fills the disk with logs, the exporter release is not in the registry and ledger cannot
-    write its volume'
-  description: 'Resolve every reported problem: `chatty` rotates its logs (max-size 50m or less, max-file 5 or less)
-    and keeps its restart policy; The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
-    `ledger` runs as its non-root user on volume ledger-data.'
-  background: '1. The log file of `chatty` (redis:7-alpine) grows without limit and is filling the disk.
+  title: 'Docker: the exporter release is not in the registry, proxy runs a floating tag and ledger cannot write
+    its volume'
+  description: 'Resolve every reported problem: The local image acme/exporter:1.0 is published as registry.local:5000/acme/exporter:1.4.0;
+    `proxy` runs the pinned image nginx:1.25 on port 9460; `ledger` runs as its non-root user on volume ledger-data.'
+  background: '1. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from
+    registry.local:5000. Credentials are in registry-credentials.txt.
 
-    2. Release 1.4.0 of the exporter exists only locally as acme/exporter:1.0; deployments pull from registry.local:5000.
-    Credentials are in registry-credentials.txt.
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
 
     3. `ledger` (runs as uid 10002) exits with a permission error. Its records are in volume `ledger-data` and must
     be kept.'

@@ -1,4 +1,4 @@
-title: 'Docker: the worker image defaults to root, docs does not answer on 9380 and billing exits for missing settings'
+title: 'Docker: the worker image defaults to root, proxy runs a floating tag and the wiki volume has no backup'
 slug: academy-docker-092-build-dockerfile-10
 technology: docker
 category: Build
@@ -23,14 +23,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the operator remembers
   --user.
 
-  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
-  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.
+  3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.
 
 
-  OBJECTIVE: Resolve every reported problem: acme/worker:1.1 declares a non-root default user; http://localhost:9380
-  is served by `docs`; `billing` runs with the settings from billing.env and answers on port 9330.
+  OBJECTIVE: Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `proxy` runs the
+  pinned image nginx:1.25 on port 9460; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -41,34 +42,35 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   clock.'
 objectives:
 - Set a safe default user in the image
-- Map a host port to the port the application really listens on
-- Pass configuration to a container with an env file
+- Pin a deployment to a specific tag
+- Back up a named volume from a helper container
 initial_state: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
   operator remembers --user.
 
-  2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+  2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+  is 1.25.
 
-  3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-  in the project folder.'
+  3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz on
+  the host.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) docker inspect -f '{{.Config.User}}'
-    acme/worker:1.0 (2) docker port docs; docker inspect -f '{{.Config.ExposedPorts}}' docs (3) docker logs billing;
-    then read billing.env in the Files tab
+    acme/worker:1.0 (2) docker ps --format '{{.Names}} {{.Image}}' (3) docker volume ls; docker run --rm -v wiki-data:/data
+    alpine ls /data
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Dockerfile has no USER instruction. (2) Host port 9380 is mapped to
-    container port 80 while the application listens on 3000. (3) `billing` was run without its environment settings.'
+  content: 'What is wrong underneath: (1) The Dockerfile has no USER instruction. (2) The container uses the mutable
+    `latest` tag. (3) No archive of the volume exists.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) Add `USER 10001` to the Dockerfile before CMD and build acme/worker:1.1.
-    (2) The application listens on 3000 inside the container: recreate with -p 9380:3000. (3) Remove the dead container
-    and run it again with --env-file billing.env.'
+    (2) docker pull nginx:1.25, then recreate proxy from it. (3) docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup
+    alpine tar czf /backup/wiki.tgz -C /data .'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) acme/worker:1.1 declares a non-root default user. (2) http://localhost:9380
-    is served by `docs`. (3) `billing` runs with the settings from billing.env and answers on port 9330.'
+  content: 'What has to be true when you finish: (1) acme/worker:1.1 declares a non-root default user. (2) `proxy`
+    runs the pinned image nginx:1.25 on port 9460. (3) /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.'
 - order: 5
   cost: 60
   content: 'Full solution:
@@ -87,15 +89,16 @@ hints:
 
     docker build -t acme/worker:1.1 .
 
-    docker rm -f docs
+    docker pull nginx:1.25
 
-    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+    docker rm -f proxy
 
-    docker rm billing
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
-summary: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; http://localhost:9380
-  is served by `docs`; `billing` runs with the settings from billing.env and answers on port 9330.'
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .'
+summary: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `proxy` runs the pinned
+  image nginx:1.25 on port 9460; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -107,8 +110,8 @@ tags:
 linked_tutorial: docker-containers-zero-hero
 what_you_will_learn:
 - The USER instruction
-- Port publishing
-- Reading a startup error and supplying the environment
+- latest is only a default tag name
+- Archiving volumes with tar
 environment:
   nodes:
   - role: primary
@@ -139,21 +142,23 @@ solution:
 
     docker build -t acme/worker:1.1 .
 
-    docker rm -f docs
+    docker pull nginx:1.25
 
-    docker run -d --name docs -p 9380:3000 acme/docs:1.0
+    docker rm -f proxy
 
-    docker rm billing
+    docker run -d --name proxy -p 9460:80 nginx:1.25
 
-    docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+    docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .'
   files_changed:
   - Dockerfile
   commands_run:
   - docker build -t acme/worker:1.1 .
-  - docker rm -f docs
-  - docker run -d --name docs -p 9380:3000 acme/docs:1.0
-  - docker rm billing
-  - docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0
+  - docker pull nginx:1.25
+  - docker rm -f proxy
+  - docker run -d --name proxy -p 9460:80 nginx:1.25
+  - docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data
+    .
   reference_docs: docker-containers-zero-hero
 solution_explanation: '1. acme/worker:1.1 declares a non-root default user. Cause: The Dockerfile has no USER instruction.
 
@@ -172,36 +177,34 @@ solution_explanation: '1. acme/worker:1.1 declares a non-root default user. Caus
   docker build -t acme/worker:1.1 .
 
 
-  2. http://localhost:9380 is served by `docs`. Cause: Host port 9380 is mapped to container port 80 while the application
-  listens on 3000.
+  2. `proxy` runs the pinned image nginx:1.25 on port 9460. Cause: The container uses the mutable `latest` tag.
 
-  docker rm -f docs
+  docker pull nginx:1.25
 
-  docker run -d --name docs -p 9380:3000 acme/docs:1.0
+  docker rm -f proxy
+
+  docker run -d --name proxy -p 9460:80 nginx:1.25
 
 
-  3. `billing` runs with the settings from billing.env and answers on port 9330. Cause: `billing` was run without
-  its environment settings.
+  3. /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data. Cause: No archive of the volume exists.
 
-  docker rm billing
-
-  docker run -d --name billing -p 9330:9330 --env-file billing.env acme/billing:1.0'
+  docker run --rm -v wiki-data:/data:ro -v /srv/wiki-backups:/backup alpine tar czf /backup/wiki.tgz -C /data .'
 consoles:
 - docker
 graded_family: docker-practice
 tasks:
 - id: task_1
-  title: 'Docker: the worker image defaults to root, docs does not answer on 9380 and billing exits for missing
-    settings'
-  description: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; http://localhost:9380
-    is served by `docs`; `billing` runs with the settings from billing.env and answers on port 9330.'
+  title: 'Docker: the worker image defaults to root, proxy runs a floating tag and the wiki volume has no backup'
+  description: 'Resolve every reported problem: acme/worker:1.1 declares a non-root default user; `proxy` runs the
+    pinned image nginx:1.25 on port 9460; /srv/wiki-backups/wiki.tgz holds the files of volume wiki-data.'
   background: '1. The worker image acme/worker:1.0 (built from the project Dockerfile) starts as root unless the
     operator remembers --user.
 
-    2. `docs` (image acme/docs:1.0) is running but http://localhost:9380 returns nothing.
+    2. `proxy` (port 9460) was deployed from nginx:latest, so nobody can say which version runs. The approved release
+    is 1.25.
 
-    3. `billing` (image acme/billing:1.0, port 9330) exits straight after start. Its settings are kept in billing.env
-    in the project folder.'
+    3. Volume `wiki-data` has never been backed up. Put a gzip tar of its contents at /srv/wiki-backups/wiki.tgz
+    on the host.'
   validation:
     type: custom_script
     script: check.sh
