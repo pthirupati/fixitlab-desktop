@@ -12,6 +12,8 @@ import itertools
 from dataclasses import dataclass, field
 from typing import Callable
 
+from .practice_kit import series
+
 
 @dataclass(frozen=True)
 class Fault:
@@ -60,6 +62,39 @@ def plan(labs: list[tuple[str, str, str]], faults: list[Fault]) -> dict[str, lis
         for f in combo:
             count[f.key] += 1
         out[slug] = [f.key for f in combo]
+    return out
+
+
+def retopic(current: dict[str, list[str]], faults: list[Fault], topics: dict[str, tuple]) -> dict[str, list[str]]:
+    """A lab of an academy series in `topics` plants two of that topic's faults (one when there is only one); other labs keep theirs."""
+    out = {s: list(v) for s, v in current.items()}
+    used = {frozenset(v) for v in out.values()}
+    count = {f.key: 0 for f in faults}
+    for keys in out.values():
+        for k in keys:
+            count[k] += 1
+    for slug in sorted(out):
+        keys = topics.get(series(slug))
+        if not keys or sum(k in keys for k in out[slug]) >= min(2, len(keys)):
+            continue
+        need, old, best = min(2, len(keys)), set(out[slug]), None
+        for combo in itertools.combinations(faults, 3):
+            names = frozenset(f.key for f in combo)
+            slots = [s for f in combo for s in f.slots]
+            if names in used or len(slots) != len(set(slots)) or len(names & set(keys)) < need:
+                continue
+            rank = (sum(count[k] for k in names), -len(names & old), _h(slug, *sorted(names)))
+            if best is None or rank < best[0]:
+                best = (rank, combo)
+        if best is None:
+            raise ValueError(f"{slug}: no unused fault combination left for its topic")
+        new = [f.key for f in sorted(best[1], key=lambda f: (f.key not in keys, _h(slug, f.key)))]
+        for k in out[slug]:
+            count[k] -= 1
+        for k in new:
+            count[k] += 1
+        used.add(frozenset(new))
+        out[slug] = new
     return out
 
 

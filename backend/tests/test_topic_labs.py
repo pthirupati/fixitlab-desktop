@@ -60,3 +60,14 @@ class TopicLabsTest(SimpleTestCase):
                 with self.subTest(slug=slug):
                     wanted = pl.TOPICS[tech][topic]
                     self.assertGreaterEqual(len([k for k in keys if k in wanted]), min(2, len(wanted)))
+
+    def test_planned_labs_plant_their_named_topic(self):
+        for tech in ("docker", "grafana", "kubernetes", "opentelemetry", "prometheus", "service_mesh"):
+            topics = importlib.import_module(f"apps.vmware_sim.practice_{tech}").TOPICS
+            plan = importlib.import_module(f"apps.vmware_sim.practice_{tech}_plan").PLAN
+            self.assertTrue(any(practice_kit.series(s) in topics for s in plan), tech)
+            for slug, keys in plan.items():
+                if practice_kit.series(slug) in topics:
+                    with self.subTest(slug=slug):
+                        wanted = topics[practice_kit.series(slug)]
+                        self.assertGreaterEqual(len([k for k in keys if k in wanted]), min(2, len(wanted)))
