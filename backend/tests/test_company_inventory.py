@@ -83,7 +83,7 @@ class InventoryShapeTests(SimStoreTestCase):
         self.assertEqual(inventory.conflicts(), [])
 
     def test_terminals_and_the_cmdb_give_company_machines_the_same_address(self):
-        by_name = {i["name"]: i for i in inventory.records()}
+        by_name = {i["name"].split(".")[0]: i for i in inventory.records() if i["network"] == "company"}
         for name, address in (("app-prod-01", "10.20.30.45"), ("gpu-node-01", "10.20.40.10"), ("web-prod-01", "10.20.30.41")):
             self.assertEqual(by_name[name]["ip"], address, name)
 
@@ -123,7 +123,7 @@ class InventoryShapeTests(SimStoreTestCase):
         self.assertLessEqual({"NVIDIA", "AMD"}, {i["vendor"] for i in items if i["kind"] == "gpu_server"})
 
     def test_the_datacenter_floor_and_the_cmdb_agree(self):
-        by_name = {i["name"]: i for i in inventory.records()}
+        by_name = {i["name"].split(".")[0]: i for i in inventory.records() if i["network"] == "company"}
         for server in datacenter_engine._base_state()["servers"]:
             item = by_name[server["hostname"]]
             self.assertEqual((item["location"]["rack"], item["location"]["u"]), (server["rack"], server["u_slot"]))

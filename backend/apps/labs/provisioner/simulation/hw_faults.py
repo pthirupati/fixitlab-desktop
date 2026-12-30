@@ -196,7 +196,7 @@ def in_service(env_id, host: str) -> str:
     """Why the machine is still carrying work, or "" when it is drained: the cluster node on it cordoned and empty,
     the ESXi host in maintenance mode with no powered-on VM."""
     host = host_of(host)
-    cluster = _state_of(env_id, "k8s")
+    cluster = _state_of(env_id, "kubernetes")
     if cluster.get("graded"):
         from apps.vmware_sim import k8s_ctl as C
         from apps.vmware_sim import k8s_model as M
