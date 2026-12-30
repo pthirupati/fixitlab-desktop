@@ -1,5 +1,5 @@
-title: Permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and world-writable
-  files
+title: Unlimited password guessing, a ban tool that bans the administrators and database credentials readable by
+  everyone
 slug: academy-security-071-learn-ssh-hardening-8
 technology: security
 category: Fix
@@ -12,75 +12,74 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and
-  world-writable files.
+description: 'CONTEXT: Unlimited password guessing, a ban tool that bans the administrators and database credentials
+  readable by everyone.
 
 
   ENVIRONMENT: An editor holding the project files and a console where `audit` runs the host and service hardening
   audit. Offline and synthetic.
 
 
-  TICKET: Three problems were reported on this project. (1) The auth log shows thousands of password guesses against
-  root. (2) Anyone can connect to MySQL as root without a password. (3) A normal user became root through find and
-  could edit the backup cron job.
+  TICKET: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout. (2)
+  fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user can read the production
+  database password.
 
 
-  OBJECTIVE: Repair permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and world-writable
-  files in the project files.
+  OBJECTIVE: Repair unlimited password guessing, a ban tool that bans the administrators and database credentials
+  readable by everyone in the project files.
 
 
   HOW IT IS GRADED: all three tasks must hold on the current content of your files, and what already worked must
   still work.'
 objectives:
-- SSH allows key logins only, for members of sshusers, never as root
-- The database checks credentials, listens only on its network and requires TLS
-- Only passwd stays setuid and no sensitive file is world accessible
-initial_state: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-  against root. (2) Anyone can connect to MySQL as root without a password. (3) A normal user became root through
-  find and could edit the backup cron job.
+- Accounts lock temporarily after a few failures and the events are audited
+- Attackers are banned temporarily while the admin network is exempt
+- The service reads its database password from a secret file and never logs it
+initial_state: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
+  (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user can read the production
+  database password.
 hints:
 - order: 1
   cost: 0
-  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: The auth log shows thousands
-    of password guesses against root. Anyone can connect to MySQL as root without a password. A normal user became
-    root through find and could edit the backup cron job.'
+  content: 'Run `audit` in the workbench console; it names what is wrong. The reports are: Online guessing runs
+    for hours with no lockout. fail2ban is inactive for SSH and once banned the operators permanently. Any local
+    user can read the production database password.'
 - order: 2
   cost: 10
-  content: Where to look. In etc/ssh/sshd_config, check the authentication settings (the first occurrence of a keyword
-    wins). In etc/my.cnf.d/server.cnf, check the [mysqld] options. In audit/permissions.txt, check each mode in
-    the permission manifest (the host applies this file).
+  content: Where to look. In etc/security/faillock.conf, check the lockout thresholds. In etc/fail2ban/jail.local,
+    check the jail switch, thresholds and ignore list. In app/service.yml, check where the password is, the file
+    mode and what gets logged.
 - order: 3
   cost: 20
-  content: Background. Keys cannot be guessed the way passwords can. skip-grant-tables is a recovery switch, never
-    a configuration. A setuid root program that runs commands is a root shell.
+  content: Background. A temporary lock slows guessing without permanent denial. Permanent bans turn typos into
+    outages. Secrets belong in a secret store, not in config or logs.
 - order: 4
   cost: 35
-  content: 'Start with etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. Then etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20,
-    local_infile 0 and require_secure_transport ON. For audit/permissions.txt, apply the same thinking to each mode
-    in the permission manifest (the host applies this file).'
+  content: 'Start with etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
+    Then etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24.
+    For app/service.yml, apply the same thinking to where the password is, the file mode and what gets logged.'
 - order: 5
   cost: 50
-  content: 'Full solution. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-    no, MaxAuthTries 4 and AllowGroups sshusers. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20,
-    local_infile 0 and require_secure_transport ON. audit/permissions.txt: set find 0755, backup.sh 0750, the cron
-    file 0644 and shadow 0000, leaving passwd 4755. Run `audit` until all three pass, then press Check.'
-summary: Repair permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and world-writable
-  files in the project files.
+  content: 'Full solution. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
+    etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. app/service.yml:
+    replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env false. Run
+    `audit` until all three pass, then press Check.'
+summary: Repair unlimited password guessing, a ban tool that bans the administrators and database credentials readable
+  by everyone in the project files.
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
 - Basic security literacy
 tags:
 - security
-- sshd
-- mysql
-- suid
+- faillock
+- fail2ban
+- envsecret
 linked_tutorial: cybersecurity-zero-hero
 what_you_will_learn:
-- Keys cannot be guessed the way passwords can.
-- skip-grant-tables is a recovery switch, never a configuration.
-- A setuid root program that runs commands is a root shell.
+- A temporary lock slows guessing without permanent denial.
+- Permanent bans turn typos into outages.
+- Secrets belong in a secret store, not in config or logs.
 environment:
   nodes:
   - role: primary
@@ -91,29 +90,28 @@ environment:
   pre_installed: []
   credentials: []
 solution:
-  summary: 'etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords no, MaxAuthTries
-    4 and AllowGroups sshusers. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile
-    0 and require_secure_transport ON. audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644
-    and shadow 0000, leaving passwd 4755.'
+  summary: 'etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit. etc/fail2ban/jail.local:
+    enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. app/service.yml: replace password
+    with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env false.'
   files_changed:
-  - etc/ssh/sshd_config
-  - etc/my.cnf.d/server.cnf
-  - audit/permissions.txt
+  - etc/security/faillock.conf
+  - etc/fail2ban/jail.local
+  - app/service.yml
   commands_run:
   - audit
   reference_docs: cybersecurity-zero-hero
-solution_explanation: '1. etc/ssh/sshd_config: set PermitRootLogin no, PasswordAuthentication no, PermitEmptyPasswords
-  no, MaxAuthTries 4 and AllowGroups sshusers. Why: Keys cannot be guessed the way passwords can.
+solution_explanation: '1. etc/security/faillock.conf: set deny 5, unlock_time 900, fail_interval 900 and add audit.
+  Why: A temporary lock slows guessing without permanent denial.
 
-  2. etc/my.cnf.d/server.cnf: remove skip-grant-tables, bind 10.0.5.20, local_infile 0 and require_secure_transport
-  ON. Why: skip-grant-tables is a recovery switch, never a configuration.
+  2. etc/fail2ban/jail.local: enable sshd with maxretry 5, bantime 1h and ignoreip 127.0.0.1/8 10.0.0.0/24. Why:
+  Permanent bans turn typos into outages.
 
-  3. audit/permissions.txt: set find 0755, backup.sh 0750, the cron file 0644 and shadow 0000, leaving passwd 4755.
-  Why: A setuid root program that runs commands is a root shell.'
-consoles:
-- secops
+  3. app/service.yml: replace password with password_file /run/secrets/db_password, set file_mode ''0600'' and log_env
+  false. Why: Secrets belong in a secret store, not in config or logs.'
 dual_terminal: false
 graded_family: practice_dso_labs
+consoles:
+- secops
 guided_mode:
   authored: true
   enabled: true
@@ -122,34 +120,34 @@ guided_mode:
     task: t1
     command: '# task:t1'
     next_on: task_check
-    title: SSH allows key logins only, for members of sshusers, never as root
-    instruction: 'Edit etc/ssh/sshd_config: the authentication settings (the first occurrence of a keyword wins).
-      Press Check this task when you are done.'
-    expected_output: SSH allows key logins only, for members of sshusers, never as root
+    title: Accounts lock temporarily after a few failures and the events are audited
+    instruction: 'Edit etc/security/faillock.conf: the lockout thresholds. Press Check this task when you are done.'
+    expected_output: Accounts lock temporarily after a few failures and the events are audited
   - step: 2
     task: t2
     command: '# task:t2'
     next_on: task_check
-    title: The database checks credentials, listens only on its network and requires TLS
-    instruction: 'Edit etc/my.cnf.d/server.cnf: the [mysqld] options. Press Check this task when you are done.'
-    expected_output: The database checks credentials, listens only on its network and requires TLS
+    title: Attackers are banned temporarily while the admin network is exempt
+    instruction: 'Edit etc/fail2ban/jail.local: the jail switch, thresholds and ignore list. Press Check this task
+      when you are done.'
+    expected_output: Attackers are banned temporarily while the admin network is exempt
   - step: 3
     task: t3
     command: '# task:t3'
     next_on: task_check
-    title: Only passwd stays setuid and no sensitive file is world accessible
-    instruction: 'Edit audit/permissions.txt: each mode in the permission manifest (the host applies this file).
-      Press Check this task when you are done.'
-    expected_output: Only passwd stays setuid and no sensitive file is world accessible
+    title: The service reads its database password from a secret file and never logs it
+    instruction: 'Edit app/service.yml: where the password is, the file mode and what gets logged. Press Check this
+      task when you are done.'
+    expected_output: The service reads its database password from a secret file and never logs it
 tasks:
 - id: task_1
-  title: Permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and world-writable
-    files
-  description: Repair permissive SSH logins, a database reachable as root from anywhere and dangerous setuid and
-    world-writable files in the project files.
-  background: Three problems were reported on this project. (1) The auth log shows thousands of password guesses
-    against root. (2) Anyone can connect to MySQL as root without a password. (3) A normal user became root through
-    find and could edit the backup cron job.
+  title: Unlimited password guessing, a ban tool that bans the administrators and database credentials readable
+    by everyone
+  description: Repair unlimited password guessing, a ban tool that bans the administrators and database credentials
+    readable by everyone in the project files.
+  background: Three problems were reported on this project. (1) Online guessing runs for hours with no lockout.
+    (2) fail2ban is inactive for SSH and once banned the operators permanently. (3) Any local user can read the
+    production database password.
   validation:
     type: custom_script
     script: check.sh
