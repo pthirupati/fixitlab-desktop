@@ -1,9 +1,9 @@
-title: 'Vpc peering: the VPN node lost its fixed address, signed contracts can be overwritten and records bucket
-  is not using KMS encryption'
+title: 'Vpc peering: nothing is routed over an active VPC peering, the peered ETL network is refused by the warehouse
+  and signed contracts can be overwritten'
 slug: academy-aws-261-learn-vpc-peering-6
 technology: aws
 category: Learn
-difficulty: easy
+difficulty: medium
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,13 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Partners whitelist a fixed address, and the VPN node no longer answers on it. A contract was overwritten
-  and the previous copy was gone. Compliance requires KMS keys for health records; the bucket uses the S3 managed
-  key.
+  SYMPTOM: Reporting cannot reach the analytics VPC although the peering connection is active. Jobs in the peered
+  VPC (10.61.0.0/16) time out connecting to the warehouse database. A contract was overwritten and the previous
+  copy was gone.
 
 
-  OBJECTIVE: Associate the reserved Elastic IP 52.44.19.80 with vpn-01. Enable versioning on fixitlab-contract-store.
-  Set default encryption of fixitlab-health-records to SSE-KMS.
+  OBJECTIVE: Route 10.60.0.0/16 from reporting-rtb to the peering connection pcx-0a11analytics00050. Allow PostgreSQL
+  (5432) from the peered range 10.61.0.0/16 on warehouse-db-sg. Enable versioning on fixitlab-contract-store.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,41 +35,38 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+- Route 10.60.0.0/16 from reporting-rtb to the peering connection pcx-0a11analytics00050.
+- Allow PostgreSQL (5432) from the peered range 10.61.0.0/16 on warehouse-db-sg.
 - Enable versioning on fixitlab-contract-store.
-- Set default encryption of fixitlab-health-records to SSE-KMS.
-initial_state: Partners whitelist a fixed address, and the VPN node no longer answers on it. A contract was overwritten
-  and the previous copy was gone. Compliance requires KMS keys for health records; the bucket uses the S3 managed
-  key.
+initial_state: Reporting cannot reach the analytics VPC although the peering connection is active. Jobs in the peered
+  VPC (10.61.0.0/16) time out connecting to the warehouse database. A contract was overwritten and the previous
+  copy was gone.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Elastic IPs. (2) S3 > fixitlab-contract-store > Properties. (3) S3 > fixitlab-health-records
-    > Properties > Default encryption.
+  content: Where to look. (1) VPC > Peering connections, then VPC > Route tables > reporting-rtb. (2) EC2 > Security
+    Groups > warehouse-db-sg, Inbound rules. (3) S3 > fixitlab-contract-store > Properties.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The Elastic IP 52.44.19.80 is allocated but not associated with any instance. (2)
-    Versioning is off on fixitlab-contract-store. (3) Default encryption of fixitlab-health-records is SSE-S3.
+  content: What is wrong. (1) reporting-rtb has no route to the analytics VPC. (2) warehouse-db-sg has no rule for
+    the peered VPC's range. (3) Versioning is off on fixitlab-contract-store.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Associate Elastic IP address. (2) Edit Bucket Versioning. (3) Edit default
-    encryption.
+  content: Which control changes it. (1) Add the route from the lab terminal with aws ec2 create-route (--vpc-peering-connection-id).
+    (2) Edit inbound rules on warehouse-db-sg. (3) Edit Bucket Versioning.
 - order: 4
   cost: 40
-  content: 'Target state. (1) 52.44.19.80 is associated with vpn-01; no new address is allocated. (2) Versioning:
-    Enabled. (3) Encryption type SSE-KMS.'
+  content: 'Target state. (1) Destination 10.60.0.0/16, target pcx-0a11analytics00050. (2) 5432 is allowed from
+    10.61.0.0/16 and not from the internet. (3) Versioning: Enabled.'
 - order: 5
   cost: 60
-  content: 'Full walkthrough:
-
-    1. the VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated.
-
-    2. signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.
-
-    3. records bucket is not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
-summary: 'Fix 3 problems: the VPN node lost its fixed address; signed contracts can be overwritten; records bucket
-  is not using KMS encryption.'
+  content: "Full walkthrough:\n1. nothing is routed over an active VPC peering:\n   `aws ec2 create-route --route-table-id\
+    \ rtb-0a11reporting00050 --destination-cidr-block 10.60.0.0/16 --vpc-peering-connection-id pcx-0a11analytics00050`\n\
+    \   Done when: Destination 10.60.0.0/16, target pcx-0a11analytics00050.\n2. the peered ETL network is refused\
+    \ by the warehouse: Edit inbound rules on warehouse-db-sg. 5432 is allowed from 10.61.0.0/16 and not from the\
+    \ internet.\n3. signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled."
+summary: 'Fix 3 problems: nothing is routed over an active VPC peering; the peered ETL network is refused by the
+  warehouse; signed contracts can be overwritten.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -81,9 +78,9 @@ tags:
 - aws-track:fundamentals
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- The Elastic IP 52.44.19.80 is allocated but not associated with any instance.
+- reporting-rtb has no route to the analytics VPC.
+- warehouse-db-sg has no rule for the peered VPC's range.
 - Versioning is off on fixitlab-contract-store.
-- Default encryption of fixitlab-health-records is SSE-S3.
 environment:
   nodes:
   - role: primary
@@ -101,58 +98,70 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'The VPN node lost its fixed address: Associate Elastic IP address. 52.44.19.80 is associated with vpn-01;
-    no new address is allocated. Signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.
-    Records bucket is not using KMS encryption: Edit default encryption. Encryption type SSE-KMS.'
+  summary: 'Nothing is routed over an active VPC peering: aws ec2 create-route --route-table-id rtb-0a11reporting00050
+    --destination-cidr-block 10.60.0.0/16 --vpc-peering-connection-id pcx-0a11analytics00050. The peered ETL network
+    is refused by the warehouse: Edit inbound rules on warehouse-db-sg. 5432 is allowed from 10.61.0.0/16 and not
+    from the internet. Signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.'
   files_changed: []
   commands_run:
-  - associate_eip(allocation_id='eipalloc-0a11vpn0000012', instance_id='i-0a11vpnnode0000011')
+  - create_route(rtb_id='rtb-0a11reporting00050', dest='10.60.0.0/16', target='pcx-0a11analytics00050')
+  - add_sg_rule(group_id='sg-0a11warehouse00051', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
+    to_port=5432, source='10.61.0.0/16')
   - 'update_bucket(name=''fixitlab-contract-store'', patch={''versioning'': True})'
-  - 'update_bucket(name=''fixitlab-health-records'', patch={''encryption'': ''SSE-KMS''})'
   reference_docs: aws-fundamentals
 learning_track: fundamentals
-solution_explanation: '1. The Elastic IP 52.44.19.80 is allocated but not associated with any instance. Associate
-  Elastic IP address. 52.44.19.80 is associated with vpn-01; no new address is allocated.
+solution_explanation: '1. reporting-rtb has no route to the analytics VPC.
 
-  2. Versioning is off on fixitlab-contract-store. Edit Bucket Versioning. Versioning: Enabled.
+  ```
 
-  3. Default encryption of fixitlab-health-records is SSE-S3. Edit default encryption. Encryption type SSE-KMS.'
+  aws ec2 create-route --route-table-id rtb-0a11reporting00050 --destination-cidr-block 10.60.0.0/16 --vpc-peering-connection-id
+  pcx-0a11analytics00050
+
+  ```
+
+  Done when: Destination 10.60.0.0/16, target pcx-0a11analytics00050.
+
+  2. warehouse-db-sg has no rule for the peered VPC''s range. Edit inbound rules on warehouse-db-sg. 5432 is allowed
+  from 10.61.0.0/16 and not from the internet.
+
+  3. Versioning is off on fixitlab-contract-store. Edit Bucket Versioning. Versioning: Enabled.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: eip_attach
-    command: '# task:eip_attach'
+    task: peer_route
+    command: '# task:peer_route'
     next_on: task_check
-    title: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
-    instruction: Associate Elastic IP address. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Associate the reserved Elastic IP 52.44.19.80 with vpn-01.
+    title: Route 10.60.0.0/16 from reporting-rtb to the peering connection pcx-0a11analyti…
+    instruction: Add the route from the lab terminal with aws ec2 create-route (--vpc-peering-connection-id). Press
+      Check this task when you are done; the check reads the live state.
+    expected_output: Route 10.60.0.0/16 from reporting-rtb to the peering connection pcx-0a11analytics00050.
   - step: 2
+    task: peer_sg
+    command: '# task:peer_sg'
+    next_on: task_check
+    title: Allow PostgreSQL (5432) from the peered range 10.61.0.0/16 on warehouse-db-sg.
+    instruction: Edit inbound rules on warehouse-db-sg. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Allow PostgreSQL (5432) from the peered range 10.61.0.0/16 on warehouse-db-sg.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
     title: Enable versioning on fixitlab-contract-store.
     instruction: Edit Bucket Versioning. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable versioning on fixitlab-contract-store.
-  - step: 3
-    task: s3_encryption
-    command: '# task:s3_encryption'
-    next_on: task_check
-    title: Set default encryption of fixitlab-health-records to SSE-KMS.
-    instruction: Edit default encryption. Press Check this task when you are done; the check reads the live state.
-    expected_output: Set default encryption of fixitlab-health-records to SSE-KMS.
 tasks:
 - id: task_1
-  title: 'Vpc peering: the VPN node lost its fixed address, signed contracts can be overwritten and records bucket
-    is not using KMS encryption'
-  description: 'Fix 3 problems: the VPN node lost its fixed address; signed contracts can be overwritten; records
-    bucket is not using KMS encryption.'
-  background: Partners whitelist a fixed address, and the VPN node no longer answers on it. A contract was overwritten
-    and the previous copy was gone. Compliance requires KMS keys for health records; the bucket uses the S3 managed
-    key.
+  title: 'Vpc peering: nothing is routed over an active VPC peering, the peered ETL network is refused by the warehouse
+    and signed contracts can be overwritten'
+  description: 'Fix 3 problems: nothing is routed over an active VPC peering; the peered ETL network is refused
+    by the warehouse; signed contracts can be overwritten.'
+  background: Reporting cannot reach the analytics VPC although the peering connection is active. Jobs in the peered
+    VPC (10.61.0.0/16) time out connecting to the warehouse database. A contract was overwritten and the previous
+    copy was gone.
   validation:
     type: custom_script
     script: check.sh

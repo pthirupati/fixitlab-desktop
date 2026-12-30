@@ -1,4 +1,5 @@
-title: Firewall rules in the wrong order, switch port in the wrong VLAN and DHCP pool handing out a wrong gateway
+title: Link bundle that never forms, uplink left out of the load-sharing bundle and DHCP pool handing out a wrong
+  gateway
 slug: academy-networking-068-observability-load-balancing-7
 technology: networking
 category: Fix
@@ -10,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) PC-WEB must reach the web portal
-  https://10.0.0.10 but nothing else there; it reaches neither. (2) PC-VL on switch ACC-A lost the network after
-  it was patched into port Gi0/2. (3) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does
-  not exist. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The two uplinks between AGG1
+  and AGG2 should be one LACP bundle but act as separate links. (2) Traffic between AGG3 and AGG4 should be balanced
+  over two uplinks, but the Port-channel carries it all on one. (3) Every client of the 10.31.0.0/24 pool, like
+  PC-PL, gets a gateway that does not exist. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s network lab console: routers, switches and Linux hosts. Click a device (or its tab) to
@@ -21,13 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   computed from device configuration; nothing real is touched.
 
 
-  SYMPTOM: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-VL
-  on switch ACC-A lost the network after it was patched into port Gi0/2. Every client of the 10.31.0.0/24 pool,
-  like PC-PL, gets a gateway that does not exist.
+  SYMPTOM: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Traffic between
+  AGG3 and AGG4 should be balanced over two uplinks, but the Port-channel carries it all on one. Every client of
+  the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist.
 
 
-  OBJECTIVE: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-VL reaches SRV1 with its port
-  in VLAN 30. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
+  OBJECTIVE: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both uplinks between AGG3 and
+  AGG4 are members of the Port-channel and PC-LB reaches SRV1. The pool on R1 offers 10.31.0.1 and PC-PL has renewed
+  its lease and reaches SRV1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,62 +40,62 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   by `?` / `help` exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks
   are not modelled; nothing was compared with real gear.'
 objectives:
-- PC-WEB can open tcp/443 on SRV1 while everything else stays blocked.
-- PC-VL reaches SRV1 with its port in VLAN 30.
+- Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1.
+- Both uplinks between AGG3 and AGG4 are members of the Port-channel and PC-LB reaches SRV1.
 - The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
 - Leave everything that already works exactly as it was.
-initial_state: PC-WEB must reach the web portal https://10.0.0.10 but nothing else there; it reaches neither. PC-VL
-  on switch ACC-A lost the network after it was patched into port Gi0/2. Every client of the 10.31.0.0/24 pool,
-  like PC-PL, gets a gateway that does not exist.
+initial_state: The two uplinks between AGG1 and AGG2 should be one LACP bundle but act as separate links. Traffic
+  between AGG3 and AGG4 should be balanced over two uplinks, but the Port-channel carries it all on one. Every client
+  of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) `show access-lists` on R1: read KIOSK-IN from the
-    top, first match wins. (2) On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2.
-    (3) `ip route` on PC-PL, then `show running-config` for the DHCP pool on R1.'
+  content: 'Several separate faults are present. Start here: (1) `show etherchannel summary` on AGG1 and AGG2 shows
+    the port flags and protocol. (2) `show etherchannel summary` on AGG3 and AGG4 lists the member ports of the
+    bundle. (3) `ip route` on PC-PL, then `show running-config` for the DHCP pool on R1.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) firewall rules in the wrong order: `show access-lists`. (2) switch port in
-    the wrong VLAN: `show vlan brief`. (3) DHCP pool handing out a wrong gateway: `show ip dhcp pool`.'
+  content: 'What shows each one: (1) link bundle that never forms: `show etherchannel summary`. (2) uplink left
+    out of the load-sharing bundle: `show etherchannel summary`. (3) DHCP pool handing out a wrong gateway: `show
+    ip dhcp pool`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The broad deny sits above the permit for https, so the permit is never reached. Still
-    to find after that: switch port in the wrong VLAN, DHCP pool handing out a wrong gateway.'
+  content: 'Cause of fault 1: Both sides use LACP `passive`, so neither one starts negotiating; one side must be
+    `active`. Still to find after that: uplink left out of the load-sharing bundle, DHCP pool handing out a wrong
+    gateway.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The broad deny sits above the permit for https, so the permit is never reached.
-    (2) Gi0/2 sits in VLAN 40 while the uplink to the router (and so the gateway) is in VLAN 30. (3) Pool LAN31
-    has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps the old lease until it renews.'
+  content: 'All the causes: (1) Both sides use LACP `passive`, so neither one starts negotiating; one side must
+    be `active`. (2) AGG4 Gi0/2 was never put into channel-group 2, so only one link carries the bundle''s traffic.
+    (3) Pool LAN31 has `default-router 10.31.0.254`; R1 itself is 10.31.0.1. The client keeps the old lease until
+    it renews.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0
-    0.0.0.255 host 10.0.0.10 eq 443; end. (2) On ACC-A: configure terminal; interface gi0/2; switchport access vlan
-    30; end. (3) On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient
-    -v eth0.'
-summary: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-VL reaches SRV1 with its port in
-  VLAN 30. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
+  content: 'Full fix: (1) On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
+    (2) On AGG4: configure terminal; interface gi0/2; channel-group 2 mode passive; end. (3) On R1: configure terminal;
+    ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
+summary: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both uplinks between AGG3 and AGG4
+  are members of the Port-channel and PC-LB reaches SRV1. The pool on R1 offers 10.31.0.1 and PC-PL has renewed
+  its lease and reaches SRV1.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic networking literacy
 tags:
 - backup
+- balancing
+- bandwidth
+- bonding
 - dhcp
 - dns
-- firewall
-- harden
 - load
 - networking
 - production
-- security
 - switching
-- tls
-- troubleshoot
-- vlan
 linked_tutorial: tcpip-networking-zero-hero
 what_you_will_learn:
-- ACLs are evaluated top-down and stop at the first match, with an implicit deny at the end.
-- An access port only reaches devices in its own VLAN; the gateway has to be in the same one.
+- LACP needs at least one active end; passive against passive never bundles.
+- A Port-channel balances traffic only over the links that are members of it on both ends.
 - DHCP options only reach a client when it obtains or renews a lease.
 environment:
   nodes:
@@ -109,32 +111,30 @@ environment:
   - ios-cli
   credentials: []
 solution:
-  summary: 'On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit tcp 10.27.0.0 0.0.0.255
-    host 10.0.0.10 eq 443; end. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end. On
-    R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
+  summary: 'On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end. On AGG4: configure
+    terminal; interface gi0/2; channel-group 2 mode passive; end. On R1: configure terminal; ip dhcp pool LAN31;
+    default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
   files_changed: []
   commands_run:
-  - R1 | configure terminal
-  - R1 | ip access-list extended KIOSK-IN
-  - R1 | no 20
-  - R1 | 5 permit tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443
-  - R1 | end
-  - ACC-A | configure terminal
-  - ACC-A | interface gi0/2
-  - ACC-A | switchport access vlan 30
-  - ACC-A | end
+  - AGG1 | configure terminal
+  - AGG1 | interface range gi0/1 - 2
+  - AGG1 | channel-group 1 mode active
+  - AGG1 | end
+  - AGG4 | configure terminal
+  - AGG4 | interface gi0/2
+  - AGG4 | channel-group 2 mode passive
+  - AGG4 | end
   - R1 | configure terminal
   - R1 | ip dhcp pool LAN31
   - R1 | default-router 10.31.0.1
   - R1 | end
   - PC-PL | dhclient -v eth0
   reference_docs: networking-fundamentals
-solution_explanation: '1. Firewall rules in the wrong order: ACLs are evaluated top-down and stop at the first match,
-  with an implicit deny at the end. On R1: configure terminal; ip access-list extended KIOSK-IN; no 20; 5 permit
-  tcp 10.27.0.0 0.0.0.255 host 10.0.0.10 eq 443; end.
+solution_explanation: '1. Link bundle that never forms: LACP needs at least one active end; passive against passive
+  never bundles. On AGG1: configure terminal; interface range gi0/1 - 2; channel-group 1 mode active; end.
 
-  2. Switch port in the wrong VLAN: An access port only reaches devices in its own VLAN; the gateway has to be in
-  the same one. On ACC-A: configure terminal; interface gi0/2; switchport access vlan 30; end.
+  2. Uplink left out of the load-sharing bundle: A Port-channel balances traffic only over the links that are members
+  of it on both ends. On AGG4: configure terminal; interface gi0/2; channel-group 2 mode passive; end.
 
   3. DHCP pool handing out a wrong gateway: DHCP options only reach a client when it obtains or renews a lease.
   On R1: configure terminal; ip dhcp pool LAN31; default-router 10.31.0.1; end. On PC-PL: dhclient -v eth0.'
@@ -143,18 +143,20 @@ consoles:
 - netlab
 tasks:
 - id: task_1
-  title: Firewall rules in the wrong order, switch port in the wrong VLAN and DHCP pool handing out a wrong gateway
-  description: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked. PC-VL reaches SRV1 with its
-    port in VLAN 30. The pool on R1 offers 10.31.0.1 and PC-PL has renewed its lease and reaches SRV1.
-  background: 3 problems have been reported. (1) PC-WEB must reach the web portal https://10.0.0.10 but nothing
-    else there; it reaches neither. (2) PC-VL on switch ACC-A lost the network after it was patched into port Gi0/2.
-    (3) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist. Fix all of them without
-    breaking or loosening anything that works today.
+  title: Link bundle that never forms, uplink left out of the load-sharing bundle and DHCP pool handing out a wrong
+    gateway
+  description: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1. Both uplinks between AGG3
+    and AGG4 are members of the Port-channel and PC-LB reaches SRV1. The pool on R1 offers 10.31.0.1 and PC-PL has
+    renewed its lease and reaches SRV1.
+  background: 3 problems have been reported. (1) The two uplinks between AGG1 and AGG2 should be one LACP bundle
+    but act as separate links. (2) Traffic between AGG3 and AGG4 should be balanced over two uplinks, but the Port-channel
+    carries it all on one. (3) Every client of the 10.31.0.0/24 pool, like PC-PL, gets a gateway that does not exist.
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: firewall rules in the wrong order; switch port in the wrong VLAN; DHCP pool handing
-      out a wrong gateway.'
+    error_message: 'Not fixed yet: link bundle that never forms; uplink left out of the load-sharing bundle; DHCP
+      pool handing out a wrong gateway.'
 limitations:
 - 'A deterministic model of a small network, not real devices: only the IOS and Linux commands listed by `?` / `help`
   exist and anything else says it is not modelled. Timing, queues, hardware limits and vendor quirks are not modelled;
@@ -164,21 +166,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: acl-order
-    command: '# task:acl-order'
+    task: etherchannel
+    command: '# task:etherchannel'
     next_on: task_check
-    title: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
-    instruction: '`show access-lists` on R1: read KIOSK-IN from the top, first match wins. Press Check this task
-      when you are done; the check reads the live state.'
-    expected_output: PC-WEB can open tcp/443 on SRV1 while everything else stays blocked
+    title: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
+    instruction: '`show etherchannel summary` on AGG1 and AGG2 shows the port flags and protocol. Press Check this
+      task when you are done; the check reads the live state.'
+    expected_output: Both uplinks between AGG1 and AGG2 are bundled and PC-LAG reaches SRV1
   - step: 2
-    task: access-vlan
-    command: '# task:access-vlan'
+    task: lag-member
+    command: '# task:lag-member'
     next_on: task_check
-    title: PC-VL reaches SRV1 with its port in VLAN 30
-    instruction: On ACC-A compare `show vlan brief` for the uplink port Gi0/1 and the PC port Gi0/2. Press Check
-      this task when you are done; the check reads the live state.
-    expected_output: PC-VL reaches SRV1 with its port in VLAN 30
+    title: Both uplinks between AGG3 and AGG4 are members of the Port-channel and PC-LB re…
+    instruction: '`show etherchannel summary` on AGG3 and AGG4 lists the member ports of the bundle. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Both uplinks between AGG3 and AGG4 are members of the Port-channel and PC-LB reaches SRV1
   - step: 3
     task: dhcp-gateway
     command: '# task:dhcp-gateway'

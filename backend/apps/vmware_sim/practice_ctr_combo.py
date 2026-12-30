@@ -66,7 +66,8 @@ def plan(labs: list[tuple[str, str, str]], faults: list[Fault]) -> dict[str, lis
 
 
 def retopic(current: dict[str, list[str]], faults: list[Fault], topics: dict[str, tuple]) -> dict[str, list[str]]:
-    """A lab of an academy series in `topics` plants two of that topic's faults (one when there is only one); other labs keep theirs."""
+    """A lab of an academy series in `topics` plants two of that topic's faults (one when there is only one); other labs keep theirs.
+    A lab outside the academy series is listed in `topics` under its own slug."""
     out = {s: list(v) for s, v in current.items()}
     used = {frozenset(v) for v in out.values()}
     count = {f.key: 0 for f in faults}
@@ -74,7 +75,7 @@ def retopic(current: dict[str, list[str]], faults: list[Fault], topics: dict[str
         for k in keys:
             count[k] += 1
     for slug in sorted(out):
-        keys = topics.get(series(slug))
+        keys = topics.get(series(slug) or slug)
         if not keys or sum(k in keys for k in out[slug]) >= min(2, len(keys)):
             continue
         need, old, best = min(2, len(keys)), set(out[slug]), None

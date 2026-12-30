@@ -230,6 +230,56 @@ _ds_fault("dsstaging", "production datasource reading staging", {"url": "http://
           world=_staging_world)
 
 
+# -- Loki ----------------------------------------------------------------
+
+def _loki_world(w):
+    for host, n in (("loki", 1), ("loki-gateway", 2)):
+        w["hosts"].setdefault(host, f"10.0.31.{n}")
+    w["loki_backends"] = ["loki:3100", "loki-gateway:3100"]
+    w["loki_tenants"] = {"loki-gateway:3100": ["shop"]}
+
+
+def _loki_ds(uid, name, **over):
+    def mutate(g):
+        g["datasources"].append(_ds(uid, name, **{"type": "loki", "url": "http://loki:3100", "jsonData": {}, **copy.deepcopy(over)}))
+    return mutate
+
+
+def _loki_ok(uid):
+    def pred(state):
+        ds = next((d for d in _graf(state)["datasources"] if d["uid"] == uid), None)
+        if ds is None or ds.get("type") != "loki":
+            return False, f"Loki datasource {uid} is missing"
+        ok, msg = G.ds_test(state["mon"], ds)
+        return ok, "" if ok else f"Save & test of {ds['name']} fails: {msg}"
+    return pred
+
+
+def _loki_fault(key, title, bad, good, hint, symptom, cause, fix, objective, learn, name):
+    uid = f"ds-{key}"
+    fault(key, title, "loki observability backup", brk=_loki_ds(uid, name, **bad), ref=_loki_ds(uid, name, **good), world=_loki_world,
+          check=_loki_ok(uid), task=f"The {name} Loki datasource passes Save & test", hint=hint, symptom=symptom,
+          look=f"Save & test on the {name} datasource", cause=cause, fix=fix, objective=objective, learn=learn)
+
+
+_loki_fault("lokiport", "Loki datasource on the gRPC port", {"url": "http://loki:9095"}, {}, "Loki serves its HTTP API on 3100.",
+            "Log queries on the Application logs datasource fail with connection refused.", "the URL points at Loki's gRPC port 9095.",
+            "Set the url of the Application logs datasource to http://loki:3100.", "Connect Grafana to Loki", "Loki's HTTP and gRPC ports",
+            "Application logs")
+_loki_fault("lokiaccess", "Loki datasource in browser access mode", {"access": "direct"}, {}, "Grafana, not the browser, must call Loki.",
+            "The Audit logs datasource cannot resolve its host although Loki is up.", "the datasource uses browser access.",
+            "Set access to proxy on the Audit logs datasource.", "Reach Loki through the Grafana server", "server access mode for Loki",
+            "Audit logs")
+_loki_fault("lokitenant", "Loki datasource without a tenant header", {"url": "http://loki-gateway:3100"},
+            {"url": "http://loki-gateway:3100", "jsonData": {"httpHeaderName1": "X-Scope-OrgID"},
+             "secureJsonData": {"httpHeaderValue1": "shop"}},
+            "Multi-tenant Loki wants a custom HTTP header.",
+            "The Shop logs datasource answers 401 Unauthorized: no org id.",
+            "the gateway serves the tenant shop and the datasource sends no X-Scope-OrgID header.",
+            "On the Shop logs datasource add jsonData httpHeaderName1 = X-Scope-OrgID and secureJsonData httpHeaderValue1 = shop.",
+            "Query a multi-tenant Loki", "the X-Scope-OrgID header", "Shop logs")
+
+
 # -- panels --------------------------------------------------------------
 
 def panel_fault(key, title, topics, dash, ptitle, bad, good, test, why, **kw):
@@ -618,4 +668,6 @@ TOPICS = {
     'contact-points': ('webhook', 'slack', 'pdkey', 'email'),
     'auth': ('folder',),
     'sharing': ('library',),
+    'loki': ('lokiport', 'lokiaccess', 'lokitenant'),
+    'grafana-loki-datasource-down': ('lokiport', 'lokiaccess', 'lokitenant'),
 }

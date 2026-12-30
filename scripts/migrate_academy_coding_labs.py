@@ -53,7 +53,7 @@ def _js(n: int) -> dict[str, dict]:
             "fn": "arraySum",
             "instructions": (
                 f"Implement arraySum(arr) → number. Empty array → 0. "
-                f"Variant {n}: ignore non-numbers by coercing with Number()."
+                "Numeric strings count: convert every element with Number()."
             ),
             "stub": "function arraySum(arr) {\n  // TODO\n}\n",
             "visible": [
@@ -620,6 +620,7 @@ def patch_yaml(path: Path, tech: str, topic: str, cycle: int, *, dry_run: bool) 
     )
     # Rewrite ticket description verify language away from systemd
     desc = str(data.get("description") or "")
+    t_instructions = spec["instructions"].split("\n")[0]
     if "systemctl" in desc or "node-app" in desc or "nginx" in desc or "httpd" in desc or "gunicorn" in desc:
         env = (
             "FixitLab HTML practice IDE — edit index.html / styles.css, open Preview, then Check Solution."
@@ -629,10 +630,10 @@ def patch_yaml(path: Path, tech: str, topic: str, cycle: int, *, dry_run: bool) 
             )
         )
         data["description"] = (
-            f"CONTEXT: Complete the {topic_label} coding exercise in the browser IDE.\n\n"
+            f"CONTEXT: Ticket: {data.get('title') or topic_label}.\n\n"
             f"ENVIRONMENT: {env}\n\n"
             f"SYMPTOM / STARTING STATE: {data['initial_state']}\n\n"
-            f"OBJECTIVE: Implement the required changes so all visible and hidden tests pass.\n\n"
+            f"OBJECTIVE: {t_instructions}\n\n"
             f"VERIFY: Check Solution passes all hidden tests.\n"
         )
     if "tasks" in data and isinstance(data["tasks"], list) and data["tasks"]:
@@ -754,10 +755,10 @@ def patch_hero_yaml(
         else "FixitLab coding practice IDE — edit solution.js, Run visible tests, then Check Solution."
     )
     data["description"] = (
-        f"CONTEXT: Complete the coding exercise for {slug} in the browser IDE.\n\n"
+        f"CONTEXT: Ticket: {data.get('title') or slug}.\n\n"
         f"ENVIRONMENT: {env}\n\n"
         f"SYMPTOM / STARTING STATE: {data['initial_state']}\n\n"
-        f"OBJECTIVE: Implement the required changes so all visible and hidden tests pass.\n\n"
+        f"OBJECTIVE: {t_instructions}\n\n"
         f"VERIFY: Check Solution passes all hidden tests.\n"
     )
     if "tasks" in data and isinstance(data["tasks"], list) and data["tasks"]:
