@@ -6,6 +6,8 @@ absent or fails, interviews and hints keep using the built-in offline engine
 """
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
 import logging
 import os
@@ -25,7 +27,7 @@ from pathlib import Path
 
 from django.conf import settings
 
-from . import config_store, system_probe
+from . import config_store, resume, system_probe
 from .jobs import Job
 from .self_update import _clean_env
 
@@ -195,6 +197,9 @@ def _start_server(wait: float) -> bool:
     else:
         kwargs["start_new_session"] = True
     env = {**_clean_env(), "OLLAMA_HOST": urllib.parse.urlparse(base_url()).netloc}
+    # On start Ollama deletes unfinished model files over an hour old, so a model download would begin again
+    # from zero. Keep them: the next pull continues from them. A value the learner set themselves wins.
+    env.setdefault("OLLAMA_NOPRUNE", "1")
     try:
         _started_proc = subprocess.Popen([binary, "serve"], env=env, **kwargs)  # noqa: S603
     except OSError as exc:
@@ -372,24 +377,31 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def download(url: str, dest: Path, job: Job, label: str) -> None:
+    """Download to ``dest``. What has arrived is kept if the connection drops, the app closes or the learner
+    cancels, and the next attempt continues from there. The caller checks the signature of the whole file."""
+    from . import updater  # updater imports this package's other modules
+
     _check_url(url)
     opener = urllib.request.build_opener(_SafeRedirect)
-    with opener.open(url, timeout=60) as resp, open(dest, "wb") as out:
-        total = int(resp.headers.get("Content-Length") or 0)
-        got = 0
-        while True:
-            job.checkpoint()  # Cancel stops here; the partial file goes with the temporary folder
-            if got > MAX_INSTALLER_BYTES:
-                raise RuntimeError("The download is larger than expected; not installing")
-            chunk = resp.read(1024 * 256)
-            if not chunk:
-                break
-            out.write(chunk)
-            got += len(chunk)
-            if total:
-                job.update(got * 100 / total * 0.9, f"{label} {got // (1024 * 1024)} / {total // (1024 * 1024)} MB")
-    if total and got < total:  # read() ends quietly when a connection drops
-        raise RuntimeError("The download was interrupted. Check your connection and retry.")
+    part = updater.downloads_dir() / f"Ollama.{hashlib.sha256(url.encode()).hexdigest()[:12]}.part"
+    # The address always serves the newest release: a week-old start would be spliced onto a different file.
+    if part.is_file() and time.time() - part.stat().st_mtime > 7 * 86400:
+        part.unlink()
+
+    def progress(got: int, total: int) -> None:
+        job.checkpoint()
+        if total:
+            job.update(got * 100 / total * 0.9, f"{label} {got // (1024 * 1024)} / {total // (1024 * 1024)} MB")
+
+    job.checkpoint()
+    try:
+        resume.fetch(lambda req, timeout: opener.open(req, timeout=timeout), url, part, MAX_INSTALLER_BYTES, progress)
+    except resume.TooLarge as exc:
+        part.unlink(missing_ok=True)
+        raise RuntimeError("The download is larger than expected; not installing") from exc
+    except (resume.Interrupted, http.client.HTTPException) as exc:
+        raise RuntimeError("The download was interrupted. Check your connection and retry to continue it.") from exc
+    shutil.move(str(part), str(dest))
 
 
 def install_ollama(job: Job, url: str | None = None) -> None:
