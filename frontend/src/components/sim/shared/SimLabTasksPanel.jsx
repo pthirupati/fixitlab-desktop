@@ -28,7 +28,7 @@ export default function SimLabTasksPanel({ lab, title, onCollapse, accent = '#0f
           </div>
         </div>
       </div>
-      <ol className="p-3 space-y-2">
+      <ol className="p-3 pb-10 space-y-2">
         {(lab?.tasks || []).map((t, i) => (
           <li key={t.id} data-testid={`${testPrefix}-task-${t.id}`} data-done={t.done ? 'true' : 'false'}
             className={`rounded border px-3 py-2 text-sm ${t.done ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200'}`}>

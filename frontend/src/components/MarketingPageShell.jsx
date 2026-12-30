@@ -10,9 +10,11 @@ export default function MarketingPageShell({
   children,
   className = '',
   narrow = false,
+  breadcrumbs,
 }) {
   return (
     <div className={`${narrow ? 'max-w-3xl' : 'max-w-7xl'} mx-auto ${className}`}>
+      {breadcrumbs}
       {(eyebrow || title) && <PageHeader eyebrow={eyebrow} title={title} subtitle={subtitle} />}
       {children}
     </div>
