@@ -26,3 +26,16 @@ describe('Packer image SKU', () => {
     }
   })
 })
+
+describe('Packer workspace dialog', () => {
+  it('is a named dialog that takes focus and closes on Escape, but not from a field', () => {
+    const onExit = vi.fn()
+    render(<PackerWorkspaceIde sessionId="s1" scenario={{ slug: 'ai-infra-packer' }} onExit={onExit} />)
+    const dialog = screen.getByRole('dialog', { name: 'Packer Image Factory' })
+    expect(document.activeElement).toBe(dialog)
+    fireEvent.keyDown(screen.getByLabelText('Image SKU'), { key: 'Escape' })
+    expect(onExit).not.toHaveBeenCalled()
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(onExit).toHaveBeenCalledTimes(1)
+  })
+})

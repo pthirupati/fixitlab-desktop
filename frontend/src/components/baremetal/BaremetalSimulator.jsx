@@ -14,6 +14,7 @@ import MachineDetail from './MachineDetail'
 import MaasNavPages from './MaasNavPages'
 import './maas-base.css'
 import './maas.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 const ACCENT = '#77216F'
 
@@ -525,7 +526,9 @@ export default function BaremetalSimulator({
 
   return (
     <div className={simPanelRoot(embedded, 'maas-app is-light bm-shell sim-product')}>
-      <LabChromeBar title="MAAS" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
+      <LabChromeBar title="MAAS" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps}>
+        <DirectoryAccountSignIn console="baremetal" sessionId={sessionId} />
+      </LabChromeBar>
 
       {goal.objective && (
         <div className="maas-goal-bar">

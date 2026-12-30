@@ -407,19 +407,12 @@ function GrafanaPanelEditor({ panel, dashboardUid, sessionId, onClose, onReload 
                     <div className="mon-panel-title text-sm">Query A</div>
                     <span className="text-[10px] text-[#8a93b2]">Data source: Prometheus</span>
                   </div>
-                  <label htmlFor="mon-legend" className="block text-[10px] text-[#8a93b2] mb-1">Legend</label>
-                  <input id="mon-legend" className="mon-input w-full mb-2" value="{{instance}}" readOnly />
                   <label htmlFor="mon-promql" className="block text-[10px] text-[#8a93b2] mb-1">PromQL</label>
                   <textarea id="mon-promql" className="mon-input w-full font-mono min-h-[90px]" value={draft.expr}
                     onChange={(e) => setDraft((d) => ({ ...d, expr: e.target.value }))} />
                   <div className="grid sm:grid-cols-4 gap-2 mt-3">
                     {[['rate', (e) => `rate(${e}[5m])`], ['sum', (e) => `sum(${e})`], ['avg', (e) => `avg(${e})`], ['by label', (e) => `sum by (instance) (${e})`]].map(([op, wrap]) => <button key={op} type="button" className="mon-tab !text-[11px]" onClick={() => setDraft((d) => ({ ...d, expr: wrap(d.expr) }))}>{op}</button>)}
                   </div>
-                </div>
-                <div className="mon-card grid sm:grid-cols-3 gap-3">
-                  <label className="text-xs text-[#8a93b2]">Max data points<input className="mon-input w-full mt-1" value="1100" readOnly /></label>
-                  <label className="text-xs text-[#8a93b2]">Min interval<input className="mon-input w-full mt-1" value="$__interval" readOnly /></label>
-                  <label className="text-xs text-[#8a93b2]">Relative time<input className="mon-input w-full mt-1" value="" placeholder="1h" readOnly /></label>
                 </div>
               </div>
             )}

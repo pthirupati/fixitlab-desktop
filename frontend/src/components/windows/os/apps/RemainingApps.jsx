@@ -555,7 +555,7 @@ export function PerformanceMonitor() {
   }
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span></div>
+      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span>{measured === null && <span role="note">Sample data: the simulation does not measure this counter.</span>}</div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}><TreeLine d={0} label="Performance" open /><TreeLine d={1} label="Monitoring Tools" open /><div className="winos-tree-row sel" style={{ paddingLeft: 34 }}>Performance Monitor</div><TreeLine d={1} label="Data Collector Sets" /><TreeLine d={1} label="Reports" /></div>
         <div className="winos-main" style={{ padding: 16 }}>

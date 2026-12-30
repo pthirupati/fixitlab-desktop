@@ -14,6 +14,7 @@ import { LabTasksPanel, renderNetAppPage } from './NetAppPages'
 import { renderStoragePage } from './NetAppStoragePages'
 import '../../styles/sim-products.css'
 import './netapp.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -224,6 +225,7 @@ export default function NetAppSimulator({
     <div className={simPanelRoot(embedded, 'na-shell sim-product')}>
       <LabChromeBar title={`ONTAP System Manager · ${st?.summary?.version || '9.14'}`} subtitle={scenario?.title || slug}
         accent={ACCENT} className="lab-chrome-bar !bg-[#0f6d5c]" {...chromeProps}>
+        <DirectoryAccountSignIn console="netapp" sessionId={sessionId} />
         {st.lab && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" aria-pressed={tasksOpen} onClick={() => setTasksPanel(!tasksOpen)}>
             <ListChecks size={13} /> Tasks {st.lab.done}/{st.lab.total}

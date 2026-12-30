@@ -170,6 +170,9 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
   const teams = (admin.teams?.length ? admin.teams : SAMPLE_TEAMS)
   const serviceAccounts = (admin.service_accounts?.length ? admin.service_accounts : SAMPLE_SERVICE_ACCOUNTS)
 
+  // Tabs whose rows the lab did not supply show examples, and say so.
+  const sample = { users: !admin.users?.length, teams: !admin.teams?.length, 'service-accounts': !admin.service_accounts?.length }[sub]
+
   const filteredUsers = useMemo(() => {
     const q = userFilter.trim().toLowerCase()
     if (!q) return users
@@ -210,6 +213,8 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
           </button>
         ))}
       </div>
+
+      {sample && <p className="mon-panel-sub mb-3" role="note">Sample data: these rows are examples, not part of this lab.</p>}
 
       {/* ── Users ── */}
       {sub === 'users' && (

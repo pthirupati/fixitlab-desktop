@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 const base = (sessionId) => `/vmware/openstack/sessions/${sessionId}`
 
@@ -31,6 +32,7 @@ export const openstackApi = {
     return openstackApi.action(sessionId, 'cli', { command }).catch((e) => e?.response?.data || { ok: false, rc: 1, stderr: 'request failed', stdout: '' })
   },
   login(sessionId, user = 'admin') {
+    forgetDirectoryAccount('openstack', sessionId)
     return openstackApi.action(sessionId, 'login', { user })
   },
   startInstance(sessionId, name) {

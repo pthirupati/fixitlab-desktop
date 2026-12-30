@@ -15,6 +15,7 @@ import DockerFiles from './DockerFiles'
 import '../../styles/sim-products.css'
 import './docker.css'
 import { capLines } from '../../utils/capLines'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -563,7 +564,9 @@ export default function DockerConsole({
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f0f4f8] text-slate-900')}>
       {editor.overlay}
-      <LabChromeBar title="Docker Host Console" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps} />
+      <LabChromeBar title="Docker Host Console" subtitle={scenario?.title || slug} accent={ACCENT} {...chromeProps}>
+        <DirectoryAccountSignIn console="docker" sessionId={sessionId} />
+      </LabChromeBar>
       <div className="flex flex-1 min-h-0">
         <SimSidebar sections={sidebar} activeKey={nav} onSelect={setNav} accent={ACCENT}
           className="!w-[220px] !bg-[#1d252d] text-white" />

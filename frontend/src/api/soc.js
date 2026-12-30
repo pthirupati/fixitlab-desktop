@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative SOC / SIEM engine
 // (backend apps/vmware_sim/soc_engine.py, routes under /vmware/soc/...).
@@ -16,6 +17,7 @@ export const socApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('soc', sessionId)
     return socApi.action(sessionId, 'login', { user: 'analyst' })
   },
   acknowledgeAlert(sessionId, alertId) {

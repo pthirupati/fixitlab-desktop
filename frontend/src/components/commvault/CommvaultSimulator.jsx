@@ -15,6 +15,7 @@ import CommvaultCloudPage from './CommvaultCloudPage'
 import '../../styles/sim-products.css'
 import './commvault.css'
 import { mouseOnly } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -456,6 +457,7 @@ export default function CommvaultSimulator({
     <div className={simPanelRoot(embedded, 'cv-shell sim-product')}>
       <LabChromeBar title="CommCell Console" subtitle={scenario?.title || slug}
         accent="#0b3d78" className="lab-chrome-bar !bg-[#0b3d78]" {...chromeProps}>
+        <DirectoryAccountSignIn console="commvault" sessionId={sessionId} />
         {onToggleTerminal && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={onToggleTerminal}>
             <Terminal size={13} /> {simTerminalOpen ? 'Hide terminal' : 'Terminal'}

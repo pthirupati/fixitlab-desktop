@@ -16,6 +16,7 @@ import { renderSocV2Page } from './SocV2Panels'
 import { AlertWorkPanel, CasesPanel, EvidenceTray, PlaybookRunner, renderSocCaseworkPage } from './SocCasework'
 import '../../styles/sim-products.css'
 import './soc.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -429,6 +430,7 @@ export default function SocSimulator({
     <div className={simPanelRoot(embedded, 'soc-shell sim-product')}>
       <LabChromeBar title="SOC Console" subtitle={scenario?.title || slug}
         accent={ACCENT} className="lab-chrome-bar !bg-[#1a1015]" {...chromeProps}>
+        <DirectoryAccountSignIn console="soc" sessionId={sessionId} />
         <GlobalSearch
           services={searchServices}
           resources={searchResources}

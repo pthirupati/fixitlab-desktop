@@ -19,6 +19,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import '../../styles/sim-products.css'
 import K8sCloudView from './K8sCloudView'
 import './k8s.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -532,7 +533,10 @@ export default function K8sConsole({
 
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f5f7fb] text-slate-900')}>
-      <LabChromeBar title={isOpenShift ? 'OpenShift Console' : 'Kubernetes Console'} subtitle={scenario?.title || slug} accent={accent} {...chromeProps} />
+      <LabChromeBar title={isOpenShift ? 'OpenShift Console' : 'Kubernetes Console'} subtitle={scenario?.title || slug} accent={accent} {...chromeProps}>
+        {/* The own cluster has its own sign-in (DirectorySignIn). */}
+        {!workspace && <DirectoryAccountSignIn console="k8s" sessionId={sessionId} />}
+      </LabChromeBar>
       {workspace && <K8sClusterBar workspace={workspace} busy={busy} run={run} />}
       {state?.cluster?.api_error && (
         <p role="alert" data-testid="k8s-api-error" className="shrink-0 px-3 py-1 text-xs font-mono bg-red-50 text-red-900 border-b border-red-200">

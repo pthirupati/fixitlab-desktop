@@ -22,6 +22,7 @@ import '../../styles/sim-products.css'
 import './azure.css'
 import MachineNetworkActions from '../sim/MachineNetworkActions'
 import { mouseOnly } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -814,6 +815,7 @@ export default function AzureConsole({
     <div className={simPanelRoot(embedded, 'az-shell sim-product')}>
       <LabChromeBar title="Microsoft Azure" subtitle={scenario?.title || slug} accent={ACCENT}
         className="lab-chrome-bar !bg-[#0078d4]" {...chromeProps}>
+        <DirectoryAccountSignIn console="azure" sessionId={sessionId} />
         <GlobalSearch
           services={searchServices}
           resources={searchResources}

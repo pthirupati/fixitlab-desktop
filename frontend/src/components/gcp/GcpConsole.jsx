@@ -27,6 +27,7 @@ import {
 import '../../styles/sim-products.css'
 import './gcp.css'
 import MachineNetworkActions from '../sim/MachineNetworkActions'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -690,6 +691,7 @@ export default function GcpConsole({
     <div className={simPanelRoot(embedded, 'gcp-shell sim-product')}>
       <LabChromeBar title="Google Cloud" subtitle={scenario?.title || slug} accent={ACCENT}
         className="lab-chrome-bar !bg-[#1a73e8]" {...chromeProps}>
+        <DirectoryAccountSignIn console="gcp" sessionId={sessionId} />
         <GlobalSearch
           services={searchServices}
           resources={searchResources}

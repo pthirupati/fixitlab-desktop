@@ -11,6 +11,7 @@ import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { renderDellEmcPage } from './DellEmcPages'
 import '../../styles/sim-products.css'
 import './dellemc.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -160,6 +161,7 @@ export default function DellEmcSimulator({
     <div className={simPanelRoot(embedded, 'de-shell sim-product')}>
       <LabChromeBar title={`Unisphere · ${st?.summary?.version || 'PowerMax 10.2'}`} subtitle={scenario?.title || slug}
         accent={ACCENT} className="lab-chrome-bar !bg-[#0072c6]" {...chromeProps}>
+        <DirectoryAccountSignIn console="dellemc" sessionId={sessionId} />
         {st.lab && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" aria-pressed={tasksOpen} onClick={() => setTasksPanel(!tasksOpen)}>
             <ListChecks size={13} /> Tasks {st.lab.done}/{st.lab.total}
