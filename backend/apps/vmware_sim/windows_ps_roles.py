@@ -1236,7 +1236,7 @@ def _filters(ctx: Ctx, a: dict, kind: str) -> list[dict]:
     given = [*(a.get("_pipe") or []), *(named if isinstance(named, list) else [named])]
     names = {o.get("Name") if isinstance(o, dict) else o for o in given} - {None, ""}
     sel = [r for r in rules if r["name"] in names] if names else rules
-    m.record_evidence(ctx.win, "fw_filters", kind=kind)
+    m.record_evidence(ctx.win, "fw_filters", filter=kind)
     if kind == "port":
         return [_obj("NetFirewallPortFilter", Protocol=r.get("protocol", "TCP"), LocalPort=str(r.get("local_port", "Any")), RemotePort="Any", IcmpType="Any", DynamicTarget="Any", Name=r["name"],
                      _cols=["Protocol", "LocalPort", "RemotePort", "IcmpType", "DynamicTarget"]) for r in sel]

@@ -13,6 +13,13 @@ _APPLOG = _lines("08:00 PSADMIN domain APPDOM booting", "08:01 PSAPPSRV started"
                  "08:06 PSAPPSRV ORA-12541: no listener")
 _PRCS = _lines("instance,process,status", "101,AE_PAYCALC,Success", "102,SQR_PAYSLIP,Error", "103,AE_PAYCALC,Success", "104,SQR_PAYSLIP,Error", "105,AE_GLPOST,Queued")
 
+def _cleared_and_running(env):
+    """The domain starts out running, so running alone proves nothing: the cache has to be gone too."""
+    if any(path.startswith("/opt/app/APPDOM/cache/") for path in env.state.vfs):
+        return False, "Cache files remain."
+    return has("APPDOM/state", r"^state=running$", why="Start the domain again.")(env)
+
+
 LESSONS = (
     lab(_PS, "beginner", "peoplesoft-find-the-signon-error", "Nobody can sign in", "Read the application server log.",
         ("The application server writes what it is doing to a log. The first error usually names the cause.",
@@ -134,7 +141,7 @@ LESSONS = (
          edit("clear", "Remove the cached objects", "Delete the files in APPDOM/cache.",
               lambda env: (not any(p.startswith("/opt/app/APPDOM/cache/") for p in env.state.vfs), "Cache files remain."),
               "rm APPDOM/cache/PAGE.DAT APPDOM/cache/PAGE.KEY", "Only inside cache."),
-         edit("start", "Start it again", "Set state=running.", has("APPDOM/state", r"^state=running$", why="Start the domain again."),
+         edit("start", "Start it again", "Set state=running.", _cleared_and_running,
               "sed -i 's/^state=stopped$/state=running/' APPDOM/state", "The reverse edit.")],
         ("Why stop the domain before clearing its cache?", "The files are in use", ["To save memory", "For licensing", "It is not needed"], "Deleting live cache causes errors."),
         files={"APPDOM/state": "state=running\n", "APPDOM/cache/PAGE.DAT": "old\n", "APPDOM/cache/PAGE.KEY": "old\n"}),
