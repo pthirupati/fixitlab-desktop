@@ -15,7 +15,7 @@ import yaml
 from common import sql_guard
 
 from .lesson_consoles import Console
-from .lesson_consoles_more import MysqlConsole, PostgresConsole, SqlConsole
+from .lesson_consoles_more import MonitoringConsole, MysqlConsole, PostgresConsole, SqlConsole
 
 _LIBRARY = """
 CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL);
@@ -294,8 +294,97 @@ class ArgoConsole(Console):
         return "\n".join(out), 0
 
 
+# ------------------------------------------------------------------------------------------------ Prometheus and Grafana
+_PROM, _ALERTS, _RECORD = "/etc/prometheus/prometheus.yml", "/etc/prometheus/rules/alerts.yml", "/etc/prometheus/rules/recording.yml"
+
+_PROM_HEAD = """\
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+"""
+
+
+def _job(name: str, targets: str) -> str:
+    return f"  - job_name: {name}\n    static_configs:\n      - targets: [{targets}]\n"
+
+
+def _billing_world(world: dict) -> None:
+    """Two billing API copies (the second one failing), a ledger API and a database host."""
+    world["hosts"].update({"billing-1": "10.0.7.11", "billing-2": "10.0.7.12", "ledger-1": "10.0.7.21", "db-1": "10.0.7.31"})
+    world["listeners"] = {
+        "localhost:9090": {"kind": "prom"}, "alertmanager:9093": {"kind": "alertmanager"},
+        "billing-1:8080": {"kind": "app", "params": {"rps": 30.0, "err_ratio": 0.002}},
+        "billing-2:8080": {"kind": "app", "params": {"rps": 20.0, "err_ratio": 0.12}},
+        "ledger-1:8080": {"kind": "app", "params": {"rps": 5.0, "err_ratio": 0.001}},
+        "db-1:9100": {"kind": "node", "params": {"cpu_busy": 0.2, "disk_free": 0.2, "disk_slope": -2.0e6}},
+    }
+
+
+def _metrics(*jobs: str, **kw):
+    def build() -> dict:
+        config = _PROM_HEAD + "".join(jobs)
+        files = {_PROM: config, _ALERTS: "groups: []\n", _RECORD: "groups: []\n"}
+        return {"files": files, "world": _billing_world, **kw}
+    return build
+
+
+_BOTH = _job("billing", "billing-1:8080, billing-2:8080")
+_HOSTS = _job("node", "db-1:9100")
+
+
+def _edited_but_rejected() -> dict:
+    """The file on disk has a new target and a misspelt field; Prometheus still runs the previous file."""
+    good = _metrics(_job("billing", "billing-1:8080"))()
+    edited = dict(good["files"])
+    edited[_PROM] = _PROM_HEAD + _BOTH + "    scrape_intervall: 15s\n"
+    return {"files": edited, "running_files": good["files"], "world": _billing_world}
+
+
+MONITORING_WORLDS = {
+    "delivery-prom-one-target": _metrics(_job("billing", "billing-1:8080")),
+    "delivery-prom-billing": _metrics(_BOTH),
+    "delivery-prom-no-ledger": _metrics(_BOTH),
+    "delivery-prom-rejected": _edited_but_rejected,
+    "delivery-prom-disk": _metrics(_BOTH, _HOSTS),
+}
+
+
+class MetricsConsole(MonitoringConsole):
+    """`prom` and `grafana` over a monitoring world written for these lessons (MONITORING_WORLDS, by lesson key)."""
+
+    def open(self):
+        from apps.vmware_sim import monitoring_engine, monitoring_labs
+
+        self.engine = monitoring_engine
+        # A graded session supplies the model's action handling; its world is then replaced by this lesson's own.
+        entry = monitoring_engine._ensure_session(self.sid, "graf-alert-pipeline")  # noqa: SLF001
+        entry["state"]["mon"] = monitoring_labs.new_mon(**MONITORING_WORLDS[self.slug]())
+        monitoring_engine._save_session(self.sid, entry)  # noqa: SLF001
+        self.before_shell()
+
+    def alive(self):
+        return self.engine._load_session(self.sid) is not None  # noqa: SLF001
+
+    def tasks(self):
+        return []
+
+
 CONSOLES: dict = {
     "delivery-argo": ArgoConsole,
     "delivery-library": LibraryDb, "delivery-fleet": FleetDb, "delivery-telemetry": TelemetryDb,
     "delivery-shop": ShopDb, "delivery-helpdesk": HelpdeskDb,
 }
+CONSOLES.update({key: MetricsConsole for key in MONITORING_WORLDS})
