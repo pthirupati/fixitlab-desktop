@@ -2,6 +2,8 @@
 import LazyTerminalEditor from '../editor/LazyTerminalEditor'
 import { useEffect, useRef, useState } from 'react'
 import { CaseCard } from './aiHallPanels'
+import { mouseOnly } from '../../utils/a11y'
+import { useTerminalKeys } from '../terminal/useTerminalKeys'
 
 export function promptFor(host, devices) {
   if (!host || host === 'workstation') return 'tech@workstation:~$'
@@ -37,7 +39,6 @@ function Editor({ file, save, onClose }) {
 function Terminal({ devices, exec, save, session, setSession }) {
   const { host, lines, history, editor } = session
   const [line, setLine] = useState('')
-  const [cursor, setCursor] = useState(-1)
   const end = useRef(null)
   const input = useRef(null)
   const queue = useRef(Promise.resolve())
@@ -46,11 +47,8 @@ function Terminal({ devices, exec, save, session, setSession }) {
   useEffect(() => { input.current?.focus() }, [])
 
   // Commands typed while one is still running are queued, and run on the host the previous one left us on.
-  const submit = (e) => {
-    e.preventDefault()
-    const cmd = line.trim()
-    setLine('')
-    setCursor(-1)
+  const enqueue = (entered) => {
+    const cmd = entered.trim()
     queue.current = queue.current.then(async () => {
       if (cmd === 'clear') { setSession((s) => ({ ...s, lines: [] })); return }
       const from = hostRef.current
@@ -66,23 +64,30 @@ function Terminal({ devices, exec, save, session, setSession }) {
     })
   }
 
-  const onKeyDown = (e) => {
-    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+  const submit = (e) => {
     e.preventDefault()
-    const next = e.key === 'ArrowUp' ? Math.min(history.length - 1, cursor + 1) : Math.max(-1, cursor - 1)
-    setCursor(next)
-    setLine(next < 0 ? '' : history[history.length - 1 - next])
+    setLine('')
+    enqueue(line)
   }
+
+  const keys = useTerminalKeys({
+    value: line,
+    setValue: setLine,
+    history,
+    onCancel: (typed) => setSession((s) => ({ ...s, lines: [...s.lines, `${promptFor(hostRef.current, devices)} ${typed}^C`].slice(-300) })),
+    onClear: () => setSession((s) => ({ ...s, lines: [] })),
+    onLines: (pasted) => pasted.forEach(enqueue),
+  })
 
   if (editor) {
     return <Editor file={editor} save={save} onClose={() => setSession((s) => ({ ...s, editor: null }))} />
   }
   return (
-    <div className="aih-term" onClick={() => input.current?.focus()}>
+    <div className="aih-term" {...mouseOnly(() => input.current?.focus())}>
       <pre data-testid="aih-term-output">{lines.join('\n')}</pre>
       <form onSubmit={submit}>
         <span>{promptFor(host, devices)}</span>
-        <input ref={input} value={line} onChange={(e) => setLine(e.target.value)} onKeyDown={onKeyDown}
+        <input ref={input} value={line} onChange={(e) => setLine(e.target.value)} {...keys}
           aria-label="Terminal command" autoComplete="off" autoCapitalize="off" spellCheck={false} />
       </form>
       <div ref={end} />

@@ -2175,7 +2175,7 @@ function InterviewRoom() {
                 )}
               </p>
             )}
-            <textarea
+            <textarea aria-label="Optional feedback to candidate (defaults to AI wording)"
               value={hostFeedback}
               onChange={e => setHostFeedback(e.target.value)}
               rows={2}
@@ -2233,7 +2233,7 @@ function InterviewRoom() {
                 <Mic size={11} className="animate-pulse" /> Listening… <InterimLine store={interimStore} />
               </p>
             )}
-            <textarea
+            <textarea aria-label="Type a question — or tap the mic and speak"
               value={adminQuestion}
               onChange={e => setAdminQuestion(e.target.value)}
               rows={2}
@@ -2403,7 +2403,7 @@ function InterviewRoom() {
               {serverTts ? 'Check that you can hear the interviewer.' : 'Interviewer voice. You can also change this mid-interview.'}
             </p>
             <div className="flex items-center gap-2">
-              {!serverTts && !IS_DESKTOP && <select
+              {!serverTts && !IS_DESKTOP && <select aria-label="Interviewer voice"
                 value={selectedVoiceURI}
                 onChange={e => selectVoice(e.target.value)}
                 className="input-field text-xs flex-1"
@@ -2463,7 +2463,7 @@ function InterviewRoom() {
         )}
         {showReschedule && (
           <div className="flex gap-2 items-center">
-            <input
+            <input aria-label="New date and time"
               type="datetime-local"
               value={rescheduleAt}
               onChange={e => setRescheduleAt(e.target.value)}
@@ -2624,7 +2624,7 @@ function InterviewRoom() {
       </header>
       {showReschedule && (
         <div className="px-4 py-2 border-b border-surface-800 bg-surface-900/50 flex gap-2 items-center">
-          <input
+          <input aria-label="New date and time"
             type="datetime-local"
             value={rescheduleAt}
             onChange={e => setRescheduleAt(e.target.value)}

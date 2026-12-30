@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Shield, Network, Monitor, Package, Users, Clock, ArrowLeft, RefreshCw, Trash2 } from 'lucide-react'
 import { useOS } from '../store'
 import { Dialog } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 export default function ControlPanel() {
   const os = useOS()
@@ -56,7 +57,7 @@ export default function ControlPanel() {
         {view === 'home' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 22 }}>
             {cats.map((c) => (
-              <div key={c.id} style={{ display: 'flex', gap: 12, cursor: 'default' }} onClick={() => setView(c.id)}>
+              <div key={c.id} style={{ display: 'flex', gap: 12, cursor: 'default' }} {...pressable(() => setView(c.id))}>
                 {c.icon}
                 <div><div style={{ color: '#06c', fontSize: 13 }}>{c.label}</div><div style={{ color: '#666', fontSize: 11.5 }}>{c.sub}</div></div>
               </div>
@@ -201,7 +202,7 @@ export default function ControlPanel() {
             <div className="winos-grid2">
               <span style={{ color: '#666' }}>Date</span><span>{new Date().toLocaleDateString()}</span>
               <span style={{ color: '#666' }}>Time</span><span>{new Date().toLocaleTimeString()}</span>
-              <span style={{ color: '#666' }}>Time zone</span><select className="winos-input"><option>(UTC-05:00) Eastern Time (US & Canada)</option><option>(UTC-08:00) Pacific Time</option><option>(UTC+00:00) UTC</option></select>
+              <span style={{ color: '#666' }}>Time zone</span><select aria-label="Time zone" className="winos-input"><option>(UTC-05:00) Eastern Time (US & Canada)</option><option>(UTC-08:00) Pacific Time</option><option>(UTC+00:00) UTC</option></select>
               <span style={{ color: '#666' }}>Internet time</span><span>Synchronized with time.windows.com</span>
             </div>
           </Section>

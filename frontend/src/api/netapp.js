@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative NetApp ONTAP System Manager engine
 // (backend apps/vmware_sim/netapp_engine.py, routes under /vmware/netapp/...).
@@ -16,6 +17,7 @@ export const netappApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('netapp', sessionId)
     return netappApi.action(sessionId, 'login', { user: 'admin' })
   },
   createVolume(sessionId, name, svm, aggregate, sizeGb) {

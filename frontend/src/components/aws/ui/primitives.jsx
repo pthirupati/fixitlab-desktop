@@ -1,7 +1,10 @@
+import { useDialogProps } from '../../../hooks/useDialogProps'
+import { useMenuKeys } from '../../../hooks/useMenuKeys'
 import { useEffect, useRef, useState } from 'react'
 import { Copy, Check, X, ChevronRight, Search, Info, AlertTriangle, CheckCircle2, XCircle, Inbox } from 'lucide-react'
 import { useAuthStore } from '../../../store/authStore'
 import { userScopedKey } from '../../../utils/userScopedStorage'
+import { mouseOnly, pressable } from '../../../utils/a11y'
 
 export function Button({ variant = 'secondary', children, loading, icon: Icon, ...props }) {
   return (
@@ -33,7 +36,7 @@ export function IDCopy({ value, link, mono = true, onClick }) {
   return (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       {link || onClick ? (
-        <a className={mono ? 'aws-mono' : ''} onClick={onClick}>{value}</a>
+        <a className={mono ? 'aws-mono' : ''} {...pressable(onClick)}>{value}</a>
       ) : (
         <span className={mono ? 'aws-mono' : ''}>{value}</span>
       )}
@@ -66,7 +69,7 @@ export function Breadcrumb({ items }) {
       {items.map((it, i) => (
         <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           {i > 0 && <ChevronRight size={14} style={{ opacity: 0.6 }} />}
-          {it.onClick && i < items.length - 1 ? <a onClick={it.onClick}>{it.label}</a> : <span style={{ color: i === items.length - 1 ? 'var(--aws-text-primary)' : undefined }}>{it.label}</span>}
+          {it.onClick && i < items.length - 1 ? <a {...pressable(it.onClick)}>{it.label}</a> : <span style={{ color: i === items.length - 1 ? 'var(--aws-text-primary)' : undefined }}>{it.label}</span>}
         </span>
       ))}
     </div>
@@ -84,15 +87,10 @@ export function Tabs({ tabs, active, onChange }) {
 }
 
 export function Modal({ title, children, onClose, footer, width }) {
-  const ref = useRef(null)
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose?.() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const dialog = useDialogProps(typeof title === 'string' ? title : undefined, onClose)
   return (
     <div className="aws-modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.() }}>
-      <div className="aws-modal" ref={ref} style={width ? { maxWidth: width } : undefined}>
+      <div {...dialog} className="aws-modal" style={width ? { maxWidth: width } : undefined}>
         <div className="aws-modal-header">
           <span>{title}</span>
           <button type="button" className="aws-copy-btn" onClick={onClose} aria-label="Close dialog"><X size={18} /></button>
@@ -133,7 +131,7 @@ export function ConfirmDialog({
           {confirmText && (
             <div style={{ marginTop: 14 }}>
               <label className="aws-label">Type <span className="aws-mono">{confirmText}</span> to confirm</label>
-              <input className="aws-input" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
+              <input aria-label={`Type ${confirmText} to confirm`} className="aws-input" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
             </div>
           )}
         </div>
@@ -165,7 +163,7 @@ export function SearchBar({ value, onChange, placeholder }) {
   return (
     <div style={{ position: 'relative', flex: 1, maxWidth: 420 }}>
       <Search size={15} style={{ position: 'absolute', left: 8, top: 8, color: 'var(--aws-text-muted)' }} />
-      <input className="aws-input" style={{ paddingLeft: 28 }} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+      <input aria-label={placeholder} className="aws-input" style={{ paddingLeft: 28 }} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </div>
   )
 }
@@ -234,6 +232,7 @@ export function DataTable({ columns, rows, getRowKey, selectable, selected, onSe
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(20)
   const [menu, setMenu] = useState(null) // { x, y, row }
+  const menuRef = useMenuKeys(!!menu, () => setMenu(null))
   const [prefsOpen, setPrefsOpen] = useState(false)
   const userId = useAuthStore((s) => s.user?.id)
   const prefKey = tableId ? userScopedKey(`aws-sim-table-columns:${tableId}`, userId) : null
@@ -351,7 +350,8 @@ export function DataTable({ columns, rows, getRowKey, selectable, selected, onSe
               )}
               {rowActions && <th style={{ width: 40 }} aria-label="Actions" />}
               {visibleColumns.map((c) => (
-                <th key={c.key} onClick={() => c.sortable !== false && (sortKey === c.key ? setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')) : (setSortKey(c.key), setSortDir('asc')))} style={{ cursor: c.sortable !== false ? 'pointer' : 'default' }}>
+                <th key={c.key} {...pressable(c.sortable === false ? undefined : () => (sortKey === c.key ? setSortDir((d) => (d === 'asc' ? 'desc' : 'asc')) : (setSortKey(c.key), setSortDir('asc'))), { role: null })}
+                  aria-sort={sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined} style={{ cursor: c.sortable !== false ? 'pointer' : 'default' }}>
                   {c.label}{sortKey === c.key ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
                 </th>
               ))}
@@ -362,14 +362,14 @@ export function DataTable({ columns, rows, getRowKey, selectable, selected, onSe
               const key = getRowKey(r)
               const isSel = selected?.includes(key)
               return (
-                <tr key={key} className={isSel ? 'aws-row-selected' : ''} onClick={() => onRowClick?.(r)} onContextMenu={(e) => openMenu(e, r)} style={{ cursor: onRowClick ? 'pointer' : 'default' }}>
+                <tr key={key} className={isSel ? 'aws-row-selected' : ''} {...pressable(onRowClick ? () => onRowClick(r) : undefined, { role: null })} onContextMenu={(e) => openMenu(e, r)} style={{ cursor: onRowClick ? 'pointer' : 'default' }}>
                   {selectable && (
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td {...mouseOnly((e) => e.stopPropagation())}>
                       <input type="checkbox" aria-label="Select row" checked={isSel || false} onChange={(e) => onSelect(e.target.checked ? [...(selected || []), key] : selected.filter((k) => k !== key))} />
                     </td>
                   )}
                   {rowActions && (
-                    <td onClick={(e) => e.stopPropagation()}>
+                    <td {...mouseOnly((e) => e.stopPropagation())}>
                       {rowActions(r).length > 0 && (
                         <button type="button" className="aws-btn aws-btn-secondary" style={{ height: 26, padding: '0 8px' }} aria-label="Row actions" title="Actions"
                           onClick={(e) => { e.stopPropagation(); const box = e.currentTarget.getBoundingClientRect(); setMenu({ x: box.left, y: box.bottom + 2, row: r }) }}>
@@ -403,11 +403,12 @@ export function DataTable({ columns, rows, getRowKey, selectable, selected, onSe
       </div>
 
       {menu && rowActions && (
-        <div style={{ position: 'fixed', top: menu.y, left: menu.x, zIndex: 1200, background: 'var(--aws-content-bg)', border: '1px solid var(--aws-border)', borderRadius: 4, boxShadow: 'var(--aws-shadow-md)', minWidth: 180, padding: '4px 0' }}>
+        <div ref={menuRef} role="menu" style={{ position: 'fixed', top: menu.y, left: menu.x, zIndex: 1200, background: 'var(--aws-content-bg)', border: '1px solid var(--aws-border)', borderRadius: 4, boxShadow: 'var(--aws-shadow-md)', minWidth: 180, padding: '4px 0' }}>
           {rowActions(menu.row).map((a, i) => (
             <div
               key={i}
-              onClick={(e) => { e.stopPropagation(); setMenu(null); a.onClick(menu.row) }}
+              {...pressable((e) => { e.stopPropagation(); setMenu(null); a.onClick(menu.row) }, { role: null })}
+              role="menuitem"
               style={{ padding: '8px 16px', fontSize: 13, cursor: 'pointer', color: a.danger ? 'var(--aws-error)' : 'var(--aws-text-primary)' }}
               onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--aws-sidebar-hover-bg)' }}
               onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}

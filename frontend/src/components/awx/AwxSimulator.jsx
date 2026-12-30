@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import AwxGradedView, { GRADED_NAVS } from './AwxGradedView'
+import AwxPlaybookEditor from './AwxPlaybookEditor'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import {
   SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, SimTerminalLog, useSimSession, SimLoginGateCard } from '../sim/shared'
@@ -16,6 +17,7 @@ import {
   AWX_NOTIFICATIONS, AWX_MGMT_JOBS, AWX_APPLICATIONS, AWX_SETTINGS_SECTIONS,
 } from '../../simFixtures/awx'
 import '../../styles/sim-products.css'
+import { mouseOnly } from '../../utils/a11y'
 
 // Lab sign-in credentials, consistent with the other simulators
 // (lab_<product> / lab_<product>@123). The AWX default admin/admin is also accepted.
@@ -160,13 +162,13 @@ export default function AwxSimulator({
               <p className="text-sm text-slate-600">Sign in to the Ansible AWX / Tower training instance.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={AWX_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#EE0000]" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#EE0000]" />
               </div>
               {loginError && (
@@ -289,9 +291,12 @@ export default function AwxSimulator({
             </button>
           </div>
           {(inv.projects || []).map((p) => (
-            <div key={p.id} className="awx-widget flex justify-between items-center">
-              <div><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.scm_type} · <SimStatusBadge status={p.status} label={p.status} /></div></div>
-              <button onClick={() => run(() => awxApi.syncProject(sessionId, p.id), 'Synced')} className="px-3 py-1.5 border rounded text-sm flex items-center gap-1"><RefreshCw size={14} /> Sync</button>
+            <div key={p.id} className="awx-widget space-y-2">
+              <div className="flex justify-between items-center">
+                <div><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.scm_type} · <SimStatusBadge status={p.status} label={p.status} /></div></div>
+                <button onClick={() => run(() => awxApi.syncProject(sessionId, p.id), 'Synced')} className="px-3 py-1.5 border rounded text-sm flex items-center gap-1"><RefreshCw size={14} /> Sync</button>
+              </div>
+              <AwxPlaybookEditor project={p} playbooks={inv.playbooks} run={run} busy={busy} sessionId={sessionId} />
             </div>
           ))}
         </div>
@@ -371,7 +376,7 @@ export default function AwxSimulator({
         { key: 'next_run', label: 'Next Run', sortable: true, render: (r) => new Date(r.next_run || r.nextRun || Date.now()).toLocaleString() },
         { key: 'enabled', label: 'State', render: (r) => <SimStatusBadge status={r.enabled ? 'success' : 'disabled'} label={r.enabled ? 'Enabled' : 'Disabled'} /> },
         { key: 'actions', label: 'Actions', render: (r) => (
-          <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+          <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
             <button type="button" className="px-2 py-1 border rounded text-[10px]" disabled={busy}
               onClick={() => run(() => awxApi.toggleSchedule(sessionId, r.id), r.enabled ? 'Schedule disabled' : 'Schedule enabled')}>
               {r.enabled ? 'Disable' : 'Enable'}
@@ -654,7 +659,7 @@ export default function AwxSimulator({
             {rows.map((r) => (
               <div key={r.key} className="flex justify-between items-center gap-3 py-3 text-sm">
                 <span className="text-slate-600 shrink-0">{r.key}</span>
-                <input
+                <input aria-label={r.key}
                   className="font-mono text-slate-800 text-right bg-transparent border-b border-transparent hover:border-slate-300 focus:border-red-400 outline-none min-w-0 flex-1 max-w-md"
                   defaultValue={r.value}
                   disabled={busy}
@@ -742,7 +747,7 @@ export default function AwxSimulator({
           </select>
         </label>
         {AWX_CREDENTIAL_TYPES.find((t) => t.id === credType)?.fields.map((f) => (
-          <input key={f} placeholder={f.replace('_', ' ')} className="w-full mt-2 border rounded px-2 py-1.5 text-sm" />
+          <input aria-label={f.replace('_', ' ')} key={f} placeholder={f.replace('_', ' ')} className="w-full mt-2 border rounded px-2 py-1.5 text-sm" />
         ))}
       </SimModal>
 

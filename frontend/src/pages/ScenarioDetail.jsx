@@ -679,7 +679,7 @@ export default function ScenarioDetail() {
                     <span className="text-sm font-medium text-surface-200">{r.user?.username || 'Anonymous'}</span>
                     <div className="flex items-center gap-0.5">
                       {[1, 2, 3, 4, 5].map(s => (
-                        <Star key={s} size={12} className={s <= r.score ? 'text-accent-amber fill-accent-amber' : 'text-surface-700'} />
+                        <Star key={s} size={12} className={s <= r.score ? 'text-accent-amber fill-accent-amber' : 'text-surface-500'} />
                       ))}
                     </div>
                   </div>

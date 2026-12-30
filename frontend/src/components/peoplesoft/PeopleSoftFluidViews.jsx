@@ -365,7 +365,7 @@ export function SecurityUsers({ users = [], roles = [], busy, onAssignRole, onRe
                   </div>
                 )}
               <div className="flex items-center gap-2">
-                <select className="border border-slate-300 rounded px-2 py-1.5 text-sm flex-1"
+                <select aria-label="Tile to add" className="border border-slate-300 rounded px-2 py-1.5 text-sm flex-1"
                   value={addTarget} disabled={!available.length}
                   onChange={(e) => setPick(e.target.value)}>
                   {available.length
@@ -427,7 +427,7 @@ export function PermissionLists({ permLists = [], busy, onAddPermission }) {
                   </div>
                 )}
               <div className="flex items-center gap-2">
-                <input value={perm} onChange={(e) => setPerm(e.target.value.toUpperCase())}
+                <input aria-label="e.g. HC_POSITION_DATA" value={perm} onChange={(e) => setPerm(e.target.value.toUpperCase())}
                   placeholder="e.g. HC_POSITION_DATA"
                   className="border border-slate-300 rounded px-2 py-1.5 text-sm flex-1 font-mono" />
                 <button type="button" disabled={busy || !perm.trim()}

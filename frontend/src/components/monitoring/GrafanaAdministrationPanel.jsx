@@ -170,6 +170,9 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
   const teams = (admin.teams?.length ? admin.teams : SAMPLE_TEAMS)
   const serviceAccounts = (admin.service_accounts?.length ? admin.service_accounts : SAMPLE_SERVICE_ACCOUNTS)
 
+  // Tabs whose rows the lab did not supply show examples, and say so.
+  const sample = { users: !admin.users?.length, teams: !admin.teams?.length, 'service-accounts': !admin.service_accounts?.length }[sub]
+
   const filteredUsers = useMemo(() => {
     const q = userFilter.trim().toLowerCase()
     if (!q) return users
@@ -211,13 +214,15 @@ export default function GrafanaAdministrationPanel({ scenario, sessionId, admin 
         ))}
       </div>
 
+      {sample && <p className="mon-panel-sub mb-3" role="note">Sample data: these rows are examples, not part of this lab.</p>}
+
       {/* ── Users ── */}
       {sub === 'users' && (
         <div className="space-y-3">
           <div className="flex items-center gap-2 flex-wrap">
             <div className="relative flex-1 min-w-[220px]">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8a93b2]" />
-              <input className="mon-input w-full !pl-8" placeholder="Search users by login, name, email or role"
+              <input aria-label="Search users by login, name, email or role" className="mon-input w-full !pl-8" placeholder="Search users by login, name, email or role"
                      value={userFilter} onChange={e => setUserFilter(e.target.value)} spellCheck={false} />
             </div>
             <button type="button" className="mon-btn-primary" style={{ background: '#f7913b' }} disabled={busy}

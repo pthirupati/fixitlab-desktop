@@ -14,6 +14,8 @@ import CommvaultVmPage from './CommvaultVmPage'
 import CommvaultCloudPage from './CommvaultCloudPage'
 import '../../styles/sim-products.css'
 import './commvault.css'
+import { mouseOnly } from '../../utils/a11y'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -203,13 +205,13 @@ export default function CommvaultSimulator({
               <p className="text-sm text-slate-600">Sign in to the Commvault CommCell training instance.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={CV_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#0b3d78]" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none focus:border-[#0b3d78]" />
               </div>
               {loginError && (
@@ -269,7 +271,7 @@ export default function CommvaultSimulator({
               />
             ) },
             { key: 'actions', label: 'Actions', render: (r) => (
-              <div className="flex gap-1" onClick={(e) => e.stopPropagation()}>
+              <div className="flex gap-1" {...mouseOnly((e) => e.stopPropagation())}>
                 <button type="button" className="cv-btn-sm" onClick={() => { setBackupType('Full'); setBackupModal(r.name) }}><Play size={11} /> Backup</button>
                 <button type="button" className="cv-btn-sm cv-btn-outline" onClick={() => { setSubclientClient(r.name); setSubclientModal(true) }}>Add subclient</button>
                 <button type="button" className="cv-btn-sm cv-btn-outline" onClick={() => { setRestorePoint(''); setRestoreCopy('primary'); setRestoreDest(''); setRestorePath(''); setRestoreModal(r.name) }}><RotateCcw size={11} /> Restore</button>
@@ -455,6 +457,7 @@ export default function CommvaultSimulator({
     <div className={simPanelRoot(embedded, 'cv-shell sim-product')}>
       <LabChromeBar title="CommCell Console" subtitle={scenario?.title || slug}
         accent="#0b3d78" className="lab-chrome-bar !bg-[#0b3d78]" {...chromeProps}>
+        <DirectoryAccountSignIn console="commvault" sessionId={sessionId} />
         {onToggleTerminal && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" onClick={onToggleTerminal}>
             <Terminal size={13} /> {simTerminalOpen ? 'Hide terminal' : 'Terminal'}

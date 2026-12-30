@@ -66,11 +66,11 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
         <div className="vm-panel-body space-y-3.5">
           <div>
             <label className="block text-[11px] text-[#8FA5B8] mb-1.5">Name</label>
-            <input value={name} onChange={e => setName(e.target.value)} className="vm-input !pl-3 max-w-xs" />
+            <input aria-label="Name" value={name} onChange={e => setName(e.target.value)} className="vm-input !pl-3 max-w-xs" />
           </div>
           <div>
             <label className="block text-[11px] text-[#8FA5B8] mb-1.5">Notes</label>
-            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Add notes…" className="vm-input !pl-3 resize-none max-w-md" />
+            <textarea aria-label="Notes" value={notes} onChange={e => setNotes(e.target.value)} rows={2} placeholder="Add notes…" className="vm-input !pl-3 resize-none max-w-md" />
           </div>
           <div className="vm-info-row">
             <span className="vm-info-label">Compatibility</span>
@@ -102,7 +102,7 @@ export default function VmConfigurePanel({ vm, networks, datastores, acting, onS
 
           <div className="flex items-center gap-3.5 flex-wrap">
             <span className="w-[120px] text-[#8FA5B8] text-xs shrink-0">Memory</span>
-            <input type="range" min={1} max={64} value={memGb} disabled={poweredOn || acting}
+            <input aria-label="Memory" type="range" min={1} max={64} value={memGb} disabled={poweredOn || acting}
               onChange={e => setMemGb(parseInt(e.target.value, 10))}
               className="flex-1 min-w-[160px] max-w-[240px] accent-[#00C8FF] disabled:opacity-40" />
             <span className="text-sm font-semibold text-white w-[60px]">{memGb} GB</span>

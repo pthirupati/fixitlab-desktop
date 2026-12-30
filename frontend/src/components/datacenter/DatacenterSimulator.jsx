@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { Component, useCallback, useEffect, useMemo, useRef, useState, Suspense } from 'react'
 import { datacenterApi } from '../../api/datacenter'
 import LabChromeBar from '../lab/LabChromeBar'
@@ -39,6 +40,7 @@ import '../../styles/sim-products.css'
 import './DatacenterSimulator.css'
 import DcAmbientAudio from './DcAmbientAudio'
 import { detectWebGL } from './webglSupport'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 const LazyDatacenterTwin3D = lazyWithRetry(() => import('./DatacenterTwin3D'))
 const LazyAiHall = lazyWithRetry(() => import('./AiHall'))
@@ -309,6 +311,7 @@ export default function DatacenterSimulator({
   const [loginError, setLoginError] = useState('')
   const [expandedRack, setExpandedRack] = useState(null)
   const [selectedServerId, setSelectedServerId] = useState(null)
+  const drawerDialog = useDialogProps('Server details', () => setSelectedServerId(null), !!selectedServerId)
   const [chassisOpen, setChassisOpen] = useState(false)
   const [assetsOpen, setAssetsOpen] = useState(false)
   const [flashId, setFlashId] = useState(null)
@@ -539,6 +542,20 @@ export default function DatacenterSimulator({
   const doAction = (fn, okMsg, assetId) => {
     run(fn, okMsg).then(() => { if (assetId) flash(assetId) })
   }
+
+  const rackPanel = (rack) => (
+    <RackPhysicsFruPanel
+      rack={rack}
+      busy={busy}
+      onToggleCasters={(id) => doAction(() => datacenterApi.toggleRackCasters(sessionId, id), 'Casters toggled')}
+      onBlanking={(id, u) => doAction(() => datacenterApi.installBlanking(sessionId, id, u), `Blanking U${u}`)}
+      onOutlet={(id, oid) => doAction(() => datacenterApi.pduOutletToggle(sessionId, id, oid), 'Outlet toggled')}
+      onFruOp={(id, op, extra) => doAction(
+        () => datacenterApi.rackFruOps(sessionId, id, op, extra),
+        `FRU ${op}`,
+      )}
+    />
+  )
   // Support desk / GPU hall calls: a refusal comes back as HTTP 400 {ok:false,error}; hand that to the panel verbatim
   // (run() would only toast it) and refresh so the engine's recorded refusal/evidence shows in state too.
   const panelCall = useCallback(async (fn) => {
@@ -616,13 +633,13 @@ export default function DatacenterSimulator({
               <p className="text-sm text-slate-600">Badge in to the fixitlab-dc1 datacenter floor console.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={DC_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none" />
               </div>
               {loginError && (
@@ -977,6 +994,16 @@ export default function DatacenterSimulator({
         </Suspense>
       )}
 
+      {isWalkable3dRoom(currentRoom.type) && floorView === '3d' && webglGate.ok
+        && roomRacks.some((r) => r.id === expandedRack) && (
+        <div className="dc-3d-rack-panel" data-testid="dc-3d-rack-panel">
+          <button type="button" className="dc-btn-outline dc-btn-xs" onClick={() => setExpandedRack(null)}>
+            Close {expandedRack}
+          </button>
+          {rackPanel(roomRacks.find((r) => r.id === expandedRack))}
+        </div>
+      )}
+
       {currentRoom.type === 'data_hall' && floorView === '2d' && (
         <div
           className="dc-floor-viewport"
@@ -991,12 +1018,14 @@ export default function DatacenterSimulator({
               const rackServers = serversByRack[rack.id] || []
               const anyFailed = rackServers.some((s) => Object.values(s.components).some((c) => c !== 'healthy'))
               const isOpen = expandedRack === rack.id
+              const toggleRack = () => { if (!movedRef.current) setExpandedRack(isOpen ? null : rack.id) }
               return (
                 <div key={rack.id} className={`dc-rack ${isOpen ? 'dc-rack-open' : ''}`}
-                  onClick={() => { if (!movedRef.current) setExpandedRack(isOpen ? null : rack.id) }}>
+                  {...mouseOnly(toggleRack)}>
                   <div className="dc-rack-top" />
                   <div className={`dc-rack-front ${anyFailed ? 'dc-rack-alert' : ''}`}>
-                    <div className="dc-rack-head">
+                    <div className="dc-rack-head" aria-expanded={isOpen}
+                      {...pressable((e) => { e.stopPropagation(); setExpandedRack(isOpen ? null : rack.id) })}>
                       <span className="dc-rack-id">{rack.id}</span>
                       <span className={`dc-rack-led ${anyFailed ? 'dc-led-red' : 'dc-led-green'}`} />
                       {rack.physics?.tip_risk === 'high' && <span className="dc-tip-badge">TIP</span>}
@@ -1029,17 +1058,7 @@ export default function DatacenterSimulator({
                             </button>
                           )
                         })}
-                        <RackPhysicsFruPanel
-                          rack={rack}
-                          busy={busy}
-                          onToggleCasters={(id) => doAction(() => datacenterApi.toggleRackCasters(sessionId, id), 'Casters toggled')}
-                          onBlanking={(id, u) => doAction(() => datacenterApi.installBlanking(sessionId, id, u), `Blanking U${u}`)}
-                          onOutlet={(id, oid) => doAction(() => datacenterApi.pduOutletToggle(sessionId, id, oid), 'Outlet toggled')}
-                          onFruOp={(id, op, extra) => doAction(
-                            () => datacenterApi.rackFruOps(sessionId, id, op, extra),
-                            `FRU ${op}`,
-                          )}
-                        />
+                        {rackPanel(rack)}
                       </div>
                     )}
                   </div>
@@ -1431,11 +1450,11 @@ export default function DatacenterSimulator({
       {selectedServer && (
         <div
           className={`dc-drawer-backdrop ${isDataHall3d ? 'dc-tablet-backdrop' : ''}`}
-          onClick={() => setSelectedServerId(null)}
+          {...mouseOnly(() => setSelectedServerId(null))}
         >
-          <div
+          <div {...drawerDialog}
             className={`dc-drawer dc-drawer-wide ${isDataHall3d ? 'dc-tablet' : ''}`}
-            onClick={(e) => e.stopPropagation()}
+            {...mouseOnly((e) => e.stopPropagation())}
           >
             {isDataHall3d && (
               <div className="dc-tablet-bezel">
@@ -1638,6 +1657,19 @@ export default function DatacenterSimulator({
                 ))}
               </div>
             </div>
+
+            {selectedServer.related_labs?.length > 0 && (
+              <div className="dc-drawer-section" data-testid="dc-related-labs">
+                <div className="dc-drawer-label">AI infrastructure labs for this GPU tray</div>
+                <ul className="dc-hw-meta">
+                  {selectedServer.related_labs.map((lab) => (
+                    <li key={lab.slug}>
+                      <a href={`/scenarios/${lab.slug}`} target="_blank" rel="noreferrer">{lab.title}</a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {selectedServer.hardware && (
               <div className="dc-drawer-section">

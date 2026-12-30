@@ -119,7 +119,7 @@ export default function JiraTicketPanel({
 
       {!infoMode && onComment && (
         <form onSubmit={handleSubmitComment} className="mt-3 flex gap-2">
-          <input
+          <input aria-label="Comment on Jira"
             type="text"
             value={commentText}
             onChange={(e) => setCommentText(e.target.value)}

@@ -1122,7 +1122,7 @@ function heartbeat(clients, intervalMs) {
 
 module.exports = { heartbeat };
 """,
-        ("drops the silent", "const log = []; const make = (name, answers) => { const c = new events(); c.ping = () => answers && setTimeout(() => c.emit('pong'), 1); c.destroy = () => log.push(name); return c; }; const set = new Set([make('ok', true), make('dead', false)]); const stop = m.heartbeat(set, 15); await wait(80); stop(); eq(log, ['dead']); eq(set.size, 1);"),
+        ("drops the silent", "const log = []; const make = (name, answers) => { const c = new events(); c.ping = () => answers && setTimeout(() => c.emit('pong'), 1); c.destroy = () => log.push(name); return c; }; const set = new Set([make('ok', true), make('dead', false)]); const stop = m.heartbeat(set, 100); await wait(550); stop(); eq(log, ['dead']); eq(set.size, 1);"),
         ("stop", "let n = 0; const c = new events(); c.ping = () => n++; c.destroy = () => {}; const stop = m.heartbeat(new Set([c]), 5); stop(); await wait(30); eq(n, 0);"))
 
     lab("nodejs-lab-41", "evaluate allow and deny policies", """

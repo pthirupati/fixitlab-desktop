@@ -52,7 +52,7 @@ function PolicyAttachments({ kind, name, policies, attachable }) {
       </table>
       {labGraded && attachable !== false && (
         <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-          <select className="aws-select" style={{ minWidth: 280 }} value={pick} onChange={(e) => setPick(e.target.value)} data-testid={`aws-${kind}-attach-select`}>
+          <select aria-label={`Policy to attach to this ${kind}`} className="aws-select" style={{ minWidth: 280 }} value={pick} onChange={(e) => setPick(e.target.value)} data-testid={`aws-${kind}-attach-select`}>
             <option value="">Attach a policy...</option>
             {options.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
@@ -157,9 +157,9 @@ export function RoleDetail() {
         {labGraded && (
           <div style={{ marginTop: 12 }}>
             <label className="aws-label">New inline policy name</label>
-            <input className="aws-input" value={inlineName} onChange={(e) => setInlineName(e.target.value)} placeholder="archive-write" data-testid="aws-inline-name" />
+            <input aria-label="New inline policy name" className="aws-input" value={inlineName} onChange={(e) => setInlineName(e.target.value)} placeholder="archive-write" data-testid="aws-inline-name" />
             <label className="aws-label" style={{ marginTop: 8 }}>Policy document</label>
-            <textarea className="aws-input aws-mono" style={{ minHeight: 190, lineHeight: 1.5 }} value={inlineDoc} onChange={(e) => setInlineDoc(e.target.value)} data-testid="aws-inline-doc" />
+            <textarea aria-label="Policy document" className="aws-input aws-mono" style={{ minHeight: 190, lineHeight: 1.5 }} value={inlineDoc} onChange={(e) => setInlineDoc(e.target.value)} data-testid="aws-inline-doc" />
             {inlineError && <div className="aws-field-error" data-testid="aws-inline-error">{inlineError}</div>}
             <Button variant="primary" style={{ marginTop: 8 }} disabled={!inlineName.trim()} onClick={saveInline} data-testid="aws-inline-save">Save inline policy</Button>
           </div>
@@ -168,7 +168,7 @@ export function RoleDetail() {
       <div className="aws-card" data-testid="aws-role-trust">
         <SectionLabel>Trust relationships</SectionLabel>
         <div className="aws-hint" style={{ margin: '6px 0 8px' }}>Who may assume this role. A Lambda function can only use a role whose trust policy names lambda.amazonaws.com; an EC2 instance profile needs ec2.amazonaws.com.</div>
-        <textarea className="aws-input aws-mono" style={{ minHeight: 190, lineHeight: 1.5 }} value={trust} onChange={(e) => setTrust(e.target.value)} readOnly={!labGraded} data-testid="aws-trust-text" />
+        <textarea aria-label="Trust policy" className="aws-input aws-mono" style={{ minHeight: 190, lineHeight: 1.5 }} value={trust} onChange={(e) => setTrust(e.target.value)} readOnly={!labGraded} data-testid="aws-trust-text" />
         {trustError && <div className="aws-field-error" data-testid="aws-trust-error">{trustError}</div>}
         {labGraded && <Button variant="primary" style={{ marginTop: 8 }} onClick={saveTrust} data-testid="aws-trust-save">Update policy</Button>}
       </div>
@@ -203,18 +203,18 @@ export function PolicySimulator() {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <div><label className="aws-label">User or role</label>
-            <select className="aws-select" style={{ minWidth: 220 }} value={principal} onChange={(e) => setPrincipal(e.target.value)} data-testid="aws-sim-principal">
+            <select aria-label="User or role" className="aws-select" style={{ minWidth: 220 }} value={principal} onChange={(e) => setPrincipal(e.target.value)} data-testid="aws-sim-principal">
               <option value="">Select</option>
               {users.map((u) => <option key={u.name} value={u.name}>User: {u.name}</option>)}
               {roles.map((r) => <option key={r.name} value={r.name}>Role: {r.name}</option>)}
             </select></div>
           <div><label className="aws-label">Action</label>
-            <input className="aws-input" style={{ width: 200 }} value={action} onChange={(e) => setAction(e.target.value)} data-testid="aws-sim-action" /></div>
+            <input aria-label="Action" className="aws-input" style={{ width: 200 }} value={action} onChange={(e) => setAction(e.target.value)} data-testid="aws-sim-action" /></div>
           <div><label className="aws-label">Resource (ARN, instance name or ID)</label>
-            <input className="aws-input" style={{ width: 320 }} list="aws-sim-resources" value={resource} onChange={(e) => setResource(e.target.value)} data-testid="aws-sim-resource" />
+            <input aria-label="Resource (ARN, instance name or ID)" className="aws-input" style={{ width: 320 }} list="aws-sim-resources" value={resource} onChange={(e) => setResource(e.target.value)} data-testid="aws-sim-resource" />
             <datalist id="aws-sim-resources">{instances.map((i) => <option key={i.id} value={i.name || i.id}>{i.id}</option>)}</datalist></div>
           <div><label className="aws-label">Region</label>
-            <select className="aws-select" value={region} onChange={(e) => setRegion(e.target.value)} data-testid="aws-sim-region">
+            <select aria-label="Region" className="aws-select" value={region} onChange={(e) => setRegion(e.target.value)} data-testid="aws-sim-region">
               <option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option></select></div>
           <Button variant="primary" disabled={!principal || !action} onClick={run} data-testid="aws-sim-run">Run simulation</Button>
         </div>

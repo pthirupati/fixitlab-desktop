@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState, useCallback, memo, forwardRef, useImperativeHandle } from 'react'
 import {
-  Download, Maximize2, Minimize2, Minus, Plus, Columns2, X,
+  Download, Maximize2, Minimize2, Minus, Plus, Columns2, X, Search, Settings, ChevronUp, ChevronDown,
 } from 'lucide-react'
 import { useAuthStore } from '../store/authStore'
 import { refreshSession } from '../api/client'
 import LazyTerminalEditor from './editor/LazyTerminalEditor'
 import { EDITOR_OSC, createEditorChannel } from './editor/terminalChannel'
+import {
+  CURSOR_STYLES, MAX_FONT, MIN_FONT, SCROLLBACK_SIZES, loadTerminalPrefs, onTerminalPrefs, saveTerminalPrefs, xtermPrefs,
+} from './terminal/terminalPrefs'
+import { findMatches, showMatch } from './terminal/terminalSearch'
 
 const WS_NO_RECONNECT = new Set([1000, 4001, 4003, 4004, 4005, 4008, 4500])
 
@@ -158,6 +162,8 @@ const TerminalPane = forwardRef(function TerminalPane({
   tab = 1,
   theme,
   fontSize,
+  prefs,
+  onFind,
   blockedCommands = [],
   welcomeHint = '',
   layoutKey,
@@ -201,6 +207,11 @@ const TerminalPane = forwardRef(function TerminalPane({
   themeRef.current = theme
   const onStatusRef = useRef(onStatus)
   onStatusRef.current = onStatus
+  const prefsRef = useRef(prefs)
+  prefsRef.current = prefs
+  const onFindRef = useRef(onFind)
+  onFindRef.current = onFind
+  const searchRef = useRef({ query: '', index: -1 })
   const setStatusText = (text) => onStatusRef.current?.(text)
   // vi/nano: the server opens the editor over this pane; see editor/terminalChannel.js.
   const [editorFile, setEditorFile] = useState(null)
@@ -223,6 +234,24 @@ const TerminalPane = forwardRef(function TerminalPane({
   }, [])
 
   useImperativeHandle(ref, () => ({
+    // step -1 is the match above, 1 the one below; a new query starts at the newest.
+    find(query, step = -1) {
+      const term = xtermRef.current
+      const matches = findMatches(term, query)
+      const last = searchRef.current
+      let index = -1
+      if (matches.length) {
+        index = last.query !== query || last.index < 0 ? matches.length - 1 : (last.index + step + matches.length) % matches.length
+        showMatch(term, matches[index])
+      } else {
+        term?.clearSelection?.()
+      }
+      searchRef.current = { query, index }
+      return { index, count: matches.length }
+    },
+    focus() {
+      xtermRef.current?.focus?.()
+    },
     sendCommand(text) {
       const ws = wsRef.current
       if (!ws || ws.readyState !== WebSocket.OPEN || !text) return false
@@ -273,19 +302,26 @@ const TerminalPane = forwardRef(function TerminalPane({
       reconnectAttempts.current = 0
 
       const term = new Terminal({
-        cursorBlink: true,
-        cursorStyle: 'bar',
+        ...xtermPrefs(prefsRef.current, { fontSize: fontSizeRef.current, cursorStyle: 'bar' }),
         fontSize: fontSizeRef.current,
         lineHeight: 1.2,
         fontFamily: '"JetBrains Mono", "Fira Code", monospace',
         theme: themeRef.current,
-        scrollback: 5000,
         allowProposedApi: false,
       })
       const fitAddon = new FitAddon()
       term.loadAddon(fitAddon)
       term.loadAddon(new WebLinksAddon())
       term.open(mountNode)
+      // Ctrl+Shift+F or Cmd+F opens find; plain Ctrl+F stays with the shell.
+      term.attachCustomKeyEventHandler?.((e) => {
+        const find = e.type === 'keydown' && e.key.toLowerCase() === 'f' && !e.altKey && (e.metaKey || (e.ctrlKey && e.shiftKey))
+        if (find) {
+          e.preventDefault()
+          onFindRef.current?.()
+        }
+        return !find
+      })
       term.parser?.registerOscHandler?.(EDITOR_OSC, (data) => channelRef.current.receive(data))
       fitAddon.fit()
       xtermRef.current = term
@@ -643,6 +679,12 @@ const TerminalPane = forwardRef(function TerminalPane({
     requestAnimationFrame(() => fitAddonRef.current?.fit())
   }, [fontSize])
 
+  useEffect(() => {
+    const term = xtermRef.current
+    if (!term?.options) return
+    Object.assign(term.options, xtermPrefs(prefs, { fontSize, cursorStyle: 'bar' }))
+  }, [prefs, fontSize])
+
   // A pane hidden behind another tab has no size: fit it again, and take the keyboard, when it is shown.
   useEffect(() => {
     if (!visible) return
@@ -689,7 +731,16 @@ function LabTerminal({
   onReady,
 }, ref) {
   const profile = TERMINAL_PROFILES[inferProfiles(session, hostKey, label)[0]] || TERMINAL_PROFILES.linux
-  const [fontSize, setFontSize] = useState(isMobile ? 10 : 13)
+  const [prefs, setPrefs] = useState(loadTerminalPrefs)
+  useEffect(() => onTerminalPrefs(setPrefs), [])
+  const fontSize = prefs.fontSize ?? (isMobile ? 10 : 13)
+  const setFontSize = (next) => saveTerminalPrefs({ fontSize: Math.max(MIN_FONT, Math.min(MAX_FONT, next)) })
+  const [finding, setFinding] = useState(false)
+  const [query, setQuery] = useState('')
+  const [found, setFound] = useState(null)
+  const [settings, setSettings] = useState(false)
+  const findInput = useRef(null)
+  useEffect(() => { if (finding) findInput.current?.focus() }, [finding])
   const [tabs, setTabs] = useState([1])
   const [active, setActive] = useState(1)
   const [split, setSplit] = useState(false)
@@ -724,6 +775,13 @@ function LabTerminal({
   const toggleSplit = () => {
     if (!split && tabs.length < 2) addTab()
     setSplit(!split)
+  }
+
+  const search = (text, step) => setFound(paneRefs.current.get(active)?.find(text, step) ?? null)
+  const closeFind = () => {
+    setFinding(false)
+    setFound(null)
+    paneRefs.current.get(active)?.focus()
   }
 
   const button = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded text-surface-400 hover:text-white hover:bg-surface-800'
@@ -764,11 +822,17 @@ function LabTerminal({
         <button type="button" className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded ${split ? 'text-accent-cyan bg-accent-cyan/10' : 'text-surface-400 hover:text-white hover:bg-surface-800'}`} title="Split terminal" aria-label="Split terminal" aria-pressed={split} onClick={toggleSplit}>
           <Columns2 size={14} />
         </button>
-        <button type="button" className={button} title="Decrease font size" aria-label="Decrease font size" onClick={() => setFontSize((s) => Math.max(9, s - 1))}>
+        <button type="button" className={button} title="Decrease font size" aria-label="Decrease font size" onClick={() => setFontSize(fontSize - 1)}>
           <Minus size={14} />
         </button>
-        <button type="button" className={button} title="Increase font size" aria-label="Increase font size" onClick={() => setFontSize((s) => Math.min(20, s + 1))}>
+        <button type="button" className={button} title="Increase font size" aria-label="Increase font size" onClick={() => setFontSize(fontSize + 1)}>
           <Plus size={14} />
+        </button>
+        <button type="button" className={button} title="Find in terminal (Ctrl+Shift+F)" aria-label="Find in terminal" aria-pressed={finding} onClick={() => (finding ? closeFind() : setFinding(true))}>
+          <Search size={14} />
+        </button>
+        <button type="button" className={button} title="Terminal settings" aria-label="Terminal settings" aria-expanded={settings} onClick={() => setSettings((s) => !s)}>
+          <Settings size={14} />
         </button>
         <button type="button" className={button} title="Download session log" aria-label="Download session log" onClick={() => paneRefs.current.get(active)?.downloadLog()}>
           <Download size={14} />
@@ -777,6 +841,42 @@ function LabTerminal({
           {fullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
         </button>
       </div>
+      {finding && (
+        <form role="search" className="shrink-0 flex items-center gap-1 px-2 py-1 bg-surface-900 border-b border-surface-800" onSubmit={(e) => { e.preventDefault(); search(query, -1) }}>
+          <input ref={findInput} aria-label="Find in scrollback" value={query}
+            onChange={(e) => { setQuery(e.target.value); search(e.target.value, -1) }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind() }
+              if (e.key === 'Enter' && e.shiftKey) { e.preventDefault(); search(query, 1) }
+            }}
+            className="min-w-0 flex-1 rounded border border-surface-700 bg-surface-950 px-2 py-1 text-xs text-white" />
+          <span className="text-[11px] text-surface-400 font-mono" role="status">{query && found ? (found.count ? `${found.index + 1}/${found.count}` : 'No match') : ''}</span>
+          <button type="submit" className={button} title="Previous match (Enter)" aria-label="Previous match"><ChevronUp size={14} /></button>
+          <button type="button" className={button} title="Next match (Shift+Enter)" aria-label="Next match" onClick={() => search(query, 1)}><ChevronDown size={14} /></button>
+          <button type="button" className={button} title="Close find (Esc)" aria-label="Close find" onClick={closeFind}><X size={14} /></button>
+        </form>
+      )}
+      {settings && (
+        <fieldset className="shrink-0 flex flex-wrap items-center gap-3 px-2 py-1 bg-surface-900 border-b border-surface-800 text-[11px] text-surface-300">
+          <legend className="sr-only">Terminal settings, shared by all consoles</legend>
+          <label className="flex items-center gap-1">Scrollback
+            <select value={prefs.scrollback} onChange={(e) => saveTerminalPrefs({ scrollback: Number(e.target.value) })} className="rounded border border-surface-700 bg-surface-950 px-1 py-1 text-white">
+              {SCROLLBACK_SIZES.map((n) => <option key={n} value={n}>{n} lines</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1">Cursor
+            <select value={prefs.cursorStyle ?? 'bar'} onChange={(e) => saveTerminalPrefs({ cursorStyle: e.target.value })} className="rounded border border-surface-700 bg-surface-950 px-1 py-1 text-white">
+              {CURSOR_STYLES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <label className="flex items-center gap-1 min-h-[44px]">
+            <input type="checkbox" checked={prefs.cursorBlink} onChange={(e) => saveTerminalPrefs({ cursorBlink: e.target.checked })} /> Blinking cursor
+          </label>
+          <label className="flex items-center gap-1 min-h-[44px]">
+            <input type="checkbox" checked={prefs.screenReader} onChange={(e) => saveTerminalPrefs({ screenReader: e.target.checked })} /> Screen reader mode
+          </label>
+        </fieldset>
+      )}
       <div className={`flex-1 min-h-0 grid ${beside ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
         {tabs.map((id) => {
           const shown = id === active || id === beside
@@ -790,6 +890,8 @@ function LabTerminal({
                 tab={id}
                 theme={profile.theme}
                 fontSize={fontSize}
+                prefs={prefs}
+                onFind={() => { setActive(id); setFinding(true) }}
                 blockedCommands={blockedCommands}
                 welcomeHint={id === 1 ? welcomeHint : ''}
                 layoutKey={`${layoutKey}:${fullscreen}:${split}`}

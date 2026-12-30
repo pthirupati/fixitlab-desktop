@@ -116,6 +116,26 @@ def _machine_event(machine: dict, message: str) -> None:
         machine["events"] = machine["events"][-40:]
 
 
+def _container_nvidia_smi(name: str, container: dict | None, command: str) -> str:
+    """What `nvidia-smi` prints in an LXD instance, from the GPU consoles' provider: one H100 at the passed-through
+    address, or the driver error while no GPU reaches the instance."""
+    from apps.vmware_sim import gpu_model, gpu_world  # noqa: F401  gpu_world registers the commands in order
+    from apps.vmware_sim import gpu_shell
+
+    words = command.split("|")[0].split()
+    args = words[next((i for i, w in enumerate(words) if w.endswith("nvidia-smi")), len(words) - 1) + 1:]
+    if any(a in ("-pm", "-pl", "-mig", "-e", "-r", "-c", "-lgc", "-rgc", "-gtt", "mig", "--gpu-reset") for a in args):
+        return "nvidia-smi: Insufficient Permissions (an instance can read the GPU, not change it)"
+    node = gpu_model.new_node(f"lxd:{name}", sku="h100-80", gpus=1, hostname=name)
+    node["clock"] = int(time.time())
+    pci = ((container or {}).get("devices") or {}).get("gpu", {}).get("pci") or "0000:19:00.0"
+    node["gpus"][0]["bus"] = f"0000{pci}".upper() if pci.count(":") == 2 else node["gpus"][0]["bus"]
+    if not (container or {}).get("nvidia_smi_ok"):
+        node["drv"]["kmod"] = None
+    result = gpu_shell.COMMANDS["nvidia-smi"](node, args, "", {})
+    return (result.out + result.err).rstrip("\n")
+
+
 def _is_gpu_host(hostname: str) -> bool:
     h = (hostname or "").lower()
     return any(hint in h for hint in _GPU_HOST_HINTS)
@@ -1738,18 +1758,7 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         # Canned bash output for labs (nvidia-smi, uname, etc.)
         low_cmd = str(cmd).lower()
         if "nvidia-smi" in low_cmd:
-            if c and c.get("nvidia_smi_ok"):
-                output = (
-                    "Thu Aug  6 00:00:00 2026\n"
-                    "+-----------------------------------------------------------------------------+\n"
-                    "| NVIDIA-SMI 535.104.05   Driver Version: 535.104.05   CUDA Version: 12.2     |\n"
-                    "|-------------------------------+----------------------+----------------------+\n"
-                    "| GPU  Name        Persistence-M| Bus-Id        Disp.A | Volatile Uncorr. ECC |\n"
-                    "|   0  NVIDIA H100 80GB HBM3 Off | 00000000:19:00.0 Off |                    0 |\n"
-                    "+-------------------------------+----------------------+----------------------+"
-                )
-            else:
-                output = "NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver."
+            output = _container_nvidia_smi(name, c, str(cmd))
         elif "uname" in low_cmd:
             output = "Linux " + name + " 5.15.0-91-generic #101-Ubuntu SMP x86_64 GNU/Linux"
         elif "lsblk" in low_cmd:

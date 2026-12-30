@@ -4,6 +4,7 @@ const path = require('node:path')
 const { Backend, updateEnv } = require('./backend')
 const { isSafeExternalUrl, isSupportMailto, isAppOrigin, windowOpenTarget, isPermissionAllowed, withLaunchToken } = require('./security')
 const { menuTemplate, navigateScript, actionScript } = require('./menu')
+const { contextMenuTemplate } = require('./contextMenu')
 const { openExternal } = require('./external')
 const { recoveryDialog, confirmReset } = require('./recovery')
 const { ensureMediaAccess } = require('./media')
@@ -86,6 +87,11 @@ function guardContents(contents, port) {
     }
     return { action: 'deny' }
   })
+  // Right click: cut, copy and paste, in terminals too. A page with its own menu cancels this event before it gets here.
+  contents.on('context-menu', (_e, params) => {
+    const items = contextMenuTemplate(params)
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: BrowserWindow.fromWebContents(contents) || win })
+  })
   contents.on('did-create-window', (child) => guardContents(child.webContents, port))
   const keepInApp = (e, url) => {
     if (!isAppOrigin(url, port)) {
@@ -122,11 +128,32 @@ function lockDownWindow(w, port) {
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => isPermissionAllowed(permission, origin, port, wc?.getURL()))
 }
 
+/** The minimum window size for one screen, as BrowserWindow options. */
+const minBounds = (display) => {
+  const { width, height } = windowState.minSize(display?.workArea)
+  return { minWidth: width, minHeight: height }
+}
+
+/** Zooming the display or moving to a smaller screen must lower the minimum, or controls end up off screen. */
+function followScreenSize(target) {
+  const apply = () => {
+    if (target.isDestroyed()) return
+    const { minWidth, minHeight } = minBounds(screen.getDisplayMatching(target.getBounds()))
+    target.setMinimumSize(minWidth, minHeight)
+  }
+  screen.on('display-metrics-changed', apply)
+  target.on('move', apply)
+  target.on('closed', () => screen.removeListener('display-metrics-changed', apply))
+}
+
 async function createWindow() {
-  const saved = windowState.restoreBounds(windowState.load(stateFile()), screen.getAllDisplays().map((d) => d.workArea))
+  // The primary display first: it is where a window with no usable saved position opens.
+  const primary = screen.getPrimaryDisplay()
+  const others = screen.getAllDisplays().filter((d) => d.id !== primary.id)
+  const saved = windowState.restoreBounds(windowState.load(stateFile()), [primary, ...others].map((d) => d.workArea))
   const { maximized, fullscreen, ...bounds } = saved
   win = new BrowserWindow({
-    ...bounds, minWidth: windowState.MIN.width, minHeight: windowState.MIN.height,
+    ...bounds, ...minBounds(bounds.x === undefined ? primary : screen.getDisplayMatching(bounds)),
     show: !SMOKE, backgroundColor: '#080a16', title: 'FixItLab',
     // Background throttling stays on; followRoute lifts it for interview pages only.
     webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true, spellcheck: false },
@@ -136,6 +163,7 @@ async function createWindow() {
     if (fullscreen) win.setFullScreen(true)
     windowState.track(stateFile(), win)
   }
+  followScreenSize(win)
   win.on('closed', () => { win = null })
   // Mouse back/forward buttons (Windows and Linux) and the macOS three-finger swipe.
   win.on('app-command', (_e, command) => {

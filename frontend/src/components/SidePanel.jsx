@@ -20,6 +20,13 @@ export default function SidePanel() {
   const { pathname } = useLocation()
   const [widths, setWidths] = usePersistentState('fixitlab_sidepanel_width', {})
   const [maximized, setMaximized] = useState(false)
+  const [viewport, setViewport] = useState(() => (typeof window === 'undefined' ? 1648 : window.innerWidth))
+
+  useEffect(() => {
+    const onResize = () => setViewport(window.innerWidth)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
 
   // The panel belongs to the page it was opened from.
   useEffect(() => { close() }, [pathname, close])
@@ -36,12 +43,12 @@ export default function SidePanel() {
   }, [panel, close])
 
   const type = panel?.type
-  const maxWidth = typeof window === 'undefined' ? 1600 : window.innerWidth - 48
+  const maxWidth = viewport - 48
   const width = Math.min(maxWidth, widths[type] || DEFAULT_WIDTH[type] || 620)
   const resize = useCallback((w) => setWidths((prev) => ({ ...prev, [type]: w })), [type, setWidths])
 
   // Sit beside the page when there is room, so the lab stays fully usable; otherwise overlay it.
-  const docked = panel && !maximized && typeof window !== 'undefined' && window.innerWidth - width >= 1100
+  const docked = panel && !maximized && viewport - width >= 1100
   useEffect(() => {
     const root = document.documentElement
     root.style.setProperty('--sidepanel-dock', docked ? `${width}px` : '0px')

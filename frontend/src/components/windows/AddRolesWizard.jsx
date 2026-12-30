@@ -1,5 +1,7 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useState } from 'react'
 import { ChevronRight, CheckCircle2 } from 'lucide-react'
+import { mouseOnly } from '../../utils/a11y'
 
 const STEPS = [
   { id: 'begin', label: 'Before You Begin' },
@@ -29,6 +31,13 @@ export default function AddRolesWizard({ open, onClose, installable = [], roles 
   const [selectedFeatures, setSelectedFeatures] = useState([])
   const [result, setResult] = useState(null)
 
+  const handleClose = () => {
+    setStep(0)
+    setSelectedRoles([])
+    setResult(null)
+    onClose?.()
+  }
+  const dialog = useDialogProps('Add Roles and Features Wizard', handleClose, open)
   if (!open) return null
 
   const toggleRole = (id) => {
@@ -49,18 +58,12 @@ export default function AddRolesWizard({ open, onClose, installable = [], roles 
     else onClose?.()
   }
 
-  const handleClose = () => {
-    setStep(0)
-    setSelectedRoles([])
-    setResult(null)
-    onClose?.()
-  }
 
   const s = STEPS[step]
 
   return (
-    <div className="win-dialog-backdrop" onClick={handleClose}>
-      <div className="win-dialog !max-w-3xl !w-[95vw]" onClick={(e) => e.stopPropagation()}>
+    <div className="win-dialog-backdrop" {...mouseOnly(handleClose)}>
+      <div {...dialog} className="win-dialog !max-w-3xl !w-[95vw]" {...mouseOnly((e) => e.stopPropagation())}>
         <div className="win-dialog-head flex items-center justify-between">
           <span>Add Roles and Features Wizard</span>
           <span className="text-xs opacity-80">Step {step + 1} of {STEPS.length}</span>

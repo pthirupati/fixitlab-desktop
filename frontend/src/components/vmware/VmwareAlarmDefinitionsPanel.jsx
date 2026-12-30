@@ -37,19 +37,19 @@ export default function VmwareAlarmDefinitionsPanel({ alarmDefinitions = [], onA
       <div className="vm-panel-body">
         {showAdd && (
           <div className="mb-4 p-3 border border-[#2d3a4a] rounded-lg space-y-2 bg-[#16222f]">
-            <input value={name} onChange={e => setName(e.target.value)} placeholder="Alarm name (e.g. VM CPU saturation)" className="vm-input !pl-3 w-full text-xs" />
+            <input aria-label="Alarm name (e.g. VM CPU saturation)" value={name} onChange={e => setName(e.target.value)} placeholder="Alarm name (e.g. VM CPU saturation)" className="vm-input !pl-3 w-full text-xs" />
             <div className="grid grid-cols-2 gap-2">
-              <select value={entityType} onChange={e => setEntityType(e.target.value)} className="vm-input !pl-3 text-xs">
+              <select aria-label="Object type" value={entityType} onChange={e => setEntityType(e.target.value)} className="vm-input !pl-3 text-xs">
                 {ENTITY_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
-              <select value={metric} onChange={e => setMetric(e.target.value)} className="vm-input !pl-3 text-xs">
+              <select aria-label="Metric" value={metric} onChange={e => setMetric(e.target.value)} className="vm-input !pl-3 text-xs">
                 {METRICS.map(m => <option key={m} value={m}>{m}</option>)}
               </select>
-              <select value={operator} onChange={e => setOperator(e.target.value)} className="vm-input !pl-3 text-xs">
+              <select aria-label="Operator" value={operator} onChange={e => setOperator(e.target.value)} className="vm-input !pl-3 text-xs">
                 {['>', '>=', '<', '<='].map(o => <option key={o} value={o}>{o}</option>)}
               </select>
-              <input type="number" value={threshold} onChange={e => setThreshold(e.target.value)} placeholder="Threshold" className="vm-input !pl-3 text-xs" />
-              <select value={severity} onChange={e => setSeverity(e.target.value)} className="vm-input !pl-3 text-xs col-span-2">
+              <input aria-label="Threshold" type="number" value={threshold} onChange={e => setThreshold(e.target.value)} placeholder="Threshold" className="vm-input !pl-3 text-xs" />
+              <select aria-label="Severity" value={severity} onChange={e => setSeverity(e.target.value)} className="vm-input !pl-3 text-xs col-span-2">
                 {SEVERITIES.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>

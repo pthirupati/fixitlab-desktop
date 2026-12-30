@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useState, useEffect } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAwsStore } from './store/awsStore'
@@ -31,6 +32,7 @@ import { RdsList, RdsCreate, RdsDetail } from './pages/rds/RdsPages'
 import { LambdaList, LambdaCreate, LambdaDetail } from './pages/lambda/LambdaPages'
 import { DynamoDbList, DynamoDbCreate, DynamoDbDetail } from './pages/dynamodb/DynamoDbPages'
 import { CfnList, CfnCreate, CfnDetail } from './pages/cloudformation/CfnPages'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 // Which service the URL belongs to (drives the left nav).
 function serviceFromPath(pathname) {
@@ -52,6 +54,7 @@ export default function AwsConsole({ embedded = false }) {
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [cloudShellOpen, setCloudShellOpen] = useState(false)
   const [showShortcuts, setShowShortcuts] = useState(false)
+  const shortcutsDialog = useDialogProps('Keyboard shortcuts', () => setShowShortcuts(false), showShortcuts)
 
   const service = serviceFromPath(location.pathname)
   const rootClass = `aws-sim ${darkMode ? 'aws-dark' : ''}${embedded ? ' aws-embedded' : ''}`
@@ -170,15 +173,15 @@ export default function AwsConsole({ embedded = false }) {
           <footer style={{ padding: '16px 20px', borderTop: '1px solid var(--aws-border-light)', fontSize: 12, color: 'var(--aws-text-secondary)', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
             <span>FixitLab simulated AWS console: a training model, not Amazon Web Services. AWS and service names belong to their owners.</span>
             <span style={{ display: 'flex', gap: 16 }}>
-              <span style={{ cursor: 'pointer' }} onClick={() => setShowShortcuts(true)}>Keyboard shortcuts (?)</span>
+              <span style={{ cursor: 'pointer' }} {...pressable(() => setShowShortcuts(true))}>Keyboard shortcuts (?)</span>
             </span>
           </footer>
         </div>
       </div>
       {cloudShellOpen && <CloudShell onClose={() => setCloudShellOpen(false)} />}
       {showShortcuts && (
-        <div onClick={() => setShowShortcuts(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1500, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <div onClick={(e) => e.stopPropagation()} style={{ background: 'var(--aws-content-bg)', color: 'var(--aws-text-primary)', borderRadius: 6, padding: 24, width: 420, maxWidth: '90vw', boxShadow: 'var(--aws-shadow-lg)' }}>
+        <div {...mouseOnly(() => setShowShortcuts(false))} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1500, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div {...shortcutsDialog} {...mouseOnly((e) => e.stopPropagation())} style={{ background: 'var(--aws-content-bg)', color: 'var(--aws-text-primary)', borderRadius: 6, padding: 24, width: 420, maxWidth: '90vw', boxShadow: 'var(--aws-shadow-lg)' }}>
             <h2 style={{ marginTop: 0 }}>Keyboard shortcuts</h2>
             {[
               ['/', 'Focus global search'],

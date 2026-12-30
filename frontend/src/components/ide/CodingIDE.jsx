@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
-import {
+import { Columns2,
   Play, CheckCircle2, XCircle, FileCode, Loader2, Terminal as TerminalIcon,
   ListChecks, FileText, Lightbulb, Lock, EyeOff, AlertTriangle, Trophy,
   Sparkles, Search, Sun, Moon, ZoomIn, ZoomOut, Bug, ScrollText, Save, Eye,
@@ -236,6 +236,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
   const [searchQuery, setSearchQuery] = useState('')
   const [searchHits, setSearchHits] = useState(null)  // null = never searched
 
+  const [splitPath, setSplitPath] = useState('')  // the file in the second editor; '' = one editor
   const [fontSize, setFontSize] = useState(13)
   const [vimMode, setVimMode] = useState(false)
   const [formatOnSave, setFormatOnSave] = useState(true)
@@ -473,15 +474,16 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
     [isProject, files, activePath, composedSource],
   )
 
-  const handleEditorChange = useCallback((text) => {
-    if (!activePath) return
+  const changeFile = useCallback((path, text) => {
+    if (!path) return
     setFiles((prev) => {
-      if (prev[activePath] === text) return prev
+      if (prev[path] === text) return prev
       dirtyRef.current = true   // genuine edit — enable autosave
-      return { ...prev, [activePath]: text }
+      return { ...prev, [path]: text }
     })
-    setDirtyPaths((prev) => (prev.has(activePath) ? prev : new Set(prev).add(activePath)))
-  }, [activePath])
+    setDirtyPaths((prev) => (prev.has(path) ? prev : new Set(prev).add(path)))
+  }, [])
+  const handleEditorChange = useCallback((text) => changeFile(activePath, text), [activePath, changeFile])
 
   // React (JSX) and Node module labs cannot run in a browser worker, so Run goes to the server's sandbox.
   const framework = ['react', 'node-api'].includes(spec?.runtime) ? spec.runtime : ''
@@ -1030,6 +1032,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
     { id: 'zoomout', group: 'View', label: 'Zoom Out (font size)', run: () => setFontSize((f) => Math.max(10, f - 1)) },
     { id: 'explorer', group: 'View', label: `${showExplorer ? 'Hide' : 'Show'} Explorer`, run: () => setShowExplorer((v) => !v) },
     { id: 'theme', group: 'View', label: 'Toggle app theme', run: toggleTheme },
+    { id: 'split', group: 'View', label: splitPath ? 'Close split editor' : 'Split editor', disabled: !splitPath && !activePath, run: () => setSplitPath((p) => (p ? '' : activePath)) },
     { id: 'closeothers', group: 'View', label: 'Close Other Tabs', disabled: !activePath || openTabs.length < 2, run: closeOtherTabs },
     { id: 'closeall', group: 'View', label: 'Close All Tabs', disabled: !openTabs.length, run: closeAllTabs },
     { id: 'mentor', group: 'Help', label: 'Ask the AI Mentor', run: () => { setRightTab('mentor'); if (!mentor) askMentor('all') } },
@@ -1040,7 +1043,7 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
     running, checking, solved, activePath, loading, language, files, formatOnSave, vimMode,
     showExplorer, openTabs.length, mentor, showHtmlPreview, handleRun, handleCheck, handleSave, practice,
     handleRefresh, createFileAt, createFolderAt, goToDefinition, toggleTheme, closeOtherTabs,
-    closeAllTabs, askMentor,
+    closeAllTabs, askMentor, splitPath,
   ])
 
   useEffect(() => {
@@ -1173,6 +1176,9 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
             Vim
           </button>
           <button type="button" onClick={() => editorRef.current?.formatDocument?.()} className="vsc-btn" title="Format document (Ctrl/Cmd+Shift+F)">Format</button>
+          <button type="button" onClick={() => setSplitPath((p) => (p ? '' : activePath))} disabled={!splitPath && !activePath} aria-pressed={Boolean(splitPath)} className={`vsc-btn ${splitPath ? 'vsc-btn-primary' : ''}`} title="Show a second editor beside this one">
+            <Columns2 size={13} /> Split
+          </button>
           <button
             type="button"
             onClick={() => setFormatOnSave((v) => !v)}
@@ -1282,22 +1288,56 @@ function CodingIDESession({ sessionId, scenario, onSolved, solved: solvedProp = 
         <div className="px-3 py-1.5 text-[11px] text-[var(--vsc-muted)]">No open editors</div>
       )}
       editor={activePath && files[activePath] !== undefined ? (
-        <CodeEditor
-          ref={editorRef}
-          // No key={activePath}: remounting on every tab switch destroyed the
-          // CodeMirror state and with it the undo history. CodeEditor swaps a
-          // per-path EditorState internally instead (L2741/L2859).
-          docPath={activePath}
-          value={files[activePath] ?? ''}
-          onChange={handleEditorChange}
-          onSave={handleSave}
-          language={editorLanguage}
-          readOnly={solved || readonlyPaths.has(activePath)}
-          onRun={handleRun}
-          fontSize={fontSize}
-          vimMode={vimMode}
-          formatOnSave={formatOnSave}
-        />
+        <div className={`h-full min-h-0 grid ${splitPath ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1'}`}>
+          <div className="min-h-0 min-w-0">
+            <CodeEditor
+              ref={editorRef}
+              // No key={activePath}: remounting on every tab switch destroyed the
+              // CodeMirror state and with it the undo history. CodeEditor swaps a
+              // per-path EditorState internally instead (L2741/L2859).
+              docPath={activePath}
+              value={files[activePath] ?? ''}
+              onChange={handleEditorChange}
+              onSave={handleSave}
+              language={editorLanguage}
+              readOnly={solved || readonlyPaths.has(activePath)}
+              onRun={handleRun}
+              fontSize={fontSize}
+              vimMode={vimMode}
+              formatOnSave={formatOnSave}
+            />
+          </div>
+          {splitPath && (() => {
+            // A renamed or deleted file leaves the second editor on the active one.
+            const shown = files[splitPath] !== undefined ? splitPath : activePath
+            return (
+              <div className="min-h-0 min-w-0 flex flex-col border-t md:border-t-0 md:border-l border-[var(--vsc-border)]" data-testid="ide-split">
+                <div className="flex items-center gap-1 px-2 py-1 text-[11px]">
+                  <select aria-label="File in the second editor" value={shown} onChange={(e) => setSplitPath(e.target.value)}
+                    className="min-w-0 flex-1 rounded border border-[var(--vsc-border)] bg-transparent px-1 py-0.5 font-mono">
+                    {Object.keys(files).sort().map((path) => <option key={path} value={path}>{path}</option>)}
+                  </select>
+                  {readonlyPaths.has(shown) && <Lock size={10} className="opacity-50" />}
+                  <button type="button" className="vsc-btn" aria-label="Close split editor" onClick={() => setSplitPath('')}><X size={11} /></button>
+                </div>
+                <div className="flex-1 min-h-0">
+                  <CodeEditor
+                    docPath={shown}
+                    value={files[shown] ?? ''}
+                    onChange={(text) => changeFile(shown, text)}
+                    onSave={handleSave}
+                    language={editorLanguageForPath(shown, language)}
+                    readOnly={solved || readonlyPaths.has(shown)}
+                    onRun={handleRun}
+                    fontSize={fontSize}
+                    vimMode={vimMode}
+                    formatOnSave={formatOnSave}
+                  />
+                </div>
+              </div>
+            )
+          })()}
+        </div>
       ) : (
         <div className="h-full flex flex-col items-center justify-center gap-3 text-[var(--vsc-muted)] text-sm p-6 text-center">
           <FileCode size={36} className="opacity-40" />

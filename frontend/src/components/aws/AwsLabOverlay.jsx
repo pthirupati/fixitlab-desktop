@@ -9,6 +9,7 @@ import { takeAwsDeepLink } from '../../utils/awsDeepLink'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { simPanelRoot } from '../../utils/simLayout'
 import '../../styles/lab-chrome.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 const ROOT_ROUTE_CONTEXT = { outlet: null, matches: [], isDataRoute: false }
 
@@ -143,7 +144,9 @@ export default function AwsLabOverlay({
         extendDisabled={extendDisabled}
         backLabel={onExit ? 'Close' : 'Terminal'}
         vmwareHref={vmwareHref}
-      />
+      >
+        <DirectoryAccountSignIn console="aws" sessionId={sessionId} />
+      </LabChromeBar>
       <div className="flex-1 min-h-0 overflow-hidden flex h-full w-full">
         <div className="flex-1 min-w-0 min-h-0 overflow-hidden aws-embedded-host h-full">
           {waitingForWorld ? (

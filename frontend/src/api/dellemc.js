@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative Dell EMC Unisphere / PowerMax engine
 // (backend apps/vmware_sim/dellemc_engine.py, routes under /vmware/dellemc/...). Every console control sends one
@@ -17,6 +18,7 @@ export const dellemcApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('dellemc', sessionId)
     return dellemcApi.action(sessionId, 'login', { user: 'admin' })
   },
 }

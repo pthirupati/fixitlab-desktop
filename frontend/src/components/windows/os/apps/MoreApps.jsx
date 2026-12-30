@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ChevronRight, Globe, Box, Network, Settings as Cog } from 'lucide-react'
 import { useOS } from '../store'
 import { Dialog, useCtxMenu, NotSimButton, MenuBar } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 // ── DNS Manager ─────────────────────────────────────────────────────────────
 const DNS_RECORDS = [
@@ -66,11 +67,11 @@ export function DNSManager() {
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}><Globe size={13} /> DNS</div>
-          <div className="winos-tree-row" style={{ paddingLeft: 22 }} onClick={() => setExpand((x) => ({ ...x, SERVER01: !x.SERVER01 }))}><ChevronRight size={12} style={{ transform: expand.SERVER01 ? 'rotate(90deg)' : '' }} />SERVER01</div>
+          <div className="winos-tree-row" style={{ paddingLeft: 22 }} {...pressable(() => setExpand((x) => ({ ...x, SERVER01: !x.SERVER01 })))}><ChevronRight size={12} style={{ transform: expand.SERVER01 ? 'rotate(90deg)' : '' }} />SERVER01</div>
           {expand.SERVER01 && <>
-            <div className="winos-tree-row" style={{ paddingLeft: 44 }} onClick={() => setExpand((x) => ({ ...x, fwd: !x.fwd }))}><ChevronRight size={12} style={{ transform: expand.fwd ? 'rotate(90deg)' : '' }} />Forward Lookup Zones</div>
+            <div className="winos-tree-row" style={{ paddingLeft: 44 }} {...pressable(() => setExpand((x) => ({ ...x, fwd: !x.fwd })))}><ChevronRight size={12} style={{ transform: expand.fwd ? 'rotate(90deg)' : '' }} />Forward Lookup Zones</div>
             {expand.fwd && ['_msdcs.lab.local', 'lab.local', 'lab.internal'].map((z) => (
-              <div key={z} className={`winos-tree-row ${sel === z ? 'sel' : ''}`} style={{ paddingLeft: 66 }} onClick={() => setSel(z)}>{z}</div>
+              <div key={z} className={`winos-tree-row ${sel === z ? 'sel' : ''}`} style={{ paddingLeft: 66 }} {...pressable(() => setSel(z))}>{z}</div>
             ))}
             <div className="winos-tree-row" style={{ paddingLeft: 44 }}><ChevronRight size={12} />Reverse Lookup Zones</div>
             <div className="winos-tree-row" style={{ paddingLeft: 44 }}><ChevronRight size={12} />Conditional Forwarders</div>
@@ -167,7 +168,7 @@ export function HyperV() {
             <table className="winos-table">
               <thead><tr><th>Name</th><th>State</th><th>CPU Usage</th><th>Assigned Memory</th><th>Uptime</th><th>Status</th></tr></thead>
               <tbody>{VMS.map((v) => (
-                <tr key={v.name} className={(sel || VMS[0]?.name) === v.name ? 'sel' : ''} onClick={() => setSel(v.name)} onDoubleClick={() => setSettings(v)}>
+                <tr key={v.name} className={(sel || VMS[0]?.name) === v.name ? 'sel' : ''} {...pressable(() => setSel(v.name), { onDoubleClick: () => setSettings(v), role: null })}>
                   <td>{v.name}</td>
                   <td><span className={`winos-badge ${v.state === 'Running' ? 'ok' : v.state === 'Off' ? 'err' : 'warn'}`}>{v.state}</span></td>
                   <td>{v.state === 'Running' ? `${v.cpu}%` : ''}</td><td>{v.mem ? `${v.mem} MB` : ''}</td><td>{v.uptime}</td><td>{v.status}</td>
@@ -224,28 +225,28 @@ function VMSettings({ vm, onClose, onApply, busy }) {
         <div style={{ width: 170, flex: 'none', fontSize: 12, borderRight: '1px solid #eee' }}>
           <div style={{ fontWeight: 600, padding: '4px 6px' }}>Hardware</div>
           {['Add Hardware', 'Firmware', 'Security', 'Memory', 'Processor', 'SCSI Controller', 'Network Adapter'].map((h) => (
-            <div key={h} className={`winos-tree-row ${tab === h ? 'sel' : ''}`} style={{ paddingLeft: 16 }} onClick={() => setTab(h)}>{h}</div>
+            <div key={h} className={`winos-tree-row ${tab === h ? 'sel' : ''}`} style={{ paddingLeft: 16 }} {...pressable(() => setTab(h))}>{h}</div>
           ))}
           <div style={{ fontWeight: 600, padding: '4px 6px' }}>Management</div>
           {['Name', 'Integration Services', 'Checkpoints', 'Automatic Start Action', 'Automatic Stop Action'].map((h) => (
-            <div key={h} className={`winos-tree-row ${tab === h ? 'sel' : ''}`} style={{ paddingLeft: 16 }} onClick={() => setTab(h)}>{h}</div>
+            <div key={h} className={`winos-tree-row ${tab === h ? 'sel' : ''}`} style={{ paddingLeft: 16 }} {...pressable(() => setTab(h))}>{h}</div>
           ))}
         </div>
         <div style={{ flex: 1, fontSize: 12.5 }}>
           {tab === 'Memory' && <div className="winos-grid2">
-            <span>RAM:</span><span><input className="winos-input" value={mem} onChange={(e) => setMem(e.target.value)} style={{ width: 90 }} /> MB</span>
+            <span>RAM:</span><span><input aria-label="RAM" className="winos-input" value={mem} onChange={(e) => setMem(e.target.value)} style={{ width: 90 }} /> MB</span>
             <span>Dynamic Memory:</span><label><input type="checkbox" /> Enable Dynamic Memory</label>
-            <span>Minimum RAM:</span><span><input className="winos-input" defaultValue={512} style={{ width: 90 }} /> MB</span>
-            <span>Maximum RAM:</span><span><input className="winos-input" defaultValue={1048576} style={{ width: 110 }} /> MB</span>
+            <span>Minimum RAM:</span><span><input aria-label="Minimum RAM" className="winos-input" defaultValue={512} style={{ width: 90 }} /> MB</span>
+            <span>Maximum RAM:</span><span><input aria-label="Maximum RAM" className="winos-input" defaultValue={1048576} style={{ width: 110 }} /> MB</span>
           </div>}
           {tab === 'Processor' && <div className="winos-grid2">
-            <span>Number of virtual processors:</span><input className="winos-input" type="number" value={cpus} min={1} max={8} style={{ width: 70 }} onChange={(e) => setCpus(e.target.value)} />
-            <span>Virtual machine reserve (%):</span><input className="winos-input" defaultValue={0} style={{ width: 70 }} />
-            <span>Virtual machine limit (%):</span><input className="winos-input" defaultValue={100} style={{ width: 70 }} />
+            <span>Number of virtual processors:</span><input aria-label="Number of virtual processors" className="winos-input" type="number" value={cpus} min={1} max={8} style={{ width: 70 }} onChange={(e) => setCpus(e.target.value)} />
+            <span>Virtual machine reserve (%):</span><input aria-label="Virtual machine reserve (%)" className="winos-input" defaultValue={0} style={{ width: 70 }} />
+            <span>Virtual machine limit (%):</span><input aria-label="Virtual machine limit (%)" className="winos-input" defaultValue={100} style={{ width: 70 }} />
           </div>}
           {tab === 'Network Adapter' && <div className="winos-grid2">
             <span>Virtual switch:</span>
-            <select className="winos-input" value={vswitch} onChange={(e) => setVswitch(e.target.value)}>
+            <select aria-label="Virtual switch" className="winos-input" value={vswitch} onChange={(e) => setVswitch(e.target.value)}>
               <option>External Switch</option><option>Internal Switch</option><option>Private Switch</option><option>Default Switch</option>
             </select>
             <span>VLAN ID:</span><label><input type="checkbox" /> Enable virtual LAN identification</label>
@@ -255,7 +256,7 @@ function VMSettings({ vm, onClose, onApply, busy }) {
           {tab === 'Integration Services' && ['Operating system shutdown', 'Time synchronization', 'Data Exchange', 'Heartbeat', 'Backup (volume shadow copy)', 'Guest services'].map((s) => (
             <label key={s} style={{ display: 'block', padding: '2px 0' }}><input type="checkbox" defaultChecked={s !== 'Guest services'} /> {s}</label>
           ))}
-          {tab === 'Name' && <div className="winos-grid2"><span>Name:</span><input className="winos-input" value={name} onChange={(e) => setName(e.target.value)} /><span>Notes:</span><textarea className="winos-input" rows={3} /></div>}
+          {tab === 'Name' && <div className="winos-grid2"><span>Name:</span><input aria-label="Name" className="winos-input" value={name} onChange={(e) => setName(e.target.value)} /><span>Notes:</span><textarea aria-label="Notes" className="winos-input" rows={3} /></div>}
           {['Add Hardware', 'Security', 'SCSI Controller', 'Checkpoints', 'Automatic Start Action', 'Automatic Stop Action'].includes(tab) && (
             <div style={{ color: '#555' }}>{tab === 'Automatic Start Action' ? <><label style={{ display: 'block' }}><input type="radio" name="sa" /> Nothing</label><label style={{ display: 'block' }}><input type="radio" name="sa" defaultChecked /> Automatically start if it was running when the service stopped</label><label style={{ display: 'block' }}><input type="radio" name="sa" /> Always start this virtual machine automatically</label></> : `${tab} settings for ${vm.name}.`}</div>
           )}
@@ -277,12 +278,12 @@ export function ComputerManagement() {
           <div className="winos-tree-row" style={{ fontWeight: 600 }}>🖥️ Computer Management (Local)</div>
           <div className="winos-tree-row" style={{ paddingLeft: 22, fontWeight: 600 }}>System Tools</div>
           {[['Task Scheduler', 'TaskScheduler'], ['Event Viewer', 'EventViewer'], ['Local Users and Groups', 'ADUC'], ['Performance', 'TaskManager'], ['Device Manager', 'DeviceManager']].map(([l, a]) => (
-            <div key={l} className="winos-tree-row" style={{ paddingLeft: 44 }} onClick={() => launch(a, l)}>{l}</div>
+            <div key={l} className="winos-tree-row" style={{ paddingLeft: 44 }} {...pressable(() => launch(a, l))}>{l}</div>
           ))}
           <div className="winos-tree-row" style={{ paddingLeft: 22, fontWeight: 600 }}>Storage</div>
-          <div className="winos-tree-row" style={{ paddingLeft: 44 }} onClick={() => launch('DiskManagement', 'Disk Management')}>Disk Management</div>
+          <div className="winos-tree-row" style={{ paddingLeft: 44 }} {...pressable(() => launch('DiskManagement', 'Disk Management'))}>Disk Management</div>
           <div className="winos-tree-row" style={{ paddingLeft: 22, fontWeight: 600 }}>Services and Applications</div>
-          <div className="winos-tree-row" style={{ paddingLeft: 44 }} onClick={() => launch('Services', 'Services')}>Services</div>
+          <div className="winos-tree-row" style={{ paddingLeft: 44 }} {...pressable(() => launch('Services', 'Services'))}>Services</div>
         </div>
         <div className="winos-main" style={{ padding: 16 }}>
           <div className="winos-card"><div className="winos-card-h">Shared Folders · Shares</div>
@@ -331,7 +332,7 @@ export function NetworkConnections() {
       <div className="winos-main" style={{ padding: 16, display: 'flex', gap: 18, flexWrap: 'wrap' }}>
         {os.adapters.map((a) => (
           <div key={a.id} style={{ width: 160, textAlign: 'center', cursor: 'default' }}
-            onDoubleClick={() => setProps(a)} onContextMenu={adapterCtx(a)}>
+            {...pressable(undefined, { onDoubleClick: () => setProps(a) })} onContextMenu={adapterCtx(a)}>
             <div style={{ fontSize: 40 }}>{a.status === 'Connected' ? '🖧' : '🚫'}</div>
             <div style={{ fontSize: 12, fontWeight: 600 }}>{a.name}</div>
             <div style={{ fontSize: 11, color: '#666' }}>{a.status}<br />{a.desc}</div>
@@ -370,14 +371,14 @@ function AdapterProps({ adapter, onClose }) {
           <label style={{ display: 'block' }}><input type="radio" checked={form.dhcp} onChange={() => setForm((f) => ({ ...f, dhcp: true }))} /> Obtain an IP address automatically</label>
           <label style={{ display: 'block', marginBottom: 6 }}><input type="radio" checked={!form.dhcp} onChange={() => setForm((f) => ({ ...f, dhcp: false }))} /> Use the following IP address:</label>
           <div className="winos-grid2" style={{ marginLeft: 22, opacity: form.dhcp ? 0.5 : 1 }}>
-            <span>IP address:</span><input className="winos-input" value={form.ipv4} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, ipv4: e.target.value }))} />
-            <span>Subnet mask:</span><input className="winos-input" value={form.mask} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, mask: e.target.value }))} />
-            <span>Default gateway:</span><input className="winos-input" value={form.gateway} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, gateway: e.target.value }))} />
+            <span>IP address:</span><input aria-label="IP address" className="winos-input" value={form.ipv4} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, ipv4: e.target.value }))} />
+            <span>Subnet mask:</span><input aria-label="Subnet mask" className="winos-input" value={form.mask} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, mask: e.target.value }))} />
+            <span>Default gateway:</span><input aria-label="Default gateway" className="winos-input" value={form.gateway} disabled={form.dhcp} onChange={(e) => setForm((f) => ({ ...f, gateway: e.target.value }))} />
           </div>
           <label style={{ display: 'block', marginTop: 10 }}><input type="radio" checked={!form.dhcp} readOnly /> Use the following DNS server addresses:</label>
           <div className="winos-grid2" style={{ marginLeft: 22 }}>
-            <span>Preferred DNS:</span><input className="winos-input" value={form.dns[0] || ''} onChange={(e) => setForm((f) => ({ ...f, dns: [e.target.value, f.dns[1] || ''] }))} />
-            <span>Alternate DNS:</span><input className="winos-input" value={form.dns[1] || ''} onChange={(e) => setForm((f) => ({ ...f, dns: [f.dns[0] || '', e.target.value] }))} />
+            <span>Preferred DNS:</span><input aria-label="Preferred DNS" className="winos-input" value={form.dns[0] || ''} onChange={(e) => setForm((f) => ({ ...f, dns: [e.target.value, f.dns[1] || ''] }))} />
+            <span>Alternate DNS:</span><input aria-label="Alternate DNS" className="winos-input" value={form.dns[1] || ''} onChange={(e) => setForm((f) => ({ ...f, dns: [f.dns[0] || '', e.target.value] }))} />
           </div>
         </div>
       </Dialog>
@@ -391,8 +392,8 @@ function AdapterProps({ adapter, onClose }) {
         <div style={{ marginBottom: 6 }}>This connection uses the following items:</div>
         <div style={{ border: '1px solid #ddd', height: 150, overflow: 'auto' }}>
           {items.map((it) => (
-            <div key={it} className="winos-tree-row" onDoubleClick={() => it.includes('IPv4') && setIpv4(true)}>
-              <input type="checkbox" defaultChecked /> {it}
+            <div key={it} className="winos-tree-row" {...pressable(undefined, { onDoubleClick: () => it.includes('IPv4') && setIpv4(true) })}>
+              <input aria-label={it} type="checkbox" defaultChecked /> {it}
             </div>
           ))}
         </div>
@@ -483,7 +484,7 @@ export function TaskScheduler() {
           <table className="winos-table">
             <thead><tr><th>Name</th><th>Status</th><th>Triggers</th><th>Next Run Time</th><th>Last Run Time</th><th>Last Run Result</th></tr></thead>
             <tbody>{os.scheduledTasks.map((t) => (
-              <tr key={t.name} className={sel === t.name ? 'sel' : ''} onClick={() => setSel(t.name)}>
+              <tr key={t.name} className={sel === t.name ? 'sel' : ''} {...pressable(() => setSel(t.name), { role: null })}>
                 <td>{t.name}</td><td>{t.status}</td><td>{t.triggers}</td><td>{t.nextRun}</td><td>{t.lastRun}</td>
                 <td>The operation completed successfully. ({t.result})</td>
               </tr>
@@ -495,15 +496,15 @@ export function TaskScheduler() {
       {wizard && <Dialog title="Create Basic Task Wizard" onClose={() => setWizard(false)}
         footer={<><button className="winos-btn primary" onClick={finish}>Finish</button><button className="winos-btn" onClick={() => setWizard(false)}>Cancel</button></>}>
         <div className="winos-grid2" style={{ fontSize: 12.5 }}>
-          <span>Name:</span><input className="winos-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-          <span>Description:</span><textarea className="winos-input" rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
-          <span>Trigger:</span><select className="winos-input" value={form.trigger} onChange={(e) => setForm((f) => ({ ...f, trigger: e.target.value }))}>
+          <span>Name:</span><input aria-label="Name" className="winos-input" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+          <span>Description:</span><textarea aria-label="Description" className="winos-input" rows={2} value={form.description} onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))} />
+          <span>Trigger:</span><select aria-label="Trigger" className="winos-input" value={form.trigger} onChange={(e) => setForm((f) => ({ ...f, trigger: e.target.value }))}>
             {['Daily', 'Weekly', 'Monthly', 'One time', 'When the computer starts', 'When I log on'].map((o) => <option key={o}>{o}</option>)}
           </select>
-          <span>Action:</span><select className="winos-input" value={form.action} onChange={(e) => setForm((f) => ({ ...f, action: e.target.value }))}>
+          <span>Action:</span><select aria-label="Action" className="winos-input" value={form.action} onChange={(e) => setForm((f) => ({ ...f, action: e.target.value }))}>
             {['Start a program', 'Send an e-mail', 'Display a message'].map((o) => <option key={o}>{o}</option>)}
           </select>
-          <span>Program/script:</span><input className="winos-input" value={form.program} onChange={(e) => setForm((f) => ({ ...f, program: e.target.value }))} />
+          <span>Program/script:</span><input aria-label="Program/script" className="winos-input" value={form.program} onChange={(e) => setForm((f) => ({ ...f, program: e.target.value }))} />
         </div>
       </Dialog>}
     </div>
@@ -562,19 +563,19 @@ export function SettingsApp() {
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 220 }}>
           <div style={{ padding: 12, fontWeight: 600 }}><Cog size={16} style={{ verticalAlign: 'middle' }} /> Settings</div>
-          {pages.map((p) => <div key={p} className={`winos-tree-row ${page === p ? 'sel' : ''}`} style={{ padding: '8px 12px' }} onClick={() => setPage(p)}>{p}</div>)}
+          {pages.map((p) => <div key={p} className={`winos-tree-row ${page === p ? 'sel' : ''}`} style={{ padding: '8px 12px' }} {...pressable(() => setPage(p))}>{p}</div>)}
         </div>
         <div className="winos-main" style={{ padding: 20 }}>
           <h2 style={{ fontWeight: 600, fontSize: 18 }}>{page}</h2>
           {page === 'System' && <div className="winos-grid2" style={{ marginTop: 12 }}>
             <span>Device name</span>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-              <input className="winos-input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} style={{ width: 180 }} />
+              <input aria-label="Device name" className="winos-input" value={deviceName} onChange={(e) => setDeviceName(e.target.value)} style={{ width: 180 }} />
               <button type="button" className="winos-btn" onClick={applyRename} disabled={!deviceName.trim() || deviceName.trim() === os.computer.name}>Rename</button>
             </div>
             <span>Domain / Workgroup</span>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input className="winos-input" value={domainInput} onChange={(e) => setDomainInput(e.target.value)} style={{ width: 180 }} />
+              <input aria-label="Domain / Workgroup" className="winos-input" value={domainInput} onChange={(e) => setDomainInput(e.target.value)} style={{ width: 180 }} />
               <button type="button" className="winos-btn primary" disabled={!os.labAction || !domainInput.trim()} onClick={joinDomain}>Join domain</button>
               <button type="button" className="winos-btn" disabled={!os.labAction} onClick={leaveDomain}>Leave domain</button>
             </div>

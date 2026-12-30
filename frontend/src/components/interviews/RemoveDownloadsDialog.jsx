@@ -1,3 +1,4 @@
+import { useModalA11y } from '../ConfirmModal'
 import { useCallback, useEffect, useState } from 'react'
 import { desktopApi, errMsg } from '../../desktop/api'
 
@@ -58,13 +59,15 @@ export default function RemoveDownloadsDialog({ onceKey = '', manual = false, on
     }
   }
 
-  if (closed || !items || (!manual && !items.length)) return null
+  const shown = !closed && !!items && (manual || items.length > 0)
+  const dialogRef = useModalA11y(shown, () => { if (!busy) close() })
+  if (!shown) return null
   const chosen = items.filter((i) => picked[i.id])
   const total = chosen.reduce((sum, i) => sum + (i.bytes || 0), 0)
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="remove-downloads-title"
+      <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="remove-downloads-title"
         className="w-full max-w-md rounded-2xl border border-surface-700 bg-surface-900 p-5 space-y-3 text-sm text-surface-300">
         <h2 id="remove-downloads-title" className="text-base font-semibold text-white m-0">Free up disk space?</h2>
         {items.length ? (

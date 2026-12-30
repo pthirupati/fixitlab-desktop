@@ -222,12 +222,12 @@ function LegacyNsx({ nsx, onAction, acting }) {
             </tbody>
           </table>
           <div className="grid grid-cols-2 gap-2">
-            <input value={ruleName} onChange={e => setRuleName(e.target.value)} placeholder="Rule name" className="vm-input !pl-2 text-xs" />
-            <select value={service} onChange={e => setService(e.target.value)} className="vm-input !pl-2 text-xs">
+            <input aria-label="Rule name" value={ruleName} onChange={e => setRuleName(e.target.value)} placeholder="Rule name" className="vm-input !pl-2 text-xs" />
+            <select aria-label="Service" value={service} onChange={e => setService(e.target.value)} className="vm-input !pl-2 text-xs">
               {['ANY', 'SSH', 'HTTPS', 'HTTP', 'RDP'].map(s => <option key={s}>{s}</option>)}
             </select>
-            <input value={source} onChange={e => setSource(e.target.value)} placeholder="Source" className="vm-input !pl-2 text-xs" />
-            <input value={dest} onChange={e => setDest(e.target.value)} placeholder="Destination" className="vm-input !pl-2 text-xs" />
+            <input aria-label="Source" value={source} onChange={e => setSource(e.target.value)} placeholder="Source" className="vm-input !pl-2 text-xs" />
+            <input aria-label="Destination" value={dest} onChange={e => setDest(e.target.value)} placeholder="Destination" className="vm-input !pl-2 text-xs" />
           </div>
           <button
             type="button"

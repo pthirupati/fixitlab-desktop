@@ -16,6 +16,7 @@ import {
 import { renderOpenStackV2Page } from '../sim/V3PlatformPanels'
 import '../../styles/sim-products.css'
 import './openstack.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -149,12 +150,12 @@ export default function OpenStackConsole({
               <p className="text-sm text-slate-600">Authenticate to the {project.name || 'fixitlab-prod'} project.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">User Name</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus
+                <input aria-label="User Name" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" placeholder={OS_LAB_USER} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm" />
               </div>
               {loginError && <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded px-3 py-2">{loginError}</p>}
@@ -403,6 +404,7 @@ export default function OpenStackConsole({
   return (
     <div className={simPanelRoot(embedded, 'bg-[#f5f5f5] text-slate-900')}>
       <LabChromeBar title="OpenStack Horizon" subtitle={scenario?.title || goal.title || slug} accent={ACCENT} {...chromeProps}>
+        <DirectoryAccountSignIn console="openstack" sessionId={sessionId} />
         {st.lab && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" aria-pressed={tasksOpen} onClick={() => setTasksOpen(!tasksOpen)}>
             <ListChecks size={13} /> Tasks {st.lab.done}/{st.lab.total}

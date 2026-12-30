@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useAwsStore, scoped } from '../../store/awsStore'
 import { Badge, Breadcrumb, Button, EmptyState, IDCopy, Modal, Tabs } from '../../ui/primitives'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 const PROTO_LABEL = { '-1': 'All', all: 'All', '6': 'TCP (6)', tcp: 'TCP (6)', '17': 'UDP (17)', udp: 'UDP (17)', '1': 'ICMP (1)' }
 const protoLabel = (p) => PROTO_LABEL[String(p).toLowerCase()] || String(p)
@@ -46,23 +47,23 @@ function AclEntryForm({ aclId, initial, onDone }) {
       footer={<><Button onClick={onDone}>Cancel</Button><Button variant="primary" onClick={save} data-testid="aws-acl-save">Save rule</Button></>}>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
         <div><label className="aws-label">Rule number</label>
-          <input className="aws-input" type="number" value={f.rule} onChange={(e) => set({ rule: e.target.value })} disabled={Boolean(initial)} data-testid="aws-acl-rule" /></div>
+          <input aria-label="Rule number" className="aws-input" type="number" value={f.rule} onChange={(e) => set({ rule: e.target.value })} disabled={Boolean(initial)} data-testid="aws-acl-rule" /></div>
         <div><label className="aws-label">Direction</label>
-          <select className="aws-select" value={f.direction} onChange={(e) => set({ direction: e.target.value })} disabled={Boolean(initial)} data-testid="aws-acl-direction">
+          <select aria-label="Direction" className="aws-select" value={f.direction} onChange={(e) => set({ direction: e.target.value })} disabled={Boolean(initial)} data-testid="aws-acl-direction">
             <option value="inbound">Inbound</option><option value="outbound">Outbound</option></select></div>
         <div><label className="aws-label">Protocol</label>
-          <select className="aws-select" value={f.protocol} onChange={(e) => set({ protocol: e.target.value })} data-testid="aws-acl-protocol">
+          <select aria-label="Protocol" className="aws-select" value={f.protocol} onChange={(e) => set({ protocol: e.target.value })} data-testid="aws-acl-protocol">
             <option value="6">TCP (6)</option><option value="17">UDP (17)</option><option value="-1">All traffic</option></select></div>
         <div><label className="aws-label">Rule action</label>
-          <select className="aws-select" value={f.action} onChange={(e) => set({ action: e.target.value })} data-testid="aws-acl-action">
+          <select aria-label="Rule action" className="aws-select" value={f.action} onChange={(e) => set({ action: e.target.value })} data-testid="aws-acl-action">
             <option value="allow">Allow</option><option value="deny">Deny</option></select></div>
         <div><label className="aws-label">Port range from</label>
-          <input className="aws-input" type="number" value={f.from} disabled={f.protocol === '-1'} onChange={(e) => set({ from: e.target.value })} data-testid="aws-acl-from" /></div>
+          <input aria-label="Port range from" className="aws-input" type="number" value={f.from} disabled={f.protocol === '-1'} onChange={(e) => set({ from: e.target.value })} data-testid="aws-acl-from" /></div>
         <div><label className="aws-label">Port range to</label>
-          <input className="aws-input" type="number" value={f.to} disabled={f.protocol === '-1'} onChange={(e) => set({ to: e.target.value })} data-testid="aws-acl-to" /></div>
+          <input aria-label="Port range to" className="aws-input" type="number" value={f.to} disabled={f.protocol === '-1'} onChange={(e) => set({ to: e.target.value })} data-testid="aws-acl-to" /></div>
       </div>
       <label className="aws-label" style={{ marginTop: 12 }}>{f.direction === 'inbound' ? 'Source' : 'Destination'} CIDR</label>
-      <input className="aws-input" placeholder="198.51.100.0/24" value={f.cidr} onChange={(e) => set({ cidr: e.target.value })} data-testid="aws-acl-cidr" />
+      <input aria-label={f.direction === 'inbound' ? 'Source CIDR' : 'Destination CIDR'} className="aws-input" placeholder="198.51.100.0/24" value={f.cidr} onChange={(e) => set({ cidr: e.target.value })} data-testid="aws-acl-cidr" />
       <div className="aws-hint" style={{ marginTop: 8 }}>
         Network ACLs are stateless and evaluated in rule-number order: the first rule that matches decides, and the default rule (*) denies everything else.
         Saving a rule with an existing number replaces it.
@@ -185,9 +186,9 @@ export function RouteTableDetail() {
         </table>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div><label className="aws-label">Destination</label>
-            <input className="aws-input" style={{ width: 160 }} value={dest} onChange={(e) => setDest(e.target.value)} data-testid="aws-rtb-dest" /></div>
+            <input aria-label="Destination" className="aws-input" style={{ width: 160 }} value={dest} onChange={(e) => setDest(e.target.value)} data-testid="aws-rtb-dest" /></div>
           <div><label className="aws-label">Target</label>
-            <select className="aws-select" style={{ minWidth: 340 }} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="aws-rtb-target">
+            <select aria-label="Target" className="aws-select" style={{ minWidth: 340 }} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="aws-rtb-target">
               <option value="">Select a target</option>
               {targets.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
             </select></div>
@@ -208,7 +209,7 @@ export function RouteTableDetail() {
           </tbody>
         </table>
         <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'flex-end' }}>
-          <select className="aws-select" style={{ minWidth: 300 }} value={assocSubnet} onChange={(e) => setAssocSubnet(e.target.value)}>
+          <select aria-label="Subnet to associate" className="aws-select" style={{ minWidth: 300 }} value={assocSubnet} onChange={(e) => setAssocSubnet(e.target.value)}>
             <option value="">Select a subnet to associate</option>
             {free.map((s) => <option key={s.id} value={s.id}>{s.id} {s.name ? `(${s.name})` : ''} {s.cidr}</option>)}
           </select>
@@ -249,19 +250,19 @@ export function ReachabilityAnalyzer() {
         </div>
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div><label className="aws-label">Source</label>
-            <select className="aws-select" style={{ minWidth: 260 }} value={source} onChange={(e) => setSource(e.target.value)} data-testid="aws-reach-source">
+            <select aria-label="Source" className="aws-select" style={{ minWidth: 260 }} value={source} onChange={(e) => setSource(e.target.value)} data-testid="aws-reach-source">
               <option value="internet">Internet gateway (traffic from the internet)</option>
               {instances.map((i) => <option key={i.id} value={i.id}>{i.name || i.id} ({i.id})</option>)}
             </select></div>
           <div><label className="aws-label">Destination</label>
-            <select className="aws-select" style={{ minWidth: 260 }} value={destination} onChange={(e) => setDestination(e.target.value)} data-testid="aws-reach-destination">
+            <select aria-label="Destination" className="aws-select" style={{ minWidth: 260 }} value={destination} onChange={(e) => setDestination(e.target.value)} data-testid="aws-reach-destination">
               <option value="">Select a destination</option>
               {source !== 'internet' && <option value="internet">Internet (outbound)</option>}
               {instances.map((i) => <option key={i.id} value={i.id}>{i.name || i.id} ({i.id})</option>)}
               {dbs.map((d) => <option key={d.id} value={d.id}>RDS: {d.name}</option>)}
             </select></div>
           <div><label className="aws-label">Destination port</label>
-            <input className="aws-input" style={{ width: 90 }} type="number" value={port} onChange={(e) => setPort(e.target.value)} data-testid="aws-reach-port" /></div>
+            <input aria-label="Destination port" className="aws-input" style={{ width: 90 }} type="number" value={port} onChange={(e) => setPort(e.target.value)} data-testid="aws-reach-port" /></div>
           <Button variant="primary" loading={busy} disabled={!destination} onClick={analyze} data-testid="aws-reach-run">Analyze path</Button>
         </div>
         {error && <div className="aws-field-error" data-testid="aws-reach-error">{error}</div>}
@@ -291,7 +292,7 @@ export function ReachabilityAnalyzer() {
             <thead><tr><th>ID</th><th>Path</th><th>Result</th></tr></thead>
             <tbody>
               {[...analyses].reverse().map((a) => (
-                <tr key={a.id} style={{ cursor: 'pointer' }} onClick={() => setShown(a)}>
+                <tr key={a.id} style={{ cursor: 'pointer' }} {...pressable(() => setShown(a), { role: null })}>
                   <td className="aws-mono">{a.id}</td><td>{a.source} to {a.destination}:{a.port}</td><td>{a.reachable ? 'Reachable' : 'Not reachable'}</td>
                 </tr>
               ))}

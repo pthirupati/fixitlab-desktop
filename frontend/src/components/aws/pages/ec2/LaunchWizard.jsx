@@ -6,6 +6,7 @@ import { Button, Badge, Breadcrumb, SectionLabel } from '../../ui/primitives'
 import { AMI_CATALOG, INSTANCE_TYPES, INSTANCE_FAMILIES, getInstanceType, VOLUME_TYPES } from '../../lib/instanceTypes'
 import { amiArchMatchesInstanceType, amiEnaMatchesInstanceType } from '../../lib/validators'
 import { BASE } from '../../layout/serviceNav'
+import { mouseOnly, pressable } from '../../../../utils/a11y'
 
 const STEPS = [
   { key: 'name', label: 'Name and tags' },
@@ -163,7 +164,7 @@ export default function LaunchWizard() {
         <div className="aws-page" style={{ paddingTop: 0 }}>
           <div className="aws-flash aws-flash-success"><Check size={18} style={{ marginTop: 1 }} /><div><strong>Success</strong><div>Successfully initiated launch of instance {launched.map((i) => i.id).join(', ')}</div></div></div>
           <div className="aws-card" style={{ maxWidth: 600 }}>
-            {launched.map((i) => <div key={i.id} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}><a onClick={() => navigate(`${BASE}/ec2/instances/${i.id}`)} className="aws-mono">{i.id}</a> <Badge state="pending" /></div>)}
+            {launched.map((i) => <div key={i.id} style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}><a {...pressable(() => navigate(`${BASE}/ec2/instances/${i.id}`))} className="aws-mono">{i.id}</a> <Badge state="pending" /></div>)}
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <Button variant="primary" onClick={() => navigate(`${BASE}/ec2/instances`)}>View all instances</Button>
               <Button onClick={() => { setLaunched(null); setName('') }}>Launch more</Button>
@@ -194,7 +195,7 @@ export default function LaunchWizard() {
             {STEPS.map((s, i) => (
               <a
                 key={s.key}
-                onClick={() => { const el = document.getElementById(`launch-${s.key}`); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}
+                {...pressable(() => { const el = document.getElementById(`launch-${s.key}`); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }) })}
                 style={{ display: 'block', padding: '6px 0', fontSize: 13 }}
               >
                 <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 18, height: 18, borderRadius: '50%', border: '1px solid var(--aws-border)', fontSize: 11, marginRight: 8 }}>{i + 1}</span>
@@ -209,21 +210,21 @@ export default function LaunchWizard() {
 
           <Section id="name" label="Name and tags">
             <label className="aws-label">Name</label>
-            <input className="aws-input" value={name} onChange={(e) => { setName(e.target.value); setTag(0, { value: e.target.value }) }} placeholder="e.g. my-web-server" style={{ marginBottom: 14 }} />
+            <input aria-label="Name" className="aws-input" value={name} onChange={(e) => { setName(e.target.value); setTag(0, { value: e.target.value }) }} placeholder="e.g. my-web-server" style={{ marginBottom: 14 }} />
             <SectionLabel>Additional tags</SectionLabel>
             <table className="aws-table" style={{ marginTop: 6 }}>
               <thead><tr><th>Key</th><th>Value</th><th style={{ width: 44 }} /></tr></thead>
               <tbody>
                 {tags.map((t, i) => (
                   <tr key={i}>
-                    <td><input className="aws-input" value={t.key} disabled={i === 0} onChange={(e) => setTag(i, { key: e.target.value })} placeholder="Key" /></td>
-                    <td><input className="aws-input" value={t.value} onChange={(e) => setTag(i, { value: e.target.value })} placeholder="Value" /></td>
+                    <td><input aria-label="Key" className="aws-input" value={t.key} disabled={i === 0} onChange={(e) => setTag(i, { key: e.target.value })} placeholder="Key" /></td>
+                    <td><input aria-label="Value" className="aws-input" value={t.value} onChange={(e) => setTag(i, { value: e.target.value })} placeholder="Value" /></td>
                     <td>{i > 0 && <Button icon={Trash2} onClick={() => removeTag(i)} title="Remove tag" />}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <a style={{ display: 'inline-block', marginTop: 8 }} onClick={addTag}>Add tag</a>
+            <a style={{ display: 'inline-block', marginTop: 8 }} {...pressable(addTag)}>Add tag</a>
           </Section>
 
           <Section id="ami" label="Application and OS Images (Amazon Machine Image)">
@@ -235,12 +236,12 @@ export default function LaunchWizard() {
               </div>
               <div style={{ position: 'relative', flex: 1, maxWidth: 320 }}>
                 <Search size={15} style={{ position: 'absolute', left: 8, top: 8, color: 'var(--aws-text-muted)' }} />
-                <input className="aws-input" style={{ paddingLeft: 28 }} value={amiSearch} placeholder="Search AMIs by name or ID" onChange={(e) => setAmiSearch(e.target.value)} />
+                <input aria-label="Search AMIs by name or ID" className="aws-input" style={{ paddingLeft: 28 }} value={amiSearch} placeholder="Search AMIs by name or ID" onChange={(e) => setAmiSearch(e.target.value)} />
               </div>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
               {filteredAmis.map((a) => (
-                <div key={a.id} onClick={() => setAmiId(a.id)} className="aws-card" style={{ cursor: 'pointer', borderColor: amiId === a.id ? 'var(--aws-input-focus)' : undefined, borderWidth: amiId === a.id ? 2 : 1, padding: 12 }}>
+                <div key={a.id} {...pressable(() => setAmiId(a.id))} className="aws-card" style={{ cursor: 'pointer', borderColor: amiId === a.id ? 'var(--aws-input-focus)' : undefined, borderWidth: amiId === a.id ? 2 : 1, padding: 12 }}>
                   <div style={{ fontWeight: 700, fontSize: 13 }}>{a.name}</div>
                   <div className="aws-mono" style={{ fontSize: 11, color: 'var(--aws-text-secondary)' }}>{a.id}</div>
                   <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -256,13 +257,13 @@ export default function LaunchWizard() {
 
           <Section id="type" label="Instance type">
             <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
-              <select className="aws-select" style={{ maxWidth: 220 }} value={family} onChange={(e) => setFamily(e.target.value)}>
+              <select aria-label="Instance family" className="aws-select" style={{ maxWidth: 220 }} value={family} onChange={(e) => setFamily(e.target.value)}>
                 <option value="all">All families</option>
                 {INSTANCE_FAMILIES.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
               <div style={{ position: 'relative', flex: 1, maxWidth: 280 }}>
                 <Search size={15} style={{ position: 'absolute', left: 8, top: 8, color: 'var(--aws-text-muted)' }} />
-                <input className="aws-input" style={{ paddingLeft: 28 }} value={typeSearch} placeholder="Search instance types" onChange={(e) => setTypeSearch(e.target.value)} />
+                <input aria-label="Search instance types" className="aws-input" style={{ paddingLeft: 28 }} value={typeSearch} placeholder="Search instance types" onChange={(e) => setTypeSearch(e.target.value)} />
               </div>
             </div>
             <div style={{ maxHeight: 260, overflowY: 'auto', border: '1px solid var(--aws-table-border)', borderRadius: 'var(--aws-radius-md)' }}>
@@ -270,7 +271,7 @@ export default function LaunchWizard() {
                 <thead><tr><th /><th>Type</th><th>vCPU</th><th>Memory</th><th>Network</th><th>On-demand price</th></tr></thead>
                 <tbody>
                   {filteredTypes.map((t) => (
-                    <tr key={t.type} onClick={() => setType(t.type)} className={type === t.type ? 'aws-row-selected' : ''} style={{ cursor: 'pointer' }}>
+                    <tr key={t.type} {...mouseOnly(() => setType(t.type))} className={type === t.type ? 'aws-row-selected' : ''} style={{ cursor: 'pointer' }}>
                       <td><input type="radio" checked={type === t.type} onChange={() => setType(t.type)} aria-label={`Select ${t.type}`} /></td>
                       <td className="aws-mono">{t.type}{t.freeTier ? ' ·' : ''}{t.freeTier && <span className="aws-badge aws-badge-running" style={{ height: 16, marginLeft: 4 }}>Free tier</span>}</td>
                       <td>{t.vcpu}</td>
@@ -288,16 +289,16 @@ export default function LaunchWizard() {
           </Section>
 
           <Section id="keypair" label="Key pair (login)">
-            <select className="aws-select" value={keyName} onChange={(e) => setKeyName(e.target.value)}>
+            <select aria-label="Key pair name" className="aws-select" value={keyName} onChange={(e) => setKeyName(e.target.value)}>
               <option value="">Proceed without a key pair (Not recommended)</option>
               {keyPairs.map((k) => <option key={k.id} value={k.name}>{k.name} ({k.type})</option>)}
             </select>
-            <a style={{ display: 'inline-block', marginTop: 8 }} onClick={() => { const kp = createKeyPair({ name: `key-${Date.now().toString(36)}`, type: 'rsa' }); setKeyName(kp.name); pushFlash('success', `Created key pair ${kp.name} (private key would download)`) }}>Create new key pair</a>
+            <a style={{ display: 'inline-block', marginTop: 8 }} {...pressable(() => { const kp = createKeyPair({ name: `key-${Date.now().toString(36)}`, type: 'rsa' }); setKeyName(kp.name); pushFlash('success', `Created key pair ${kp.name} (private key would download)`) })}>Create new key pair</a>
           </Section>
 
           <Section id="network" label="Network settings">
             <label className="aws-label">Subnet</label>
-            <select className="aws-select" value={subnetId} onChange={(e) => setSubnetId(e.target.value)} style={{ marginBottom: 12 }}>
+            <select aria-label="Subnet" className="aws-select" value={subnetId} onChange={(e) => setSubnetId(e.target.value)} style={{ marginBottom: 12 }}>
               <option value="">No preference (default subnet in any AZ)</option>
               {subnets.map((s) => <option key={s.id} value={s.id}>{s.id} | {s.az} | {s.cidr}</option>)}
             </select>
@@ -333,17 +334,17 @@ export default function LaunchWizard() {
                   const isProvisioned = v.type === 'io1' || v.type === 'io2'
                   return (
                     <tr key={v.key}>
-                      <td><input className="aws-input" style={{ width: 120 }} value={v.device} onChange={(e) => setVol(i, { device: e.target.value })} /></td>
-                      <td><input className="aws-input" type="number" min={1} max={16384} style={{ width: 84 }} value={v.size} onChange={(e) => setVol(i, { size: Number(e.target.value) })} /></td>
+                      <td><input aria-label="Device name" className="aws-input" style={{ width: 120 }} value={v.device} onChange={(e) => setVol(i, { device: e.target.value })} /></td>
+                      <td><input aria-label="Size (GiB)" className="aws-input" type="number" min={1} max={16384} style={{ width: 84 }} value={v.size} onChange={(e) => setVol(i, { size: Number(e.target.value) })} /></td>
                       <td>
-                        <select className="aws-select" style={{ width: 190 }} value={v.type} onChange={(e) => setVol(i, { type: e.target.value })}>
+                        <select aria-label="Volume type" className="aws-select" style={{ width: 190 }} value={v.type} onChange={(e) => setVol(i, { type: e.target.value })}>
                           {VOLUME_TYPES.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
                         </select>
                       </td>
                       {showProvisioned && (
-                        <td>{isProvisioned ? <input className="aws-input" type="number" min={100} max={meta?.maxIops || 64000} style={{ width: 90 }} value={v.iops} onChange={(e) => setVol(i, { iops: Number(e.target.value) })} /> : <span className="aws-hint">—</span>}</td>
+                        <td>{isProvisioned ? <input aria-label="IOPS" className="aws-input" type="number" min={100} max={meta?.maxIops || 64000} style={{ width: 90 }} value={v.iops} onChange={(e) => setVol(i, { iops: Number(e.target.value) })} /> : <span className="aws-hint">—</span>}</td>
                       )}
-                      <td>{isGp3 ? <input className="aws-input" type="number" min={125} max={1000} style={{ width: 90 }} value={v.throughput} onChange={(e) => setVol(i, { throughput: Number(e.target.value) })} /> : <span className="aws-hint">n/a</span>}</td>
+                      <td>{isGp3 ? <input aria-label="Throughput (MB/s)" className="aws-input" type="number" min={125} max={1000} style={{ width: 90 }} value={v.throughput} onChange={(e) => setVol(i, { throughput: Number(e.target.value) })} /> : <span className="aws-hint">n/a</span>}</td>
                       <td><input type="checkbox" checked={v.encrypted} onChange={(e) => setVol(i, { encrypted: e.target.checked })} aria-label="Encrypted" /></td>
                       <td><input type="checkbox" checked={v.deleteOnTermination} onChange={(e) => setVol(i, { deleteOnTermination: e.target.checked })} aria-label="Delete on termination" /></td>
                       <td>{i > 0 && <Button icon={Trash2} onClick={() => removeVol(i)} title="Remove volume" />}</td>
@@ -353,18 +354,18 @@ export default function LaunchWizard() {
               </tbody>
             </table>
             {errors.storage && <div className="aws-field-error">{errors.storage}</div>}
-            <a style={{ display: 'inline-block', marginTop: 8 }} onClick={addVolume}>Add new volume</a>
+            <a style={{ display: 'inline-block', marginTop: 8 }} {...pressable(addVolume)}>Add new volume</a>
           </Section>
 
           <Section id="advanced" label="Advanced details">
             <label className="aws-label">IAM instance profile</label>
-            <select className="aws-select" value={iamRole} onChange={(e) => setIamRole(e.target.value)} style={{ marginBottom: 14 }}>
+            <select aria-label="IAM instance profile" className="aws-select" value={iamRole} onChange={(e) => setIamRole(e.target.value)} style={{ marginBottom: 14 }}>
               <option value="">No IAM role attached</option>
               {iamRoles.map((r) => <option key={r.id} value={r.name}>{r.name}</option>)}
             </select>
 
             <label className="aws-label">User data</label>
-            <textarea className="aws-input" style={{ minHeight: 90, fontFamily: 'var(--aws-mono-font, monospace)', marginBottom: 14 }} value={userData} onChange={(e) => setUserData(e.target.value)} placeholder={'#!/bin/bash\nyum install -y httpd\nsystemctl start httpd'} />
+            <textarea aria-label="User data" className="aws-input" style={{ minHeight: 90, fontFamily: 'var(--aws-mono-font, monospace)', marginBottom: 14 }} value={userData} onChange={(e) => setUserData(e.target.value)} placeholder={'#!/bin/bash\nyum install -y httpd\nsystemctl start httpd'} />
 
             <label className="aws-label" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <input type="checkbox" checked={detailedMonitoring} onChange={(e) => setDetailedMonitoring(e.target.checked)} /> Enable detailed CloudWatch monitoring
@@ -382,7 +383,7 @@ export default function LaunchWizard() {
             <div className="aws-kv" style={{ marginBottom: 8 }}><span className="k">Number of instances</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}>
                 <Button onClick={() => setCount((c) => Math.max(1, c - 1))} icon={Minus} />
-                <input className="aws-input" style={{ width: 60, textAlign: 'center' }} value={count} onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))} />
+                <input aria-label="Number of instances" className="aws-input" style={{ width: 60, textAlign: 'center' }} value={count} onChange={(e) => setCount(Math.max(1, Number(e.target.value) || 1))} />
                 <Button onClick={() => setCount((c) => c + 1)} icon={Plus} />
               </div>
               {errors.count && <div className="aws-field-error">{errors.count}</div>}
@@ -402,7 +403,7 @@ export default function LaunchWizard() {
               <div>Est. monthly ({count}×): <strong>${monthlyTotal.toFixed(2)}</strong></div>
             </div>
             <Button variant="primary" onClick={launch} style={{ width: '100%', justifyContent: 'center', marginTop: 12 }}>Launch instance</Button>
-            <a style={{ display: 'block', textAlign: 'center', marginTop: 8 }} onClick={() => navigate(`${BASE}/ec2/instances`)}>Cancel</a>
+            <a style={{ display: 'block', textAlign: 'center', marginTop: 8 }} {...pressable(() => navigate(`${BASE}/ec2/instances`))}>Cancel</a>
           </div>
         </div>
       </div>

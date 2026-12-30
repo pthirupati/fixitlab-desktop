@@ -45,7 +45,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
       <div className="vm-panel-body space-y-3">
         <div>
           <label className="block text-[10px] text-[#8fa5b8] mb-1 uppercase">Distributed switch</label>
-          <select value={dvs?.name || ''} onChange={e => { setSelected(e.target.value); const d = dvsList.find(v => v.name === e.target.value); setMtu(String(d?.mtu || 1500)) }} className="vm-input !pl-3 w-full">
+          <select aria-label="Distributed switch" value={dvs?.name || ''} onChange={e => { setSelected(e.target.value); const d = dvsList.find(v => v.name === e.target.value); setMtu(String(d?.mtu || 1500)) }} className="vm-input !pl-3 w-full">
             {dvsList.map(v => <option key={v.id} value={v.name}>{v.name}</option>)}
           </select>
         </div>
@@ -67,7 +67,7 @@ export default function VmwareDvsEditor({ vswitches, hosts = [], onAction, actin
             </div>
             <div>
               <label className="block text-[10px] text-[#8fa5b8] mb-1">Teaming policy</label>
-              <select value={teaming} onChange={e => setTeaming(e.target.value)} className="vm-input !pl-3 w-full">
+              <select aria-label="Teaming policy" value={teaming} onChange={e => setTeaming(e.target.value)} className="vm-input !pl-3 w-full">
                 <option value="loadbalance_srcmac">Route based on originating virtual port</option>
                 <option value="loadbalance_ip">Route based on IP hash</option>
                 <option value="failover_explicit">Failover explicit</option>

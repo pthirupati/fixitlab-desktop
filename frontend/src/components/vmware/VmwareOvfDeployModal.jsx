@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import { useState } from 'react'
 
 export default function VmwareOvfDeployModal({ contentLibrary, hosts, datastores, networks, onClose, onAction }) {
@@ -32,9 +33,10 @@ export default function VmwareOvfDeployModal({ contentLibrary, hosts, datastores
     }
   }
 
+  const dialog = useDialogProps('Deploy from Content Library', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[480px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[480px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>Deploy from Content Library (OVF/OVA)</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>

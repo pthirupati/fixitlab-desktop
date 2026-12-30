@@ -1,3 +1,4 @@
+import { useMenuKeys } from '../../hooks/useMenuKeys'
 import { useState } from 'react'
 import {
   Power, Camera, Copy, Settings, Trash2, Terminal, Pause, ArrowRightLeft, Pencil,
@@ -6,6 +7,7 @@ import {
 } from 'lucide-react'
 
 import { buildVmMenu, buildHostMenu, buildDatacenterMenu } from './vmwareMenus'
+import { mouseOnly } from '../../utils/a11y'
 
 /* Full vSphere-style right-click menu with nested submenus. Supports VMs,
    hosts, datacenters, datastores and networks via the `kind` prop. `onAction`
@@ -36,6 +38,7 @@ function MenuItems({ items, onClose, depth = 0 }) {
             >
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => setOpenSub(i)}
                 aria-expanded={openSub === i}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-[#2D4057]"
@@ -57,6 +60,7 @@ function MenuItems({ items, onClose, depth = 0 }) {
           <button
             key={item.label}
             type="button"
+            role="menuitem"
             disabled={item.disabled}
             onClick={() => { item.onClick?.(); if (!item.keepOpen && !item.label.includes('…')) onClose() }}
             className="w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-[#2D4057] disabled:opacity-40"
@@ -73,6 +77,7 @@ function MenuItems({ items, onClose, depth = 0 }) {
 
 export default function VmwareContextMenu({ x, y, kind = 'vm', vm, node, onClose, onAction, onConsole, acting }) {
   const target = vm || node
+  const menuRef = useMenuKeys(!!target, onClose)
   if (!target) return null
 
   const title = target.name
@@ -111,8 +116,8 @@ export default function VmwareContextMenu({ x, y, kind = 'vm', vm, node, onClose
 
   return (
     <>
-      <div className="fixed inset-0 z-[79]" onClick={onClose} onContextMenu={e => { e.preventDefault(); onClose() }} />
-      <div className="fixed z-[80] min-w-[224px] max-h-[80vh] overflow-y-auto bg-[#243447] border border-[#2D3A4A] rounded-[7px] shadow-2xl py-1 animate-[vmScale_0.12s_both]" style={{ left: x, top: y }}>
+      <div className="fixed inset-0 z-[79]" {...mouseOnly(onClose)} onContextMenu={e => { e.preventDefault(); onClose() }} />
+      <div ref={menuRef} role="menu" aria-label={title} className="fixed z-[80] min-w-[224px] max-h-[80vh] overflow-y-auto bg-[#243447] border border-[#2D3A4A] rounded-[7px] shadow-2xl py-1 animate-[vmScale_0.12s_both]" style={{ left: x, top: y }}>
         <p className="text-[10px] font-bold text-[#8FA5B8] uppercase tracking-wide px-2.5 py-1.5 m-0 truncate">{title}</p>
         <MenuItems items={items} onClose={onClose} />
       </div>

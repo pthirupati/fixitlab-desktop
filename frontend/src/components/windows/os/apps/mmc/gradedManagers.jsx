@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ArrowUp, Folder, FileText } from 'lucide-react'
 import { useOS } from '../../store'
 import MMC, { q } from './MMC'
+import { pressable } from '../../../../../utils/a11y'
 
 /**
  * Graded-lab versions of the Windows management consoles. Each one is a thin spec over MMC: lists are the output of real
@@ -415,8 +416,7 @@ export function GFileExplorer({ win }) {
           <thead><tr>{isDrive ? <><th>Name</th><th>File system</th><th>Free</th><th>Size</th></> : <><th>Name</th><th>Date modified</th><th>Type</th><th>Size</th></>}</tr></thead>
           <tbody>
             {rows.map((r, i) => (
-              <tr key={i} className={sel === i ? 'sel' : ''} onClick={() => setSel(i)}
-                onDoubleClick={() => { if (isDrive) setPath(`${r.DriveLetter}:\\`); else if (String(r.Mode || '').startsWith('d')) setPath(r.FullName) }}>
+              <tr key={i} className={sel === i ? 'sel' : ''} {...pressable(() => setSel(i), { onDoubleClick: () => { if (isDrive) setPath(`${r.DriveLetter}:\\`); else if (String(r.Mode || '').startsWith('d')) setPath(r.FullName) }, role: null })}>
                 {isDrive ? <><td><Folder size={13} /> {r.FriendlyName || 'Local Disk'} ({r.DriveLetter}:)</td><td>{r.FileSystemType}</td><td>{String(r.SizeRemaining)}</td><td>{String(r.Size)}</td></>
                   : <><td>{String(r.Mode || '').startsWith('d') ? <Folder size={13} /> : <FileText size={13} />} {r.Name}</td><td>{String(r.LastWriteTime || '')}</td><td>{String(r.Mode || '').startsWith('d') ? 'File folder' : 'File'}</td><td>{String(r.Mode || '').startsWith('d') ? '' : String(r.Length ?? '')}</td></>}
               </tr>

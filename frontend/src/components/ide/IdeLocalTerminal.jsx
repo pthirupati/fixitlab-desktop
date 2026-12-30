@@ -7,6 +7,9 @@
 import { useEffect, useRef, useImperativeHandle, forwardRef } from 'react'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
+import { xtermLineEditor } from '../terminal/xtermLineEditor'
+import { wordCompleter } from '../terminal/lineEditing'
+import { followTerminalPrefs, loadTerminalPrefs, xtermPrefs } from '../terminal/terminalPrefs'
 
 const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
   { initialText = '', className = '' },
@@ -14,7 +17,6 @@ const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
 ) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
-  const lineRef = useRef('')
 
   useImperativeHandle(ref, () => ({
     writeln(line) {
@@ -34,13 +36,12 @@ const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
     const term = new Terminal({
       convertEol: true,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      fontSize: 12,
+      ...xtermPrefs(loadTerminalPrefs(), { fontSize: 12 }),
       theme: {
         background: '#0d1117',
         foreground: '#e6edf3',
         cursor: '#58a6ff',
       },
-      cursorBlink: true,
       disableStdin: false,
     })
     term.open(hostRef.current)
@@ -51,37 +52,24 @@ const IdeLocalTerminal = forwardRef(function IdeLocalTerminal(
     }
     term.write('$ ')
 
-    const onData = (data) => {
-      if (data === '\r') {
-        const cmd = lineRef.current.trim()
-        term.write('\r\n')
-        if (cmd === 'help') {
-          term.writeln('Builtins: help, clear, echo <text> — Run/Check also append here.')
-        } else if (cmd === 'clear') {
-          term.clear()
-        } else if (cmd.startsWith('echo ')) {
-          term.writeln(cmd.slice(5))
-        } else if (cmd) {
-          term.writeln(`lab: command not found: ${cmd.split(/\s+/)[0]} (this IDE has no shell; use Run or Check Solution)`)
-        }
-        lineRef.current = ''
-        term.write('$ ')
-        return
-      }
-      if (data === '\u007f') {
-        if (lineRef.current.length) {
-          lineRef.current = lineRef.current.slice(0, -1)
-          term.write('\b \b')
-        }
-        return
-      }
-      if (data >= ' ' || data === '\t') {
-        lineRef.current += data
-        term.write(data)
+    const history = []
+    const run = (line) => {
+      const cmd = line.trim()
+      history.push(cmd)
+      if (cmd === 'help') {
+        term.writeln('Builtins: help, clear, echo <text> — Run/Check also append here.')
+      } else if (cmd === 'clear') {
+        term.write('\x1b[2J\x1b[H')
+      } else if (cmd === 'echo' || cmd.startsWith('echo ')) {
+        term.writeln(cmd.slice(5))
+      } else {
+        term.writeln(`lab: command not found: ${cmd.split(/\s+/)[0]} (this IDE has no shell; use Run or Check Solution)`)
       }
     }
-    term.onData(onData)
+    term.onData(xtermLineEditor(term, { prompt: () => '$ ', history: () => history, complete: wordCompleter(['help', 'clear', 'echo']), run }))
+    const unfollow = followTerminalPrefs(term, { fontSize: 12 })
     return () => {
+      unfollow()
       term.dispose()
       termRef.current = null
     }

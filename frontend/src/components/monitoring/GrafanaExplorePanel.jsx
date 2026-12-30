@@ -165,7 +165,7 @@ export default function GrafanaExplorePanel({ sessionId, scenarioSlug, datasourc
           <span className="mon-panel-sub font-mono hidden sm:inline">
             {activeSource?.type || 'prometheus'}
           </span>
-          <input
+          <input aria-label="Enter a PromQL expression"
             className="mon-input flex-1 font-mono"
             value={expr}
             spellCheck={false}

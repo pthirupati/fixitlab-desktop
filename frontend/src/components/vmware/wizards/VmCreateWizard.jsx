@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../../hooks/useDialogProps'
 import { useMemo, useState } from 'react'
 
 const STEPS = [
@@ -131,7 +132,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
           <div className="space-y-3">
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Virtual machine name</label>
-              <input value={form.name} onChange={e => set({ name: e.target.value })} className="vm-input !pl-3" placeholder="app-server-01" />
+              <input aria-label="Virtual machine name" value={form.name} onChange={e => set({ name: e.target.value })} className="vm-input !pl-3" placeholder="app-server-01" />
             </div>
             <p className="text-xs text-[#8fa5b8]">Location: DC-Prod / Cluster-01 / Production</p>
           </div>
@@ -140,7 +141,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Compute resource</label>
-            <select value={form.hostId} onChange={e => set({ hostId: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Compute resource" value={form.hostId} onChange={e => set({ hostId: e.target.value })} className="vm-input !pl-3">
               {connectedHosts.map(h => <option key={h.id} value={h.id}>{h.name}</option>)}
             </select>
           </div>
@@ -149,7 +150,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Datastore</label>
-            <select value={form.datastoreId} onChange={e => set({ datastoreId: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Datastore" value={form.datastoreId} onChange={e => set({ datastoreId: e.target.value })} className="vm-input !pl-3">
               {datastores.filter(d => d.accessible).map(d => (
                 <option key={d.id} value={d.id}>{d.name}</option>
               ))}
@@ -160,7 +161,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Virtual hardware compatibility</label>
-            <select value={form.hwVersion} onChange={e => set({ hwVersion: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Virtual hardware compatibility" value={form.hwVersion} onChange={e => set({ hwVersion: e.target.value })} className="vm-input !pl-3">
               {['vmx-19', 'vmx-18', 'vmx-17'].map(v => <option key={v} value={v}>{v}</option>)}
             </select>
           </div>
@@ -169,7 +170,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Guest OS family</label>
-            <select value={form.guestOs} onChange={e => set({ guestOs: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Guest OS family" value={form.guestOs} onChange={e => set({ guestOs: e.target.value })} className="vm-input !pl-3">
               {GUEST_OS.map(o => <option key={o}>{o}</option>)}
             </select>
           </div>
@@ -180,7 +181,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Number of virtual CPUs</label>
-            <select value={form.cpu} onChange={e => set({ cpu: parseInt(e.target.value, 10) })} className="vm-input !pl-3">
+            <select aria-label="Number of virtual CPUs" value={form.cpu} onChange={e => set({ cpu: parseInt(e.target.value, 10) })} className="vm-input !pl-3">
               {[1, 2, 4, 8, 16].map(n => <option key={n} value={n}>{n}</option>)}
             </select>
           </div>
@@ -189,7 +190,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Memory (MB)</label>
-            <select value={form.memoryMb} onChange={e => set({ memoryMb: parseInt(e.target.value, 10) })} className="vm-input !pl-3">
+            <select aria-label="Memory (MB)" value={form.memoryMb} onChange={e => set({ memoryMb: parseInt(e.target.value, 10) })} className="vm-input !pl-3">
               {[1024, 2048, 4096, 8192, 16384, 32768].map(n => <option key={n} value={n}>{n / 1024} GB</option>)}
             </select>
           </div>
@@ -198,9 +199,9 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">New hard disk (GB)</label>
-            <input type="number" min={1} value={form.diskGb} onChange={e => set({ diskGb: parseInt(e.target.value, 10) || 40 })} className="vm-input !pl-3" />
+            <input aria-label="New hard disk (GB)" type="number" min={1} value={form.diskGb} onChange={e => set({ diskGb: parseInt(e.target.value, 10) || 40 })} className="vm-input !pl-3" />
             <label className="block text-xs text-[#8fa5b8] mt-3 mb-1">Disk provisioning</label>
-            <select value={form.diskProvisioning} onChange={e => set({ diskProvisioning: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Disk provisioning" value={form.diskProvisioning} onChange={e => set({ diskProvisioning: e.target.value })} className="vm-input !pl-3">
               <option value="thick">Thick provision (reserves the full size)</option>
               <option value="thin">Thin provision (grows as data is written)</option>
             </select>
@@ -210,7 +211,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
         return (
           <div>
             <label className="block text-xs text-[#8fa5b8] mb-1">Network adapter</label>
-            <select value={form.networkId} onChange={e => set({ networkId: e.target.value })} className="vm-input !pl-3">
+            <select aria-label="Network adapter" value={form.networkId} onChange={e => set({ networkId: e.target.value })} className="vm-input !pl-3">
               {networks.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
             </select>
           </div>
@@ -220,7 +221,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
           <div className="space-y-3">
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Firmware</label>
-              <select value={form.firmware} onChange={e => set({ firmware: e.target.value })} className="vm-input !pl-3">
+              <select aria-label="Firmware" value={form.firmware} onChange={e => set({ firmware: e.target.value })} className="vm-input !pl-3">
                 <option>BIOS</option>
                 <option>EFI</option>
               </select>
@@ -231,7 +232,7 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
             </label>
             <div>
               <label className="block text-xs text-[#8fa5b8] mb-1">Notes</label>
-              <textarea value={form.annotation} onChange={e => set({ annotation: e.target.value })} rows={2} className="vm-input resize-none !pl-3" />
+              <textarea aria-label="Notes" value={form.annotation} onChange={e => set({ annotation: e.target.value })} rows={2} className="vm-input resize-none !pl-3" />
             </div>
           </div>
         )
@@ -259,9 +260,10 @@ export default function VmCreateWizard({ hosts, datastores, networks, resourcePo
     }
   }
 
+  const dialog = useDialogProps('New Virtual Machine Wizard', onClose)
   return (
     <div className="vm-modal-overlay">
-      <div className="vm-modal w-[560px] max-w-[95vw]">
+      <div {...dialog} className="vm-modal w-[560px] max-w-[95vw]">
         <div className="vm-modal-header">
           <span>New Virtual Machine Wizard — Step {step + 1} of 14: {STEPS[step]}</span>
           <button type="button" onClick={onClose} aria-label="Close dialog" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-[#8fa5b8] hover:text-white">✕</button>

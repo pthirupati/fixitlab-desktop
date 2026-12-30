@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState, useRef, useEffect } from 'react'
 import { ChevronDown, Plus, Lock, LifeBuoy } from 'lucide-react'
 import { MaasStatusBadge, PowerIcon } from './MaasStatusBadge'
 import { useModalA11y } from '../ConfirmModal'
+import { mouseOnly, pressable } from '../../utils/a11y'
 
 const PAGE_SIZE = 25
 
@@ -290,7 +291,7 @@ export default function MachinesTable({
       </div>
 
       <div className="maas-toolbar">
-        <input
+        <input aria-label="Filter: status:(=ready) pool:default zone: tags:gpu mac:52:54"
           className="maas-input maas-search"
           type="search"
           value={query}
@@ -337,7 +338,7 @@ export default function MachinesTable({
                 <input type="checkbox" checked={allSelected} onChange={toggleAll} aria-label="Select all" />
               </th>
               {COLUMNS.map((col) => (
-                <th key={col.key} onClick={() => toggleSort(col.key)}>
+                <th key={col.key} {...pressable(() => toggleSort(col.key), { role: null })}>
                   {col.label}
                   {sortKey === col.key ? (sortDir === 'asc' ? ' ↑' : ' ↓') : ''}
                 </th>
@@ -418,12 +419,12 @@ export default function MachinesTable({
       </div>
 
       {dialog && (
-        <div className="maas-dialog-backdrop" onClick={() => setDialog(null)} role="presentation">
+        <div className="maas-dialog-backdrop" {...mouseOnly(() => setDialog(null))} role="presentation">
           <div
             ref={dialogRef}
             tabIndex={-1}
             className="maas-dialog"
-            onClick={(e) => e.stopPropagation()}
+            {...mouseOnly((e) => e.stopPropagation())}
             role="dialog"
             aria-modal="true"
             aria-labelledby="maas-dialog-title"

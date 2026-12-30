@@ -3,6 +3,7 @@ import { CheckCircle2 } from 'lucide-react'
 import { useAwsStore, scoped } from '../../store/awsStore'
 import { Button, SectionLabel } from '../../ui/primitives'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 export default function Ec2Dashboard() {
   const navigate = useNavigate()
@@ -36,7 +37,7 @@ export default function Ec2Dashboard() {
         <SectionLabel>Resources</SectionLabel>
         <div className="aws-summary-grid" style={{ marginTop: 8 }}>
           {counts.map(([label, n, path]) => (
-            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} onClick={() => navigate(path)}>
+            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} {...pressable(() => navigate(path))}>
               <span className="v" style={{ fontSize: 24, fontWeight: 700, color: 'var(--aws-text-link)' }}>{n}</span>
               <span className="k">{label}</span>
             </div>

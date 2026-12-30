@@ -35,8 +35,8 @@ export default function VmwarePermissionsPanel({ entityName, entityId, entityTyp
       <div className="vm-panel-body">
         {showAdd && (
           <div className="mb-4 p-3 border border-[#2d3a4a] rounded-lg space-y-2 bg-[#16222f]">
-            <input value={principal} onChange={e => setPrincipal(e.target.value)} placeholder="User or group (e.g. lab_vmware)" className="vm-input !pl-3 w-full text-xs" />
-            <select value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full text-xs">
+            <input aria-label="User or group (e.g. lab_vmware)" value={principal} onChange={e => setPrincipal(e.target.value)} placeholder="User or group (e.g. lab_vmware)" className="vm-input !pl-3 w-full text-xs" />
+            <select aria-label="Role" value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full text-xs">
               {(rolesCatalog || ['Administrator', 'Read Only', 'Virtual Machine User']).map(r => <option key={r}>{r}</option>)}
             </select>
             <label className="flex items-center gap-2 text-xs text-[#8fa5b8]">

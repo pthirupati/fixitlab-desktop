@@ -1,22 +1,19 @@
+import { mouseOnly, treeRow } from '../../utils/a11y'
 import { useState } from 'react'
 import StatusIcon from './StatusIconInline'
 
 function TreeRow({ depth = 0, label, status, active, onClick, onContextMenu, badge, badgeColor, caret: _caret, expanded, onToggle, hasChildren }) {
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
+      {...treeRow(onClick, { expanded: hasChildren ? !!expanded : undefined, onToggle })}
       onContextMenu={onContextMenu}
-      onKeyDown={e => e.key === 'Enter' && onClick?.()}
       className={`vm-nav-item ${active ? 'vm-nav-item-active' : ''}`}
       style={{ paddingLeft: 10 + depth * 14 }}
     >
       {hasChildren ? (
         <span
-          role="button"
-          tabIndex={-1}
-          onClick={e => { e.stopPropagation(); onToggle?.() }}
+          aria-hidden="true"
+          {...mouseOnly(e => { e.stopPropagation(); onToggle?.() })}
           className="text-[8px] text-[#8FA5B8] w-2.5 transition-transform"
           style={{ transform: expanded ? 'rotate(90deg)' : 'none' }}
         >▶</span>

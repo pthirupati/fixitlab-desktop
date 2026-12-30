@@ -185,6 +185,13 @@ export default function GrafanaAlertingPanel({ graf = EMPTY_OBJ, sessionId, sile
         ))}
       </div>
 
+      {sub === 'silences' && !liveSilences?.length && (
+        <p className="mon-panel-sub" role="note">Sample data: this lab has no silences, so these are examples.</p>
+      )}
+      {sub === 'groups' && (
+        <p className="mon-panel-sub" role="note">Sample data: the instance labels in these groups are made up from the rule names.</p>
+      )}
+
       {/* ── Alert rules ── */}
       {sub === 'rules' && (
         <div className="space-y-3">

@@ -1,3 +1,4 @@
+import { mouseOnly, pressable } from '../../utils/a11y'
 import { useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 
@@ -19,10 +20,11 @@ export function LinuxTerminalTabs({ tabs, activeId, onSelect, onClose, onNew, ma
                 ? 'bg-[#05090f] text-[#E8EDF2] border-[#2D3A4A]'
                 : 'bg-[#1B2A3B] text-[#8FA5B8] border-transparent hover:text-[#cdd7e1]'
             }`}
-            onClick={() => onSelect(tab.id)}
+            {...mouseOnly(() => onSelect(tab.id))}
             title={tab.title}
           >
-            <span className="truncate max-w-[120px]">{tab.label}</span>
+            <span className="truncate max-w-[120px]" aria-current={active || undefined}
+              {...pressable((e) => { e.stopPropagation(); onSelect(tab.id) })}>{tab.label}</span>
             {tabs.length > 1 && (
               <button
                 type="button"

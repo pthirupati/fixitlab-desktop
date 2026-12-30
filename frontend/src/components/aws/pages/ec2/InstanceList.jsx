@@ -5,6 +5,7 @@ import { useAwsStore, scoped } from '../../store/awsStore'
 import { Button, Badge, DataTable, IDCopy, SearchBar } from '../../ui/primitives'
 import ConnectModal from './ConnectModal'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 const ACTIONS = [
   { key: 'start', label: 'Start instance' },
@@ -80,7 +81,7 @@ export default function InstanceList() {
             {actionsOpen && selected.length > 0 && (
               <div style={{ position: 'absolute', top: 32, left: 0, background: '#fff', border: '1px solid var(--aws-border)', borderRadius: 4, boxShadow: 'var(--aws-shadow-md)', zIndex: 50, minWidth: 200 }}>
                 {ACTIONS.map((a) => (
-                  <div key={a.key} onClick={() => doAction(a.key)} style={{ padding: '8px 16px', cursor: 'pointer', fontSize: 13, color: a.key === 'terminate' ? 'var(--aws-error)' : undefined }}>{a.label}</div>
+                  <div key={a.key} {...pressable(() => doAction(a.key))} style={{ padding: '8px 16px', cursor: 'pointer', fontSize: 13, color: a.key === 'terminate' ? 'var(--aws-error)' : undefined }}>{a.label}</div>
                 ))}
               </div>
             )}

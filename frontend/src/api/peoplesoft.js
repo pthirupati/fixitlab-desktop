@@ -32,7 +32,8 @@ export const peoplesoftApi = {
   getState: (sessionId, scenario = '') => getState(sessionId, scenario),
   action: (sessionId, act, payload = {}) => action(sessionId, act, payload),
   // ── Convenience wrappers for the common PIA verbs ──
-  login: (sessionId, oprid) => action(sessionId, 'login', oprid ? { oprid } : {}),
+  // `user` as well as `oprid`: the company directory gate reads `user`.
+  login: (sessionId, oprid) => action(sessionId, 'login', oprid ? { oprid, user: oprid } : {}),
   logout: (sessionId) => action(sessionId, 'logout', {}),
   navigate: (sessionId, component) => action(sessionId, 'navigate', { component }),
   runProcess: (sessionId, name) => action(sessionId, 'run_process', { name }),

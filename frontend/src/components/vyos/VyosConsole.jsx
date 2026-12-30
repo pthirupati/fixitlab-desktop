@@ -203,7 +203,7 @@ export default function VyosConsole({
           </div>
           <div className="vyos-cli-input-row">
             <span className="vyos-cli-prompt">{promptFor(dash)}</span>
-            <input
+            <input aria-label="configure | set … | show ip route | commit"
               ref={inputRef}
               className="vyos-cli-input"
               value={cliLine}

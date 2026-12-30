@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative Commvault CommCell engine
 // (backend apps/vmware_sim/commvault_engine.py, routes under /vmware/commvault/...).
@@ -16,6 +17,7 @@ export const commvaultApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('commvault', sessionId)
     return commvaultApi.action(sessionId, 'login', { user: 'admin' })
   },
   runBackup(sessionId, client, type = 'Full') {

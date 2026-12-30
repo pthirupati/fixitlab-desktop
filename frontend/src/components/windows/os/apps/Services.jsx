@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Play, Square, RotateCw } from 'lucide-react'
 import { useOS } from '../store'
 import { useCtxMenu, Dialog, Tabs } from '../ui'
+import { pressable } from '../../../../utils/a11y'
 
 export default function Services() {
   const os = useOS()
@@ -55,18 +56,18 @@ export default function Services() {
             <div style={{ fontWeight: 600, marginBottom: 6 }}>{selected.display}</div>
             <div style={{ color: '#555', marginBottom: 10, lineHeight: 1.4 }}>{selected.desc}</div>
             {selected.status === 'Running'
-              ? <><a style={{ color: '#06c', cursor: 'default' }} onClick={() => stop(sel)}>Stop the service</a><br /><a style={{ color: '#06c', cursor: 'default' }} onClick={() => restart(sel)}>Restart the service</a></>
-              : <a style={{ color: '#06c', cursor: 'default' }} onClick={() => selected.startup !== 'Disabled' && start(sel)}>Start the service</a>}
+              ? <><a style={{ color: '#06c', cursor: 'default' }} {...pressable(() => stop(sel))}>Stop the service</a><br /><a style={{ color: '#06c', cursor: 'default' }} {...pressable(() => restart(sel))}>Restart the service</a></>
+              : <a style={{ color: '#06c', cursor: 'default' }} {...pressable(() => selected.startup !== 'Disabled' && start(sel))}>Start the service</a>}
           </div>
         )}
         <div className="winos-main">
           <table className="winos-table">
             <thead><tr>
-              <th onClick={() => setSort('display')}>Name</th><th>Description</th><th onClick={() => setSort('status')}>Status</th><th onClick={() => setSort('startup')}>Startup Type</th><th onClick={() => setSort('logon')}>Log On As</th>
+              <th {...pressable(() => setSort('display'), { role: null })}>Name</th><th>Description</th><th {...pressable(() => setSort('status'), { role: null })}>Status</th><th {...pressable(() => setSort('startup'), { role: null })}>Startup Type</th><th {...pressable(() => setSort('logon'), { role: null })}>Log On As</th>
             </tr></thead>
             <tbody>
               {svcs.map((s) => (
-                <tr key={s.name} className={sel === s.name ? 'sel' : ''} onClick={() => setSel(s.name)} onDoubleClick={() => setProps(s)} onContextMenu={rowCtx(s)}>
+                <tr key={s.name} className={sel === s.name ? 'sel' : ''} {...pressable(() => setSel(s.name), { onDoubleClick: () => setProps(s), role: null })} onContextMenu={rowCtx(s)}>
                   <td>{s.display}</td>
                   <td style={{ maxWidth: 280, overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.desc}</td>
                   <td>{s.status === 'Running' ? <span className="winos-badge ok">Running</span> : ''}</td>
@@ -133,10 +134,10 @@ function ServiceProps({ svc, onClose }) {
           <div className="winos-grid2">
             <span style={{ color: '#666' }}>Service name:</span><span>{live.name}</span>
             <span style={{ color: '#666' }}>Display name:</span><span>{live.display}</span>
-            <span style={{ color: '#666', alignSelf: 'start' }}>Description:</span><textarea className="winos-input" rows={3} readOnly value={live.desc} />
+            <span style={{ color: '#666', alignSelf: 'start' }}>Description:</span><textarea aria-label="Description" className="winos-input" rows={3} readOnly value={live.desc} />
             <span style={{ color: '#666' }}>Path to executable:</span><span style={{ fontSize: 11 }}>{live.binary || 'C:\\Windows\\system32\\svchost.exe -k netsvcs -p'}</span>
             <span style={{ color: '#666' }}>Startup type:</span>
-            <select className="winos-input" value={startup} onChange={(e) => setStartup(e.target.value)}>
+            <select aria-label="Startup type" className="winos-input" value={startup} onChange={(e) => setStartup(e.target.value)}>
               {['Automatic (Delayed)', 'Automatic', 'Manual', 'Disabled'].map((o) => <option key={o}>{o}</option>)}
             </select>
             <span style={{ color: '#666' }}>Service status:</span><span>{live.status === 'Running' ? 'Running' : 'Stopped'}</span>

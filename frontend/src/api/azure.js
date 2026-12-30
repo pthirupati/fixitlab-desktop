@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative Azure Portal engine (backend
 // apps/vmware_sim/azure_engine.py, routes under /vmware/azure/...). The
@@ -19,6 +20,7 @@ export const azureApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('azure', sessionId)
     return azureApi.action(sessionId, 'login', { user: 'admin@fixitlab.onmicrosoft.com' })
   },
   startVm(sessionId, vmName) {

@@ -1,3 +1,4 @@
+import { useMenuKeys } from '../../hooks/useMenuKeys'
 import { useEffect, useRef, useState } from 'react'
 import {
   FileCode, Folder, FolderOpen, Trash2, Pencil, ChevronRight, ChevronDown, Lock,
@@ -5,6 +6,7 @@ import {
 } from 'lucide-react'
 import { VscFileItem } from './VsCodeWorkbench'
 import { buildFileTree, fileBasename, newFileBasename } from '../../utils/ide/fileTree'
+import { mouseOnly } from '../../utils/a11y'
 
 /**
  * VS Code–style nested file tree with inline New File / New Folder and
@@ -36,6 +38,7 @@ export default function IdeExplorer({
 
   const [draft, setDraft] = useState(null) // { kind: 'file'|'folder', parent: '', value: '' }
   const [menu, setMenu] = useState(null)   // { x, y, path, isDir }
+  const menuRef = useMenuKeys(!!menu, () => setMenu(null))
   const inputRef = useRef(null)
 
   useEffect(() => {
@@ -287,10 +290,11 @@ export default function IdeExplorer({
 
       {menu && (
         <div
+          ref={menuRef}
           className="fixed z-[100] min-w-[160px] py-1 rounded border border-[#3e3e42] bg-[#252526] shadow-xl text-[11px]"
           style={{ left: Math.min(menu.x, window.innerWidth - 180), top: Math.min(menu.y, window.innerHeight - 200) }}
           role="menu"
-          onClick={(e) => e.stopPropagation()}
+          {...mouseOnly((e) => e.stopPropagation())}
         >
           {menuItems.map((item) => (
             <button

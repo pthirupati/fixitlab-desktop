@@ -208,7 +208,7 @@ export default function VmwareLabChrome({
 
         <div className="vm-toolbar-search relative">
           <Search size={13} className="absolute left-[9px] top-1/2 -translate-y-1/2 text-[#8fa5b8] pointer-events-none" />
-          <input
+          <input aria-label="Search inventory"
             type="text"
             placeholder="Search inventory…"
             value={inventorySearch ?? searchQuery ?? ''}
@@ -421,7 +421,7 @@ export default function VmwareLabChrome({
             {vms.length > 1 && (
               <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[110] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#1b2a3b] border border-[#2d3a4a] shadow-xl">
                 <label className="text-[10px] text-[#8fa5b8] uppercase tracking-wide">SSH target</label>
-                <select value={sshVmId || sshVm?.id || ''} onChange={e => setSshVmId(e.target.value)} className="vm-input !pl-2 !py-1 text-xs min-w-[180px]">
+                <select aria-label="SSH target" value={sshVmId || sshVm?.id || ''} onChange={e => setSshVmId(e.target.value)} className="vm-input !pl-2 !py-1 text-xs min-w-[180px]">
                   {vms.map(v => (
                     <option key={v.id} value={v.id}>{v.name} ({v.ip || 'no IP'})</option>
                   ))}

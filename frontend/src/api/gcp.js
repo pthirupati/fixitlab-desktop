@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 // Thin client for the server-authoritative Google Cloud Console engine
 // (backend apps/vmware_sim/gcp_engine.py, routes under /vmware/gcp/...). The
@@ -19,6 +20,7 @@ export const gcpApi = {
     return api.post(`${base(sessionId)}/release/`, {}).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('gcp', sessionId)
     return gcpApi.action(sessionId, 'login', { user: 'admin@fixitlab.io' })
   },
   startInstance(sessionId, name) {

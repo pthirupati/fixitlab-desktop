@@ -16,6 +16,7 @@ import { renderSocV2Page } from './SocV2Panels'
 import { AlertWorkPanel, CasesPanel, EvidenceTray, PlaybookRunner, renderSocCaseworkPage } from './SocCasework'
 import '../../styles/sim-products.css'
 import './soc.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -127,13 +128,13 @@ export default function SocSimulator({
               <p className="text-sm text-slate-400">Sign in to the Security Operations Center console.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Analyst ID</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Analyst ID" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={SOC_LAB_USER}
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-700 bg-[#0a0c12] text-slate-100 rounded px-3 py-2 text-sm focus:outline-none focus:border-red-500" />
               </div>
               {loginError && (
@@ -429,6 +430,7 @@ export default function SocSimulator({
     <div className={simPanelRoot(embedded, 'soc-shell sim-product')}>
       <LabChromeBar title="SOC Console" subtitle={scenario?.title || slug}
         accent={ACCENT} className="lab-chrome-bar !bg-[#1a1015]" {...chromeProps}>
+        <DirectoryAccountSignIn console="soc" sessionId={sessionId} />
         <GlobalSearch
           services={searchServices}
           resources={searchResources}

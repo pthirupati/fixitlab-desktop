@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ChevronRight, Plus, Shield, Globe, Gauge, Palette } from 'lucide-react'
 import { useOS } from '../store'
 import { Dialog, Tabs, NotSimButton, MenuBar } from '../ui'
+import { mouseOnly, pressable } from '../../../../utils/a11y'
 
 const gpos = [
   'Default Domain Policy', 'Default Domain Controllers Policy', 'Workstation-Baseline-Security',
@@ -70,11 +71,11 @@ export function GPMC() {
           <TreeLine d={2} label="Domains" open />
           <TreeLine d={3} label="lab.local" open />
           {['Default Domain Policy', 'Corp', 'Domain Controllers'].map((n) => (
-            <div key={n} className={`winos-tree-row ${selected === n ? 'sel' : ''}`} style={{ paddingLeft: 50 }} onClick={() => setSelected(n)}>{n}</div>
+            <div key={n} className={`winos-tree-row ${selected === n ? 'sel' : ''}`} style={{ paddingLeft: 50 }} {...pressable(() => setSelected(n))}>{n}</div>
           ))}
           <TreeLine d={4} label="Group Policy Objects" open />
           {localGpos.map((g) => (
-            <div key={g} className={`winos-tree-row ${selected === g ? 'sel' : ''}`} style={{ paddingLeft: 66 }} onClick={() => setSelected(g)} onDoubleClick={() => setEditor(g)}>📜 {g}</div>
+            <div key={g} className={`winos-tree-row ${selected === g ? 'sel' : ''}`} style={{ paddingLeft: 66 }} {...pressable(() => setSelected(g), { onDoubleClick: () => setEditor(g) })}>📜 {g}</div>
           ))}
           <TreeLine d={2} label="Sites" />
           <TreeLine d={2} label="Group Policy Modeling" />
@@ -159,13 +160,13 @@ function GPOEditor({ name, os, onClose }) {
           <TreeLine d={3} label="Windows Settings" open />
           <TreeLine d={4} label="Security Settings" open />
           <TreeLine d={5} label="Account Policies" open />
-          {nodes.map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 78 }} onClick={() => setNode(n)}>📁 {n}</div>)}
+          {nodes.map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 78 }} {...pressable(() => setNode(n))}>📁 {n}</div>)}
           <TreeLine d={1} label="User Configuration" open />
           <TreeLine d={2} label="Preferences" />
         </div>
         <div className="winos-main">
           <table className="winos-table"><thead><tr><th>Policy</th><th>Setting</th></tr></thead>
-            <tbody>{rows.map((r) => <tr key={r[0]} onDoubleClick={() => openEdit(r)}><td>{r[0]}</td><td>{r[2]}</td></tr>)}</tbody></table>
+            <tbody>{rows.map((r) => <tr key={r[0]} {...pressable(undefined, { onDoubleClick: () => openEdit(r), role: null })}><td>{r[0]}</td><td>{r[2]}</td></tr>)}</tbody></table>
         </div>
       </div>
       {edit && <Dialog title={edit[0]} onClose={() => setEdit(null)} width={460}
@@ -184,9 +185,9 @@ function GPOEditor({ name, os, onClose }) {
           <label style={{ display: 'block' }}><input type="radio" name="pol" defaultChecked /> Enabled</label>
           <label style={{ display: 'block' }}><input type="radio" name="pol" /> Disabled</label>
           <div style={{ marginTop: 12 }}><b>Options:</b></div>
-          <input className="winos-input" style={{ width: '100%', marginTop: 6 }} value={editValue} onChange={(e) => setEditValue(e.target.value)} />
+          <input aria-label="Option value" className="winos-input" style={{ width: '100%', marginTop: 6 }} value={editValue} onChange={(e) => setEditValue(e.target.value)} />
           <div style={{ marginTop: 12, color: '#666' }}>Supported on: Windows Server 2008 and above</div>
-          <textarea className="winos-input" rows={4} style={{ width: '100%', marginTop: 8 }} defaultValue={`This setting controls ${edit[0].toLowerCase()} for domain computers and users.`} />
+          <textarea aria-label="Explanation" className="winos-input" rows={4} style={{ width: '100%', marginTop: 8 }} defaultValue={`This setting controls ${edit[0].toLowerCase()} for domain computers and users.`} />
         </div>
       </Dialog>}
     </Dialog>
@@ -240,9 +241,9 @@ export function IISManager() {
           <div className="winos-tree-row">Start Page</div>
           <TreeLine d={0} label="SERVER01 (local computer)" open />
           <TreeLine d={1} label="Application Pools" open />
-          {pools.map((p) => <div key={p.name} className={`winos-tree-row ${sel === p.name ? 'sel' : ''}`} style={{ paddingLeft: 36 }} onClick={() => setSel(p.name)}>⚙️ {p.name}</div>)}
+          {pools.map((p) => <div key={p.name} className={`winos-tree-row ${sel === p.name ? 'sel' : ''}`} style={{ paddingLeft: 36 }} {...pressable(() => setSel(p.name))}>⚙️ {p.name}</div>)}
           <TreeLine d={1} label="Sites" open />
-          {sites.map((s) => <div key={s.name} className={`winos-tree-row ${sel === s.name ? 'sel' : ''}`} style={{ paddingLeft: 36 }} onClick={() => setSel(s.name)}>🌐 {s.name}</div>)}
+          {sites.map((s) => <div key={s.name} className={`winos-tree-row ${sel === s.name ? 'sel' : ''}`} style={{ paddingLeft: 36 }} {...pressable(() => setSel(s.name))}>🌐 {s.name}</div>)}
         </div>
         <div className="winos-main" style={{ padding: 14 }}>
           {curPool ? <AppPoolView pool={curPool} onOpen={() => setDialog('pool')} />
@@ -386,7 +387,7 @@ export function DHCPManager() {
           <TreeLine d={1} label="server01.lab.local [authorized]" open />
           <TreeLine d={2} label="IPv4" open />
           <TreeLine d={3} label="Scope [192.168.10.0] LAN Scope" open />
-          {['Address Pool', 'Address Leases', 'Reservations', 'Scope Options', 'Policies'].map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 64 }} onClick={() => setNode(n)}>{n}</div>)}
+          {['Address Pool', 'Address Leases', 'Reservations', 'Scope Options', 'Policies'].map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 64 }} {...pressable(() => setNode(n))}>{n}</div>)}
           <TreeLine d={3} label="Scope [10.0.0.0] Management Network" />
           <TreeLine d={2} label="IPv6" />
         </div>
@@ -410,7 +411,7 @@ export function DHCPManager() {
       {props && <Dialog title="Scope [192.168.10.0] LAN Scope Properties" onClose={() => setProps(false)} width={500}
         footer={<><button className="winos-btn primary" onClick={() => setProps(false)}>OK</button><button className="winos-btn" onClick={() => setProps(false)}>Cancel</button></>}>
         <Tabs tabs={['General', 'DNS', 'Advanced']} active="General" onChange={() => {}} />
-        <div className="winos-grid2" style={{ marginTop: 12 }}><span>Name</span><input className="winos-input" defaultValue="LAN Scope" /><span>Start IP</span><input className="winos-input" defaultValue="192.168.10.100" /><span>End IP</span><input className="winos-input" defaultValue="192.168.10.200" /><span>Subnet mask</span><input className="winos-input" defaultValue="255.255.255.0" /><span>Lease duration</span><span><input className="winos-input" defaultValue="8" style={{ width: 60 }} /> days</span></div>
+        <div className="winos-grid2" style={{ marginTop: 12 }}><span>Name</span><input aria-label="Name" className="winos-input" defaultValue="LAN Scope" /><span>Start IP</span><input aria-label="Start IP" className="winos-input" defaultValue="192.168.10.100" /><span>End IP</span><input aria-label="End IP" className="winos-input" defaultValue="192.168.10.200" /><span>Subnet mask</span><input aria-label="Subnet mask" className="winos-input" defaultValue="255.255.255.0" /><span>Lease duration</span><span><input aria-label="Lease duration" className="winos-input" defaultValue="8" style={{ width: 60 }} /> days</span></div>
       </Dialog>}
     </div>
   )
@@ -452,7 +453,7 @@ export function FirewallAdvanced() {
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 240 }}>
           <div className="winos-tree-row" style={{ fontWeight: 600 }}><Shield size={14} /> Windows Defender Firewall</div>
-          {['Inbound Rules', 'Outbound Rules', 'Connection Security Rules', 'Monitoring'].map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 28 }} onClick={() => setNode(n)}>{n}</div>)}
+          {['Inbound Rules', 'Outbound Rules', 'Connection Security Rules', 'Monitoring'].map((n) => <div key={n} className={`winos-tree-row ${node === n ? 'sel' : ''}`} style={{ paddingLeft: 28 }} {...pressable(() => setNode(n))}>{n}</div>)}
         </div>
         <div className="winos-main">
           <div className="winos-toolbar"><b>{node}</b><span style={{ flex: 1 }} /><button type="button" className="winos-btn primary" onClick={() => setWizard(true)}><Plus size={13} /> New Rule…</button></div>
@@ -461,7 +462,7 @@ export function FirewallAdvanced() {
               <thead><tr><th>Name</th><th>Group</th><th>Profile</th><th>Enabled</th><th>Action</th><th>Protocol</th><th>Local Port</th><th /></tr></thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r[0]} onDoubleClick={() => setRule(r)}>
+                  <tr key={r[0]} {...pressable(undefined, { onDoubleClick: () => setRule(r), role: null })}>
                     {r.map((c) => <td key={`${r[0]}-${c}`}>{c}</td>)}
                     <td>
                       <button type="button" className="winos-btn" disabled={busy || !labAction}
@@ -488,8 +489,8 @@ export function FirewallAdvanced() {
           <b>Rule Type</b><br />
           <label><input type="radio" defaultChecked /> Port</label>
           <div className="winos-grid2" style={{ marginTop: 12 }}>
-            <span>Name</span><input className="winos-input" value={newName} onChange={(e) => setNewName(e.target.value)} />
-            <span>Action</span><select className="winos-input"><option>Allow the connection</option><option>Block the connection</option></select>
+            <span>Name</span><input aria-label="Name" className="winos-input" value={newName} onChange={(e) => setNewName(e.target.value)} />
+            <span>Action</span><select aria-label="Action" className="winos-input"><option>Allow the connection</option><option>Block the connection</option></select>
           </div>
         </div>
       </Dialog>}
@@ -517,7 +518,7 @@ function FirewallRuleDialog({ rule, onClose }) {
     <Dialog title={`${rule[0]} Properties`} onClose={onClose} width={520}
       footer={<><button type="button" className="winos-btn primary" disabled={busy} onClick={ok}>OK</button><button type="button" className="winos-btn" onClick={onClose}>Cancel</button><button type="button" className="winos-btn" disabled={busy || !labAction} onClick={apply}>Apply</button></>}>
       <Tabs tabs={['General', 'Programs and Services', 'Protocols and Ports', 'Scope', 'Advanced']} active={tab} onChange={setTab} />
-      <div className="winos-grid2" style={{ marginTop: 12 }}><span>Name</span><input className="winos-input" defaultValue={rule[0]} /><span>Enabled</span><label><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Enabled</label><span>Action</span><select className="winos-input" defaultValue={rule[4]}><option>Allow</option><option>Block</option></select><span>Protocol</span><span>{rule[5]}</span><span>Local port</span><span>{rule[6]}</span></div>
+      <div className="winos-grid2" style={{ marginTop: 12 }}><span>Name</span><input aria-label="Name" className="winos-input" defaultValue={rule[0]} /><span>Enabled</span><label><input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Enabled</label><span>Action</span><select aria-label="Action" className="winos-input" defaultValue={rule[4]}><option>Allow</option><option>Block</option></select><span>Protocol</span><span>{rule[5]}</span><span>Local port</span><span>{rule[6]}</span></div>
     </Dialog>
   )
 }
@@ -554,7 +555,7 @@ export function PerformanceMonitor() {
   }
   return (
     <div className="winos-app">
-      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span></div>
+      <div className="winos-toolbar"><Gauge size={14} /><button className="winos-btn" onClick={() => setAdd(true)}><Plus size={13} /> Add Counters</button><NotSimButton what="Freezing the display">Freeze Display</NotSimButton><span>{displayCounter}</span>{measured === null && <span role="note">Sample data: the simulation does not measure this counter.</span>}</div>
       <div className="winos-split">
         <div className="winos-tree" style={{ width: 250 }}><TreeLine d={0} label="Performance" open /><TreeLine d={1} label="Monitoring Tools" open /><div className="winos-tree-row sel" style={{ paddingLeft: 34 }}>Performance Monitor</div><TreeLine d={1} label="Data Collector Sets" /><TreeLine d={1} label="Reports" /></div>
         <div className="winos-main" style={{ padding: 16 }}>
@@ -568,7 +569,7 @@ export function PerformanceMonitor() {
           </div>
           <table className="winos-table" style={{ marginTop: 12 }}><thead><tr><th>Counter</th><th>Color</th><th>Scale</th><th>Instance</th><th>Parent</th><th>Object</th><th>Computer</th></tr></thead><tbody>
             {rows.map((r) => (
-              <tr key={`${r.counter}-${r.instance || '_Total'}`} className={r.counter === displayCounter ? 'sel' : ''} onClick={() => setCounter(r.counter)}>
+              <tr key={`${r.counter}-${r.instance || '_Total'}`} className={r.counter === displayCounter ? 'sel' : ''} {...pressable(() => setCounter(r.counter), { role: null })}>
                 <td>{r.counter}</td><td>{r.color || 'Green'}</td><td>{r.scale ?? 1.0}</td><td>{r.instance || '_Total'}</td><td></td><td>{r.object || 'Processor'}</td><td>{(r.computer || '\\\\SERVER01').replace(/\\\\/g, '\\')}</td>
               </tr>
             ))}
@@ -577,12 +578,12 @@ export function PerformanceMonitor() {
       </div>
       {add && <Dialog title="Add Counters" onClose={() => setAdd(false)} width={560}
         footer={<><button className="winos-btn primary" onClick={addCounter}>Add</button><button className="winos-btn" onClick={() => setAdd(false)}>Close</button></>}>
-        <div style={{ fontSize: 12.5 }}>Select counters from computer: <input className="winos-input" defaultValue="\\SERVER01" /></div>
+        <div style={{ fontSize: 12.5 }}>Select counters from computer: <input aria-label="Select counters from computer" className="winos-input" defaultValue="\\SERVER01" /></div>
         <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-          <select className="winos-input" size={12} style={{ flex: 1 }} value={counter} onChange={(e) => setCounter(e.target.value)}>
+          <select aria-label="Select counters from computer" className="winos-input" size={12} style={{ flex: 1 }} value={counter} onChange={(e) => setCounter(e.target.value)}>
             {['% Processor Time', 'Available MBytes', 'Disk Bytes/sec', 'Current Disk Queue Length', 'Bytes Total/sec', 'Processor Queue Length', 'System Up Time', 'W3SVC_W3WP Requests/sec'].map((c) => <option key={c}>{c}</option>)}
           </select>
-          <select className="winos-input" size={12} style={{ width: 150 }}><option>_Total</option><option>0</option><option>1</option><option>Ethernet0</option><option>C:</option></select>
+          <select aria-label="Performance counter" className="winos-input" size={12} style={{ width: 150 }}><option>_Total</option><option>0</option><option>1</option><option>Ethernet0</option><option>C:</option></select>
         </div>
       </Dialog>}
     </div>
@@ -623,13 +624,13 @@ export function Calculator() {
 
 export function WordPad() {
   const [text, setText] = useState('Rich text document\n\nUse the toolbar to format this document.')
-  return <div className="winos-app"><div className="winos-toolbar"><NotSimButton what="Bold formatting" aria-label="Bold"><b>B</b></NotSimButton><NotSimButton what="Italic formatting" aria-label="Italic"><i>I</i></NotSimButton><NotSimButton what="Underline formatting" aria-label="Underline"><u>U</u></NotSimButton><select className="winos-input" aria-label="Font"><option>Calibri</option><option>Segoe UI</option><option>Consolas</option></select><select className="winos-input" aria-label="Font size"><option>11</option><option>14</option><option>18</option></select></div><textarea value={text} onChange={(e) => setText(e.target.value)} style={{ flex: 1, border: 0, outline: 0, padding: 24, fontFamily: 'Calibri, Segoe UI, sans-serif', fontSize: 16 }} /></div>
+  return <div className="winos-app"><div className="winos-toolbar"><NotSimButton what="Bold formatting" aria-label="Bold"><b>B</b></NotSimButton><NotSimButton what="Italic formatting" aria-label="Italic"><i>I</i></NotSimButton><NotSimButton what="Underline formatting" aria-label="Underline"><u>U</u></NotSimButton><select className="winos-input" aria-label="Font"><option>Calibri</option><option>Segoe UI</option><option>Consolas</option></select><select className="winos-input" aria-label="Font size"><option>11</option><option>14</option><option>18</option></select></div><textarea aria-label="Document text" value={text} onChange={(e) => setText(e.target.value)} style={{ flex: 1, border: 0, outline: 0, padding: 24, fontFamily: 'Calibri, Segoe UI, sans-serif', fontSize: 16 }} /></div>
 }
 
 export function Paint() {
   const [color, setColor] = useState('#0078d4')
   const [marks, setMarks] = useState([])
-  return <div className="winos-app"><div className="winos-toolbar"><Palette size={14} /><input type="color" value={color} onChange={(e) => setColor(e.target.value)} /><button className="winos-btn" onClick={() => setMarks([])}>Clear</button><span>Pencil · Fill · Text · Shapes · Eraser</span></div><div style={{ flex: 1, background: '#ddd', padding: 16 }}><div onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMarks((m) => [...m, { x: e.clientX - r.left, y: e.clientY - r.top, color }]) }} style={{ height: '100%', background: '#fff', border: '1px solid #aaa', position: 'relative' }}>{marks.map((m, i) => <span key={i} style={{ position: 'absolute', left: m.x, top: m.y, width: 8, height: 8, background: m.color, borderRadius: 8 }} />)}</div></div></div>
+  return <div className="winos-app"><div className="winos-toolbar"><Palette size={14} /><input aria-label="Brush colour" type="color" value={color} onChange={(e) => setColor(e.target.value)} /><button className="winos-btn" onClick={() => setMarks([])}>Clear</button><span>Pencil · Fill · Text · Shapes · Eraser</span></div><div style={{ flex: 1, background: '#ddd', padding: 16 }}><div {...mouseOnly((e) => { const r = e.currentTarget.getBoundingClientRect(); setMarks((m) => [...m, { x: e.clientX - r.left, y: e.clientY - r.top, color }]) })} style={{ height: '100%', background: '#fff', border: '1px solid #aaa', position: 'relative' }}>{marks.map((m, i) => <span key={i} style={{ position: 'absolute', left: m.x, top: m.y, width: 8, height: 8, background: m.color, borderRadius: 8 }} />)}</div></div></div>
 }
 
 function TreeLine({ d, label, open }) {
@@ -644,7 +645,7 @@ function Action({ children, onClick, disabled }) {
   return (
     <div
       style={{ color: disabled ? '#999' : '#06c', padding: '4px 0', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1 }}
-      onClick={disabled ? undefined : onClick}
+      {...pressable(disabled ? undefined : onClick)} aria-disabled={disabled || undefined}
     >
       {children}
     </div>

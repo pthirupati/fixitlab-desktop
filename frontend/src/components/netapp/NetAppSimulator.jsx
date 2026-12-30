@@ -14,6 +14,7 @@ import { LabTasksPanel, renderNetAppPage } from './NetAppPages'
 import { renderStoragePage } from './NetAppStoragePages'
 import '../../styles/sim-products.css'
 import './netapp.css'
+import DirectoryAccountSignIn from '../sim/shared/DirectoryAccountSignIn'
 
 /* SIMULATED-CREDENTIAL: lab-console flavour, not a real secret. Shown to the
    learner on screen (with an autofill button) so the fake console feels real, and
@@ -141,13 +142,13 @@ export default function NetAppSimulator({
               <p className="text-sm text-slate-600">Sign in to the NetApp ONTAP training cluster.</p>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Username</label>
-                <input value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
+                <input aria-label="Username" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} autoFocus autoComplete="username"
                   placeholder={NA_LAB_USER}
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none bg-white text-slate-900 placeholder:text-slate-400" style={{ borderColor: undefined }} />
               </div>
               <div>
                 <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">Password</label>
-                <input type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
+                <input aria-label="Password" type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} autoComplete="current-password"
                   className="w-full border border-slate-300 rounded px-3 py-2 text-sm focus:outline-none bg-white text-slate-900" />
               </div>
               {loginError && (
@@ -224,6 +225,7 @@ export default function NetAppSimulator({
     <div className={simPanelRoot(embedded, 'na-shell sim-product')}>
       <LabChromeBar title={`ONTAP System Manager · ${st?.summary?.version || '9.14'}`} subtitle={scenario?.title || slug}
         accent={ACCENT} className="lab-chrome-bar !bg-[#0f6d5c]" {...chromeProps}>
+        <DirectoryAccountSignIn console="netapp" sessionId={sessionId} />
         {st.lab && (
           <button type="button" className="lab-chrome-btn flex items-center gap-1" aria-pressed={tasksOpen} onClick={() => setTasksPanel(!tasksOpen)}>
             <ListChecks size={13} /> Tasks {st.lab.done}/{st.lab.total}

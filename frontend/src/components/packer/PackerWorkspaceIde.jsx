@@ -96,6 +96,24 @@ function bootResourceForSku(sku) {
 }
 
 /** VS Code–style Packer workspace — edit .pkr.hcl, validate/fmt/build via lab terminal. */
+/**
+ * Dialog semantics for the full-screen workspace. Not modal: companion consoles (MAAS, AWX) open over it, so Tab must
+ * not be trapped here. Focus moves in and returns on close; Escape closes unless a field or terminal is using it.
+ */
+function useWorkspaceDialog(label, onClose) {
+  const ref = useRef(null)
+  useEffect(() => {
+    const opener = document.activeElement
+    ref.current?.focus()
+    return () => opener?.focus?.()
+  }, [])
+  const onKeyDown = (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable
+    if (e.key === 'Escape' && !e.defaultPrevented && !typing) onClose?.()
+  }
+  return { ref, tabIndex: -1, role: 'dialog', 'aria-label': label, onKeyDown }
+}
+
 export default function PackerWorkspaceIde({
   sessionId,
   scenario,
@@ -435,6 +453,8 @@ export default function PackerWorkspaceIde({
     if (st?.build_succeeded) setBuildSucceeded(true)
   }, [])
 
+  const workspaceDialog = useWorkspaceDialog('Packer Image Factory', onExit)
+
   const bottomContent = () => {
     if (bottomTab === 'ci') {
       return (
@@ -555,7 +575,7 @@ export default function PackerWorkspaceIde({
   }
 
   return (
-    <div className="fixed inset-0 z-[80] flex flex-col bg-[var(--vsc-bg,#1e1e1e)]">
+    <div {...workspaceDialog} className="fixed inset-0 z-[80] flex flex-col bg-[var(--vsc-bg,#1e1e1e)]">
       <div className="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--vsc-border,#333)] shrink-0">
         <span className="text-xs font-semibold text-[#02A8EF]">Packer Image Factory</span>
         <span className="text-[10px] text-[var(--vsc-muted)] truncate">{scenario?.title || scenario?.slug || 'GPU image build'}</span>

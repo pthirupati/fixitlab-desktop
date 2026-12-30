@@ -1,3 +1,4 @@
+import { useDialogProps } from '../../hooks/useDialogProps'
 import toast from 'react-hot-toast'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -11,6 +12,7 @@ import { wiresharkApi } from '../../api/wireshark'
 import { LabChromeControls } from '../lab/LabChromeBar'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import { FindingsPanel, LabNotice, ConversationsDialog, IoGraphDialog } from './WiresharkLabPanels'
+import { pressable } from '../../utils/a11y'
 
 /* ── scoped, self-contained Wireshark-style chrome (no shared CSS) ── */
 const SCOPED_CSS = `
@@ -246,9 +248,10 @@ const DISPLAY_AUTOCOMPLETE = [
 ]
 
 function ModalShell({ title, children, onClose }) {
+  const dialog = useDialogProps(title, onClose)
   return (
     <div className="ws-modal-backdrop" onMouseDown={onClose}>
-      <div className="ws-modal" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+      <div {...dialog} className="ws-modal" onMouseDown={(e) => e.stopPropagation()}>
         <div className="ws-modal-head">
           <div className="font-semibold">{title}</div>
           <button type="button" className="p-1 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded hover:bg-slate-200" onClick={onClose} aria-label="Close dialog"><X size={16} /></button>
@@ -649,7 +652,7 @@ export default function WiresharkSimulator({
           <div className="flex items-center gap-2">
             <div className="ws-filterbar ws-capture flex-1">
               <span className="ws-filter-tag" style={{ color: 'var(--ws-blue)' }}>capture</span>
-              <input
+              <input aria-label="capture"
                 className="ws-filter-input"
                 value={captureInput}
                 spellCheck={false}
@@ -679,7 +682,7 @@ export default function WiresharkSimulator({
           <div className="flex items-center gap-2">
             <div className={`ws-filterbar ws-display flex-1 ${displayBad ? 'ws-bad' : ''}`}>
               <span className="ws-filter-tag" style={{ color: displayBad ? 'var(--ws-red)' : 'var(--ws-green)' }}>display</span>
-              <input
+              <input aria-label="display"
                 className="ws-filter-input"
                 value={displayInput}
                 spellCheck={false}
@@ -734,7 +737,7 @@ export default function WiresharkSimulator({
                       <tr
                         key={p.no}
                         ref={(el) => { if (el) rowRefs.current[p.no] = el; else delete rowRefs.current[p.no] }}
-                        onClick={() => selectPacket(p.no)}
+                        {...pressable(() => selectPacket(p.no), { role: null })}
                         className={`ws-row ${isSel ? 'ws-selected' : ''}`}
                         style={{ background: isMarked ? 'rgba(245,196,81,.12)' : rowTint(p) }}
                       >
@@ -1089,7 +1092,7 @@ export default function WiresharkSimulator({
           {modal === 'find' && (
             <div>
               <div className="flex gap-2">
-                <input
+                <input aria-label="Find by Info, Source, Destination, or Protocol"
                   className="border rounded px-2 py-1 flex-1"
                   placeholder="Find by Info, Source, Destination, or Protocol"
                   value={findQuery}

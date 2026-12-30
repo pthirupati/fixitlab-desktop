@@ -261,8 +261,8 @@ export function RaidPanel({
       </div>
       <div className="dc-drawer-label mt-2">Create virtual disk</div>
       <div className="dc-action-row">
-        <input className="dc-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
-        <select className="dc-input" value={level} onChange={(e) => setLevel(e.target.value)}>
+        <input aria-label="Create virtual disk" className="dc-input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
+        <select aria-label="RAID level" className="dc-input" value={level} onChange={(e) => setLevel(e.target.value)}>
           {levels.map((l) => (
             <option key={l} value={l}>{l}</option>
           ))}
@@ -428,7 +428,7 @@ export function BmcPanel({
       </div>
       <div className="dc-drawer-label mt-2">Virtual media</div>
       <div className="dc-action-row">
-        <input className="dc-input" value={iso} onChange={(e) => setIso(e.target.value)} />
+        <input aria-label="Virtual media" className="dc-input" value={iso} onChange={(e) => setIso(e.target.value)} />
         <button type="button" disabled={busy} className="dc-btn-outline dc-btn-xs"
           onClick={() => onMountIso?.(iso)}>
           <Disc size={11} /> Mount ISO

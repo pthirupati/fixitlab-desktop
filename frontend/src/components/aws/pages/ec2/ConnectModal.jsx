@@ -82,11 +82,11 @@ export default function ConnectModal({ instance, onClose }) {
               </div>
               <div>
                 <label className="aws-label">Public IP address</label>
-                <input className="aws-input" value={instance.publicIp || '(none — using private IP)'} readOnly />
+                <input aria-label="Public IP address" className="aws-input" value={instance.publicIp || '(none — using private IP)'} readOnly />
               </div>
             </div>
             <label className="aws-label">User name</label>
-            <input className="aws-input" value={user} onChange={(e) => setUser(e.target.value)} />
+            <input aria-label="User name" className="aws-input" value={user} onChange={(e) => setUser(e.target.value)} />
             <div className="aws-hint">Suggested user for {instance.os}: {defaultUser(instance.os)}. This lab creates the matching home directory and prompt.</div>
             <div className="aws-hint" style={{ marginTop: 8 }}><strong>Lab engine:</strong> {workloadHint(workload)}</div>
           </div>

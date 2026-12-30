@@ -88,6 +88,7 @@ import { isPromptPlaygroundLab } from '../components/promptlab/promptLabKind'
 import { PracticeBanner, PRACTICE_NOTE } from '../components/practice/PracticeLab'
 import SolutionText from '../components/lab/SolutionText'
 import { labExitPath } from '../utils/labExit'
+import { mouseOnly } from '../utils/a11y'
 
 function formatLabTime(seconds) {
   const m = Math.floor(seconds / 60)
@@ -3186,7 +3187,7 @@ export default function LabRunner() {
                                   className="text-2xl leading-none transition-transform hover:scale-110 disabled:opacity-50"
                                   aria-label={`Rate ${star} star${star !== 1 ? 's' : ''}`}
                                 >
-                                  <span className={star <= (ratingHover || rating) ? 'text-accent-amber' : 'text-surface-700'}>
+                                  <span className={star <= (ratingHover || rating) ? 'text-accent-amber' : 'text-surface-500'}>
                                     ★
                                   </span>
                                 </button>
@@ -4000,7 +4001,7 @@ export default function LabRunner() {
       {/* Mobile: floating terminal input bar */}
       {showMobileInput && (!isSimPrimaryLab || simTerminalOpen) && (
         <div className="sm:hidden fixed bottom-14 inset-x-0 bg-surface-950/95 border-t border-accent-cyan/30 px-3 py-2 flex gap-2 z-40 backdrop-blur-sm">
-          <input
+          <input aria-label="Type command and press Enter"
             autoFocus
             type="text"
             value={mobileInput}
@@ -4404,7 +4405,7 @@ export default function LabRunner() {
       )}
 
       {showShortcuts && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onClick={() => setShowShortcuts(false)}>
+        <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" {...mouseOnly(() => setShowShortcuts(false))}>
           <div
             ref={shortcutsPanelRef}
             tabIndex={-1}
@@ -4412,7 +4413,7 @@ export default function LabRunner() {
             aria-modal="true"
             aria-labelledby="lab-shortcuts-title"
             className="glass-card p-6 max-w-xs w-full outline-none"
-            onClick={e => e.stopPropagation()}
+            {...mouseOnly(e => e.stopPropagation())}
           >
             <h3 id="lab-shortcuts-title" className="text-base font-semibold text-white mb-4 flex items-center gap-2">
               <Keyboard size={16} className="text-accent-cyan" /> Keyboard Shortcuts

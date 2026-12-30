@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Folder, Pencil, Plus, RefreshCw, Save, Settings, Star, Trash2, X } from 'lucide-react'
+import { pressable } from '../../utils/a11y'
 
 /** Grafana dashboards, panels and library panels for a GRADED lab. Everything shown is derived from the lab's Grafana world
  *  (the same objects the grader reads) and every control writes the dashboard / library panel JSON model through
@@ -383,7 +384,7 @@ export function BrowsePage({ g, ev, run, busy, onOpen }) {
         <table className="w-full text-sm"><thead><tr className="text-[#8a93b2] text-xs border-b border-[#262a45]"><th className="text-left py-2 px-2">Name</th><th className="text-left py-2">Folder</th><th className="text-left py-2">Tags</th></tr></thead>
           <tbody>
             {rows.map((d) => (
-              <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" data-testid={`gdash-row-${d.uid}`} onClick={() => onOpen(d.uid)}>
+              <tr key={d.uid} className="border-b border-[#262a45]/50 hover:bg-white/5 cursor-pointer" data-testid={`gdash-row-${d.uid}`} {...pressable(() => onOpen(d.uid), { role: null })}>
                 <td className="py-2 px-2 text-[#f7913b]">{d.title}</td><td className="py-2 text-[#8a93b2]">{d.folder || 'General'}</td>
                 <td className="py-2">{(d.tags || []).map((t) => <span key={t} className="mon-badge mon-badge-up mr-1 text-[9px]">{t}</span>)}</td>
               </tr>

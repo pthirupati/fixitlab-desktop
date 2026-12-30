@@ -10,6 +10,7 @@ import InstanceNetworkActions from './InstanceNetworkActions'
 import { getInstanceType, getAmi } from '../../lib/instanceTypes'
 import { publicDns, privateDns } from '../../lib/ids'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 function KV({ k, children }) {
   return <div className="aws-kv" style={{ marginBottom: 10 }}><span className="k">{k}</span><span className="v">{children}</span></div>
@@ -98,7 +99,7 @@ export default function InstanceDetail() {
               {stateOpen && (
                 <div style={{ position: 'absolute', top: 32, right: 0, background: '#fff', border: '1px solid var(--aws-border)', borderRadius: 4, boxShadow: 'var(--aws-shadow-md)', zIndex: 50, minWidth: 160 }}>
                   {['start', 'stop', 'reboot', 'terminate'].map((a) => (
-                    <div key={a} onClick={() => stateAction(a)} style={{ padding: '8px 16px', cursor: 'pointer', fontSize: 13, textTransform: 'capitalize', color: a === 'terminate' ? 'var(--aws-error)' : undefined }}>{a} instance</div>
+                    <div key={a} {...pressable(() => stateAction(a))} style={{ padding: '8px 16px', cursor: 'pointer', fontSize: 13, textTransform: 'capitalize', color: a === 'terminate' ? 'var(--aws-error)' : undefined }}>{a} instance</div>
                   ))}
                 </div>
               )}
@@ -153,7 +154,7 @@ export default function InstanceDetail() {
               <div className="aws-section-label" style={{ marginTop: 12 }}>Security groups</div>
               {sgs.map((sg) => (
                 <div key={sg.id} style={{ marginTop: 12 }}>
-                  <strong>{sg.name}</strong> (<a className="aws-mono" onClick={() => navigate(`${BASE}/ec2/security-groups/${sg.id}`)}>{sg.id}</a>)
+                  <strong>{sg.name}</strong> (<a className="aws-mono" {...pressable(() => navigate(`${BASE}/ec2/security-groups/${sg.id}`))}>{sg.id}</a>)
                   <div className="aws-hint" style={{ marginTop: 6 }}>Inbound rules</div>
                   <table className="aws-table" style={{ marginTop: 4 }}>
                     <thead><tr><th>Type</th><th>Protocol</th><th>Port range</th><th>Source</th></tr></thead>

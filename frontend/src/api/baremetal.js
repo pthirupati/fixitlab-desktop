@@ -1,4 +1,5 @@
 import api from './client'
+import { forgetDirectoryAccount } from './directoryAccount'
 
 const base = (sessionId) => `/vmware/baremetal/sessions/${sessionId}`
 
@@ -11,6 +12,7 @@ export const baremetalApi = {
     return api.post(`${base(sessionId)}/action/`, { action, payload }).then((r) => r.data)
   },
   login(sessionId) {
+    forgetDirectoryAccount('baremetal', sessionId)
     return baremetalApi.action(sessionId, 'login', { user: 'admin' })
   },
   commission(sessionId, machineId, opts = {}) {

@@ -4,6 +4,7 @@ import { useAwsStore } from '../../store/awsStore'
 import { Badge, Button, ConfirmDialog, DataTable, IDCopy, Modal, SectionLabel } from '../../ui/primitives'
 import { ACCOUNT } from '../../store/awsStore'
 import { BASE } from '../../layout/serviceNav'
+import { pressable } from '../../../../utils/a11y'
 
 const DEFAULT_POLICY = {
   Version: '2012-10-17',
@@ -46,7 +47,7 @@ export function IamDashboard() {
         <SectionLabel>IAM resources</SectionLabel>
         <div className="aws-summary-grid" style={{ marginTop: 8 }}>
           {cards.map(([label, n, path]) => (
-            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} onClick={() => navigate(path)}>
+            <div key={label} className="aws-kv" style={{ cursor: 'pointer' }} {...pressable(() => navigate(path))}>
               <span className="v" style={{ fontSize: 24, fontWeight: 700, color: 'var(--aws-text-link)' }}>{n}</span>
               <span className="k">{label}</span>
             </div>
@@ -75,7 +76,7 @@ export function UserList() {
   const error = name && !/^[\w+=,.@-]{1,64}$/.test(name) ? 'User name may contain alphanumeric and + = , . @ - _ characters (max 64).' : (users.some((u) => u.name === name) ? 'User already exists.' : '')
 
   const columns = [
-    { key: 'name', label: 'User name', render: (r) => <a onClick={() => navigate(`${BASE}/iam/users/${r.name}`)}>{r.name}</a> },
+    { key: 'name', label: 'User name', render: (r) => <a {...pressable(() => navigate(`${BASE}/iam/users/${r.name}`))}>{r.name}</a> },
     { key: 'groups', label: 'Groups', render: (r) => r.groups.join(', ') || 'None' },
     { key: 'consoleAccess', label: 'Console access', render: (r) => (r.consoleAccess ? 'Enabled' : 'Disabled') },
     { key: 'keys', label: 'Access keys', render: (r) => r.accessKeys.length },
@@ -107,7 +108,7 @@ export function UserList() {
         <Modal title="Create IAM user" onClose={() => setCreating(false)}
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name || !!error} onClick={() => { createIamUser({ name, consoleAccess, policies: [] }); pushFlash('success', `Created user ${name}`); setCreating(false); setName('') }}>Create user</Button></>}>
           <label className="aws-label">User name</label>
-          <input className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} />
+          <input aria-label="User name" className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} />
           {error && <div className="aws-field-error">{error}</div>}
           <label style={{ display: 'flex', gap: 8, marginTop: 16, alignItems: 'center' }}><input type="checkbox" checked={consoleAccess} onChange={(e) => setConsoleAccess(e.target.checked)} /> Provide user access to the AWS Management Console</label>
         </Modal>
@@ -130,7 +131,7 @@ export function GroupList() {
   const navigate = useNavigate()
   const groups = useAwsStore((s) => s.iamGroups)
   const columns = [
-    { key: 'name', label: 'Group name', render: (r) => <a onClick={() => navigate(`${BASE}/iam/groups/${r.name}`)}>{r.name}</a> },
+    { key: 'name', label: 'Group name', render: (r) => <a {...pressable(() => navigate(`${BASE}/iam/groups/${r.name}`))}>{r.name}</a> },
     { key: 'users', label: 'Users', render: (r) => r.users.length },
     { key: 'policies', label: 'Attached policies', render: (r) => r.policies.join(', ') },
     { key: 'created', label: 'Created', render: (r) => new Date(r.created).toLocaleDateString() },
@@ -142,7 +143,7 @@ export function RoleList() {
   const navigate = useNavigate()
   const roles = useAwsStore((s) => s.iamRoles)
   const columns = [
-    { key: 'name', label: 'Role name', render: (r) => <a onClick={() => navigate(`${BASE}/iam/roles/${r.name}`)}>{r.name}</a> },
+    { key: 'name', label: 'Role name', render: (r) => <a {...pressable(() => navigate(`${BASE}/iam/roles/${r.name}`))}>{r.name}</a> },
     { key: 'trustedEntity', label: 'Trusted entities' },
     { key: 'policies', label: 'Attached policies', render: (r) => r.policies.join(', ') },
     { key: 'created', label: 'Created', render: (r) => new Date(r.created).toLocaleDateString() },
@@ -165,7 +166,7 @@ export function PolicyList() {
   const [documentText, setDocumentText] = useState(JSON.stringify(DEFAULT_POLICY, null, 2))
 
   const columns = [
-    { key: 'name', label: 'Policy name', render: (r) => <a onClick={() => { setEditing(r); setDocumentText(JSON.stringify(r.document || DEFAULT_POLICY, null, 2)); setDescription(r.description || '') }}>{r.name}</a> },
+    { key: 'name', label: 'Policy name', render: (r) => <a {...pressable(() => { setEditing(r); setDocumentText(JSON.stringify(r.document || DEFAULT_POLICY, null, 2)); setDescription(r.description || '') })}>{r.name}</a> },
     { key: 'type', label: 'Type' },
     { key: 'attached', label: 'Attached entities', render: (r) => <Badge state={r.attached ? 'running' : 'stopped'}>{r.attached}</Badge> },
     { key: 'description', label: 'Description' },
@@ -219,12 +220,12 @@ export function PolicyList() {
           footer={<><Button onClick={() => setCreating(false)}>Cancel</Button><Button variant="primary" disabled={!name || !!error} onClick={() => { try { const doc = parseDocument(); createIamPolicy({ name, description, document: doc }); pushFlash('success', `Created policy ${name}`); setCreating(false) } catch (e) { pushFlash('error', e.message || 'Policy document must be valid JSON') } }}>Create policy</Button></>}
         >
           <label className="aws-label">Policy name</label>
-          <input className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="MyLeastPrivilegePolicy" />
+          <input aria-label="Policy name" className={`aws-input ${error ? 'aws-invalid' : ''}`} value={name} onChange={(e) => setName(e.target.value)} placeholder="MyLeastPrivilegePolicy" />
           {error && <div className="aws-field-error">{error}</div>}
           <label className="aws-label" style={{ marginTop: 12 }}>Description</label>
-          <input className="aws-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe what this policy allows" />
+          <input aria-label="Description" className="aws-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe what this policy allows" />
           <label className="aws-label" style={{ marginTop: 12 }}>Policy document</label>
-          <textarea className="aws-input aws-mono" value={documentText} onChange={(e) => setDocumentText(e.target.value)} style={{ minHeight: 300, lineHeight: 1.5 }} />
+          <textarea aria-label="Policy document" className="aws-input aws-mono" value={documentText} onChange={(e) => setDocumentText(e.target.value)} style={{ minHeight: 300, lineHeight: 1.5 }} />
         </Modal>
       )}
       {editing && (
@@ -236,9 +237,9 @@ export function PolicyList() {
         >
           <div className="aws-kv" style={{ marginBottom: 12 }}><span className="k">Policy ARN</span><IDCopy value={`arn:aws:iam::${ACCOUNT}:policy/${editing.name}`} /></div>
           <label className="aws-label">Description</label>
-          <input className="aws-input" value={description} onChange={(e) => setDescription(e.target.value)} />
+          <input aria-label="Description" className="aws-input" value={description} onChange={(e) => setDescription(e.target.value)} />
           <label className="aws-label" style={{ marginTop: 12 }}>Policy document</label>
-          <textarea className="aws-input aws-mono" value={documentText} onChange={(e) => setDocumentText(e.target.value)} style={{ minHeight: 340, lineHeight: 1.5 }} />
+          <textarea aria-label="Policy document" className="aws-input aws-mono" value={documentText} onChange={(e) => setDocumentText(e.target.value)} style={{ minHeight: 340, lineHeight: 1.5 }} />
         </Modal>
       )}
       {deleteTarget && (

@@ -21,6 +21,7 @@ import { useGlRecovery, ContextWatch } from './glRecovery'
 import { captureCanvasPng } from './DcShare'
 import { DcHtml, HTML_LABEL_MAX_DIST } from './DcLod'
 import { makeBrushedMetalTexture, makeFloorTileTexture } from './DcTextures'
+import { mouseOnly } from '../../utils/a11y'
 
 export { captureCanvasPng, renderFloorPlanPng } from './DcShare'
 export { DistanceCullingHtml, HTML_LABEL_MAX_DIST } from './DcLod'
@@ -3165,8 +3166,8 @@ function ImmersiveMenu({
   useEffect(() => { if (open) setTab('menu') }, [open])
   if (!open) return null
   return (
-    <div className="dc-3d-menu-backdrop" onClick={onResume}>
-      <div className="dc-3d-menu" onClick={(e) => e.stopPropagation()}>
+    <div className="dc-3d-menu-backdrop" {...mouseOnly(onResume)}>
+      <div className="dc-3d-menu" {...mouseOnly((e) => e.stopPropagation())}>
         <div className="dc-3d-menu-title">Paused</div>
         {tab === 'controls' ? (
           <>

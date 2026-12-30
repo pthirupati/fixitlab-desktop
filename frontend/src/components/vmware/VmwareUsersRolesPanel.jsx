@@ -44,9 +44,9 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
         </div>
         {showAdd && (
           <div className="mb-4 p-3 border border-[#2d3a4a] rounded-lg space-y-2 bg-[#16222f]">
-            <input value={username} onChange={e => setUsername(e.target.value)} placeholder="Username (e.g. ops_user)" className="vm-input !pl-3 w-full text-xs" autoComplete="off" />
-            <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (min 6 chars)" className="vm-input !pl-3 w-full text-xs" autoComplete="new-password" />
-            <select value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full text-xs">
+            <input aria-label="Username (e.g. ops_user)" value={username} onChange={e => setUsername(e.target.value)} placeholder="Username (e.g. ops_user)" className="vm-input !pl-3 w-full text-xs" autoComplete="off" />
+            <input aria-label="Password (min 6 chars)" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Password (min 6 chars)" className="vm-input !pl-3 w-full text-xs" autoComplete="new-password" />
+            <select aria-label="Role" value={role} onChange={e => setRole(e.target.value)} className="vm-input !pl-3 w-full text-xs">
               {roles.map(r => <option key={r} value={r}>{r}</option>)}
             </select>
             {error && <p className="text-[11px] text-[#D9534F]">{error}</p>}
@@ -62,7 +62,7 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
               <tr key={u.id}>
                 <td className="text-[#5b9bf5]">{u.username}{u.builtin && <span className="ml-1 text-[9px] text-[#8FA5B8]">(built-in)</span>}</td>
                 <td>
-                  <select
+                  <select aria-label={`Role of ${u.name || u.username}`}
                     value={u.role}
                     disabled={acting}
                     onChange={e => onAction('assign_user_role', { user_id: u.id, username: u.username, role: e.target.value })}
@@ -76,7 +76,7 @@ export default function VmwareUsersRolesPanel({ users = [], rolesCatalog = [], o
                 <td className="whitespace-nowrap">
                   {resetFor === u.id ? (
                     <span className="flex items-center gap-1">
-                      <input type="password" value={resetPw} onChange={e => setResetPw(e.target.value)} placeholder="New password"
+                      <input aria-label="New password" type="password" value={resetPw} onChange={e => setResetPw(e.target.value)} placeholder="New password"
                         className="bg-[#0f1722] border border-[#2d3a4a] rounded text-[10px] text-[#E8EDF2] px-1.5 py-0.5 w-24" autoComplete="new-password" />
                       <button type="button" disabled={acting || resetPw.length < 6} onClick={() => doReset(u)} className="text-[10px] text-[#5DB85D] hover:underline disabled:opacity-40">Save</button>
                       <button type="button" onClick={() => { setResetFor(null); setResetPw('') }} className="text-[10px] text-[#8FA5B8] hover:underline">Cancel</button>

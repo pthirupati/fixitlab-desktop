@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useOS, normPath } from '../store'
 import { capLines } from '../../../../utils/capLines'
 import { useTerminalKeys } from '../../../terminal/useTerminalKeys'
+import { mouseOnly } from '../../../../utils/a11y'
 
 // Build realistic output for PowerShell / CMD commands against the live store.
 function runCommand(raw, shell, os, cwdRef) {
@@ -396,11 +397,11 @@ export default function Terminal({ win }) {
   }
 
   return (
-    <div className={`winos-term ${shell === 'cmd' ? 'cmd' : ''}`} ref={bodyRef} onClick={() => inputRef.current?.focus()}>
+    <div className={`winos-term ${shell === 'cmd' ? 'cmd' : ''}`} ref={bodyRef} {...mouseOnly(() => inputRef.current?.focus())}>
       {lines.map((l, i) => <div key={i} className={l.err ? 'err' : l.pr ? 'pr' : ''}>{l.t || '\u00A0'}</div>)}
       <div style={{ display: 'flex' }}>
         <span className="pr">{prompt()}</span>
-        <input ref={inputRef} data-console-input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
+        <input aria-label="Terminal command" ref={inputRef} data-console-input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={onKey} spellCheck={false} autoFocus />
       </div>
     </div>
   )
