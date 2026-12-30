@@ -19,6 +19,15 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;')
 }
 
+const STUDY_CHIP = 'text-xs px-2.5 py-1.5 rounded-lg border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/10 transition-colors'
+
+/** Reports saved by earlier versions link to filters no page reads. */
+export function studyUrl(url) {
+  const topic = /^\/technologies\/[^?]+\?topic=([\w-]+)/.exec(url || '')
+  if (topic) return `/scenarios?search=${topic[1].replace(/_/g, '+')}`
+  return url === '/scenarios?mode=simulation' ? '/scenarios' : url || '/scenarios'
+}
+
 export default function InterviewReport() {
   const { roundId } = useParams()
   const location = useLocation()
@@ -26,6 +35,15 @@ export default function InterviewReport() {
   const [round, setRound] = useState(null)
   const [transcript, setTranscript] = useState(null)
   const report = location.state?.report || round?.report
+
+  const transcriptRef = useRef(null)
+  const spoken = (transcript?.transcript || []).filter((m) => m.role !== 'system')
+  const showTranscript = () => {
+    const el = transcriptRef.current
+    if (!el) return toast('No transcript was recorded for this round.')
+    el.open = true
+    el.scrollIntoView?.({ block: 'start' })
+  }
 
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -197,11 +215,11 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
           </p>
           <p className="text-xs text-surface-500 mb-3">Practice these scenarios to close the gaps identified in your interview.</p>
           <div className="flex flex-wrap gap-2">
-            {r.study_plan.map((item, i) => (
-              <Link key={i} to={item.url} className="text-xs px-2.5 py-1.5 rounded-lg border border-indigo-500/30 text-indigo-300 hover:bg-indigo-500/10 transition-colors">
-                {item.title}
-              </Link>
-            ))}
+            {r.study_plan.map((item, i) => (item.title === 'Review round transcript' ? (
+              <button key={i} type="button" onClick={showTranscript} className={STUDY_CHIP}>{item.title}</button>
+            ) : (
+              <Link key={i} to={studyUrl(item.url)} className={STUDY_CHIP}>{item.title}</Link>
+            )))}
           </div>
           {r.resume_alignment_score != null && (
             <div className="mt-3 pt-3 border-t border-surface-700">
@@ -214,6 +232,20 @@ ${(transcript?.transcript || []).length ? `<h3>Transcript</h3>${transcript.trans
             </div>
           )}
         </div>
+      )}
+
+      {spoken.length > 0 && (
+        <details id="transcript" ref={transcriptRef} className="glass-card p-4 border border-surface-800">
+          <summary className="text-xs font-semibold text-indigo-400 cursor-pointer">Round transcript</summary>
+          <div className="mt-3 space-y-2">
+            {spoken.map((m, i) => (
+              <p key={i} className="text-xs text-surface-300 whitespace-pre-wrap">
+                <span className="font-semibold text-surface-500">{m.role === 'candidate' ? 'You' : 'Interviewer'}: </span>
+                {m.content}
+              </p>
+            ))}
+          </div>
+        </details>
       )}
 
       {r.passed && !round?.is_sample && (
