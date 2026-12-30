@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { simPanelRoot } from '../../utils/simLayout'
 import AwxGradedView, { GRADED_NAVS } from './AwxGradedView'
+import AwxPlaybookEditor from './AwxPlaybookEditor'
 import SimLabTasksPanel from '../sim/shared/SimLabTasksPanel'
 import {
   SimSidebar, SimBreadcrumbs, SimDataTable, SimStatusBadge, SimModal, SimTerminalLog, useSimSession, SimLoginGateCard } from '../sim/shared'
@@ -290,9 +291,12 @@ export default function AwxSimulator({
             </button>
           </div>
           {(inv.projects || []).map((p) => (
-            <div key={p.id} className="awx-widget flex justify-between items-center">
-              <div><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.scm_type} · <SimStatusBadge status={p.status} label={p.status} /></div></div>
-              <button onClick={() => run(() => awxApi.syncProject(sessionId, p.id), 'Synced')} className="px-3 py-1.5 border rounded text-sm flex items-center gap-1"><RefreshCw size={14} /> Sync</button>
+            <div key={p.id} className="awx-widget space-y-2">
+              <div className="flex justify-between items-center">
+                <div><div className="font-medium">{p.name}</div><div className="text-xs text-slate-500">{p.scm_type} · <SimStatusBadge status={p.status} label={p.status} /></div></div>
+                <button onClick={() => run(() => awxApi.syncProject(sessionId, p.id), 'Synced')} className="px-3 py-1.5 border rounded text-sm flex items-center gap-1"><RefreshCw size={14} /> Sync</button>
+              </div>
+              <AwxPlaybookEditor project={p} playbooks={inv.playbooks} run={run} busy={busy} sessionId={sessionId} />
             </div>
           ))}
         </div>

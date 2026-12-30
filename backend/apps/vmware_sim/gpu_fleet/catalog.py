@@ -44,6 +44,7 @@ def _mig(g1: str, g1x: str, g2: str, g3: str, g4: str, g7: str) -> dict:
 
 MIG_80GB = _mig("1g.10gb", "1g.20gb", "2g.20gb", "3g.40gb", "4g.40gb", "7g.80gb")
 MIG_141GB = _mig("1g.18gb", "1g.35gb", "2g.35gb", "3g.71gb", "4g.71gb", "7g.141gb")
+MIG_180GB = _mig("1g.23gb", "1g.45gb", "2g.45gb", "3g.90gb", "4g.90gb", "7g.180gb")
 MIG_288GB = _mig("1g.34gb", "1g.67gb", "2g.67gb", "3g.135gb", "4g.135gb", "7g.269gb")
 
 _A100_SWITCH = ("Bridge: NVIDIA Corporation GA100 [A100 NVSwitch] (rev a1)", 6)
@@ -61,6 +62,11 @@ NVIDIA = {
                      nvlinks=18, nvlink_gbs="26.562", mem_clock=3201, mig=MIG_141GB, nvswitch=_H100_SWITCH),
     # 275040 MiB is what a DGX B300 reports (GPU feature discovery label in github.com/NVIDIA/k8s-device-plugin issue 1682,
     # user-posted). The power figures and the clocks are modelled (see the module notes).
+    # HGX B200 SXM. MIG profile names are from the MIG guide's B200 180GB table (checked 2026-12-30) and the PCI name from
+    # pci.ids (10de:2901). The MiB total, the 1000 W limit and compute capability 10.0 are from memory.
+    "b200-180": dict(name="NVIDIA B200", mem=183359, pl_def=1000, pl_min=400, pl_max=1000, boost=2100, idle_w=110,
+                     arch="Blackwell", cc="10.0", slow_temp=87, shut_temp=92, hbm="HBM3e", pci_name="GB100 [B200]",
+                     nvlinks=18, nvlink_gbs="50", mem_clock=None, mig=MIG_180GB, nvswitch=None),
     "b300-288": dict(name="NVIDIA B300", mem=275040, pl_def=1100, pl_min=400, pl_max=1100, boost=2000, idle_w=140,
                      arch="Blackwell Ultra", cc="10.3", slow_temp=87, shut_temp=92, hbm="HBM3e",
                      pci_name="GB110 [B300 SXM6 AC]", nvlinks=18, nvlink_gbs="50", mem_clock=None, mig=MIG_288GB, nvswitch=None),

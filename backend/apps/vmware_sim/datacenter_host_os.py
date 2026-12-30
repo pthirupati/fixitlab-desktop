@@ -860,7 +860,7 @@ def _needs_root(argv: list[str]) -> bool:
         return any(a in ("set", "add", "del") for a in args)
     if cmd == "hostnamectl":
         return args[:1] == ["set-hostname"]
-    return cmd == "nvidia-smi" and any(a in ("-pm", "-pl") for a in args)
+    return cmd == "nvidia-smi" and any(a in ("-pm", "-pl", "--persistence-mode", "--power-limit") for a in args)
 
 
 # ── the shell ────────────────────────────────────────────────────────────────

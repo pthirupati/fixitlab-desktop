@@ -1,11 +1,80 @@
 // How bash reads a command line: quotes, escapes, operators and redirections, for the in-browser guest shell.
 
+/** The index that closes the `(` or backtick at `open`, or -1. */
+function closing(text, open) {
+  const tick = text[open] === '`'
+  let depth = 0
+  let quote = ''
+  for (let i = open; i < text.length; i += 1) {
+    const ch = text[i]
+    if (ch === '\\' && quote !== "'") i += 1
+    else if (quote) { if (ch === quote) quote = '' }
+    else if (ch === "'" || ch === '"') quote = ch
+    else if (tick) { if (ch === '`' && i > open) return i }
+    else if (ch === '(') depth += 1
+    else if (ch === ')') { depth -= 1; if (!depth) return i }
+  }
+  return -1
+}
+
+/** Where the command substitution starting at `i` ends: {open, end} of `$( )` or backticks, or null. */
+function substitutionAt(text, i) {
+  const open = text[i] === '`' ? i : text[i] === '$' && text[i + 1] === '(' ? i + 1 : -1
+  if (open < 0) return null
+  const end = closing(text, open)
+  return end < 0 ? null : { open, end }
+}
+
+/** `$(( ... ))`: whole numbers, variables, + - * / % and brackets. */
+export function arithmetic(expression, env = {}) {
+  const tokens = expression.match(/\d+|\$?\{?[A-Za-z_]\w*\}?|[-+*/%()]|\S/g) || []
+  let at = 0
+  const fail = () => { throw new Error(`${expression.trim()}: syntax error in expression`) }
+  const atom = () => {
+    const t = tokens[at++]
+    if (t === '-') return -atom()
+    if (t === '+') return atom()
+    if (t === '(') {
+      const v = sum()
+      if (tokens[at++] !== ')') fail()
+      return v
+    }
+    if (/^\d+$/.test(t || '')) return Number(t)
+    const name = /^\$?\{?([A-Za-z_]\w*)\}?$/.exec(t || '')
+    if (!name) return fail()
+    return Math.trunc(Number(env[name[1]]) || 0)
+  }
+  const product = () => {
+    let v = atom()
+    while (['*', '/', '%'].includes(tokens[at])) {
+      const op = tokens[at++]
+      const w = atom()
+      if (op !== '*' && w === 0) throw new Error(`${expression.trim()}: division by 0`)
+      v = op === '*' ? v * w : op === '/' ? Math.trunc(v / w) : v % w
+    }
+    return v
+  }
+  function sum() {
+    let v = product()
+    while (tokens[at] === '+' || tokens[at] === '-') v = tokens[at++] === '+' ? v + product() : v - product()
+    return v
+  }
+  const value = sum()
+  if (at < tokens.length) fail()
+  return value
+}
+
 /** Walk `text`, calling `visit(index, quoted)` for each character; quoted is true inside quotes or after a backslash. */
 function scan(text, visit) {
   let quote = ''
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]
-    if (ch === '\\' && quote !== "'") {
+    // A command substitution is one piece: nothing inside it splits the outer line.
+    const inner = quote !== "'" ? substitutionAt(text, i) : null
+    if (inner) {
+      for (let j = i; j <= inner.end; j += 1) visit(j, true)
+      i = inner.end
+    } else if (ch === '\\' && quote !== "'") {
       visit(i, true)
       if (i + 1 < text.length) visit(i + 1, true)
       i += 1
@@ -93,11 +162,52 @@ export function parseRedirects(segment) {
   return result
 }
 
+const RESERVED = ['if', 'then', 'elif', 'else', 'fi', 'case', 'esac', 'select', 'function']
+
+/**
+ * The parts of splitList as commands and `for`/`while`/`until` loops:
+ * {op, text} or {op, loop: {kind, header, body, tail}}. Throws on a loop bash would refuse.
+ */
+export function groupLoops(parts) {
+  const queue = parts.map((p) => ({ ...p }))
+  const first = (p) => p.text.split(/\s+/)[0]
+  const unfinished = () => new Error('syntax error: unexpected end of file')
+  const sequence = (end) => {
+    const nodes = []
+    while (queue.length) {
+      const word = first(queue[0])
+      if (end && word === end) return nodes
+      const part = queue.shift()
+      if (word === 'for' || word === 'while' || word === 'until') {
+        const header = [{ op: '', text: part.text.slice(word.length).trim() }]
+        while (queue.length && first(queue[0]) !== 'do') header.push(queue.shift())
+        if (!queue.length) throw unfinished()
+        const opening = queue.shift().text.slice(2).trim()
+        if (opening) queue.unshift({ op: '', text: opening })
+        const body = sequence('done')
+        if (!queue.length) throw unfinished()
+        const tail = queue.shift().text.slice(4).trim()
+        nodes.push({ op: part.op, loop: { kind: word, header: header.filter((h) => h.text), body, tail } })
+      } else if (word === 'do' || word === 'done') {
+        throw new Error(`syntax error near unexpected token \`${word}'`)
+      } else if (RESERVED.includes(word)) {
+        throw new Error(`${word}: not available in this simulated shell (for, while, until, && and || are)`)
+      } else {
+        nodes.push(part)
+      }
+    }
+    if (end) throw unfinished()
+    return nodes
+  }
+  return sequence('')
+}
+
 /**
  * The words of one command with quotes removed and variables expanded (never inside single quotes).
  * `glob(pattern)` returns the matching names of an unquoted pattern, or an empty list.
+ * `substitute(line)` runs `$( )` and backticks and returns their output; without it they stay as typed.
  */
-export function shellWords(command, { env = {}, expand = true, glob } = {}) {
+export function shellWords(command, { env = {}, expand = true, glob, substitute } = {}) {
   const words = []
   let word = ''
   let started = false
@@ -120,9 +230,31 @@ export function shellWords(command, { env = {}, expand = true, glob } = {}) {
     started = true
     return m[0].length
   }
+  // `x=$(cmd)` keeps the whole output in x: an assignment is never split into words.
+  const assigning = () => /^[A-Za-z_]\w*=/.test(word) && words.every((w, i) => (i === 0 && w === 'export') || /^[A-Za-z_]\w*=/.test(w))
+  const insert = (output) => {
+    if (quote || assigning()) {
+      word += output
+      started = true
+      return
+    }
+    if (/^\s/.test(output)) finish()
+    output.split(/\s+/).filter(Boolean).forEach((piece, i) => {
+      if (i) finish()
+      word += piece
+      started = true
+    })
+    if (/\s$/.test(output)) finish()
+  }
   for (let i = 0; i < command.length; i += 1) {
     const ch = command[i]
-    if (quote === "'") {
+    const inner = quote !== "'" && substitute ? substitutionAt(command, i) : null
+    if (inner) {
+      const body = command.slice(inner.open + 1, inner.end)
+      if (ch === '$' && body.startsWith('(') && body.endsWith(')')) insert(String(arithmetic(body.slice(1, -1), env)))
+      else insert(substitute(body))
+      i = inner.end
+    } else if (quote === "'") {
       if (ch === "'") quote = ''
       else word += ch
     } else if (ch === '\\' && i + 1 < command.length) {
@@ -141,7 +273,7 @@ export function shellWords(command, { env = {}, expand = true, glob } = {}) {
     } else if (/\s/.test(ch)) {
       finish()
     } else {
-      if (ch === '*' || ch === '?') pattern = true
+      if ((ch === '*' || ch === '?') && !assigning()) pattern = true
       word += ch
       started = true
     }
@@ -157,6 +289,8 @@ export function globRegExp(pattern) {
 }
 
 const ERROR_LINE = /(No such file or directory|Permission denied|command not found|cannot (access|open|create|remove|stat)|Is a directory|Not a directory)/
+
+export const isErrorLine = (line) => ERROR_LINE.test(line)
 
 /** The guest shell returns one list of lines: error messages are the ones bash would send to stderr. */
 export function divertStreams(lines, redirects) {
