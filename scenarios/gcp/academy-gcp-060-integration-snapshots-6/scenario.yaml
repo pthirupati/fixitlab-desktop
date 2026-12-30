@@ -1,5 +1,5 @@
-title: 'Snapshots: the database has no automated backups, a health check probes the wrong port and a deny rule shadows
-  the partner allow rule'
+title: 'Snapshots: the orders disk has no snapshot, a lost disk must be restored from its snapshot and the render
+  VM is undersized'
 slug: academy-gcp-060-integration-snapshots-6
 technology: gcp
 category: Cross-Technology
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: sql-prod cannot be restored to a point in time. All backends of the API are unhealthy although they serve
-  on 8080. The partner is refused although an allow rule exists for its address.
+  SYMPTOM: A migration runs tonight and disk-orders has no restore point. The wiki disk was deleted; snap-wiki-daily
+  still exists. Render jobs on vm-render take hours; it has 2 shared vCPUs.
 
 
-  OBJECTIVE: Enable automated backups and point-in-time recovery on sql-prod. Point the health check hc-api at port
-  8080, path /healthz. Make allow-partner take effect without removing the deny rule.
+  OBJECTIVE: Snapshot disk-orders as snap-orders-premigration. Create disk-wiki-restored from snap-wiki-daily. Change
+  vm-render to e2-standard-4 and leave it running.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +34,68 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Enable automated backups and point-in-time recovery on sql-prod.
-- Point the health check hc-api at port 8080, path /healthz.
-- Make allow-partner take effect without removing the deny rule.
-initial_state: sql-prod cannot be restored to a point in time. All backends of the API are unhealthy although they
-  serve on 8080. The partner is refused although an allow rule exists for its address.
+- Snapshot disk-orders as snap-orders-premigration.
+- Create disk-wiki-restored from snap-wiki-daily.
+- Change vm-render to e2-standard-4 and leave it running.
+initial_state: A migration runs tonight and disk-orders has no restore point. The wiki disk was deleted; snap-wiki-daily
+  still exists. Render jobs on vm-render take hours; it has 2 shared vCPUs.
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) SQL > sql-prod > Backups. (2) Compute Engine > Health checks > hc-api. (3) VPC network
-    > Firewall: compare priorities of the vm-feed rules.'
+  content: Where to look. (1) Compute Engine > Snapshots. (2) Compute Engine > Snapshots > snap-wiki-daily. (3)
+    VM instances > vm-render, Machine type.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Automated backups and PITR are off. (2) hc-api probes port 80 path /. (3) deny-feed
-    (priority 500) is evaluated before allow-partner (priority 900).
+  content: What is wrong. (1) There is no snapshot of disk-orders. (2) The wiki disk is gone and only its snapshot
+    remains. (3) vm-render is an e2-micro.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the backup settings. (2) Edit the health check. (3) Change the priority
-    of allow-partner.
+  content: Which control changes it. (1) Create snapshot. (2) Create a disk from the snapshot. (3) Stop the instance,
+    edit the machine type, start it again.
 - order: 4
   cost: 40
-  content: Target state. (1) Automated backups on and point-in-time recovery on. (2) Port 8080 and request path
-    /healthz. (3) allow-partner priority below 500; deny-feed stays enabled.
+  content: Target state. (1) Snapshot name snap-orders-premigration, source disk disk-orders. (2) Disk disk-wiki-restored
+    restored from snap-wiki-daily; keep the snapshot. (3) Machine type e2-standard-4 and status RUNNING.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
-    on.
+    1. the orders disk has no snapshot: Create snapshot. Snapshot name snap-orders-premigration, source disk disk-orders.
 
-    2. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
+    2. a lost disk must be restored from its snapshot: Create a disk from the snapshot. Disk disk-wiki-restored
+    restored from snap-wiki-daily; keep the snapshot.
 
-    3. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
-    below 500; deny-feed stays enabled.'
+    3. the render VM is undersized: Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
+    and status RUNNING.'
 cross_technology: true
 solution:
-  summary: 'The database has no automated backups: Edit the backup settings. Automated backups on and point-in-time
-    recovery on. A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
-    A deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority below
-    500; deny-feed stays enabled.'
+  summary: 'The orders disk has no snapshot: Create snapshot. Snapshot name snap-orders-premigration, source disk
+    disk-orders. A lost disk must be restored from its snapshot: Create a disk from the snapshot. Disk disk-wiki-restored
+    restored from snap-wiki-daily; keep the snapshot. The render VM is undersized: Stop the instance, edit the machine
+    type, start it again. Machine type e2-standard-4 and status RUNNING.'
   files_changed: []
   commands_run:
-  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
-  - update_health_check(name='hc-api', port=8080, path='/healthz')
-  - update_firewall_rule(name='allow-partner', priority=400)
+  - create_snapshot(disk_name='disk-orders', name='snap-orders-premigration')
+  - create_disk_from_snapshot(snapshot='snap-wiki-daily', name='disk-wiki-restored')
+  - instance_action(instance_name='vm-render', op='stop')
+  - Wait until the instance has stopped
+  - set_machine_type(instance_name='vm-render', machine_type='e2-standard-4')
+  - instance_action(instance_name='vm-render', op='start')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. Automated backups and PITR are off. Edit the backup settings. Automated backups on and
-  point-in-time recovery on.
+solution_explanation: '1. There is no snapshot of disk-orders. Create snapshot. Snapshot name snap-orders-premigration,
+  source disk disk-orders.
 
-  2. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
+  2. The wiki disk is gone and only its snapshot remains. Create a disk from the snapshot. Disk disk-wiki-restored
+  restored from snap-wiki-daily; keep the snapshot.
 
-  3. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
-  allow-partner priority below 500; deny-feed stays enabled.'
+  3. vm-render is an e2-micro. Stop the instance, edit the machine type, start it again. Machine type e2-standard-4
+  and status RUNNING.'
 what_you_will_learn:
-- Automated backups and PITR are off.
-- hc-api probes port 80 path /.
-- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
-summary: 'Fix 3 problems: the database has no automated backups; a health check probes the wrong port; a deny rule
-  shadows the partner allow rule.'
+- There is no snapshot of disk-orders.
+- The wiki disk is gone and only its snapshot remains.
+- vm-render is an e2-micro.
+summary: 'Fix 3 problems: the orders disk has no snapshot; a lost disk must be restored from its snapshot; the render
+  VM is undersized.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -99,35 +103,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sql_backup
-    command: '# task:sql_backup'
+    task: disk_snapshot
+    command: '# task:disk_snapshot'
     next_on: task_check
-    title: Enable automated backups and point-in-time recovery on sql-prod.
-    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
+    title: Snapshot disk-orders as snap-orders-premigration.
+    instruction: Create snapshot. Press Check this task when you are done; the check reads the live state.
+    expected_output: Snapshot disk-orders as snap-orders-premigration.
   - step: 2
-    task: health_check
-    command: '# task:health_check'
+    task: disk_restore
+    command: '# task:disk_restore'
     next_on: task_check
-    title: Point the health check hc-api at port 8080, path /healthz.
-    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
-    expected_output: Point the health check hc-api at port 8080, path /healthz.
+    title: Create disk-wiki-restored from snap-wiki-daily.
+    instruction: Create a disk from the snapshot. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Create disk-wiki-restored from snap-wiki-daily.
   - step: 3
-    task: fw_priority
-    command: '# task:fw_priority'
+    task: vm_size
+    command: '# task:vm_size'
     next_on: task_check
-    title: Make allow-partner take effect without removing the deny rule.
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make allow-partner take effect without removing the deny rule.
+    title: Change vm-render to e2-standard-4 and leave it running.
+    instruction: Stop the instance, edit the machine type, start it again. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Change vm-render to e2-standard-4 and leave it running.
 tasks:
 - id: task_1
-  title: 'Snapshots: the database has no automated backups, a health check probes the wrong port and a deny rule
-    shadows the partner allow rule'
-  description: 'Fix 3 problems: the database has no automated backups; a health check probes the wrong port; a deny
-    rule shadows the partner allow rule.'
-  background: sql-prod cannot be restored to a point in time. All backends of the API are unhealthy although they
-    serve on 8080. The partner is refused although an allow rule exists for its address.
+  title: 'Snapshots: the orders disk has no snapshot, a lost disk must be restored from its snapshot and the render
+    VM is undersized'
+  description: 'Fix 3 problems: the orders disk has no snapshot; a lost disk must be restored from its snapshot;
+    the render VM is undersized.'
+  background: A migration runs tonight and disk-orders has no restore point. The wiki disk was deleted; snap-wiki-daily
+    still exists. Render jobs on vm-render take hours; it has 2 shared vCPUs.
   validation:
     type: custom_script
     script: check.sh

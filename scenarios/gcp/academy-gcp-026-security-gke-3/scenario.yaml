@@ -1,4 +1,5 @@
-title: 'Gke: the on-call engineer cannot manage VMs, a bucket is public and the analyst cannot read the exports'
+title: 'Gke: the GKE pool cannot absorb the load, the GKE control plane is open to the internet and the on-call
+  engineer cannot manage VMs'
 slug: academy-gcp-026-security-gke-3
 technology: gcp
 category: Security
@@ -18,13 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: oncall@fixitlab.io gets 403 when restarting an instance. Invoices in fixitlab-invoices can be downloaded
-  anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  SYMPTOM: Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+  connections from 0.0.0.0/0. oncall@fixitlab.io gets 403 when restarting an instance.
 
 
-  OBJECTIVE: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role. Remove the allUsers grant
-  from fixitlab-invoices and enforce public access prevention. Grant analyst@fixitlab.io Storage Object Viewer on
-  the bucket fixitlab-exports only.
+  OBJECTIVE: Let gke-prod default-pool autoscale between 3 and 8 nodes. Restrict the master authorized networks
+  of gke-prod to 203.0.113.0/24. Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,64 +34,60 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
+- Let gke-prod default-pool autoscale between 3 and 8 nodes.
+- Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
 - Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
-- Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
-- Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
-initial_state: oncall@fixitlab.io gets 403 when restarting an instance. Invoices in fixitlab-invoices can be downloaded
-  anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+initial_state: 'Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+  connections from 0.0.0.0/0. oncall@fixitlab.io gets 403 when restarting an instance.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) IAM & Admin > IAM. (2) Cloud Storage > fixitlab-invoices > Permissions. (3) Cloud
-    Storage > fixitlab-exports > Permissions.
+  content: Where to look. (1) Kubernetes Engine > gke-prod > Nodes. (2) Kubernetes Engine > gke-prod > Networking.
+    (3) IAM & Admin > IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) oncall@fixitlab.io has no Compute role. (2) allUsers holds Storage Object Viewer and
-    public access prevention is inherited. (3) The bucket policy has no binding for the analyst.
+  content: What is wrong. (1) Autoscaling is off and the maximum is 3. (2) Authorized networks contain 0.0.0.0/0.
+    (3) oncall@fixitlab.io has no Compute role.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Grant access. (2) Remove the principal, then enforce public access prevention.
-    (3) Grant access on the bucket, not on the project.
+  content: Which control changes it. (1) Edit the node pool. (2) Edit control plane authorized networks. (3) Grant
+    access.
 - order: 4
   cost: 40
-  content: Target state. (1) roles/compute.instanceAdmin.v1 only. (2) No allUsers binding; public access prevention
-    enforced. (3) Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io.
+  content: Target state. (1) Autoscaling on, minimum 3, maximum 8. (2) Only 203.0.113.0/24 is authorized. (3) roles/compute.instanceAdmin.v1
+    only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.
+    1. the GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8.
 
-    2. a bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding; public
-    access prevention enforced.
+    2. the GKE control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24
+    is authorized.
 
-    3. the analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer
-    for user:analyst@fixitlab.io.'
+    3. the on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
 solution:
-  summary: 'The on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only. A bucket
-    is public: Remove the principal, then enforce public access prevention. No allUsers binding; public access prevention
-    enforced. The analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding
-    roles/storage.objectViewer for user:analyst@fixitlab.io.'
+  summary: 'The GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8. The GKE
+    control plane is open to the internet: Edit control plane authorized networks. Only 203.0.113.0/24 is authorized.
+    The on-call engineer cannot manage VMs: Grant access. roles/compute.instanceAdmin.v1 only.'
   files_changed: []
   commands_run:
+  - gke_update_pool(name='gke-prod', pool='default-pool', autoscale=True, min=3, max=8)
+  - gke_master_networks(name='gke-prod', enabled=True, cidrs=['203.0.113.0/24'])
   - add_iam_binding(member='user:oncall@fixitlab.io', role='roles/compute.instanceAdmin.v1')
-  - remove_bucket_iam(bucket='fixitlab-invoices', member='allUsers', role='roles/storage.objectViewer')
-  - set_bucket_public_access_prevention(bucket='fixitlab-invoices', value='enforced')
-  - add_bucket_iam(bucket='fixitlab-exports', member='user:analyst@fixitlab.io', role='roles/storage.objectViewer')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.
+solution_explanation: '1. Autoscaling is off and the maximum is 3. Edit the node pool. Autoscaling on, minimum 3,
+  maximum 8.
 
-  2. allUsers holds Storage Object Viewer and public access prevention is inherited. Remove the principal, then
-  enforce public access prevention. No allUsers binding; public access prevention enforced.
+  2. Authorized networks contain 0.0.0.0/0. Edit control plane authorized networks. Only 203.0.113.0/24 is authorized.
 
-  3. The bucket policy has no binding for the analyst. Grant access on the bucket, not on the project. Bucket binding
-  roles/storage.objectViewer for user:analyst@fixitlab.io.'
+  3. oncall@fixitlab.io has no Compute role. Grant access. roles/compute.instanceAdmin.v1 only.'
 what_you_will_learn:
+- Autoscaling is off and the maximum is 3.
+- Authorized networks contain 0.0.0.0/0.
 - oncall@fixitlab.io has no Compute role.
-- allUsers holds Storage Object Viewer and public access prevention is inherited.
-- The bucket policy has no binding for the analyst.
-summary: 'Fix 3 problems: the on-call engineer cannot manage VMs; a bucket is public; the analyst cannot read the
-  exports.'
+summary: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE control plane is open to the internet; the
+  on-call engineer cannot manage VMs.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -99,35 +95,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: gke_scale
+    command: '# task:gke_scale'
+    next_on: task_check
+    title: Let gke-prod default-pool autoscale between 3 and 8 nodes.
+    instruction: Edit the node pool. Press Check this task when you are done; the check reads the live state.
+    expected_output: Let gke-prod default-pool autoscale between 3 and 8 nodes.
+  - step: 2
+    task: gke_authorized
+    command: '# task:gke_authorized'
+    next_on: task_check
+    title: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+    instruction: Edit control plane authorized networks. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Restrict the master authorized networks of gke-prod to 203.0.113.0/24.
+  - step: 3
     task: iam_grant
     command: '# task:iam_grant'
     next_on: task_check
     title: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
     instruction: Grant access. Press Check this task when you are done; the check reads the live state.
     expected_output: Grant oncall@fixitlab.io roles/compute.instanceAdmin.v1 and no broader role.
-  - step: 2
-    task: bucket_public
-    command: '# task:bucket_public'
-    next_on: task_check
-    title: Remove the allUsers grant from fixitlab-invoices and enforce public access prev…
-    instruction: Remove the principal, then enforce public access prevention. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
-  - step: 3
-    task: bucket_grant
-    command: '# task:bucket_grant'
-    next_on: task_check
-    title: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports …
-    instruction: Grant access on the bucket, not on the project. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
 tasks:
 - id: task_1
-  title: 'Gke: the on-call engineer cannot manage VMs, a bucket is public and the analyst cannot read the exports'
-  description: 'Fix 3 problems: the on-call engineer cannot manage VMs; a bucket is public; the analyst cannot read
-    the exports.'
-  background: oncall@fixitlab.io gets 403 when restarting an instance. Invoices in fixitlab-invoices can be downloaded
-    anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  title: 'Gke: the GKE pool cannot absorb the load, the GKE control plane is open to the internet and the on-call
+    engineer cannot manage VMs'
+  description: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE control plane is open to the internet;
+    the on-call engineer cannot manage VMs.'
+  background: 'Pods are Pending: the node pool is capped at its current size. Audit: the gke-prod API server accepts
+    connections from 0.0.0.0/0. oncall@fixitlab.io gets 403 when restarting an instance.'
   validation:
     type: custom_script
     script: check.sh

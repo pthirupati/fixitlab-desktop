@@ -1,5 +1,5 @@
-title: 'Cloud storage: audit logs are not exported, the database has no automated backups and a stray route black-holes
-  payments traffic'
+title: 'Cloud storage: a bucket is public, the analyst cannot read the exports and the database has no automated
+  backups'
 slug: academy-gcp-017-automation-cloud-storage-2
 technology: gcp
 category: Automation
@@ -19,13 +19,13 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Auditors need error logs archived in Cloud Storage, and no sink exists. sql-prod cannot be restored to
-  a point in time. Calls to the payment provider fail since a custom route was added.
+  SYMPTOM: Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  sql-prod cannot be restored to a point in time.
 
 
-  OBJECTIVE: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR. Enable
-  automated backups and point-in-time recovery on sql-prod. Delete the custom route route-payments-old and keep
-  route-onprem.
+  OBJECTIVE: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention. Grant analyst@fixitlab.io
+  Storage Object Viewer on the bucket fixitlab-exports only. Enable automated backups and point-in-time recovery
+  on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,64 +35,66 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
+- Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
+- Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
 - Enable automated backups and point-in-time recovery on sql-prod.
-- Delete the custom route route-payments-old and keep route-onprem.
-initial_state: Auditors need error logs archived in Cloud Storage, and no sink exists. sql-prod cannot be restored
-  to a point in time. Calls to the payment provider fail since a custom route was added.
+initial_state: Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  sql-prod cannot be restored to a point in time.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Logging > Log router. (2) SQL > sql-prod > Backups. (3) VPC network > Routes.
+  content: Where to look. (1) Cloud Storage > fixitlab-invoices > Permissions. (2) Cloud Storage > fixitlab-exports
+    > Permissions. (3) SQL > sql-prod > Backups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No sink exports errors. (2) Automated backups and PITR are off. (3) route-payments-old
-    sends 203.0.113.0/24 to a decommissioned appliance.
+  content: What is wrong. (1) allUsers holds Storage Object Viewer and public access prevention is inherited. (2)
+    The bucket policy has no binding for the analyst. (3) Automated backups and PITR are off.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create sink. (2) Edit the backup settings. (3) Delete the route.
+  content: Which control changes it. (1) Remove the principal, then enforce public access prevention. (2) Grant
+    access on the bucket, not on the project. (3) Edit the backup settings.
 - order: 4
   cost: 40
-  content: Target state. (1) Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive, filter
-    severity>=ERROR. (2) Automated backups on and point-in-time recovery on. (3) route-payments-old is gone; route-onprem
-    stays.
+  content: Target state. (1) No allUsers binding; public access prevention enforced. (2) Bucket binding roles/storage.objectViewer
+    for user:analyst@fixitlab.io. (3) Automated backups on and point-in-time recovery on.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR.
+    1. a bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding; public
+    access prevention enforced.
 
-    2. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
-    on.
+    2. the analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer
+    for user:analyst@fixitlab.io.
 
-    3. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.'
+    3. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
+    on.'
 solution:
-  summary: 'Audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR. The database has no automated backups: Edit the backup settings. Automated backups on
-    and point-in-time recovery on. A stray route black-holes payments traffic: Delete the route. route-payments-old
-    is gone; route-onprem stays.'
+  summary: 'A bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding;
+    public access prevention enforced. The analyst cannot read the exports: Grant access on the bucket, not on the
+    project. Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io. The database has no automated
+    backups: Edit the backup settings. Automated backups on and point-in-time recovery on.'
   files_changed: []
   commands_run:
-  - log_sink_update(create=True, name='errors-archive', destination='storage.googleapis.com/fixitlab-logs-archive',
-    filter='severity>=ERROR')
+  - remove_bucket_iam(bucket='fixitlab-invoices', member='allUsers', role='roles/storage.objectViewer')
+  - set_bucket_public_access_prevention(bucket='fixitlab-invoices', value='enforced')
+  - add_bucket_iam(bucket='fixitlab-exports', member='user:analyst@fixitlab.io', role='roles/storage.objectViewer')
   - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
-  - delete_route(name='route-payments-old')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No sink exports errors. Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-  filter severity>=ERROR.
+solution_explanation: '1. allUsers holds Storage Object Viewer and public access prevention is inherited. Remove
+  the principal, then enforce public access prevention. No allUsers binding; public access prevention enforced.
 
-  2. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
-  on.
+  2. The bucket policy has no binding for the analyst. Grant access on the bucket, not on the project. Bucket binding
+  roles/storage.objectViewer for user:analyst@fixitlab.io.
 
-  3. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
-  is gone; route-onprem stays.'
+  3. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
+  on.'
 what_you_will_learn:
-- No sink exports errors.
+- allUsers holds Storage Object Viewer and public access prevention is inherited.
+- The bucket policy has no binding for the analyst.
 - Automated backups and PITR are off.
-- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
-summary: 'Fix 3 problems: audit logs are not exported; the database has no automated backups; a stray route black-holes
-  payments traffic.'
+summary: 'Fix 3 problems: a bucket is public; the analyst cannot read the exports; the database has no automated
+  backups.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -100,34 +102,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: log_sink
-    command: '# task:log_sink'
+    task: bucket_public
+    command: '# task:bucket_public'
     next_on: task_check
-    title: Create the log sink errors-archive to the bucket fixitlab-logs-archive for seve…
-    instruction: Create sink. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
+    title: Remove the allUsers grant from fixitlab-invoices and enforce public access prev…
+    instruction: Remove the principal, then enforce public access prevention. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
   - step: 2
+    task: bucket_grant
+    command: '# task:bucket_grant'
+    next_on: task_check
+    title: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports …
+    instruction: Grant access on the bucket, not on the project. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+  - step: 3
     task: sql_backup
     command: '# task:sql_backup'
     next_on: task_check
     title: Enable automated backups and point-in-time recovery on sql-prod.
     instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable automated backups and point-in-time recovery on sql-prod.
-  - step: 3
-    task: bad_route
-    command: '# task:bad_route'
-    next_on: task_check
-    title: Delete the custom route route-payments-old and keep route-onprem.
-    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the custom route route-payments-old and keep route-onprem.
 tasks:
 - id: task_1
-  title: 'Cloud storage: audit logs are not exported, the database has no automated backups and a stray route black-holes
-    payments traffic'
-  description: 'Fix 3 problems: audit logs are not exported; the database has no automated backups; a stray route
-    black-holes payments traffic.'
-  background: Auditors need error logs archived in Cloud Storage, and no sink exists. sql-prod cannot be restored
-    to a point in time. Calls to the payment provider fail since a custom route was added.
+  title: 'Cloud storage: a bucket is public, the analyst cannot read the exports and the database has no automated
+    backups'
+  description: 'Fix 3 problems: a bucket is public; the analyst cannot read the exports; the database has no automated
+    backups.'
+  background: Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+    sql-prod cannot be restored to a point in time.
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Cloud storage: private VMs cannot reach Google APIs, the database accepts any address and a stray route
-  black-holes payments traffic'
+title: 'Cloud storage: a bucket is public, the archive bucket was never created and the database has no automated
+  backups'
 slug: academy-gcp-147-automation-cloud-storage-15
 technology: gcp
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: VMs without external IPs cannot read Cloud Storage from the private subnet. Audit: Cloud SQL sql-prod
-  has 0.0.0.0/0 as an authorized network. Calls to the payment provider fail since a custom route was added.
+  SYMPTOM: Invoices in fixitlab-invoices can be downloaded anonymously. The archive job fails: bucket fixitlab-archive-eu
+  does not exist. sql-prod cannot be restored to a point in time.
 
 
-  OBJECTIVE: Turn on Private Google Access for subnet-private. Authorize only the office range on sql-prod. Delete
-  the custom route route-payments-old and keep route-onprem.
+  OBJECTIVE: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention. Create fixitlab-archive-eu
+  in EU with storage class COLDLINE. Enable automated backups and point-in-time recovery on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,59 +34,64 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Turn on Private Google Access for subnet-private.
-- Authorize only the office range on sql-prod.
-- Delete the custom route route-payments-old and keep route-onprem.
-initial_state: 'VMs without external IPs cannot read Cloud Storage from the private subnet. Audit: Cloud SQL sql-prod
-  has 0.0.0.0/0 as an authorized network. Calls to the payment provider fail since a custom route was added.'
+- Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
+- Create fixitlab-archive-eu in EU with storage class COLDLINE.
+- Enable automated backups and point-in-time recovery on sql-prod.
+initial_state: 'Invoices in fixitlab-invoices can be downloaded anonymously. The archive job fails: bucket fixitlab-archive-eu
+  does not exist. sql-prod cannot be restored to a point in time.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC network > vpc-prod > subnet-private. (2) SQL > sql-prod > Connections > Networking.
-    (3) VPC network > Routes.
+  content: Where to look. (1) Cloud Storage > fixitlab-invoices > Permissions. (2) Cloud Storage > Buckets. (3)
+    SQL > sql-prod > Backups.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Private Google Access is off on subnet-private. (2) 0.0.0.0/0 is authorized. (3) route-payments-old
-    sends 203.0.113.0/24 to a decommissioned appliance.
+  content: What is wrong. (1) allUsers holds Storage Object Viewer and public access prevention is inherited. (2)
+    No bucket of that name exists. (3) Automated backups and PITR are off.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the subnet. (2) Edit authorized networks. (3) Delete the route.
+  content: Which control changes it. (1) Remove the principal, then enforce public access prevention. (2) Create
+    bucket. (3) Edit the backup settings.
 - order: 4
   cost: 40
-  content: 'Target state. (1) Private Google Access: On. (2) Only 198.51.100.0/24 is authorized. (3) route-payments-old
-    is gone; route-onprem stays.'
+  content: Target state. (1) No allUsers binding; public access prevention enforced. (2) Name fixitlab-archive-eu,
+    location EU, class COLDLINE. (3) Automated backups on and point-in-time recovery on.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.
+    1. a bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding; public
+    access prevention enforced.
 
-    2. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.
+    2. the archive bucket was never created: Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.
 
-    3. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.'
+    3. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
+    on.'
 solution:
-  summary: 'Private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On. The database accepts
-    any address: Edit authorized networks. Only 198.51.100.0/24 is authorized. A stray route black-holes payments
-    traffic: Delete the route. route-payments-old is gone; route-onprem stays.'
+  summary: 'A bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding;
+    public access prevention enforced. The archive bucket was never created: Create bucket. Name fixitlab-archive-eu,
+    location EU, class COLDLINE. The database has no automated backups: Edit the backup settings. Automated backups
+    on and point-in-time recovery on.'
   files_changed: []
   commands_run:
-  - update_subnet(network='vpc-prod', subnet='subnet-private', private_google_access=True)
-  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
-  - delete_route(name='route-payments-old')
+  - remove_bucket_iam(bucket='fixitlab-invoices', member='allUsers', role='roles/storage.objectViewer')
+  - set_bucket_public_access_prevention(bucket='fixitlab-invoices', value='enforced')
+  - create_bucket(name='fixitlab-archive-eu', location='EU', storage_class='COLDLINE')
+  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
   reference_docs: gcp-fundamentals
-solution_explanation: '1. Private Google Access is off on subnet-private. Edit the subnet. Private Google Access:
-  On.
+solution_explanation: '1. allUsers holds Storage Object Viewer and public access prevention is inherited. Remove
+  the principal, then enforce public access prevention. No allUsers binding; public access prevention enforced.
 
-  2. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.
+  2. No bucket of that name exists. Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.
 
-  3. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
-  is gone; route-onprem stays.'
+  3. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
+  on.'
 what_you_will_learn:
-- Private Google Access is off on subnet-private.
-- 0.0.0.0/0 is authorized.
-- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
-summary: 'Fix 3 problems: private VMs cannot reach Google APIs; the database accepts any address; a stray route
-  black-holes payments traffic.'
+- allUsers holds Storage Object Viewer and public access prevention is inherited.
+- No bucket of that name exists.
+- Automated backups and PITR are off.
+summary: 'Fix 3 problems: a bucket is public; the archive bucket was never created; the database has no automated
+  backups.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -94,34 +99,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: google_access
-    command: '# task:google_access'
+    task: bucket_public
+    command: '# task:bucket_public'
     next_on: task_check
-    title: Turn on Private Google Access for subnet-private.
-    instruction: Edit the subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Turn on Private Google Access for subnet-private.
+    title: Remove the allUsers grant from fixitlab-invoices and enforce public access prev…
+    instruction: Remove the principal, then enforce public access prevention. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
   - step: 2
-    task: sql_networks
-    command: '# task:sql_networks'
+    task: bucket_new
+    command: '# task:bucket_new'
     next_on: task_check
-    title: Authorize only the office range on sql-prod.
-    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
-    expected_output: Authorize only the office range on sql-prod.
+    title: Create fixitlab-archive-eu in EU with storage class COLDLINE.
+    instruction: Create bucket. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create fixitlab-archive-eu in EU with storage class COLDLINE.
   - step: 3
-    task: bad_route
-    command: '# task:bad_route'
+    task: sql_backup
+    command: '# task:sql_backup'
     next_on: task_check
-    title: Delete the custom route route-payments-old and keep route-onprem.
-    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the custom route route-payments-old and keep route-onprem.
+    title: Enable automated backups and point-in-time recovery on sql-prod.
+    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
+    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
 tasks:
 - id: task_1
-  title: 'Cloud storage: private VMs cannot reach Google APIs, the database accepts any address and a stray route
-    black-holes payments traffic'
-  description: 'Fix 3 problems: private VMs cannot reach Google APIs; the database accepts any address; a stray
-    route black-holes payments traffic.'
-  background: 'VMs without external IPs cannot read Cloud Storage from the private subnet. Audit: Cloud SQL sql-prod
-    has 0.0.0.0/0 as an authorized network. Calls to the payment provider fail since a custom route was added.'
+  title: 'Cloud storage: a bucket is public, the archive bucket was never created and the database has no automated
+    backups'
+  description: 'Fix 3 problems: a bucket is public; the archive bucket was never created; the database has no automated
+    backups.'
+  background: 'Invoices in fixitlab-invoices can be downloaded anonymously. The archive job fails: bucket fixitlab-archive-eu
+    does not exist. sql-prod cannot be restored to a point in time.'
   validation:
     type: custom_script
     script: check.sh

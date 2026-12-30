@@ -1,5 +1,5 @@
-title: 'Load balancing: a batch VM pays standard price, a lost disk must be restored from its snapshot and object
-  ACLs are still in use'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and SSH to the admin host is
+  open to everyone'
 slug: academy-gcp-108-observability-load-balancing-11
 technology: gcp
 category: Observability
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-  snap-wiki-daily still exists. Policy requires uniform bucket-level access on fixitlab-uploads.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. Security scan: port 22 of vm-admin is reachable from any address.
 
 
-  OBJECTIVE: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance). Create disk-wiki-restored
-  from snap-wiki-daily. Enable uniform bucket-level access on fixitlab-uploads.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Restrict SSH to vm-admin to the office range.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +34,59 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-- Create disk-wiki-restored from snap-wiki-daily.
-- Enable uniform bucket-level access on fixitlab-uploads.
-initial_state: The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-  snap-wiki-daily still exists. Policy requires uniform bucket-level access on fixitlab-uploads.
+- Point the health check hc-api at port 8080, path /healthz.
+- Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+- Restrict SSH to vm-admin to the office range.
+initial_state: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. Security scan: port 22 of vm-admin is reachable from any address.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-nightly, Availability policies. (2) Compute Engine > Snapshots >
-    snap-wiki-daily. (3) Cloud Storage > fixitlab-uploads > Permissions, Access control.
+  content: Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing > Frontends.
+    (3) VPC network > Firewall > allow-admin-ssh.
 - order: 2
   cost: 10
-  content: What is wrong. (1) vm-nightly uses the STANDARD provisioning model. (2) The wiki disk is gone and only
-    its snapshot remains. (3) fixitlab-uploads uses fine-grained access control.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) allow-admin-ssh
+    has source 0.0.0.0/0.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Stop the instance, then change its scheduling. (2) Create a disk from the
-    snapshot. (3) Switch to uniform access.
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Edit the
+    source ranges of the rule.
 - order: 4
   cost: 40
-  content: Target state. (1) Provisioning model SPOT, automatic restart off, host maintenance TERMINATE. (2) Disk
-    disk-wiki-restored restored from snap-wiki-daily; keep the snapshot. (3) Uniform bucket-level access enabled.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) Source range 198.51.100.0/24 only.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. a lost disk must be restored from its snapshot: Create a disk from the snapshot. Disk disk-wiki-restored
-    restored from snap-wiki-daily; keep the snapshot.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. object ACLs are still in use: Switch to uniform access. Uniform bucket-level access enabled.'
+    3. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
+    only.'
 solution:
-  summary: 'A batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT,
-    automatic restart off, host maintenance TERMINATE. A lost disk must be restored from its snapshot: Create a
-    disk from the snapshot. Disk disk-wiki-restored restored from snap-wiki-daily; keep the snapshot. Object ACLs
-    are still in use: Switch to uniform access. Uniform bucket-level access enabled.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. SSH
+    to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24 only.'
   files_changed: []
   commands_run:
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
-  - create_disk_from_snapshot(snapshot='snap-wiki-daily', name='disk-wiki-restored')
-  - set_bucket_uniform_access(bucket='fixitlab-uploads', enabled=True)
+  - update_health_check(name='hc-api', port=8080, path='/healthz')
+  - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
+  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
   reference_docs: gcp-fundamentals
-solution_explanation: '1. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling.
-  Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. The wiki disk is gone and only its snapshot remains. Create a disk from the snapshot. Disk disk-wiki-restored
-  restored from snap-wiki-daily; keep the snapshot.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. fixitlab-uploads uses fine-grained access control. Switch to uniform access. Uniform bucket-level access enabled.'
+  3. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range 198.51.100.0/24 only.'
 what_you_will_learn:
-- vm-nightly uses the STANDARD provisioning model.
-- The wiki disk is gone and only its snapshot remains.
-- fixitlab-uploads uses fine-grained access control.
-summary: 'Fix 3 problems: a batch VM pays standard price; a lost disk must be restored from its snapshot; object
-  ACLs are still in use.'
+- hc-api probes port 80 path /.
+- No forwarding rule listens on 443.
+- allow-admin-ssh has source 0.0.0.0/0.
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; SSH to the admin host is
+  open to everyone.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -98,36 +94,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vm_spot
-    command: '# task:vm_spot'
+    task: health_check
+    command: '# task:health_check'
     next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+    title: Point the health check hc-api at port 8080, path /healthz.
+    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the health check hc-api at port 8080, path /healthz.
   - step: 2
-    task: disk_restore
-    command: '# task:disk_restore'
+    task: forwarding
+    command: '# task:forwarding'
     next_on: task_check
-    title: Create disk-wiki-restored from snap-wiki-daily.
-    instruction: Create a disk from the snapshot. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Create disk-wiki-restored from snap-wiki-daily.
+    title: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
+    instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
   - step: 3
-    task: bucket_acl
-    command: '# task:bucket_acl'
+    task: fw_ssh
+    command: '# task:fw_ssh'
     next_on: task_check
-    title: Enable uniform bucket-level access on fixitlab-uploads.
-    instruction: Switch to uniform access. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable uniform bucket-level access on fixitlab-uploads.
+    title: Restrict SSH to vm-admin to the office range.
+    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Restrict SSH to vm-admin to the office range.
 tasks:
 - id: task_1
-  title: 'Load balancing: a batch VM pays standard price, a lost disk must be restored from its snapshot and object
-    ACLs are still in use'
-  description: 'Fix 3 problems: a batch VM pays standard price; a lost disk must be restored from its snapshot;
-    object ACLs are still in use.'
-  background: The nightly batch VM tolerates interruption but still runs as a standard VM. The wiki disk was deleted;
-    snap-wiki-daily still exists. Policy requires uniform bucket-level access on fixitlab-uploads.
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and SSH to the admin host
+    is open to everyone'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; SSH to the admin host
+    is open to everyone.'
+  background: 'All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. Security scan: port 22 of vm-admin is reachable from any address.'
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Vpc: the shop refuses HTTPS, a deny rule shadows the partner allow rule and a new web VM is missing its
-  network tag'
+title: 'Vpc: private VMs cannot reach Google APIs, a stray route black-holes payments traffic and the database accepts
+  any address'
 slug: academy-gcp-103-operate-vpc-11
 technology: gcp
 category: Operations
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for its
-  address. vm-blog does not answer on port 80 although the firewall rule exists.
+  SYMPTOM: VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment provider
+  fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.
 
 
-  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Make allow-partner take effect without
-  removing the deny rule. Give vm-blog the network tag blog-web.
+  OBJECTIVE: Turn on Private Google Access for subnet-private. Delete the custom route route-payments-old and keep
+  route-onprem. Authorize only the office range on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +34,59 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow TCP 443 from the internet to instances tagged vm-shop.
-- Make allow-partner take effect without removing the deny rule.
-- Give vm-blog the network tag blog-web.
-initial_state: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for
-  its address. vm-blog does not answer on port 80 although the firewall rule exists.
+- Turn on Private Google Access for subnet-private.
+- Delete the custom route route-payments-old and keep route-onprem.
+- Authorize only the office range on sql-prod.
+initial_state: 'VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment
+  provider fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
 hints:
 - order: 1
   cost: 0
-  content: 'Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall: compare priorities of the vm-feed
-    rules. (3) VM instances > vm-blog, Network tags; rule allow-blog-http.'
+  content: Where to look. (1) VPC network > vpc-prod > subnet-private. (2) VPC network > Routes. (3) SQL > sql-prod
+    > Connections > Networking.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) deny-feed (priority 500) is evaluated before
-    allow-partner (priority 900). (3) allow-blog-http targets the tag blog-web and vm-blog does not have it.
+  content: What is wrong. (1) Private Google Access is off on subnet-private. (2) route-payments-old sends 203.0.113.0/24
+    to a decommissioned appliance. (3) 0.0.0.0/0 is authorized.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a firewall rule. (2) Change the priority of allow-partner. (3) Edit
-    the VM's network tags.
+  content: Which control changes it. (1) Edit the subnet. (2) Delete the route. (3) Edit authorized networks.
 - order: 4
   cost: 40
-  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
-    allow-partner priority below 500; deny-feed stays enabled. (3) vm-blog carries the tag blog-web.
+  content: 'Target state. (1) Private Google Access: On. (2) route-payments-old is gone; route-onprem stays. (3)
+    Only 198.51.100.0/24 is authorized.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
-    network vpc-prod.
+    1. private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.
 
-    2. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
-    below 500; deny-feed stays enabled.
+    2. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.
 
-    3. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.'
+    3. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 solution:
-  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
-    vm-shop, network vpc-prod. A deny rule shadows the partner allow rule: Change the priority of allow-partner.
-    allow-partner priority below 500; deny-feed stays enabled. A new web VM is missing its network tag: Edit the
-    VM''s network tags. vm-blog carries the tag blog-web.'
+  summary: 'Private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On. A stray route black-holes
+    payments traffic: Delete the route. route-payments-old is gone; route-onprem stays. The database accepts any
+    address: Edit authorized networks. Only 198.51.100.0/24 is authorized.'
   files_changed: []
   commands_run:
-  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
-    target_tags=['vm-shop'])
-  - update_firewall_rule(name='allow-partner', priority=400)
-  - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
+  - update_subnet(network='vpc-prod', subnet='subnet-private', private_google_access=True)
+  - delete_route(name='route-payments-old')
+  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
-  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
+solution_explanation: '1. Private Google Access is off on subnet-private. Edit the subnet. Private Google Access:
+  On.
 
-  2. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
-  allow-partner priority below 500; deny-feed stays enabled.
+  2. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
+  is gone; route-onprem stays.
 
-  3. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s network tags. vm-blog
-  carries the tag blog-web.'
+  3. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 what_you_will_learn:
-- No ingress rule allows 443 to vm-shop.
-- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
-- allow-blog-http targets the tag blog-web and vm-blog does not have it.
-summary: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; a new web VM is missing
-  its network tag.'
+- Private Google Access is off on subnet-private.
+- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
+- 0.0.0.0/0 is authorized.
+summary: 'Fix 3 problems: private VMs cannot reach Google APIs; a stray route black-holes payments traffic; the
+  database accepts any address.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -100,35 +94,34 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_web
-    command: '# task:fw_web'
+    task: google_access
+    command: '# task:google_access'
     next_on: task_check
-    title: Allow TCP 443 from the internet to instances tagged vm-shop.
-    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
+    title: Turn on Private Google Access for subnet-private.
+    instruction: Edit the subnet. Press Check this task when you are done; the check reads the live state.
+    expected_output: Turn on Private Google Access for subnet-private.
   - step: 2
-    task: fw_priority
-    command: '# task:fw_priority'
+    task: bad_route
+    command: '# task:bad_route'
     next_on: task_check
-    title: Make allow-partner take effect without removing the deny rule.
-    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Make allow-partner take effect without removing the deny rule.
+    title: Delete the custom route route-payments-old and keep route-onprem.
+    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
+    expected_output: Delete the custom route route-payments-old and keep route-onprem.
   - step: 3
-    task: fw_tag
-    command: '# task:fw_tag'
+    task: sql_networks
+    command: '# task:sql_networks'
     next_on: task_check
-    title: Give vm-blog the network tag blog-web.
-    instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give vm-blog the network tag blog-web.
+    title: Authorize only the office range on sql-prod.
+    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
+    expected_output: Authorize only the office range on sql-prod.
 tasks:
 - id: task_1
-  title: 'Vpc: the shop refuses HTTPS, a deny rule shadows the partner allow rule and a new web VM is missing its
-    network tag'
-  description: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; a new web VM
-    is missing its network tag.'
-  background: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for
-    its address. vm-blog does not answer on port 80 although the firewall rule exists.
+  title: 'Vpc: private VMs cannot reach Google APIs, a stray route black-holes payments traffic and the database
+    accepts any address'
+  description: 'Fix 3 problems: private VMs cannot reach Google APIs; a stray route black-holes payments traffic;
+    the database accepts any address.'
+  background: 'VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment
+    provider fail since a custom route was added. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
   validation:
     type: custom_script
     script: check.sh

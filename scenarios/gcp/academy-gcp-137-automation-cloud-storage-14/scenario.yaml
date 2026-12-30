@@ -1,5 +1,4 @@
-title: 'Cloud storage: private VMs cannot reach Google APIs, a stray route black-holes payments traffic and a bucket
-  is public'
+title: 'Cloud storage: a bucket is public, the analyst cannot read the exports and the database accepts any address'
 slug: academy-gcp-137-automation-cloud-storage-14
 technology: gcp
 category: Automation
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment provider
-  fail since a custom route was added. Invoices in fixitlab-invoices can be downloaded anonymously.
+  SYMPTOM: Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.
 
 
-  OBJECTIVE: Turn on Private Google Access for subnet-private. Delete the custom route route-payments-old and keep
-  route-onprem. Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
+  OBJECTIVE: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention. Grant analyst@fixitlab.io
+  Storage Object Viewer on the bucket fixitlab-exports only. Authorize only the office range on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +33,63 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Turn on Private Google Access for subnet-private.
-- Delete the custom route route-payments-old and keep route-onprem.
 - Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
-initial_state: VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment
-  provider fail since a custom route was added. Invoices in fixitlab-invoices can be downloaded anonymously.
+- Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+- Authorize only the office range on sql-prod.
+initial_state: 'Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+  Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC network > vpc-prod > subnet-private. (2) VPC network > Routes. (3) Cloud Storage
-    > fixitlab-invoices > Permissions.
+  content: Where to look. (1) Cloud Storage > fixitlab-invoices > Permissions. (2) Cloud Storage > fixitlab-exports
+    > Permissions. (3) SQL > sql-prod > Connections > Networking.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Private Google Access is off on subnet-private. (2) route-payments-old sends 203.0.113.0/24
-    to a decommissioned appliance. (3) allUsers holds Storage Object Viewer and public access prevention is inherited.
+  content: What is wrong. (1) allUsers holds Storage Object Viewer and public access prevention is inherited. (2)
+    The bucket policy has no binding for the analyst. (3) 0.0.0.0/0 is authorized.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the subnet. (2) Delete the route. (3) Remove the principal, then enforce
-    public access prevention.
+  content: Which control changes it. (1) Remove the principal, then enforce public access prevention. (2) Grant
+    access on the bucket, not on the project. (3) Edit authorized networks.
 - order: 4
   cost: 40
-  content: 'Target state. (1) Private Google Access: On. (2) route-payments-old is gone; route-onprem stays. (3)
-    No allUsers binding; public access prevention enforced.'
+  content: Target state. (1) No allUsers binding; public access prevention enforced. (2) Bucket binding roles/storage.objectViewer
+    for user:analyst@fixitlab.io. (3) Only 198.51.100.0/24 is authorized.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.
+    1. a bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding; public
+    access prevention enforced.
 
-    2. a stray route black-holes payments traffic: Delete the route. route-payments-old is gone; route-onprem stays.
+    2. the analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer
+    for user:analyst@fixitlab.io.
 
-    3. a bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding; public
-    access prevention enforced.'
+    3. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 solution:
-  summary: 'Private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On. A stray route black-holes
-    payments traffic: Delete the route. route-payments-old is gone; route-onprem stays. A bucket is public: Remove
-    the principal, then enforce public access prevention. No allUsers binding; public access prevention enforced.'
+  summary: 'A bucket is public: Remove the principal, then enforce public access prevention. No allUsers binding;
+    public access prevention enforced. The analyst cannot read the exports: Grant access on the bucket, not on the
+    project. Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io. The database accepts any address:
+    Edit authorized networks. Only 198.51.100.0/24 is authorized.'
   files_changed: []
   commands_run:
-  - update_subnet(network='vpc-prod', subnet='subnet-private', private_google_access=True)
-  - delete_route(name='route-payments-old')
   - remove_bucket_iam(bucket='fixitlab-invoices', member='allUsers', role='roles/storage.objectViewer')
   - set_bucket_public_access_prevention(bucket='fixitlab-invoices', value='enforced')
+  - add_bucket_iam(bucket='fixitlab-exports', member='user:analyst@fixitlab.io', role='roles/storage.objectViewer')
+  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
   reference_docs: gcp-fundamentals
-solution_explanation: '1. Private Google Access is off on subnet-private. Edit the subnet. Private Google Access:
-  On.
+solution_explanation: '1. allUsers holds Storage Object Viewer and public access prevention is inherited. Remove
+  the principal, then enforce public access prevention. No allUsers binding; public access prevention enforced.
 
-  2. route-payments-old sends 203.0.113.0/24 to a decommissioned appliance. Delete the route. route-payments-old
-  is gone; route-onprem stays.
+  2. The bucket policy has no binding for the analyst. Grant access on the bucket, not on the project. Bucket binding
+  roles/storage.objectViewer for user:analyst@fixitlab.io.
 
-  3. allUsers holds Storage Object Viewer and public access prevention is inherited. Remove the principal, then
-  enforce public access prevention. No allUsers binding; public access prevention enforced.'
+  3. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 what_you_will_learn:
-- Private Google Access is off on subnet-private.
-- route-payments-old sends 203.0.113.0/24 to a decommissioned appliance.
 - allUsers holds Storage Object Viewer and public access prevention is inherited.
-summary: 'Fix 3 problems: private VMs cannot reach Google APIs; a stray route black-holes payments traffic; a bucket
-  is public.'
+- The bucket policy has no binding for the analyst.
+- 0.0.0.0/0 is authorized.
+summary: 'Fix 3 problems: a bucket is public; the analyst cannot read the exports; the database accepts any address.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -98,20 +97,6 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: google_access
-    command: '# task:google_access'
-    next_on: task_check
-    title: Turn on Private Google Access for subnet-private.
-    instruction: Edit the subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Turn on Private Google Access for subnet-private.
-  - step: 2
-    task: bad_route
-    command: '# task:bad_route'
-    next_on: task_check
-    title: Delete the custom route route-payments-old and keep route-onprem.
-    instruction: Delete the route. Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the custom route route-payments-old and keep route-onprem.
-  - step: 3
     task: bucket_public
     command: '# task:bucket_public'
     next_on: task_check
@@ -119,14 +104,28 @@ guided_mode:
     instruction: Remove the principal, then enforce public access prevention. Press Check this task when you are
       done; the check reads the live state.
     expected_output: Remove the allUsers grant from fixitlab-invoices and enforce public access prevention.
+  - step: 2
+    task: bucket_grant
+    command: '# task:bucket_grant'
+    next_on: task_check
+    title: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports …
+    instruction: Grant access on the bucket, not on the project. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+  - step: 3
+    task: sql_networks
+    command: '# task:sql_networks'
+    next_on: task_check
+    title: Authorize only the office range on sql-prod.
+    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
+    expected_output: Authorize only the office range on sql-prod.
 tasks:
 - id: task_1
-  title: 'Cloud storage: private VMs cannot reach Google APIs, a stray route black-holes payments traffic and a
-    bucket is public'
-  description: 'Fix 3 problems: private VMs cannot reach Google APIs; a stray route black-holes payments traffic;
-    a bucket is public.'
-  background: VMs without external IPs cannot read Cloud Storage from the private subnet. Calls to the payment provider
-    fail since a custom route was added. Invoices in fixitlab-invoices can be downloaded anonymously.
+  title: 'Cloud storage: a bucket is public, the analyst cannot read the exports and the database accepts any address'
+  description: 'Fix 3 problems: a bucket is public; the analyst cannot read the exports; the database accepts any
+    address.'
+  background: 'Invoices in fixitlab-invoices can be downloaded anonymously. analyst@fixitlab.io gets 403 on fixitlab-exports.
+    Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
   validation:
     type: custom_script
     script: check.sh

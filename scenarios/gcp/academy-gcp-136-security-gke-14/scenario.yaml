@@ -1,4 +1,5 @@
-title: 'Gke: the analyst cannot read the exports, the archive bucket was never created and audit logs are not exported'
+title: 'Gke: the GKE pool cannot absorb the load, the GKE pool was scaled down to one node and the report VM is
+  stopped'
 slug: academy-gcp-136-security-gke-14
 technology: gcp
 category: Security
@@ -18,13 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: analyst@fixitlab.io gets 403 on fixitlab-exports. The archive job fails: bucket fixitlab-archive-eu does
-  not exist. Auditors need error logs archived in Cloud Storage, and no sink exists.
+  SYMPTOM: Pods are Pending: the node pool is capped at its current size. gke-prod has a single node, so one node
+  upgrade takes every service down. The daily report is missing: vm-reports is terminated.
 
 
-  OBJECTIVE: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only. Create fixitlab-archive-eu
-  in EU with storage class COLDLINE. Create the log sink errors-archive to the bucket fixitlab-logs-archive for
-  severity>=ERROR.
+  OBJECTIVE: Let gke-prod default-pool autoscale between 3 and 8 nodes. Run 3 nodes in gke-prod default-pool. Start
+  vm-reports.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,65 +34,60 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
-- Create fixitlab-archive-eu in EU with storage class COLDLINE.
-- Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
-initial_state: 'analyst@fixitlab.io gets 403 on fixitlab-exports. The archive job fails: bucket fixitlab-archive-eu
-  does not exist. Auditors need error logs archived in Cloud Storage, and no sink exists.'
+- Let gke-prod default-pool autoscale between 3 and 8 nodes.
+- Run 3 nodes in gke-prod default-pool.
+- Start vm-reports.
+initial_state: 'Pods are Pending: the node pool is capped at its current size. gke-prod has a single node, so one
+  node upgrade takes every service down. The daily report is missing: vm-reports is terminated.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Cloud Storage > fixitlab-exports > Permissions. (2) Cloud Storage > Buckets. (3) Logging
-    > Log router.
+  content: Where to look. (1) Kubernetes Engine > gke-prod > Nodes. (2) Kubernetes Engine > gke-prod > Nodes. (3)
+    Compute Engine > VM instances, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) The bucket policy has no binding for the analyst. (2) No bucket of that name exists.
-    (3) No sink exports errors.
+  content: What is wrong. (1) Autoscaling is off and the maximum is 3. (2) The node count is 1. (3) vm-reports is
+    TERMINATED.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Grant access on the bucket, not on the project. (2) Create bucket. (3)
-    Create sink.
+  content: Which control changes it. (1) Edit the node pool. (2) Resize the node pool (gcloud container clusters
+    resize). (3) Start / Resume the instance.
 - order: 4
   cost: 40
-  content: Target state. (1) Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io. (2) Name fixitlab-archive-eu,
-    location EU, class COLDLINE. (3) Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR.
+  content: Target state. (1) Autoscaling on, minimum 3, maximum 8. (2) default-pool has 3 nodes. (3) vm-reports
+    is RUNNING.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding roles/storage.objectViewer
-    for user:analyst@fixitlab.io.
+    1. the GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8.
 
-    2. the archive bucket was never created: Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.
+    2. the GKE pool was scaled down to one node: Resize the node pool (gcloud container clusters resize). default-pool
+    has 3 nodes.
 
-    3. audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-    filter severity>=ERROR.'
+    3. the report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
 solution:
-  summary: 'The analyst cannot read the exports: Grant access on the bucket, not on the project. Bucket binding
-    roles/storage.objectViewer for user:analyst@fixitlab.io. The archive bucket was never created: Create bucket.
-    Name fixitlab-archive-eu, location EU, class COLDLINE. Audit logs are not exported: Create sink. Name errors-archive,
-    destination storage.googleapis.com/fixitlab-logs-archive, filter severity>=ERROR.'
+  summary: 'The GKE pool cannot absorb the load: Edit the node pool. Autoscaling on, minimum 3, maximum 8. The GKE
+    pool was scaled down to one node: Resize the node pool (gcloud container clusters resize). default-pool has
+    3 nodes. The report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
   files_changed: []
   commands_run:
-  - add_bucket_iam(bucket='fixitlab-exports', member='user:analyst@fixitlab.io', role='roles/storage.objectViewer')
-  - create_bucket(name='fixitlab-archive-eu', location='EU', storage_class='COLDLINE')
-  - log_sink_update(create=True, name='errors-archive', destination='storage.googleapis.com/fixitlab-logs-archive',
-    filter='severity>=ERROR')
+  - gke_update_pool(name='gke-prod', pool='default-pool', autoscale=True, min=3, max=8)
+  - gke_update_pool(name='gke-prod', pool='default-pool', node_count=3)
+  - instance_action(instance_name='vm-reports', op='start')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. The bucket policy has no binding for the analyst. Grant access on the bucket, not on the
-  project. Bucket binding roles/storage.objectViewer for user:analyst@fixitlab.io.
+solution_explanation: '1. Autoscaling is off and the maximum is 3. Edit the node pool. Autoscaling on, minimum 3,
+  maximum 8.
 
-  2. No bucket of that name exists. Create bucket. Name fixitlab-archive-eu, location EU, class COLDLINE.
+  2. The node count is 1. Resize the node pool (gcloud container clusters resize). default-pool has 3 nodes.
 
-  3. No sink exports errors. Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
-  filter severity>=ERROR.'
+  3. vm-reports is TERMINATED. Start / Resume the instance. vm-reports is RUNNING.'
 what_you_will_learn:
-- The bucket policy has no binding for the analyst.
-- No bucket of that name exists.
-- No sink exports errors.
-summary: 'Fix 3 problems: the analyst cannot read the exports; the archive bucket was never created; audit logs
-  are not exported.'
+- Autoscaling is off and the maximum is 3.
+- The node count is 1.
+- vm-reports is TERMINATED.
+summary: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE pool was scaled down to one node; the report
+  VM is stopped.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -100,35 +95,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: bucket_grant
-    command: '# task:bucket_grant'
+    task: gke_scale
+    command: '# task:gke_scale'
     next_on: task_check
-    title: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports …
-    instruction: Grant access on the bucket, not on the project. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Grant analyst@fixitlab.io Storage Object Viewer on the bucket fixitlab-exports only.
+    title: Let gke-prod default-pool autoscale between 3 and 8 nodes.
+    instruction: Edit the node pool. Press Check this task when you are done; the check reads the live state.
+    expected_output: Let gke-prod default-pool autoscale between 3 and 8 nodes.
   - step: 2
-    task: bucket_new
-    command: '# task:bucket_new'
+    task: gke_nodes
+    command: '# task:gke_nodes'
     next_on: task_check
-    title: Create fixitlab-archive-eu in EU with storage class COLDLINE.
-    instruction: Create bucket. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create fixitlab-archive-eu in EU with storage class COLDLINE.
+    title: Run 3 nodes in gke-prod default-pool.
+    instruction: Resize the node pool (gcloud container clusters resize). Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Run 3 nodes in gke-prod default-pool.
   - step: 3
-    task: log_sink
-    command: '# task:log_sink'
+    task: vm_start
+    command: '# task:vm_start'
     next_on: task_check
-    title: Create the log sink errors-archive to the bucket fixitlab-logs-archive for seve…
-    instruction: Create sink. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
+    title: Start vm-reports.
+    instruction: Start / Resume the instance. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Start vm-reports.
 tasks:
 - id: task_1
-  title: 'Gke: the analyst cannot read the exports, the archive bucket was never created and audit logs are not
-    exported'
-  description: 'Fix 3 problems: the analyst cannot read the exports; the archive bucket was never created; audit
-    logs are not exported.'
-  background: 'analyst@fixitlab.io gets 403 on fixitlab-exports. The archive job fails: bucket fixitlab-archive-eu
-    does not exist. Auditors need error logs archived in Cloud Storage, and no sink exists.'
+  title: 'Gke: the GKE pool cannot absorb the load, the GKE pool was scaled down to one node and the report VM is
+    stopped'
+  description: 'Fix 3 problems: the GKE pool cannot absorb the load; the GKE pool was scaled down to one node; the
+    report VM is stopped.'
+  background: 'Pods are Pending: the node pool is capped at its current size. gke-prod has a single node, so one
+    node upgrade takes every service down. The daily report is missing: vm-reports is terminated.'
   validation:
     type: custom_script
     script: check.sh

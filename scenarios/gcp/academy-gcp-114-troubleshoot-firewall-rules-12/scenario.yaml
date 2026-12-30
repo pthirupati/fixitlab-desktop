@@ -1,5 +1,5 @@
-title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and a contractor is
-  project Owner'
+title: 'Firewall rules: a deny rule shadows the partner allow rule, a new web VM is missing its network tag and
+  the database has no automated backups'
 slug: academy-gcp-114-troubleshoot-firewall-rules-12
 technology: gcp
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-  its own subnet, which does not exist. Access review: the contractor has the Owner role.
+  SYMPTOM: The partner is refused although an allow rule exists for its address. vm-blog does not answer on port
+  80 although the firewall rule exists. sql-prod cannot be restored to a point in time.
 
 
-  OBJECTIVE: Give vm-blog the network tag blog-web. Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-  Leave contractor@fixitlab.io with roles/viewer only.
+  OBJECTIVE: Make allow-partner take effect without removing the deny rule. Give vm-blog the network tag blog-web.
+  Enable automated backups and point-in-time recovery on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,62 +34,64 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
+- Make allow-partner take effect without removing the deny rule.
 - Give vm-blog the network tag blog-web.
-- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-- Leave contractor@fixitlab.io with roles/viewer only.
-initial_state: 'vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout
-  needs its own subnet, which does not exist. Access review: the contractor has the Owner role.'
+- Enable automated backups and point-in-time recovery on sql-prod.
+initial_state: The partner is refused although an allow rule exists for its address. vm-blog does not answer on
+  port 80 although the firewall rule exists. sql-prod cannot be restored to a point in time.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-blog, Network tags; rule allow-blog-http. (2) VPC network > vpc-prod
-    > Subnets. (3) IAM & Admin > IAM.
+  content: 'Where to look. (1) VPC network > Firewall: compare priorities of the vm-feed rules. (2) VM instances
+    > vm-blog, Network tags; rule allow-blog-http. (3) SQL > sql-prod > Backups.'
 - order: 2
   cost: 10
-  content: What is wrong. (1) allow-blog-http targets the tag blog-web and vm-blog does not have it. (2) subnet-data
-    is missing. (3) contractor@fixitlab.io holds roles/owner.
+  content: What is wrong. (1) deny-feed (priority 500) is evaluated before allow-partner (priority 900). (2) allow-blog-http
+    targets the tag blog-web and vm-blog does not have it. (3) Automated backups and PITR are off.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the VM's network tags. (2) Add subnet. (3) Remove the Owner binding
-    and grant Viewer.
+  content: Which control changes it. (1) Change the priority of allow-partner. (2) Edit the VM's network tags. (3)
+    Edit the backup settings.
 - order: 4
   cost: 40
-  content: Target state. (1) vm-blog carries the tag blog-web. (2) Name subnet-data, region us-central1, range 10.130.0.0/24.
-    (3) roles/viewer and neither roles/owner nor roles/editor.
+  content: Target state. (1) allow-partner priority below 500; deny-feed stays enabled. (2) vm-blog carries the
+    tag blog-web. (3) Automated backups on and point-in-time recovery on.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
+    1. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
+    below 500; deny-feed stays enabled.
 
-    2. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    2. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
 
-    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.'
+    3. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
+    on.'
 solution:
-  summary: 'A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
-    The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24. A contractor
-    is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner nor roles/editor.'
+  summary: 'A deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
+    below 500; deny-feed stays enabled. A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog
+    carries the tag blog-web. The database has no automated backups: Edit the backup settings. Automated backups
+    on and point-in-time recovery on.'
   files_changed: []
   commands_run:
+  - update_firewall_rule(name='allow-partner', priority=400)
   - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
-  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
+  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
   reference_docs: gcp-fundamentals
-solution_explanation: '1. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s
-  network tags. vm-blog carries the tag blog-web.
+solution_explanation: '1. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the
+  priority of allow-partner. allow-partner priority below 500; deny-feed stays enabled.
 
-  2. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+  2. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s network tags. vm-blog
+  carries the tag blog-web.
 
-  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.'
+  3. Automated backups and PITR are off. Edit the backup settings. Automated backups on and point-in-time recovery
+  on.'
 what_you_will_learn:
+- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
 - allow-blog-http targets the tag blog-web and vm-blog does not have it.
-- subnet-data is missing.
-- contractor@fixitlab.io holds roles/owner.
-summary: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; a contractor is
-  project Owner.'
+- Automated backups and PITR are off.
+summary: 'Fix 3 problems: a deny rule shadows the partner allow rule; a new web VM is missing its network tag; the
+  database has no automated backups.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -97,35 +99,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: fw_priority
+    command: '# task:fw_priority'
+    next_on: task_check
+    title: Make allow-partner take effect without removing the deny rule.
+    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make allow-partner take effect without removing the deny rule.
+  - step: 2
     task: fw_tag
     command: '# task:fw_tag'
     next_on: task_check
     title: Give vm-blog the network tag blog-web.
     instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
     expected_output: Give vm-blog the network tag blog-web.
-  - step: 2
-    task: subnet_new
-    command: '# task:subnet_new'
-    next_on: task_check
-    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
   - step: 3
-    task: iam_excess
-    command: '# task:iam_excess'
+    task: sql_backup
+    command: '# task:sql_backup'
     next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
+    title: Enable automated backups and point-in-time recovery on sql-prod.
+    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
+    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
 tasks:
 - id: task_1
-  title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and a contractor
-    is project Owner'
-  description: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; a contractor
-    is project Owner.'
-  background: 'vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-    its own subnet, which does not exist. Access review: the contractor has the Owner role.'
+  title: 'Firewall rules: a deny rule shadows the partner allow rule, a new web VM is missing its network tag and
+    the database has no automated backups'
+  description: 'Fix 3 problems: a deny rule shadows the partner allow rule; a new web VM is missing its network
+    tag; the database has no automated backups.'
+  background: The partner is refused although an allow rule exists for its address. vm-blog does not answer on port
+    80 although the firewall rule exists. sql-prod cannot be restored to a point in time.
   validation:
     type: custom_script
     script: check.sh

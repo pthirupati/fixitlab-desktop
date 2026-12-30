@@ -1,5 +1,5 @@
-title: 'Firewall rules: the shop refuses HTTPS, the data team has no subnet and private VMs cannot reach Google
-  APIs'
+title: 'Firewall rules: SSH to the admin host is open to everyone, a new web VM is missing its network tag and a
+  contractor is project Owner'
 slug: academy-gcp-044-troubleshoot-firewall-rules-5
 technology: gcp
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Customers time out on port 443 of vm-shop. A data-processing rollout needs its own subnet, which does
-  not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+  SYMPTOM: Security scan: port 22 of vm-admin is reachable from any address. vm-blog does not answer on port 80
+  although the firewall rule exists. Access review: the contractor has the Owner role.
 
 
-  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Create subnet subnet-data (10.130.0.0/24,
-  us-central1) in vpc-prod. Turn on Private Google Access for subnet-private.
+  OBJECTIVE: Restrict SSH to vm-admin to the office range. Give vm-blog the network tag blog-web. Leave contractor@fixitlab.io
+  with roles/viewer only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,59 +34,65 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow TCP 443 from the internet to instances tagged vm-shop.
-- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-- Turn on Private Google Access for subnet-private.
-initial_state: Customers time out on port 443 of vm-shop. A data-processing rollout needs its own subnet, which
-  does not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+- Restrict SSH to vm-admin to the office range.
+- Give vm-blog the network tag blog-web.
+- Leave contractor@fixitlab.io with roles/viewer only.
+initial_state: 'Security scan: port 22 of vm-admin is reachable from any address. vm-blog does not answer on port
+  80 although the firewall rule exists. Access review: the contractor has the Owner role.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC network > Firewall. (2) VPC network > vpc-prod > Subnets. (3) VPC network > vpc-prod
-    > subnet-private.
+  content: Where to look. (1) VPC network > Firewall > allow-admin-ssh. (2) VM instances > vm-blog, Network tags;
+    rule allow-blog-http. (3) IAM & Admin > IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) subnet-data is missing. (3) Private Google
-    Access is off on subnet-private.
+  content: What is wrong. (1) allow-admin-ssh has source 0.0.0.0/0. (2) allow-blog-http targets the tag blog-web
+    and vm-blog does not have it. (3) contractor@fixitlab.io holds roles/owner.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a firewall rule. (2) Add subnet. (3) Edit the subnet.
+  content: Which control changes it. (1) Edit the source ranges of the rule. (2) Edit the VM's network tags. (3)
+    Remove the Owner binding and grant Viewer.
 - order: 4
   cost: 40
-  content: 'Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
-    Name subnet-data, region us-central1, range 10.130.0.0/24. (3) Private Google Access: On.'
+  content: Target state. (1) Source range 198.51.100.0/24 only. (2) vm-blog carries the tag blog-web. (3) roles/viewer
+    and neither roles/owner nor roles/editor.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
-    network vpc-prod.
+    1. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
+    only.
 
-    2. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    2. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
 
-    3. private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.'
+    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
+    nor roles/editor.'
 solution:
-  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
-    vm-shop, network vpc-prod. The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range
-    10.130.0.0/24. Private VMs cannot reach Google APIs: Edit the subnet. Private Google Access: On.'
+  summary: 'SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
+    only. A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
+    A contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
+    nor roles/editor.'
   files_changed: []
   commands_run:
-  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
-    target_tags=['vm-shop'])
-  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
-  - update_subnet(network='vpc-prod', subnet='subnet-private', private_google_access=True)
+  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
+  - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
+  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
+  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
-  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
+solution_explanation: '1. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range
+  198.51.100.0/24 only.
 
-  2. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+  2. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s network tags. vm-blog
+  carries the tag blog-web.
 
-  3. Private Google Access is off on subnet-private. Edit the subnet. Private Google Access: On.'
+  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
+  roles/owner nor roles/editor.'
 what_you_will_learn:
-- No ingress rule allows 443 to vm-shop.
-- subnet-data is missing.
-- Private Google Access is off on subnet-private.
-summary: 'Fix 3 problems: the shop refuses HTTPS; the data team has no subnet; private VMs cannot reach Google APIs.'
+- allow-admin-ssh has source 0.0.0.0/0.
+- allow-blog-http targets the tag blog-web and vm-blog does not have it.
+- contractor@fixitlab.io holds roles/owner.
+summary: 'Fix 3 problems: SSH to the admin host is open to everyone; a new web VM is missing its network tag; a
+  contractor is project Owner.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -94,34 +100,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_web
-    command: '# task:fw_web'
+    task: fw_ssh
+    command: '# task:fw_ssh'
     next_on: task_check
-    title: Allow TCP 443 from the internet to instances tagged vm-shop.
-    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
+    title: Restrict SSH to vm-admin to the office range.
+    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Restrict SSH to vm-admin to the office range.
   - step: 2
-    task: subnet_new
-    command: '# task:subnet_new'
+    task: fw_tag
+    command: '# task:fw_tag'
     next_on: task_check
-    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+    title: Give vm-blog the network tag blog-web.
+    instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
+    expected_output: Give vm-blog the network tag blog-web.
   - step: 3
-    task: google_access
-    command: '# task:google_access'
+    task: iam_excess
+    command: '# task:iam_excess'
     next_on: task_check
-    title: Turn on Private Google Access for subnet-private.
-    instruction: Edit the subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Turn on Private Google Access for subnet-private.
+    title: Leave contractor@fixitlab.io with roles/viewer only.
+    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
 tasks:
 - id: task_1
-  title: 'Firewall rules: the shop refuses HTTPS, the data team has no subnet and private VMs cannot reach Google
-    APIs'
-  description: 'Fix 3 problems: the shop refuses HTTPS; the data team has no subnet; private VMs cannot reach Google
-    APIs.'
-  background: Customers time out on port 443 of vm-shop. A data-processing rollout needs its own subnet, which does
-    not exist. VMs without external IPs cannot read Cloud Storage from the private subnet.
+  title: 'Firewall rules: SSH to the admin host is open to everyone, a new web VM is missing its network tag and
+    a contractor is project Owner'
+  description: 'Fix 3 problems: SSH to the admin host is open to everyone; a new web VM is missing its network tag;
+    a contractor is project Owner.'
+  background: 'Security scan: port 22 of vm-admin is reachable from any address. vm-blog does not answer on port
+    80 although the firewall rule exists. Access review: the contractor has the Owner role.'
   validation:
     type: custom_script
     script: check.sh

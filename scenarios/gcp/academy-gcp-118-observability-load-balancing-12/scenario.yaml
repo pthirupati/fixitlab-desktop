@@ -1,4 +1,5 @@
-title: 'Load balancing: HTTPS has no frontend, the database accepts any address and the media disk is not attached'
+title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and a deny rule shadows the
+  partner allow rule'
 slug: academy-gcp-118-observability-load-balancing-12
 technology: gcp
 category: Observability
@@ -18,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: The load balancer has no HTTPS frontend, so port 443 is refused. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-  as an authorized network. vm-media was rebuilt and its media disk is still detached.
+  SYMPTOM: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS frontend,
+  so port 443 is refused. The partner is refused although an allow rule exists for its address.
 
 
-  OBJECTIVE: Create the forwarding rule fr-web-https on port 443 to target-pool-web. Authorize only the office range
-  on sql-prod. Attach disk-media to vm-media.
+  OBJECTIVE: Point the health check hc-api at port 8080, path /healthz. Create the forwarding rule fr-web-https
+  on port 443 to target-pool-web. Make allow-partner take effect without removing the deny rule.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,60 +34,61 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
+- Point the health check hc-api at port 8080, path /healthz.
 - Create the forwarding rule fr-web-https on port 443 to target-pool-web.
-- Authorize only the office range on sql-prod.
-- Attach disk-media to vm-media.
-initial_state: 'The load balancer has no HTTPS frontend, so port 443 is refused. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-  as an authorized network. vm-media was rebuilt and its media disk is still detached.'
+- Make allow-partner take effect without removing the deny rule.
+initial_state: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+  frontend, so port 443 is refused. The partner is refused although an allow rule exists for its address.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network services > Load balancing > Frontends. (2) SQL > sql-prod > Connections >
-    Networking. (3) Compute Engine > Disks > disk-media, In use by.
+  content: 'Where to look. (1) Compute Engine > Health checks > hc-api. (2) Network services > Load balancing >
+    Frontends. (3) VPC network > Firewall: compare priorities of the vm-feed rules.'
 - order: 2
   cost: 10
-  content: What is wrong. (1) No forwarding rule listens on 443. (2) 0.0.0.0/0 is authorized. (3) disk-media is
-    not attached to any instance.
+  content: What is wrong. (1) hc-api probes port 80 path /. (2) No forwarding rule listens on 443. (3) deny-feed
+    (priority 500) is evaluated before allow-partner (priority 900).
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Add a frontend (forwarding rule). (2) Edit authorized networks. (3) Edit
-    the VM and attach the existing disk.
+  content: Which control changes it. (1) Edit the health check. (2) Add a frontend (forwarding rule). (3) Change
+    the priority of allow-partner.
 - order: 4
   cost: 40
-  content: Target state. (1) Name fr-web-https, port 443, target target-pool-web. (2) Only 198.51.100.0/24 is authorized.
-    (3) disk-media attached to vm-media; no new disk.
+  content: Target state. (1) Port 8080 and request path /healthz. (2) Name fr-web-https, port 443, target target-pool-web.
+    (3) allow-partner priority below 500; deny-feed stays enabled.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
+    1. a health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz.
 
-    2. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.
+    2. HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-    3. the media disk is not attached: Edit the VM and attach the existing disk. disk-media attached to vm-media;
-    no new disk.'
+    3. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
+    below 500; deny-feed stays enabled.'
 solution:
-  summary: 'HTTPS has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
-    The database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized. The media disk
-    is not attached: Edit the VM and attach the existing disk. disk-media attached to vm-media; no new disk.'
+  summary: 'A health check probes the wrong port: Edit the health check. Port 8080 and request path /healthz. HTTPS
+    has no frontend: Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web. A deny
+    rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority below 500;
+    deny-feed stays enabled.'
   files_changed: []
   commands_run:
+  - update_health_check(name='hc-api', port=8080, path='/healthz')
   - create_forwarding_rule(name='fr-web-https', port=443, target='target-pool-web')
-  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
-  - attach_disk(instance_name='vm-media', disk_name='disk-media')
+  - update_firewall_rule(name='allow-partner', priority=400)
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https,
-  port 443, target target-pool-web.
+solution_explanation: '1. hc-api probes port 80 path /. Edit the health check. Port 8080 and request path /healthz.
 
-  2. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.
+  2. No forwarding rule listens on 443. Add a frontend (forwarding rule). Name fr-web-https, port 443, target target-pool-web.
 
-  3. disk-media is not attached to any instance. Edit the VM and attach the existing disk. disk-media attached to
-  vm-media; no new disk.'
+  3. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
+  allow-partner priority below 500; deny-feed stays enabled.'
 what_you_will_learn:
+- hc-api probes port 80 path /.
 - No forwarding rule listens on 443.
-- 0.0.0.0/0 is authorized.
-- disk-media is not attached to any instance.
-summary: 'Fix 3 problems: HTTPS has no frontend; the database accepts any address; the media disk is not attached.'
+- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
+summary: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; a deny rule shadows the partner
+  allow rule.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -94,6 +96,13 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: health_check
+    command: '# task:health_check'
+    next_on: task_check
+    title: Point the health check hc-api at port 8080, path /healthz.
+    instruction: Edit the health check. Press Check this task when you are done; the check reads the live state.
+    expected_output: Point the health check hc-api at port 8080, path /healthz.
+  - step: 2
     task: forwarding
     command: '# task:forwarding'
     next_on: task_check
@@ -101,27 +110,22 @@ guided_mode:
     instruction: Add a frontend (forwarding rule). Press Check this task when you are done; the check reads the
       live state.
     expected_output: Create the forwarding rule fr-web-https on port 443 to target-pool-web.
-  - step: 2
-    task: sql_networks
-    command: '# task:sql_networks'
-    next_on: task_check
-    title: Authorize only the office range on sql-prod.
-    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
-    expected_output: Authorize only the office range on sql-prod.
   - step: 3
-    task: disk_attach
-    command: '# task:disk_attach'
+    task: fw_priority
+    command: '# task:fw_priority'
     next_on: task_check
-    title: Attach disk-media to vm-media.
-    instruction: Edit the VM and attach the existing disk. Press Check this task when you are done; the check reads
+    title: Make allow-partner take effect without removing the deny rule.
+    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Attach disk-media to vm-media.
+    expected_output: Make allow-partner take effect without removing the deny rule.
 tasks:
 - id: task_1
-  title: 'Load balancing: HTTPS has no frontend, the database accepts any address and the media disk is not attached'
-  description: 'Fix 3 problems: HTTPS has no frontend; the database accepts any address; the media disk is not attached.'
-  background: 'The load balancer has no HTTPS frontend, so port 443 is refused. Audit: Cloud SQL sql-prod has 0.0.0.0/0
-    as an authorized network. vm-media was rebuilt and its media disk is still detached.'
+  title: 'Load balancing: a health check probes the wrong port, HTTPS has no frontend and a deny rule shadows the
+    partner allow rule'
+  description: 'Fix 3 problems: a health check probes the wrong port; HTTPS has no frontend; a deny rule shadows
+    the partner allow rule.'
+  background: All backends of the API are unhealthy although they serve on 8080. The load balancer has no HTTPS
+    frontend, so port 443 is refused. The partner is refused although an allow rule exists for its address.
   validation:
     type: custom_script
     script: check.sh

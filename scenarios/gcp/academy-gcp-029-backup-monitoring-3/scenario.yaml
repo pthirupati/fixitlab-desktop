@@ -1,5 +1,4 @@
-title: 'Monitoring: the database has no automated backups, an alert policy is disabled and a batch VM pays standard
-  price'
+title: 'Monitoring: an alert has nobody to notify, audit logs are not exported and a contractor is project Owner'
 slug: academy-gcp-029-backup-monitoring-3
 technology: gcp
 category: Backup & Recovery
@@ -19,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: sql-prod cannot be restored to a point in time. vm CPU saturation went unnoticed: the policy is switched
-  off. The nightly batch VM tolerates interruption but still runs as a standard VM.
+  SYMPTOM: The latency alert fired but no one was told: it has no notification channel. Auditors need error logs
+  archived in Cloud Storage, and no sink exists. Access review: the contractor has the Owner role.
 
 
-  OBJECTIVE: Enable automated backups and point-in-time recovery on sql-prod. Enable the alert policy cpu-saturation.
-  Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+  OBJECTIVE: Create the email channel sre@fixitlab.io and attach it to latency-high. Create the log sink errors-archive
+  to the bucket fixitlab-logs-archive for severity>=ERROR. Leave contractor@fixitlab.io with roles/viewer only.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,62 +33,68 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Enable automated backups and point-in-time recovery on sql-prod.
-- Enable the alert policy cpu-saturation.
-- Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-initial_state: 'sql-prod cannot be restored to a point in time. vm CPU saturation went unnoticed: the policy is
-  switched off. The nightly batch VM tolerates interruption but still runs as a standard VM.'
+- Create the email channel sre@fixitlab.io and attach it to latency-high.
+- Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
+- Leave contractor@fixitlab.io with roles/viewer only.
+initial_state: 'The latency alert fired but no one was told: it has no notification channel. Auditors need error
+  logs archived in Cloud Storage, and no sink exists. Access review: the contractor has the Owner role.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) SQL > sql-prod > Backups. (2) Monitoring > Alerting > Policies. (3) VM instances >
-    vm-nightly, Availability policies.
+  content: Where to look. (1) Monitoring > Alerting > latency-high. (2) Logging > Log router. (3) IAM & Admin >
+    IAM.
 - order: 2
   cost: 10
-  content: What is wrong. (1) Automated backups and PITR are off. (2) cpu-saturation is disabled. (3) vm-nightly
-    uses the STANDARD provisioning model.
+  content: What is wrong. (1) latency-high has no notification channel. (2) No sink exports errors. (3) contractor@fixitlab.io
+    holds roles/owner.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the backup settings. (2) Enable the policy. (3) Stop the instance,
-    then change its scheduling.
+  content: Which control changes it. (1) Create a notification channel, then edit the policy. (2) Create sink. (3)
+    Remove the Owner binding and grant Viewer.
 - order: 4
   cost: 40
-  content: Target state. (1) Automated backups on and point-in-time recovery on. (2) Enabled. (3) Provisioning model
-    SPOT, automatic restart off, host maintenance TERMINATE.
+  content: Target state. (1) Channel named sre-mail for sre@fixitlab.io, listed on latency-high. (2) Name errors-archive,
+    destination storage.googleapis.com/fixitlab-logs-archive, filter severity>=ERROR. (3) roles/viewer and neither
+    roles/owner nor roles/editor.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the database has no automated backups: Edit the backup settings. Automated backups on and point-in-time recovery
-    on.
+    1. an alert has nobody to notify: Create a notification channel, then edit the policy. Channel named sre-mail
+    for sre@fixitlab.io, listed on latency-high.
 
-    2. an alert policy is disabled: Enable the policy. Enabled.
+    2. audit logs are not exported: Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
+    filter severity>=ERROR.
 
-    3. a batch VM pays standard price: Stop the instance, then change its scheduling. Provisioning model SPOT, automatic
-    restart off, host maintenance TERMINATE.'
+    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
+    nor roles/editor.'
 solution:
-  summary: 'The database has no automated backups: Edit the backup settings. Automated backups on and point-in-time
-    recovery on. An alert policy is disabled: Enable the policy. Enabled. A batch VM pays standard price: Stop the
-    instance, then change its scheduling. Provisioning model SPOT, automatic restart off, host maintenance TERMINATE.'
+  summary: 'An alert has nobody to notify: Create a notification channel, then edit the policy. Channel named sre-mail
+    for sre@fixitlab.io, listed on latency-high. Audit logs are not exported: Create sink. Name errors-archive,
+    destination storage.googleapis.com/fixitlab-logs-archive, filter severity>=ERROR. A contractor is project Owner:
+    Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner nor roles/editor.'
   files_changed: []
   commands_run:
-  - sql_update(name='sql-prod', backup_enabled=True, pitr=True)
-  - update_alert_policy(name='cpu-saturation', enabled=True)
-  - set_scheduling(instance_name='vm-nightly', provisioning_model='SPOT', automatic_restart=False, on_host_maintenance='TERMINATE')
+  - create_notification_channel(name='sre-mail', email='sre@fixitlab.io')
+  - update_alert_policy(name='latency-high', channels=['sre-mail'])
+  - log_sink_update(create=True, name='errors-archive', destination='storage.googleapis.com/fixitlab-logs-archive',
+    filter='severity>=ERROR')
+  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
+  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. Automated backups and PITR are off. Edit the backup settings. Automated backups on and
-  point-in-time recovery on.
+solution_explanation: '1. latency-high has no notification channel. Create a notification channel, then edit the
+  policy. Channel named sre-mail for sre@fixitlab.io, listed on latency-high.
 
-  2. cpu-saturation is disabled. Enable the policy. Enabled.
+  2. No sink exports errors. Create sink. Name errors-archive, destination storage.googleapis.com/fixitlab-logs-archive,
+  filter severity>=ERROR.
 
-  3. vm-nightly uses the STANDARD provisioning model. Stop the instance, then change its scheduling. Provisioning
-  model SPOT, automatic restart off, host maintenance TERMINATE.'
+  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
+  roles/owner nor roles/editor.'
 what_you_will_learn:
-- Automated backups and PITR are off.
-- cpu-saturation is disabled.
-- vm-nightly uses the STANDARD provisioning model.
-summary: 'Fix 3 problems: the database has no automated backups; an alert policy is disabled; a batch VM pays standard
-  price.'
+- latency-high has no notification channel.
+- No sink exports errors.
+- contractor@fixitlab.io holds roles/owner.
+summary: 'Fix 3 problems: an alert has nobody to notify; audit logs are not exported; a contractor is project Owner.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -97,35 +102,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sql_backup
-    command: '# task:sql_backup'
+    task: alert_channel
+    command: '# task:alert_channel'
     next_on: task_check
-    title: Enable automated backups and point-in-time recovery on sql-prod.
-    instruction: Edit the backup settings. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable automated backups and point-in-time recovery on sql-prod.
+    title: Create the email channel sre@fixitlab.io and attach it to latency-high.
+    instruction: Create a notification channel, then edit the policy. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Create the email channel sre@fixitlab.io and attach it to latency-high.
   - step: 2
-    task: alert_off
-    command: '# task:alert_off'
+    task: log_sink
+    command: '# task:log_sink'
     next_on: task_check
-    title: Enable the alert policy cpu-saturation.
-    instruction: Enable the policy. Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable the alert policy cpu-saturation.
+    title: Create the log sink errors-archive to the bucket fixitlab-logs-archive for seve…
+    instruction: Create sink. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the log sink errors-archive to the bucket fixitlab-logs-archive for severity>=ERROR.
   - step: 3
-    task: vm_spot
-    command: '# task:vm_spot'
+    task: iam_excess
+    command: '# task:iam_excess'
     next_on: task_check
-    title: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
-    instruction: Stop the instance, then change its scheduling. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Make vm-nightly a Spot VM (no automatic restart, terminate on maintenance).
+    title: Leave contractor@fixitlab.io with roles/viewer only.
+    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
 tasks:
 - id: task_1
-  title: 'Monitoring: the database has no automated backups, an alert policy is disabled and a batch VM pays standard
-    price'
-  description: 'Fix 3 problems: the database has no automated backups; an alert policy is disabled; a batch VM pays
-    standard price.'
-  background: 'sql-prod cannot be restored to a point in time. vm CPU saturation went unnoticed: the policy is switched
-    off. The nightly batch VM tolerates interruption but still runs as a standard VM.'
+  title: 'Monitoring: an alert has nobody to notify, audit logs are not exported and a contractor is project Owner'
+  description: 'Fix 3 problems: an alert has nobody to notify; audit logs are not exported; a contractor is project
+    Owner.'
+  background: 'The latency alert fired but no one was told: it has no notification channel. Auditors need error
+    logs archived in Cloud Storage, and no sink exists. Access review: the contractor has the Owner role.'
   validation:
     type: custom_script
     script: check.sh

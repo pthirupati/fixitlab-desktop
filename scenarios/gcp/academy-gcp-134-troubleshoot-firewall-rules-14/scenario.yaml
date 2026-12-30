@@ -1,5 +1,5 @@
-title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and private VMs have
-  no outbound internet'
+title: 'Firewall rules: the shop refuses HTTPS, a deny rule shadows the partner allow rule and the database accepts
+  any address'
 slug: academy-gcp-134-troubleshoot-firewall-rules-14
 technology: gcp
 category: Troubleshooting
@@ -19,12 +19,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-  its own subnet, which does not exist. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.
+  SYMPTOM: Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for its
+  address. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.
 
 
-  OBJECTIVE: Give vm-blog the network tag blog-web. Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-  Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Make allow-partner take effect without
+  removing the deny rule. Authorize only the office range on sql-prod.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +34,64 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Give vm-blog the network tag blog-web.
-- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-- Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
-initial_state: 'vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout
-  needs its own subnet, which does not exist. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.'
+- Allow TCP 443 from the internet to instances tagged vm-shop.
+- Make allow-partner take effect without removing the deny rule.
+- Authorize only the office range on sql-prod.
+initial_state: 'Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists
+  for its address. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VM instances > vm-blog, Network tags; rule allow-blog-http. (2) VPC network > vpc-prod
-    > Subnets. (3) Network services > Cloud NAT.
+  content: 'Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall: compare priorities of the vm-feed
+    rules. (3) SQL > sql-prod > Connections > Networking.'
 - order: 2
   cost: 10
-  content: What is wrong. (1) allow-blog-http targets the tag blog-web and vm-blog does not have it. (2) subnet-data
-    is missing. (3) No router or NAT gateway exists.
+  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) deny-feed (priority 500) is evaluated before
+    allow-partner (priority 900). (3) 0.0.0.0/0 is authorized.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Edit the VM's network tags. (2) Add subnet. (3) Create the router, then
-    the NAT gateway on it.
+  content: Which control changes it. (1) Create a firewall rule. (2) Change the priority of allow-partner. (3) Edit
+    authorized networks.
 - order: 4
   cost: 40
-  content: Target state. (1) vm-blog carries the tag blog-web. (2) Name subnet-data, region us-central1, range 10.130.0.0/24.
-    (3) Router router-egress (us-central1, vpc-prod) with NAT nat-egress.
+  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
+    allow-partner priority below 500; deny-feed stays enabled. (3) Only 198.51.100.0/24 is authorized.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
+    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
+    network vpc-prod.
 
-    2. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    2. a deny rule shadows the partner allow rule: Change the priority of allow-partner. allow-partner priority
+    below 500; deny-feed stays enabled.
 
-    3. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
-    (us-central1, vpc-prod) with NAT nat-egress.'
+    3. the database accepts any address: Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 solution:
-  summary: 'A new web VM is missing its network tag: Edit the VM''s network tags. vm-blog carries the tag blog-web.
-    The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24. Private
-    VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress (us-central1,
-    vpc-prod) with NAT nat-egress.'
+  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
+    vm-shop, network vpc-prod. A deny rule shadows the partner allow rule: Change the priority of allow-partner.
+    allow-partner priority below 500; deny-feed stays enabled. The database accepts any address: Edit authorized
+    networks. Only 198.51.100.0/24 is authorized.'
   files_changed: []
   commands_run:
-  - set_network_tags(instance_name='vm-blog', tags=['vm-blog', 'blog-web'])
-  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
-  - create_router(name='router-egress', network='vpc-prod', region='us-central1')
-  - create_nat(router='router-egress', name='nat-egress')
+  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
+    target_tags=['vm-shop'])
+  - update_firewall_rule(name='allow-partner', priority=400)
+  - sql_set_networks(name='sql-prod', networks=['198.51.100.0/24'])
   reference_docs: gcp-fundamentals
-solution_explanation: '1. allow-blog-http targets the tag blog-web and vm-blog does not have it. Edit the VM''s
-  network tags. vm-blog carries the tag blog-web.
+solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
+  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
 
-  2. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+  2. deny-feed (priority 500) is evaluated before allow-partner (priority 900). Change the priority of allow-partner.
+  allow-partner priority below 500; deny-feed stays enabled.
 
-  3. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router router-egress (us-central1,
-  vpc-prod) with NAT nat-egress.'
+  3. 0.0.0.0/0 is authorized. Edit authorized networks. Only 198.51.100.0/24 is authorized.'
 what_you_will_learn:
-- allow-blog-http targets the tag blog-web and vm-blog does not have it.
-- subnet-data is missing.
-- No router or NAT gateway exists.
-summary: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; private VMs have
-  no outbound internet.'
+- No ingress rule allows 443 to vm-shop.
+- deny-feed (priority 500) is evaluated before allow-partner (priority 900).
+- 0.0.0.0/0 is authorized.
+summary: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; the database accepts
+  any address.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -98,35 +99,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_tag
-    command: '# task:fw_tag'
+    task: fw_web
+    command: '# task:fw_web'
     next_on: task_check
-    title: Give vm-blog the network tag blog-web.
-    instruction: Edit the VM's network tags. Press Check this task when you are done; the check reads the live state.
-    expected_output: Give vm-blog the network tag blog-web.
+    title: Allow TCP 443 from the internet to instances tagged vm-shop.
+    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
+    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
   - step: 2
-    task: subnet_new
-    command: '# task:subnet_new'
+    task: fw_priority
+    command: '# task:fw_priority'
     next_on: task_check
-    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
-    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
-    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+    title: Make allow-partner take effect without removing the deny rule.
+    instruction: Change the priority of allow-partner. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: Make allow-partner take effect without removing the deny rule.
   - step: 3
-    task: cloud_nat
-    command: '# task:cloud_nat'
+    task: sql_networks
+    command: '# task:sql_networks'
     next_on: task_check
-    title: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
-    instruction: Create the router, then the NAT gateway on it. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+    title: Authorize only the office range on sql-prod.
+    instruction: Edit authorized networks. Press Check this task when you are done; the check reads the live state.
+    expected_output: Authorize only the office range on sql-prod.
 tasks:
 - id: task_1
-  title: 'Firewall rules: a new web VM is missing its network tag, the data team has no subnet and private VMs have
-    no outbound internet'
-  description: 'Fix 3 problems: a new web VM is missing its network tag; the data team has no subnet; private VMs
-    have no outbound internet.'
-  background: 'vm-blog does not answer on port 80 although the firewall rule exists. A data-processing rollout needs
-    its own subnet, which does not exist. Package updates fail on private VMs: there is no Cloud NAT in vpc-prod.'
+  title: 'Firewall rules: the shop refuses HTTPS, a deny rule shadows the partner allow rule and the database accepts
+    any address'
+  description: 'Fix 3 problems: the shop refuses HTTPS; a deny rule shadows the partner allow rule; the database
+    accepts any address.'
+  background: 'Customers time out on port 443 of vm-shop. The partner is refused although an allow rule exists for
+    its address. Audit: Cloud SQL sql-prod has 0.0.0.0/0 as an authorized network.'
   validation:
     type: custom_script
     script: check.sh

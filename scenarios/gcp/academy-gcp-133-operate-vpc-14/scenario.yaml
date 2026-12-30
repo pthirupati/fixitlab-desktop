@@ -1,4 +1,4 @@
-title: 'Vpc: the shop refuses HTTPS, SSH to the admin host is open to everyone and a contractor is project Owner'
+title: 'Vpc: the data team has no subnet, private VMs have no outbound internet and the report VM is stopped'
 slug: academy-gcp-133-operate-vpc-14
 technology: gcp
 category: Operations
@@ -18,12 +18,12 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   Google API is called.
 
 
-  SYMPTOM: Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any address.
-  Access review: the contractor has the Owner role.
+  SYMPTOM: A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+  VMs: there is no Cloud NAT in vpc-prod. The daily report is missing: vm-reports is terminated.
 
 
-  OBJECTIVE: Allow TCP 443 from the internet to instances tagged vm-shop. Restrict SSH to vm-admin to the office
-  range. Leave contractor@fixitlab.io with roles/viewer only.
+  OBJECTIVE: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod. Create a Cloud Router router-egress
+  with a NAT gateway nat-egress on vpc-prod. Start vm-reports.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,66 +33,59 @@ description: 'CONTEXT: The Google Cloud platform team has raised a ticket with 3
   LIMITATIONS: A training model of the Google Cloud console and gcloud: it was never compared with a real project,
   changes apply in seconds and only the behaviours this lab needs are modelled.'
 objectives:
-- Allow TCP 443 from the internet to instances tagged vm-shop.
-- Restrict SSH to vm-admin to the office range.
-- Leave contractor@fixitlab.io with roles/viewer only.
-initial_state: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from
-  any address. Access review: the contractor has the Owner role.'
+- Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+- Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+- Start vm-reports.
+initial_state: 'A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+  VMs: there is no Cloud NAT in vpc-prod. The daily report is missing: vm-reports is terminated.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) VPC network > Firewall. (2) VPC network > Firewall > allow-admin-ssh. (3) IAM & Admin
-    > IAM.
+  content: Where to look. (1) VPC network > vpc-prod > Subnets. (2) Network services > Cloud NAT. (3) Compute Engine
+    > VM instances, Status.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No ingress rule allows 443 to vm-shop. (2) allow-admin-ssh has source 0.0.0.0/0. (3)
-    contractor@fixitlab.io holds roles/owner.
+  content: What is wrong. (1) subnet-data is missing. (2) No router or NAT gateway exists. (3) vm-reports is TERMINATED.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Create a firewall rule. (2) Edit the source ranges of the rule. (3) Remove
-    the Owner binding and grant Viewer.
+  content: Which control changes it. (1) Add subnet. (2) Create the router, then the NAT gateway on it. (3) Start
+    / Resume the instance.
 - order: 4
   cost: 40
-  content: Target state. (1) Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop, network vpc-prod. (2)
-    Source range 198.51.100.0/24 only. (3) roles/viewer and neither roles/owner nor roles/editor.
+  content: Target state. (1) Name subnet-data, region us-central1, range 10.130.0.0/24. (2) Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress. (3) vm-reports is RUNNING.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag vm-shop,
-    network vpc-prod.
+    1. the data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
 
-    2. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source range 198.51.100.0/24
-    only.
+    2. private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress
+    (us-central1, vpc-prod) with NAT nat-egress.
 
-    3. a contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer and neither roles/owner
-    nor roles/editor.'
+    3. the report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
 solution:
-  summary: 'The shop refuses HTTPS: Create a firewall rule. Ingress ALLOW tcp:443, source 0.0.0.0/0, target tag
-    vm-shop, network vpc-prod. SSH to the admin host is open to everyone: Edit the source ranges of the rule. Source
-    range 198.51.100.0/24 only. A contractor is project Owner: Remove the Owner binding and grant Viewer. roles/viewer
-    and neither roles/owner nor roles/editor.'
+  summary: 'The data team has no subnet: Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
+    Private VMs have no outbound internet: Create the router, then the NAT gateway on it. Router router-egress (us-central1,
+    vpc-prod) with NAT nat-egress. The report VM is stopped: Start / Resume the instance. vm-reports is RUNNING.'
   files_changed: []
   commands_run:
-  - create_firewall_rule(name='allow-shop-https', network='vpc-prod', protocols='tcp:443', source_ranges=['0.0.0.0/0'],
-    target_tags=['vm-shop'])
-  - update_firewall_rule(name='allow-admin-ssh', source_ranges=['198.51.100.0/24'])
-  - remove_iam_binding(member='user:contractor@fixitlab.io', role='roles/owner')
-  - add_iam_binding(member='user:contractor@fixitlab.io', role='roles/viewer')
+  - create_subnet(network='vpc-prod', name='subnet-data', region='us-central1', range='10.130.0.0/24')
+  - create_router(name='router-egress', network='vpc-prod', region='us-central1')
+  - create_nat(router='router-egress', name='nat-egress')
+  - instance_action(instance_name='vm-reports', op='start')
   reference_docs: gcp-fundamentals
-solution_explanation: '1. No ingress rule allows 443 to vm-shop. Create a firewall rule. Ingress ALLOW tcp:443,
-  source 0.0.0.0/0, target tag vm-shop, network vpc-prod.
+solution_explanation: '1. subnet-data is missing. Add subnet. Name subnet-data, region us-central1, range 10.130.0.0/24.
 
-  2. allow-admin-ssh has source 0.0.0.0/0. Edit the source ranges of the rule. Source range 198.51.100.0/24 only.
+  2. No router or NAT gateway exists. Create the router, then the NAT gateway on it. Router router-egress (us-central1,
+  vpc-prod) with NAT nat-egress.
 
-  3. contractor@fixitlab.io holds roles/owner. Remove the Owner binding and grant Viewer. roles/viewer and neither
-  roles/owner nor roles/editor.'
+  3. vm-reports is TERMINATED. Start / Resume the instance. vm-reports is RUNNING.'
 what_you_will_learn:
-- No ingress rule allows 443 to vm-shop.
-- allow-admin-ssh has source 0.0.0.0/0.
-- contractor@fixitlab.io holds roles/owner.
-summary: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; a contractor is project
-  Owner.'
+- subnet-data is missing.
+- No router or NAT gateway exists.
+- vm-reports is TERMINATED.
+summary: 'Fix 3 problems: the data team has no subnet; private VMs have no outbound internet; the report VM is stopped.'
 estimated_minutes: 36
 graded_family: gcp_practice
 guided_mode:
@@ -100,35 +93,35 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: fw_web
-    command: '# task:fw_web'
+    task: subnet_new
+    command: '# task:subnet_new'
     next_on: task_check
-    title: Allow TCP 443 from the internet to instances tagged vm-shop.
-    instruction: Create a firewall rule. Press Check this task when you are done; the check reads the live state.
-    expected_output: Allow TCP 443 from the internet to instances tagged vm-shop.
+    title: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
+    instruction: Add subnet. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create subnet subnet-data (10.130.0.0/24, us-central1) in vpc-prod.
   - step: 2
-    task: fw_ssh
-    command: '# task:fw_ssh'
+    task: cloud_nat
+    command: '# task:cloud_nat'
     next_on: task_check
-    title: Restrict SSH to vm-admin to the office range.
-    instruction: Edit the source ranges of the rule. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Restrict SSH to vm-admin to the office range.
+    title: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
+    instruction: Create the router, then the NAT gateway on it. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Create a Cloud Router router-egress with a NAT gateway nat-egress on vpc-prod.
   - step: 3
-    task: iam_excess
-    command: '# task:iam_excess'
+    task: vm_start
+    command: '# task:vm_start'
     next_on: task_check
-    title: Leave contractor@fixitlab.io with roles/viewer only.
-    instruction: Remove the Owner binding and grant Viewer. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Leave contractor@fixitlab.io with roles/viewer only.
+    title: Start vm-reports.
+    instruction: Start / Resume the instance. Press Check this task when you are done; the check reads the live
+      state.
+    expected_output: Start vm-reports.
 tasks:
 - id: task_1
-  title: 'Vpc: the shop refuses HTTPS, SSH to the admin host is open to everyone and a contractor is project Owner'
-  description: 'Fix 3 problems: the shop refuses HTTPS; SSH to the admin host is open to everyone; a contractor
-    is project Owner.'
-  background: 'Customers time out on port 443 of vm-shop. Security scan: port 22 of vm-admin is reachable from any
-    address. Access review: the contractor has the Owner role.'
+  title: 'Vpc: the data team has no subnet, private VMs have no outbound internet and the report VM is stopped'
+  description: 'Fix 3 problems: the data team has no subnet; private VMs have no outbound internet; the report VM
+    is stopped.'
+  background: 'A data-processing rollout needs its own subnet, which does not exist. Package updates fail on private
+    VMs: there is no Cloud NAT in vpc-prod. The daily report is missing: vm-reports is terminated.'
   validation:
     type: custom_script
     script: check.sh
