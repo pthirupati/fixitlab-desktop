@@ -46,3 +46,7 @@ test('a sandboxed frame never gets the launch token', () => {
   assert.equal(withLaunchToken({ Origin: 'http://127.0.0.1:8801' }, 't')['X-FixItLab-Token'], 't')
   assert.equal(withLaunchToken({ Origin: 'null' }, 't')['X-FixItLab-Token'], undefined)
 })
+test('nothing is sent to the port once the engine has stopped', () => {
+  const main = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src', 'main.js'), 'utf8')
+  assert.match(main, /cb\(backend\.exited \? \{ cancel: true \}/)
+})

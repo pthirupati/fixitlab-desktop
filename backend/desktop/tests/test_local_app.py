@@ -33,7 +33,19 @@ class LocalAppTests(SimpleTestCase):
             conn, _ = server.accept()
             conn.close()  # server side closes first, leaving TIME_WAIT
             client.close()
-        self.assertEqual(run_server.pick_port(port), port)
+        with run_server.hold_port(port) as held:
+            self.assertEqual(held.getsockname()[1], port)
+
+    def test_the_port_is_held_from_the_moment_it_is_chosen(self):
+        with run_server.hold_port(0) as held:
+            port = held.getsockname()[1]
+            with socket.socket() as other, self.assertRaises(OSError):
+                other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                other.bind(("127.0.0.1", port))
+                other.listen()
+            with run_server.hold_port(port) as second:
+                self.assertNotEqual(second.getsockname()[1], port)
+            socket.create_connection(("127.0.0.1", port), timeout=2).close()  # READY may be printed
 
     def test_a_busy_database_is_retried(self):
         calls = [OperationalError("database is locked"), None]

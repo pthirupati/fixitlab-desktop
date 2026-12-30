@@ -102,7 +102,8 @@ function guardContents(contents, port) {
 function lockDownWindow(w, port) {
   session.defaultSession.webRequest.onBeforeSendHeaders(
     { urls: [`http://127.0.0.1:${port}/*`, `ws://127.0.0.1:${port}/*`] },
-    (details, cb) => cb({ requestHeaders: withLaunchToken(details.requestHeaders, launchToken) }))
+    // Once the engine has stopped, anything answering on its port is another program: send it nothing.
+    (details, cb) => cb(backend.exited ? { cancel: true } : { requestHeaders: withLaunchToken(details.requestHeaders, launchToken) }))
 
   guardContents(w.webContents, port)
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => {

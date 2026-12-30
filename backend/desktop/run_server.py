@@ -20,20 +20,43 @@ logger = logging.getLogger(__name__)
 DEFAULT_PORT = 8765
 
 
-def pick_port(preferred: int = DEFAULT_PORT) -> int:
-    """The preferred port if free, otherwise any free loopback port."""
+def hold_port(preferred: int = DEFAULT_PORT) -> socket.socket:
+    """A socket already listening on the preferred loopback port if free, otherwise on any free one.
+
+    It is kept open and handed to the web server, never closed and bound again: the app sends its launch
+    token to this port, so no other program may be able to take it in between."""
     for candidate in (preferred, 0):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-            # A just-closed app leaves the port in TIME_WAIT; reusing it keeps the
-            # same web origin, so saved drafts and preferences are still there.
-            if os.name != "nt":
-                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            try:
-                s.bind(("127.0.0.1", candidate))
-                return s.getsockname()[1]
-            except OSError:
-                continue
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        # A just-closed app leaves the port in TIME_WAIT; reusing it keeps the
+        # same web origin, so saved drafts and preferences are still there.
+        if os.name == "nt":
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", candidate))
+            s.listen(128)
+        except OSError:
+            s.close()
+            continue
+        s.setblocking(False)
+        return s
     raise RuntimeError("No free local port available")
+
+
+def serve(listener: socket.socket) -> None:
+    """Run the ASGI server on the socket already held (Daphne would otherwise bind its own)."""
+    from daphne import server as daphne_server
+    from daphne.cli import CommandLineInterface
+    from twisted.internet import defer, reactor  # after daphne, which installs the asyncio reactor
+
+    class Held:
+        def listen(self, factory):
+            return defer.execute(reactor.adoptStreamPort, listener.fileno(), socket.AF_INET, factory)
+
+    daphne_server.serverFromString = lambda _reactor, _description: Held()
+    port = listener.getsockname()[1]
+    CommandLineInterface().run(["-b", "127.0.0.1", "-p", str(port), "config.asgi:application"])
 
 
 def limit_native_memory_and_threads() -> None:
@@ -73,7 +96,8 @@ def main(argv: list[str] | None = None) -> int:
         os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings_desktop")
     os.environ.setdefault("AUTOBAHN_USE_NVX", "0")  # no C compiler on end-user machines
     # Resolve the port BEFORE settings load: CORS/CSRF origins are derived from it.
-    port = pick_port(int(os.environ.get("FIXITLAB_PORT", DEFAULT_PORT)))
+    listener = hold_port(int(os.environ.get("FIXITLAB_PORT", DEFAULT_PORT)))
+    port = listener.getsockname()[1]
     os.environ["FIXITLAB_PORT"] = str(port)
 
     import django
@@ -118,10 +142,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"FIXITLAB_READY port={port}", flush=True)
     logger.info("FixItLab listening on 127.0.0.1:%s (data: %s)", port, settings.DATA_DIR)
 
-    from daphne.cli import CommandLineInterface
-
-    # Loopback only: the server is never reachable from the network.
-    CommandLineInterface().run(["-b", "127.0.0.1", "-p", str(port), "config.asgi:application"])
+    serve(listener)  # loopback only: the server is never reachable from the network
     return 0
 
 
