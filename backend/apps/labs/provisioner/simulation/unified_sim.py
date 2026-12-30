@@ -151,6 +151,7 @@ class UnifiedSimulationEngine(BaseRHELSimulator):
         holder = SimulationStreamHolder(
             handler,
             prompt="grub> ",
+            secret_line=lambda: bool(engine.boot and engine.boot.phase == "password_wait"),
             dynamic_prompt=dyn_prompt,
             get_editor_state=get_ed,
             save_editor=save_ed,

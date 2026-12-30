@@ -3,6 +3,8 @@ import time
 
 from django.test import SimpleTestCase
 
+from apps.labs.provisioner.simulation import shell_term
+from apps.labs.provisioner.simulation.shell import SimulationStreamHolder
 from apps.labs.provisioner.simulation.unified_sim import UnifiedSimulationEngine
 
 
@@ -244,3 +246,30 @@ class ForegroundProgramTests(SimpleTestCase):
         self.assertIn("KeyboardInterrupt", send("\x03"))
         send("\x04")
         self.assertIn("root@", h.prompt)
+
+
+class HiddenInputTests(SimpleTestCase):
+    def test_passwd_does_not_echo_or_keep_the_password(self):
+        e = engine()
+        h, send = typed(e)
+        send("useradd deploy\r")
+        self.assertIn("New password: ", send("passwd deploy\r"))
+        out = send("S3cret-pw\r")
+        self.assertIn("Retype new password: ", out)
+        out += send("S3cret-pw\r")
+        self.assertNotIn("S3cret-pw", out)
+        self.assertIn("updated successfully", out)
+        self.assertNotIn("S3cret-pw", "".join(shell_term.hist(e.shell)))
+
+    def test_mismatched_passwords_are_refused(self):
+        h, send = typed(engine())
+        send("passwd\r")
+        send("one\r")
+        self.assertIn("do not match", send("two\r"))
+
+    def test_boot_login_password_is_hidden(self):
+        holder = SimulationStreamHolder(lambda line: f"got {len(line)}", prompt="", secret_line=lambda: not done)
+        done = []
+        drain(holder)
+        holder.send(b"redhat")
+        self.assertEqual(drain(holder), "")

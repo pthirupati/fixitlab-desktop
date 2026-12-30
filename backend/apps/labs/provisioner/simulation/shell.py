@@ -129,6 +129,7 @@ class SimulationStreamHolder:
         clear_editor: Callable[[], None] | None = None,
         banner: str = "Lab Server — RHEL 9",
         shell: object | None = None,
+        secret_line: Callable[[], bool] | None = None,
     ):
         self._handler = handler
         self._prompt = prompt
@@ -137,6 +138,9 @@ class SimulationStreamHolder:
         self._save_editor = save_editor
         self._clear_editor = clear_editor
         self._editor = TerminalLineEditor()
+        self._secret_line = secret_line  # True while the next line is a password (boot login)
+        self._ask: dict | None = None    # hidden prompts in progress (su, passwd)
+        self._secret_buf = ""
         self._shell = shell            # RHELShell: tab completion, history expansion and job control (optional)
         self._fg = None                # shell_term.FgWait while a foreground command holds the terminal
         self._fg_timer = None
@@ -322,6 +326,9 @@ class SimulationStreamHolder:
             self._running_line = line.strip()
             self._begin_program(program)
             return True
+        if self._secret_line and self._secret_line():
+            self._emit(_to_crlf(str(out)).rstrip("\r\n") + " ")  # the password is typed after the prompt
+            return True
         if out:
             # Command handlers build output with bare "\n" line endings. A raw terminal (no line discipline) needs
             # CRLF, otherwise each line starts where the previous one ended (the "staircase" effect).
@@ -338,6 +345,97 @@ class SimulationStreamHolder:
             return False
         self._begin_fg(fg)
         return True
+
+    # ---- hidden input: nothing typed here is echoed, kept in history or recorded
+    def _hidden(self) -> bool:
+        return self._ask is not None or bool(self._secret_line and self._secret_line())
+
+    def _hidden_keys(self, chunk: str) -> None:
+        keys = re.findall(r"\x1b\[[0-9;]*[A-Za-z~]|\x1bO[A-Za-z]|\r\n|.", chunk, re.S)
+        for i, key in enumerate(keys):
+            if not self._hidden():
+                self._send("".join(keys[i:]).encode("utf-8"))
+                return
+            if key in ("\r", "\n", "\r\n"):
+                secret, self._secret_buf = self._secret_buf, ""
+                self._emit("\r\n")
+                self._hidden_line(secret)
+            elif key == "\x03":
+                self._secret_buf, self._ask = "", None
+                self._editor.reset()
+                if self._shell is not None:
+                    self._shell.state.last_exit_code = 130
+                self._emit("^C\r\n")
+                self._emit_prompt()
+            elif key in ("\x7f", "\b"):
+                self._secret_buf = self._secret_buf[:-1]
+            elif key == "\x15":
+                self._secret_buf = ""
+            elif len(key) == 1 and key.isprintable():
+                self._secret_buf += key
+
+    def _hidden_line(self, secret: str) -> None:
+        ask = self._ask
+        if ask is None:  # the boot console's password prompt
+            out = self._handler(secret) or ""
+            if not self._after_command("", out):
+                self._emit_prompt()
+            return
+        ask["answers"].append(secret)
+        if len(ask["answers"]) < len(ask["prompts"]):
+            self._emit(ask["prompts"][len(ask["answers"])])
+            return
+        self._ask = None
+        ask["done"](ask["answers"])
+
+    def _ask_hidden(self, prompts: list[str], done) -> None:
+        self._ask = {"prompts": prompts, "answers": [], "done": done}
+        self._emit(prompts[0])
+
+    def _asks_password(self, line: str) -> bool:
+        """`passwd` and `su` prompt for passwords as on a real host. True when this line is now waiting for them."""
+        if self._shell is None or self._db_repl() or not self.prompt.rstrip().endswith(("$", "#")):
+            return False
+        if any(ch in line for ch in "|;&<>"):
+            return False
+        words = line.split()
+        sudo = words[:1] == ["sudo"]
+        words = words[1:] if sudo else words
+        state = self._shell.state
+        root = sudo or state.current_user == "root"
+        if words[:1] == ["passwd"] and len(words) <= 2 and not any(w.startswith("-") for w in words):
+            user = words[1] if len(words) == 2 else ("root" if sudo else state.current_user)
+            if user not in state.users or (not root and user != state.current_user):
+                return False  # the command itself reports why
+            prompts = ["New password: ", "Retype new password: "]
+            if not root:
+                prompts.insert(0, "Current password: ")
+
+            def change(answers):
+                if answers[-1] != answers[-2] or not answers[-1]:
+                    state.last_exit_code = 1
+                    self._emit("Sorry, passwords do not match.\r\npasswd: Authentication token manipulation error\r\n")
+                else:
+                    out = str(self._handler(line) or "")
+                    out = "\n".join(ln for ln in out.split("\n")
+                                    if not ln.startswith(("New password:", "Retype new password:", "Changing password")))
+                    if out:
+                        self._emit(_to_crlf(out) + "\r\n")
+                self._emit_prompt()
+
+            self._emit(f"Changing password for user {user}.\r\n")
+            self._ask_hidden(prompts, change)
+            return True
+        names = [w for w in words[1:] if not w.startswith("-")]
+        if (words[:1] == ["su"] and not root and "-c" not in words and len(names) <= 1
+                and (names[0] if names else "root") in state.users):
+            def switch(_answers):
+                if not self._after_command(line, self._handler(line) or ""):
+                    self._emit_prompt()
+
+            self._ask_hidden(["Password: "], switch)
+            return True
+        return False
 
     # ---- the Python prompt
     def _wants_repl(self, line: str) -> bool:
@@ -451,6 +549,10 @@ class SimulationStreamHolder:
             self._fg_key(chunk)
             return
 
+        if self._hidden():
+            self._hidden_keys(chunk)
+            return
+
         if self._shell is not None and self._repl is None:
             from . import shell_term
             # Up arrow and Ctrl-R read the same list `history` shows, so it survives reconnects and `history -c`.
@@ -536,6 +638,8 @@ class SimulationStreamHolder:
                         shell_term.record_history(self._shell, line)
                     except Exception:  # noqa: BLE001
                         pass
+                if self._asks_password(line):
+                    continue
                 if self._wants_repl(line):
                     self._enter_repl()
                     continue
