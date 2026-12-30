@@ -1712,6 +1712,9 @@ class LabHistoryView(APIView):
         )
         total = qs.count()
         sessions = qs[start:end]
+        passed = qs.filter(validation_passed=True).count()
+        # A lab that is still running has not been failed.
+        not_passed = qs.filter(validation_passed=False).exclude(status__in=["RUNNING", "PROVISIONING"]).count()
 
         data = []
         for s in sessions:
@@ -1726,10 +1729,13 @@ class LabHistoryView(APIView):
                 "provider": s.provider,
                 "score": s.score,
                 "hints_used": s.hints_used,
+                "paused": s.is_paused,
             })
         return Response({
             "history": data,
             "count": total,
+            "passed_count": passed,
+            "not_passed_count": not_passed,
             "page": page,
             "page_size": page_size,
             "total_pages": max(1, (total + page_size - 1) // page_size),

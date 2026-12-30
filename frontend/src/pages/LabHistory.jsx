@@ -15,6 +15,8 @@ const STATUS_STYLES = {
   FAILED: { color: 'text-accent-red', bg: 'bg-accent-red/10', label: 'Failed' },
 }
 
+const PAUSED_STYLE = { color: 'text-accent-amber', bg: 'bg-accent-amber/10', label: 'Paused' }
+
 function formatDuration(start, end) {
   if (!start) return '—'
   const s = new Date(start)
@@ -35,18 +37,36 @@ export default function LabHistory() {
   const [history, setHistory] = useState([])
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState(1)
+  const [totals, setTotals] = useState({ count: 0, passed: 0, notPassed: 0, pages: 1 })
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
-    authApi.getLabHistory()
-      .then((data) => setHistory(data.history || []))
-      .catch(() => toast.error('Failed to load lab history'))
-      .finally(() => setLoading(false))
-  }, [])
+    let cancelled = false
+    setLoading(true)
+    setFailed(false)
+    authApi.getLabHistory({ page, page_size: PAGE_SIZE })
+      .then((data) => {
+        if (cancelled) return
+        const rows = data.history || []
+        setHistory(rows)
+        setTotals({
+          count: data.count ?? rows.length,
+          passed: data.passed_count ?? rows.filter((h) => h.passed).length,
+          notPassed: data.not_passed_count ?? rows.filter((h) => !h.passed && !['RUNNING', 'PROVISIONING'].includes(h.status)).length,
+          pages: data.total_pages ?? 1,
+        })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setFailed(true)
+        toast.error('Failed to load lab history')
+      })
+      .finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [page, attempt])
 
-  const passed = history.filter(h => h.passed).length
-  const total = history.length
-  // A lab that is still running has not been failed.
-  const notPassed = history.filter(h => !h.passed && !['RUNNING', 'PROVISIONING', 'PAUSED'].includes(h.status)).length
+  const { count: total, passed, notPassed } = totals
   const finished = passed + notPassed
 
   return (
@@ -81,6 +101,11 @@ export default function LabHistory() {
         <div className="flex items-center justify-center py-16">
           <div className="w-8 h-8 border-2 border-accent-cyan/30 border-t-accent-cyan rounded-full animate-spin" />
         </div>
+      ) : failed ? (
+        <div className="glass-card p-12 text-center">
+          <p role="alert" className="text-surface-300 text-sm mb-4">Your lab history could not be loaded. Nothing has been lost.</p>
+          <button type="button" className="btn-primary px-6" onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
       ) : history.length === 0 ? (
         <div className="glass-card p-12 text-center">
           <Server size={48} className="text-surface-600 mx-auto mb-4" />
@@ -105,8 +130,8 @@ export default function LabHistory() {
               </tr>
             </thead>
             <tbody>
-              {history.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((session) => {
-                const st = STATUS_STYLES[session.status] || STATUS_STYLES.TERMINATED
+              {history.map((session) => {
+                const st = session.paused ? PAUSED_STYLE : STATUS_STYLES[session.status] || STATUS_STYLES.TERMINATED
                 return (
                   <tr key={session.id} className="border-b border-surface-800/40 hover:bg-surface-800/20 transition-colors">
                     <td className="px-4 py-3">
@@ -118,6 +143,9 @@ export default function LabHistory() {
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${st.bg} ${st.color}`}>
                         {st.label}
                       </span>
+                      {session.status === 'RUNNING' && (
+                        <Link to={`/lab/${session.id}`} className="ml-2 text-xs text-accent-cyan hover:underline">Resume</Link>
+                      )}
                     </td>
                     <td className="px-4 py-3 hidden md:table-cell">
                       <span className="text-surface-400 flex items-center gap-1.5">
@@ -154,11 +182,11 @@ export default function LabHistory() {
               })}
             </tbody>
           </table>
-          {history.length > PAGE_SIZE && (
+          {totals.pages > 1 && (
             <Pagination
               currentPage={page}
-              totalPages={Math.ceil(history.length / PAGE_SIZE)}
-              onPageChange={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+              totalPages={totals.pages}
+              onPageChange={(p) => { setPage(p); document.getElementById('main-content')?.scrollTo?.({ top: 0 }) }}
             />
           )}
         </div>
