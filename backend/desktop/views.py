@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from pathlib import Path
 
 from django.conf import settings
 from django.db import DataError, IntegrityError
@@ -11,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from . import backup, config_store, diagnostics, downloads, jobs, lifecycle, ollama, self_update, ui_state, updater, workspaces
+from . import erase
 from .local_user import ensure_local_user
 from .runtime import resolve_lab_runtime
 from .system_probe import probe
@@ -291,6 +293,24 @@ class BackupView(_LoopbackOnly):
             # Absurd nesting, half a UTF-16 pair and the like. The restore is one
             # transaction, so nothing was changed.
             return Response({"error": "The backup file is damaged."}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class EraseView(_LoopbackOnly):
+    """GET: is an erase waiting? POST {"confirm": "ERASE", "workspaces": bool} asks for one at the next
+    start; {"cancel": true} takes it back."""
+
+    def get(self, request):
+        return Response({"pending": erase.pending(Path(settings.DATA_DIR))})
+
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        if data.get("cancel"):
+            erase.cancel(Path(settings.DATA_DIR))
+        elif data.get("confirm") == "ERASE":
+            erase.request(Path(settings.DATA_DIR), workspaces=data.get("workspaces") is True)
+        else:
+            return Response({"error": "Type ERASE to confirm."}, status=status.HTTP_400_BAD_REQUEST)
+        return self.get(request)
 
 
 class ShutdownView(_LoopbackOnly):

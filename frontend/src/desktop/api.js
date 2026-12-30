@@ -12,6 +12,8 @@ const http = axios.create({
 
 export const desktopApi = {
   status: () => http.get('/status/').then((r) => r.data),
+  erasePending: () => http.get('/erase/').then((r) => r.data),
+  erase: (body) => http.post('/erase/', body).then((r) => r.data),
   started: () => http.post('/started/'),
   probe: () => http.get('/probe/', { timeout: 30000 }).then((r) => r.data),
   getSetup: () => http.get('/setup/').then((r) => r.data),

@@ -100,6 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     port = listener.getsockname()[1]
     os.environ["FIXITLAB_PORT"] = str(port)
 
+    # "Erase my data" is carried out here, before anything has a file open.
+    from config.settings_desktop import DATA_DIR
+    from desktop import erase
+
+    erase.apply_pending(DATA_DIR)
+
     import django
 
     django.setup()
