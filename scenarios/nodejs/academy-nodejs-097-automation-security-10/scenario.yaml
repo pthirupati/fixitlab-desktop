@@ -1,4 +1,4 @@
-title: 'Node: validate child process arguments'
+title: 'Node Security: keep secrets out of errors'
 slug: academy-nodejs-097-automation-security-10
 technology: nodejs
 category: Harden
@@ -11,84 +11,54 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: validate child process arguments.
+description: 'CONTEXT: Ticket: Node Security: keep secrets out of errors.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `buildGitLogArgs`. It must make `buildGitLogArgs({branch:''release/1.2''})`
-  give `["log", "--max-count=20", "release/1.2", "--"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''passes success through''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement buildGitLogArgs(options) to build the argument array for execFile(''git'', args)
-  from user input without option injection.
-
-  options is {branch, limit, file}. branch is required: it must match A-Z a-z 0-9 . _ / - only, must not
-  start with ''-'' or ''/'', and must not contain ''..''; otherwise throw Error(''invalid branch'').
-
-  limit is optional (default 20) and must be an integer from 1 to 500, otherwise throw Error(''invalid
-  limit'').
-
-  file is optional: when present it must be a non-empty relative path with no NUL character and no ''..''
-  segment, and must not start with ''/''; otherwise throw Error(''invalid file'').
-
-  Return [''log'', ''--max-count=<limit>'', <branch>, ''--''] followed by file when given (the ''--''
-  is always present).
-
-  Any other key in options must throw Error(''unknown option: <key>''), checked before the other rules.
+  OBJECTIVE: Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal
+  error","id":ID} where ID is a random UUID, and write "ID stack" to the log function. Nothing from the
+  error may reach the client.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement buildGitLogArgs(options) to build the argument array for execFile('git', args) from user input
-  without option injection.
+- 'Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal error","id":ID}
+  where ID is a random UUID, and write "ID stack" to the log function. Nothing from the error may reach
+  the client.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `buildGitLogArgs`. It must make `buildGitLogArgs({branch:'release/1.2'})`
-  give `["log", "--max-count=20", "release/1.2", "--"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'passes success
+  through'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement buildGitLogArgs(options) to build the argument array for execFile(''git'', args) from user
-    input without option injection.
-
-    options is {branch, limit, file}. branch is required: it must match A-Z a-z 0-9 . _ / - only, must
-    not start with ''-'' or ''/'', and must not contain ''..''; otherwise throw Error(''invalid branch'').
-
-    limit is optional (default 20) and must be an integer from 1 to 500, ...'
+    Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal error","id":ID}
+    where ID is a random UUID, and write "ID stack" to the log function. Nothing from the error may reach
+    the client.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''passes success through'' does this:
 
-    buildGitLogArgs({branch:''release/1.2''})
-
-    should give ["log", "--max-count=20", "release/1.2", "--"]'
+    eq((await request(m.createServer(async () => ''fine'', () => {}), {})).body, ''fine'');'
 - order: 3
   cost: 25
-  content: '`buildGitLogArgs` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Any other key in options must throw Error(''unknown option: <key>''),
-    checked before the other rules.'
+  content: Fill in the TODO on line 10 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (typeof branch !== ''string'' || !/^[A-Za-z0-9._\/-]+$/.test(branch) || /^[-\/]/.test(branch) ||
-    branch.includes(''..'')) throw new Error(''invalid branch'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction buildGitLogArgs(options) {\n  for (const key of\
-    \ Object.keys(options)) if (!['branch', 'limit', 'file'].includes(key)) throw new Error('unknown option:\
-    \ ' + key);\n  const { branch, limit = 20, file } = options;\n  if (typeof branch !== 'string' ||\
-    \ !/^[A-Za-z0-9._\\/-]+$/.test(branch) || /^[-\\/]/.test(branch) || branch.includes('..')) throw new\
-    \ Error('invalid branch');\n  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new\
-    \ Error('invalid limit');\n  const args = ['log', '--max-count=' + limit, branch, '--'];\n  if (file\
-    \ !== undefined) {\n    if (typeof file !== 'string' || !file || file.startsWith('/') || file.includes('\\\
-    0') || file.split('/').includes('..')) throw new Error('invalid file');\n    args.push(file);\n  }\n\
-    \  return args;\n}"
-summary: 'Node: validate child process arguments: write buildGitLogArgs so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\nconst crypto = require('crypto');\n\
+    \nfunction createServer(handler, log) {\n  return http.createServer(async (req, res) => {\n    try\
+    \ {\n      res.end(await handler(req));\n    } catch (e) {\n      const id = crypto.randomUUID();\n\
+    \      log(id + ' ' + e.message + '\\n' + e.stack);\n      res.statusCode = 500;\n      res.end(JSON.stringify({\
+    \ error: 'internal error', id }));\n    }\n  });\n}\n\nmodule.exports = { createServer };"
+summary: 'Node Security: keep secrets out of errors: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -99,8 +69,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement buildGitLogArgs(options) to build the argument array for execFile('git', args) from user input
-  without option injection.
+- 'Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal error","id":ID}
+  where ID is a random UUID, and write "ID stack" to the log function. Nothing from the error may reach
+  the client.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -121,89 +92,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: validate child process arguments'
-  description: Implement buildGitLogArgs(options) to build the argument array for execFile('git', args)
-    from user input without option injection.
+  title: 'Node Security: keep secrets out of errors'
+  description: 'Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal
+    error","id":ID} where ID is a random UUID, and write "ID stack" to the log function. Nothing from
+    the error may reach the client.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement buildGitLogArgs(options) to build the argument array for execFile(''git'',
-    args) from user input without option injection.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createServer(handler): run async handler(req); on failure answer 500 {"error":"internal
+    error","id":ID} where ID is a random UUID, and write "ID stack" to the log function. Nothing from
+    the error may reach the client.
 
-    options is {branch, limit, file}. branch is required: it must match A-Z a-z 0-9 . _ / - only, must
-    not start with ''-'' or ''/'', and must not contain ''..''; otherwise throw Error(''invalid branch'').
 
-    limit is optional (default 20) and must be an integer from 1 to 500, otherwise throw Error(''invalid
-    limit'').
-
-    file is optional: when present it must be a non-empty relative path with no NUL character and no ''..''
-    segment, and must not start with ''/''; otherwise throw Error(''invalid file'').
-
-    Return [''log'', ''--max-count=<limit>'', <branch>, ''--''] followed by file when given (the ''--''
-    is always present).
-
-    Any other key in options must throw Error(''unknown option: <key>''), checked before the other rules.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function buildGitLogArgs(options) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const http = require('http');\nconst crypto = require('crypto');\n\nfunction createServer(handler,\
+      \ log) {\n  return http.createServer(async (req, res) => {\n    try {\n      res.end(await handler(req));\n\
+      \    } catch (e) {\n      const id = '1';\n      /* TODO */\n      res.statusCode = 500;\n     \
+      \ res.end(JSON.stringify({ error: e.message, id }));\n    }\n  });\n}\n\nmodule.exports = { createServer\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildGitLogArgs({branch:'release/1.2'})); assert(__eq(__got, (["log", "--max-count=20",
-      "release/1.2", "--"])), 'got ' + JSON.stringify(__got));
+  - name: passes success through
+    code: eq((await request(m.createServer(async () => 'fine', () => {}), {})).body, 'fine');
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(buildGitLogArgs({branch:'main',limit:5,file:'-rf'})); assert(__eq(__got, (["log", "--max-count=5",
-      "main", "--", "-rf"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:'--output=/etc/x'})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid branch")), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:'a..b'})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid branch")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:'main',limit:'5'})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid limit")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:'main',limit:501})}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid limit")), 'got ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:'main',file:'a/../../x'})}catch(e){return
-      'error:'+e.message}})()); assert(__eq(__got, ("error:invalid file")), 'got ' + JSON.stringify(__got));
-  - name: case 8
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return buildGitLogArgs({branch:''main'',exec:''sh''})}catch(e){return ''error:''+e.message}})());
-      assert(__eq(__got, ("error:unknown option: exec")), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction buildGitLogArgs(options) {\n  for (const\
-  \ key of Object.keys(options)) if (!['branch', 'limit', 'file'].includes(key)) throw new Error('unknown\
-  \ option: ' + key);\n  const { branch, limit = 20, file } = options;\n  if (typeof branch !== 'string'\
-  \ || !/^[A-Za-z0-9._\\/-]+$/.test(branch) || /^[-\\/]/.test(branch) || branch.includes('..')) throw\
-  \ new Error('invalid branch');\n  if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new\
-  \ Error('invalid limit');\n  const args = ['log', '--max-count=' + limit, branch, '--'];\n  if (file\
-  \ !== undefined) {\n    if (typeof file !== 'string' || !file || file.startsWith('/') || file.includes('\\\
-  0') || file.split('/').includes('..')) throw new Error('invalid file');\n    args.push(file);\n  }\n\
-  \  return args;\n}"
+  - name: hides and correlates
+    code: const logs = []; const app = m.createServer(async () => { throw new Error('connect postgres://admin:pw@db');
+      }, (l) => logs.push(l)); const a = await request(app, {}); const b = await request(app, {}); eq([a.status,
+      a.json().error], [500, 'internal error']); assert(!a.body.includes('postgres'), a.body); assert(a.json().id
+      !== b.json().id, 'unique id'); assert(logs[0].startsWith(a.json().id) && logs[0].includes('postgres://'),
+      'logged');
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

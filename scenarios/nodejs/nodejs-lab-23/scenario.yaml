@@ -5,26 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: migrate stored records to the new schema.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `migrateRecords` that gives wrong results
-  or misses cases. It must make `(()=>{try{return migrateRecords([{id:1,name:'' Ada King Lovelace '',tags:''a,
-  b,,c ''}])}ca...` give `[{"id": 1, "firstName": "Ada", "lastName": "King Lovelace", "tags":...`, among
-  the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''converts''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix migrateRecords(records) so a storage migration can safely be run twice.
-
-  Old records are {id, name, tags} where name is ''First Last...'' and tags is a comma separated string
-  (may be missing).
-
-  New records are {id, firstName, lastName, tags: [...], version: 2}: firstName is the first word of the
-  trimmed name, lastName the
-
-  remaining words joined by one space (or ''''), tags trimmed with empty ones removed.
-
-  Records that already have version 2 are returned unchanged. Do not modify the input.
+  OBJECTIVE: Export async migrate(src, dest): src has one JSON record per line, { name: "First Last",
+  version? 1 }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged.
+  Stream it; a bad record rejects and dest must not be created.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,104 +29,92 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix migrateRecords(records) so a storage migration can safely be run twice.
+- 'Export async migrate(src, dest): src has one JSON record per line, { name: "First Last", version? 1
+  }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged. Stream it;
+  a bad record rejects and dest must not be created.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `migrateRecords` that gives wrong results or misses
-  cases. It must make `(()=>{try{return migrateRecords([{id:1,name:'' Ada King Lovelace '',tags:''a, b,,c
-  ''}])}ca...` give `[{"id": 1, "firstName": "Ada", "lastName": "King Lovelace", "tags":...`, among the
-  other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'converts';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix migrateRecords(records) so a storage migration can safely be run twice.
-
-    Old records are {id, name, tags} where name is ''First Last...'' and tags is a comma separated string
-    (may be missing).
-
-    New records are {id, firstName, lastName, tags: [...], version: 2}: firstName is the first word of
-    the trimmed name, lastName the
-
-    remaining words joined by one space (or ''''), tags trimmed with empty ones ...'
+    Export async migrate(src, dest): src has one JSON record per line, { name: "First Last", version?
+    1 }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged. Stream
+    it; a bad record rejects and dest must not be created.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''converts'' does this:
 
-    (()=>{try{return migrateRecords([{id:1,name:''  Ada  King Lovelace '',tags:''a, b,,c ''}])}catch(e){return
-    ''error:''+e.message}})()
-
-    should give [{"id": 1, "firstName": "Ada", "lastName": "King Lovelace", "tags": ["a", "b", "c"], "version":
-    2}]'
+    fs.writeFileSync(''s'', ''{"id":1,"name":"Ada King Lovelace"}\n{"first":"x","last":"y","version":2}\n{"name":"Cher","version":1}'');
+    await m.migrate(''s'', ''d''); eq(fs.readFileSync(''d'', ''utf8'').trim().split(''\n'').map(JSON.parse),
+    [{ id: 1, first: ''Ada'', last: ''King Lovelace'', version: 2 }, { first: ''x'', last: ''y'', version:
+    2 }, { first: ''Cher'', last: '''', version: 2 }]);'
 - order: 3
   cost: 25
-  content: '`migrateRecords` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: Do not modify the input.'
+  content: Fill in the TODO on line 31, 40 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const tags = String(r.tags || '''').split('','').map((t) => t.trim()).filter(Boolean);'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction migrateRecords(records) {\n  return records.map((r)\
-    \ => {\n    if (r.version === 2) return r;\n    const [firstName, ...rest] = r.name.trim().split(/\\\
-    s+/);\n    const tags = String(r.tags || '').split(',').map((t) => t.trim()).filter(Boolean);\n  \
-    \  return { id: r.id, firstName, lastName: rest.join(' '), tags, version: 2 };\n  });\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\nconst { Transform } = require('stream');\n\
+    const { pipeline } = require('stream/promises');\n\nfunction upgrade(record) {\n  if (record.version\
+    \ === 2) return record;\n  const { name, version, ...rest } = record;\n  if (typeof name !== 'string')\
+    \ throw new Error('record without name');\n  const [first, ...last] = name.trim().split(/\\s+/);\n\
+    \  return { ...rest, first, last: last.join(' '), version: 2 };\n}\n\nasync function migrate(src,\
+    \ dest) {\n  let rest = '';\n  const convert = (stream, line) => {\n    if (line.trim()) stream.push(JSON.stringify(upgrade(JSON.parse(line)))\
+    \ + '\\n');\n  };\n  const step = new Transform({\n    transform(chunk, enc, done) {\n      const\
+    \ lines = (rest + chunk).split('\\n');\n      rest = lines.pop();\n      try {\n        lines.forEach((l)\
+    \ => convert(this, l));\n        done();\n      } catch (e) {\n        done(e);\n      }\n    },\n\
+    \    flush(done) {\n      try {\n        convert(this, rest);\n        done();\n      } catch (e)\
+    \ {\n        done(e);\n      }\n    },\n  });\n  const tmp = dest + '.tmp';\n  await pipeline(fs.createReadStream(src,\
+    \ { highWaterMark: 8 }), step, fs.createWriteStream(tmp));\n  await fs.promises.rename(tmp, dest);\n\
+    }\n\nmodule.exports = { migrate };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix migrateRecords(records) so a storage migration can safely be run twice.
+  instructions: 'Export async migrate(src, dest): src has one JSON record per line, { name: "First Last",
+    version? 1 }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged.
+    Stream it; a bad record rejects and dest must not be created.
 
-    Old records are {id, name, tags} where name is ''First Last...'' and tags is a comma separated string
-    (may be missing).
 
-    New records are {id, firstName, lastName, tags: [...], version: 2}: firstName is the first word of
-    the trimmed name, lastName the
-
-    remaining words joined by one space (or ''''), tags trimmed with empty ones removed.
-
-    Records that already have version 2 are returned unchanged. Do not modify the input.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function migrateRecords(records) {\n  return records.map((r) => {\n    const [firstName,\
-      \ lastName] = r.name.split(' ');\n    r.tags = r.tags.split(',');\n    return { id: r.id, firstName,\
-      \ lastName, tags: r.tags, version: 2 };\n  });\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\nconst { Transform } = require('stream');\nconst { pipeline }\
+      \ = require('stream/promises');\n\nfunction upgrade(record) {\n  if (record.version === 2) return\
+      \ record;\n  const { name, version, ...rest } = record;\n  if (typeof name !== 'string') throw new\
+      \ Error('record without name');\n  const [first, ...last] = name.trim().split(/\\s+/);\n  return\
+      \ { ...rest, first, last: last[0], version: 2 };\n}\n\nasync function migrate(src, dest) {\n  let\
+      \ rest = '';\n  const convert = (stream, line) => {\n    if (line.trim()) stream.push(JSON.stringify(upgrade(JSON.parse(line)))\
+      \ + '\\n');\n  };\n  const step = new Transform({\n    transform(chunk, enc, done) {\n      const\
+      \ lines = (rest + chunk).split('\\n');\n      rest = lines.pop();\n      try {\n        lines.forEach((l)\
+      \ => convert(this, l));\n        done();\n      } catch (e) {\n        done(e);\n      }\n    },\n\
+      \    flush(done) {\n      try {\n        /* TODO */\n        done();\n      } catch (e) {\n    \
+      \    done(e);\n      }\n    },\n  });\n  const tmp = dest + '.tmp';\n  await pipeline(fs.createReadStream(src,\
+      \ { highWaterMark: 8 }), step, fs.createWriteStream(dest));\n  /* TODO */\n}\n\nmodule.exports =\
+      \ { migrate };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return migrateRecords([{id:1,name:''  Ada  King Lovelace '',tags:''a, b,,c
-      ''}])}catch(e){return ''error:''+e.message}})()); assert(__eq(__got, ([{"id": 1, "firstName": "Ada",
-      "lastName": "King Lovelace", "tags": ["a", "b", "c"], "version": 2}])), ''got '' + JSON.stringify(__got));'
+  - name: converts
+    code: 'fs.writeFileSync(''s'', ''{"id":1,"name":"Ada King Lovelace"}\n{"first":"x","last":"y","version":2}\n{"name":"Cher","version":1}'');
+      await m.migrate(''s'', ''d''); eq(fs.readFileSync(''d'', ''utf8'').trim().split(''\n'').map(JSON.parse),
+      [{ id: 1, first: ''Ada'', last: ''King Lovelace'', version: 2 }, { first: ''x'', last: ''y'', version:
+      2 }, { first: ''Cher'', last: '''', version: 2 }]);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return migrateRecords([{id:2,name:''Prince''}])}catch(e){return ''error:''+e.message}})());
-      assert(__eq(__got, ([{"id": 2, "firstName": "Prince", "lastName": "", "tags": [], "version": 2}])),
-      ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return migrateRecords(migrateRecords([{id:3,name:''A B'',tags:''''}]))}catch(e){return
-      ''error:''+e.message}})()); assert(__eq(__got, ([{"id": 3, "firstName": "A", "lastName": "B", "tags":
-      [], "version": 2}])), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{const input=[{id:4,name:''C D'',tags:''x''}]; migrateRecords(input); return
-      input}catch(e){return ''error:''+e.message}})()); assert(__eq(__got, ([{"id": 4, "name": "C D",
-      "tags": "x"}])), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return migrateRecords([])}catch(e){return 'error:'+e.message}})()); assert(__eq(__got,
-      ([])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: migrate stored records to the new schema: write migrateRecords so every check passes.'
+  - name: all or nothing
+    code: fs.writeFileSync('s', '{"name":"A B"}\n{"nom":1}\n'); await rejects(m.migrate('s', 'd'), /without
+      name/); eq(fs.existsSync('d'), false);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: migrate stored records to the new schema: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -147,7 +125,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix migrateRecords(records) so a storage migration can safely be run twice.
+- 'Export async migrate(src, dest): src has one JSON record per line, { name: "First Last", version? 1
+  }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged. Stream it;
+  a bad record rejects and dest must not be created.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -169,19 +149,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: migrate stored records to the new schema'
-  description: Fix migrateRecords(records) so a storage migration can safely be run twice.
+  description: 'Export async migrate(src, dest): src has one JSON record per line, { name: "First Last",
+    version? 1 }. Write { first, last, version: 2 } lines to dest, leaving version 2 records unchanged.
+    Stream it; a bad record rejects and dest must not be created.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction migrateRecords(records) {\n  return\
-  \ records.map((r) => {\n    if (r.version === 2) return r;\n    const [firstName, ...rest] = r.name.trim().split(/\\\
-  s+/);\n    const tags = String(r.tags || '').split(',').map((t) => t.trim()).filter(Boolean);\n    return\
-  \ { id: r.id, firstName, lastName: rest.join(' '), tags, version: 2 };\n  });\n}"
+solution_explanation: ''

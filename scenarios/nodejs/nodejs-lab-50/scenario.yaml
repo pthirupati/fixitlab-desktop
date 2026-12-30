@@ -1,33 +1,20 @@
-title: 'Node: build cache keys that never mix users'
+title: 'Node: cache keys never mix users'
 slug: nodejs-lab-50
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Ticket: Node: build cache keys that never mix users.
+description: 'CONTEXT: Ticket: Node: cache keys never mix users.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `cacheKey` that gives wrong results or
-  misses cases. It must make `cacheKey({method:''GET'',path:''/p'',query:''b=2&a=1&'',headers:{''accept'':''json''}},
-  [''Accept''])` give `"[\"GET\",\"/p\",[\"a=1\",\"b=2\"],[[\"accept\",\"json\"]]]"`, among the other
-  checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''separates users and queries''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix cacheKey(req, vary) for a response cache.
-
-  req is {method, path, query, headers}; query is the raw query string without ''?'', headers have lowercase
-  names. vary lists header
-
-  names (any case) that change the response. Return null for methods other than GET and HEAD, and for
-  a request with an
-
-  authorization or cookie header that vary does not list (never share a private response).
-
-  Otherwise return JSON.stringify([method, path, params, headers]) where params are the query pairs split
-  on ''&'', empty ones dropped,
-
-  sorted as strings, and headers are [lowercase name, value or null] pairs sorted by name.
+  OBJECTIVE: Export cached(handler) for GET responses: the key must include method, path with query and
+  the Authorization header (hashed), so one user''s response is never served to another. Do not cache
+  responses with status other than 200.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -42,106 +29,85 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix cacheKey(req, vary) for a response cache.
+- 'Export cached(handler) for GET responses: the key must include method, path with query and the Authorization
+  header (hashed), so one user''s response is never served to another. Do not cache responses with status
+  other than 200.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `cacheKey` that gives wrong results or misses cases.
-  It must make `cacheKey({method:'GET',path:'/p',query:'b=2&a=1&',headers:{'accept':'json'}}, ['Accept'])`
-  give `"[\"GET\",\"/p\",[\"a=1\",\"b=2\"],[[\"accept\",\"json\"]]]"`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'separates
+  users and queries'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix cacheKey(req, vary) for a response cache.
-
-    req is {method, path, query, headers}; query is the raw query string without ''?'', headers have lowercase
-    names. vary lists header
-
-    names (any case) that change the response. Return null for methods other than GET and HEAD, and for
-    a request with an
-
-    authorization or cookie header that vary does not list (never share a private response).
-
-    Otherwise return ...'
+    Export cached(handler) for GET responses: the key must include method, path with query and the Authorization
+    header (hashed), so one user''s response is never served to another. Do not cache responses with status
+    other than 200.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''separates users and queries'' does this:
 
-    cacheKey({method:''GET'',path:''/p'',query:''b=2&a=1&'',headers:{''accept'':''json''}}, [''Accept''])
-
-    should give "[\"GET\",\"/p\",[\"a=1\",\"b=2\"],[[\"accept\",\"json\"]]]"'
+    let n = 0; const app = http.createServer(m.cached((q, r) => r.end((q.headers.authorization || ''anon'')
+    + q.url + '' '' + ++n))); const get = async (path, a) => (await request(app, { path, headers: a ?
+    { Authorization: a } : {} })).body; eq(await get(''/me?x=1'', ''ann''), ''ann/me?x=1 1''); eq(await
+    get(''/me?x=1'', ''bob''), ''bob/me?x=1 2''); eq(await get(''/me?x=2'', ''ann''), ''ann/me?x=2 3'');
+    eq(await get(''/me?x=1'', ''ann''), ''ann/me?x=1 1''); eq(await get(''/me?x=1''), ''anon/me?x=1 4'');'
 - order: 3
   cost: 25
-  content: '`cacheKey` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: Otherwise return JSON.stringify([method, path, params, headers]) where params
-    are the query pairs split on ''&'', empty ones dropped, sorted as strings, and headers are [lowercase
-    name, value or null] pairs sorted by name.'
+  content: Fill in the TODO on line 11 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if ([''authorization'', ''cookie''].some((h) => req.headers[h] !== undefined && !names.includes(h)))
-    return null;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction cacheKey(req, vary) {\n  if (req.method !== 'GET'\
-    \ && req.method !== 'HEAD') return null;\n  const names = vary.map((n) => n.toLowerCase()).sort();\n\
-    \  if (['authorization', 'cookie'].some((h) => req.headers[h] !== undefined && !names.includes(h)))\
-    \ return null;\n  const params = req.query.split('&').filter(Boolean).sort();\n  const headers = names.map((n)\
-    \ => [n, req.headers[n] === undefined ? null : req.headers[n]]);\n  return JSON.stringify([req.method,\
-    \ req.path, params, headers]);\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\n\nfunction cached(handler)\
+    \ {\n  const store = new Map();\n  return (req, res) => {\n    const who = crypto.createHash('sha256').update(req.headers.authorization\
+    \ || '').digest('hex');\n    const key = `${req.method} ${req.url} ${who}`;\n    if (req.method ===\
+    \ 'GET' && store.has(key)) return res.end(store.get(key));\n    const end = res.end.bind(res);\n \
+    \   res.end = (body) => {\n      if (req.method === 'GET' && res.statusCode === 200) store.set(key,\
+    \ body);\n      return end(body);\n    };\n    handler(req, res);\n  };\n}\n\nmodule.exports = { cached\
+    \ };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix cacheKey(req, vary) for a response cache.
+  instructions: 'Export cached(handler) for GET responses: the key must include method, path with query
+    and the Authorization header (hashed), so one user''s response is never served to another. Do not
+    cache responses with status other than 200.
 
-    req is {method, path, query, headers}; query is the raw query string without ''?'', headers have lowercase
-    names. vary lists header
 
-    names (any case) that change the response. Return null for methods other than GET and HEAD, and for
-    a request with an
-
-    authorization or cookie header that vary does not list (never share a private response).
-
-    Otherwise return JSON.stringify([method, path, params, headers]) where params are the query pairs
-    split on ''&'', empty ones dropped,
-
-    sorted as strings, and headers are [lowercase name, value or null] pairs sorted by name.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function cacheKey(req, vary) {\n  return req.path;\n}\n"
+  - path: app.js
+    content: "const crypto = require('crypto');\n\nfunction cached(handler) {\n  const store = new Map();\n\
+      \  return (req, res) => {\n    const who = crypto.createHash('sha256').update(req.headers.authorization\
+      \ || '').digest('hex');\n    const key = req.url.split('?')[0];\n    if (req.method === 'GET' &&\
+      \ store.has(key)) return res.end(store.get(key));\n    const end = res.end.bind(res);\n    res.end\
+      \ = (body) => {\n      if (undefined /* TODO */) store.set(key, body);\n      return end(body);\n\
+      \    };\n    handler(req, res);\n  };\n}\n\nmodule.exports = { cached };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(cacheKey({method:'GET',path:'/p',query:'b=2&a=1&',headers:{'accept':'json'}}, ['Accept']));
-      assert(__eq(__got, ("[\"GET\",\"/p\",[\"a=1\",\"b=2\"],[[\"accept\",\"json\"]]]")), 'got ' + JSON.stringify(__got));
+  - name: separates users and queries
+    code: 'let n = 0; const app = http.createServer(m.cached((q, r) => r.end((q.headers.authorization
+      || ''anon'') + q.url + '' '' + ++n))); const get = async (path, a) => (await request(app, { path,
+      headers: a ? { Authorization: a } : {} })).body; eq(await get(''/me?x=1'', ''ann''), ''ann/me?x=1
+      1''); eq(await get(''/me?x=1'', ''bob''), ''bob/me?x=1 2''); eq(await get(''/me?x=2'', ''ann''),
+      ''ann/me?x=2 3''); eq(await get(''/me?x=1'', ''ann''), ''ann/me?x=1 1''); eq(await get(''/me?x=1''),
+      ''anon/me?x=1 4'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(cacheKey({method:'POST',path:'/p',query:'',headers:{}}, [])); assert(__eq(__got, (null)),
-      'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([cacheKey({method:'GET',path:'/me',query:'',headers:{authorization:'t1'}}, []), cacheKey({method:'GET',path:'/me',query:'',headers:{cookie:'s=1'}},
-      ['Authorization'])]); assert(__eq(__got, ([null, null])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(cacheKey({method:'GET',path:'/me',query:'',headers:{authorization:'t1'}}, ['Authorization'])
-      === cacheKey({method:'GET',path:'/me',query:'',headers:{authorization:'t2'}}, ['Authorization']));
-      assert(__eq(__got, (false)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(cacheKey({method:'HEAD',path:'/p',query:'',headers:{}}, ['x-b','X-A'])); assert(__eq(__got,
-      ("[\"HEAD\",\"/p\",[],[[\"x-a\",null],[\"x-b\",null]]]")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: build cache keys that never mix users: write cacheKey so every check passes.'
+  - name: only successful GETs
+    code: 'let n = 0; const app = http.createServer(m.cached((q, r) => { r.statusCode = q.url === ''/e''
+      ? 500 : 200; r.end(String(++n)); })); eq([(await request(app, { path: ''/e'' })).body, (await request(app,
+      { path: ''/e'' })).body], [''1'', ''2'']); eq([(await request(app, { method: ''POST'' })).body,
+      (await request(app, {})).body, (await request(app, { method: ''POST'' })).body], [''3'', ''4'',
+      ''5'']);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: cache keys never mix users: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -152,7 +118,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix cacheKey(req, vary) for a response cache.
+- 'Export cached(handler) for GET responses: the key must include method, path with query and the Authorization
+  header (hashed), so one user''s response is never served to another. Do not cache responses with status
+  other than 200.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -173,22 +141,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: build cache keys that never mix users'
-  description: Fix cacheKey(req, vary) for a response cache.
+  title: 'Node: cache keys never mix users'
+  description: 'Export cached(handler) for GET responses: the key must include method, path with query
+    and the Authorization header (hashed), so one user''s response is never served to another. Do not
+    cache responses with status other than 200.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction cacheKey(req, vary) {\n  if (req.method\
-  \ !== 'GET' && req.method !== 'HEAD') return null;\n  const names = vary.map((n) => n.toLowerCase()).sort();\n\
-  \  if (['authorization', 'cookie'].some((h) => req.headers[h] !== undefined && !names.includes(h)))\
-  \ return null;\n  const params = req.query.split('&').filter(Boolean).sort();\n  const headers = names.map((n)\
-  \ => [n, req.headers[n] === undefined ? null : req.headers[n]]);\n  return JSON.stringify([req.method,\
-  \ req.path, params, headers]);\n}"
+solution_explanation: ''

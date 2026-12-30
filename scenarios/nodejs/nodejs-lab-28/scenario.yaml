@@ -5,28 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: lend pooled connections without leaking them.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createPool` that gives wrong results or
-  misses cases. It must make `(()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}),
-  2); const use...` give `[[1, 2], {"total": 2, "idle": 0, "waiting": 1}]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''reuses up
+  to max''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createPool(create, size) for database connections.
-
-  It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
-  connection, or with a new one
-
-  from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
-
-  release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
-  is destroyed
-
-  (call conn.close()) and, if someone is waiting, a replacement is created for them. Releasing a connection
-  that is not currently
-
-  lent out does nothing. stats() returns {total, idle, waiting}.
+  OBJECTIVE: Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and always
+  takes it back; at most max exist; waiters are served in order. A connection whose use threw with .broken
+  = true is discarded.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -41,111 +29,84 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createPool(create, size) for database connections.
+- 'Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and always takes
+  it back; at most max exist; waiters are served in order. A connection whose use threw with .broken =
+  true is discarded.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createPool` that gives wrong results or misses cases.
-  It must make `(()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const use...`
-  give `[[1, 2], {"total": 2, "idle": 0, "waiting": 1}]`, among the other checks.'
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'reuses up to max'; Check
+  Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createPool(create, size) for database connections.
-
-    It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
-    connection, or with a new one
-
-    from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
-
-    release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
-    is ...'
+    Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and always takes
+    it back; at most max exist; waiters are served in order. A connection whose use threw with .broken
+    = true is discarded.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''reuses up to max'' does this:
 
-    (()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const use=c=>got.push(c.id);
-    p.acquire(use); p.acquire(use); p.acquire(use); return [got, p.stats()]})()
-
-    should give [[1, 2], {"total": 2, "idle": 0, "waiting": 1}]'
+    let n = 0; const p = new m.Pool(async () => ++n, 2); const used = await Promise.all([1, 2, 3, 4].map(()
+    => p.use(async (c) => { await wait(3); return c; }))); eq(n, 2); eq(used.sort(), [1, 1, 2, 2]);'
 - order: 3
   cost: 25
-  content: '`createPool` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: stats() returns {total, idle, waiting}.'
+  content: Fill in the TODO on line 29, 34, 36 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    stats() { return { total, idle: idle.length, waiting: waiting.length }; },'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createPool(create, size) {\n  const idle = [],\
-    \ waiting = [], lent = new Set();\n  let total = 0;\n  const lend = (conn, cb) => { lent.add(conn);\
-    \ cb(conn); };\n  const fresh = (cb) => { total++; lend(create(), cb); };\n  return {\n    acquire(cb)\
-    \ {\n      if (idle.length) lend(idle.pop(), cb);\n      else if (total < size) fresh(cb);\n     \
-    \ else waiting.push(cb);\n    },\n    release(conn, broken) {\n      if (!lent.delete(conn)) return;\n\
-    \      if (broken) {\n        conn.close();\n        total--;\n        if (waiting.length) fresh(waiting.shift());\n\
-    \      } else if (waiting.length) lend(conn, waiting.shift());\n      else idle.push(conn);\n    },\n\
-    \    stats() { return { total, idle: idle.length, waiting: waiting.length }; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nclass Pool {\n  constructor(create, max) {\n    this.create\
+    \ = create;\n    this.max = max;\n    this.idle = [];\n    this.size = 0;\n    this.waiters = [];\n\
+    \  }\n\n  async acquire() {\n    if (this.idle.length) return this.idle.pop();\n    if (this.size\
+    \ < this.max) {\n      this.size++;\n      return this.create();\n    }\n    return new Promise((resolve)\
+    \ => this.waiters.push(resolve));\n  }\n\n  release(conn) {\n    const next = this.waiters.shift();\n\
+    \    if (next) next(conn);\n    else this.idle.push(conn);\n  }\n\n  async use(fn) {\n    const conn\
+    \ = await this.acquire();\n    let broken = false;\n    try {\n      return await fn(conn);\n    }\
+    \ catch (e) {\n      broken = Boolean(e.broken);\n      throw e;\n    } finally {\n      if (!broken)\
+    \ this.release(conn);\n      else {\n        this.size--;\n        const next = this.waiters.shift();\n\
+    \        if (next) this.acquire().then(next);\n      }\n    }\n  }\n}\n\nmodule.exports = { Pool };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: fix
-  instructions: 'Fix createPool(create, size) for database connections.
+  entrypoint: app.js
+  kind: impl
+  instructions: 'Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and
+    always takes it back; at most max exist; waiters are served in order. A connection whose use threw
+    with .broken = true is discarded.
 
-    It returns {acquire(cb), release(conn, broken), stats()}. acquire calls cb(conn) at once with an idle
-    connection, or with a new one
 
-    from create() while fewer than size exist; otherwise cb waits its turn (first come, first served).
-
-    release hands the connection to the oldest waiter, or keeps it idle. When broken is true the connection
-    is destroyed
-
-    (call conn.close()) and, if someone is waiting, a replacement is created for them. Releasing a connection
-    that is not currently
-
-    lent out does nothing. stats() returns {total, idle, waiting}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createPool(create, size) {\n  const idle = [];\n  return {\n    acquire(cb) { cb(idle.pop()\
-      \ || create()); },\n    release(conn, broken) { idle.push(conn); },\n    stats() { return { total:\
-      \ idle.length, idle: idle.length, waiting: 0 }; },\n  };\n}\n"
+  - path: app.js
+    content: "class Pool {\n  constructor(create, max) {\n    this.create = create;\n    this.max = max;\n\
+      \    this.idle = [];\n    this.size = 0;\n    this.waiters = [];\n  }\n\n  async acquire() {\n \
+      \   if (this.idle.length) return this.idle.pop();\n    if (this.size < this.max) {\n      this.size++;\n\
+      \      return this.create();\n    }\n    return new Promise((resolve) => this.waiters.push(resolve));\n\
+      \  }\n\n  release(conn) {\n    const next = this.waiters.shift();\n    if (next) next(conn);\n \
+      \   else this.idle.push(conn);\n  }\n\n  async use(fn) {\n    const conn = await this.acquire();\n\
+      \    let broken = false;\n    try {\n      return /* TODO */fn(conn);\n    } catch (e) {\n     \
+      \ broken = Boolean(e.broken);\n      throw e;\n    } finally {\n      if (!broken) undefined /*\
+      \ TODO */\n      else {\n        /* TODO */\n      }\n    }\n  }\n}\n\nmodule.exports = { Pool };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 2); const
-      use=c=>got.push(c.id); p.acquire(use); p.acquire(use); p.acquire(use); return [got, p.stats()]})());
-      assert(__eq(__got, ([[1, 2], {"total": 2, "idle": 0, "waiting": 1}])), ''got '' + JSON.stringify(__got));'
+  - name: reuses up to max
+    code: let n = 0; const p = new m.Pool(async () => ++n, 2); const used = await Promise.all([1, 2, 3,
+      4].map(() => p.use(async (c) => { await wait(3); return c; }))); eq(n, 2); eq(used.sort(), [1, 1,
+      2, 2]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0; const got=[]; const p=createPool(()=>({id:++n,close(){}}), 1); let held;
-      p.acquire(c=>held=c); p.acquire(c=>got.push('x'+c.id)); p.acquire(c=>got.push('y'+c.id)); p.release(held);
-      return [got, p.stats().waiting]})()); assert(__eq(__got, ([["x1"], 1])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0, closed=[]; const got=[]; const p=createPool(()=>{const id=++n; return
-      {id, close(){closed.push(id)}}}, 1); let held; p.acquire(c=>held=c); p.acquire(c=>got.push(c.id));
-      p.release(held, true); return [closed, got, p.stats().total]})()); assert(__eq(__got, ([[1], [2],
-      1])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const p=createPool(()=>({close(){}}), 3); let held; p.acquire(c=>held=c); p.release(held);
-      p.release(held); return p.stats()})()); assert(__eq(__got, ({"total": 1, "idle": 1, "waiting": 0})),
-      ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const p=createPool(()=>({close(){}}), 3); let held; p.acquire(c=>held=c); p.release(held,
-      true); return p.stats()})()); assert(__eq(__got, ({"total": 0, "idle": 0, "waiting": 0})), ''got
-      '' + JSON.stringify(__got));'
-  timeout: 8
-summary: 'Node: lend pooled connections without leaking them: write createPool so every check passes.'
+  - name: returns after errors and drops broken
+    code: 'let n = 0; const p = new m.Pool(async () => ++n, 1); await rejects(p.use(async () => { throw
+      new Error(''q''); }), /q/); eq(await p.use(async (c) => c), 1); const bad = p.use(async () => {
+      await wait(3); throw Object.assign(new Error(''gone''), { broken: true }); }); const after = p.use(async
+      (c) => c); await rejects(bad, /gone/); eq(await after, 2);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: lend pooled connections without leaking them: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -156,7 +117,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createPool(create, size) for database connections.
+- 'Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and always takes
+  it back; at most max exist; waiters are served in order. A connection whose use threw with .broken =
+  true is discarded.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -178,23 +141,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: lend pooled connections without leaking them'
-  description: Fix createPool(create, size) for database connections.
+  description: 'Export class Pool: constructor(create, max); use(fn) lends a connection to async fn and
+    always takes it back; at most max exist; waiters are served in order. A connection whose use threw
+    with .broken = true is discarded.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createPool(create, size) {\n  const\
-  \ idle = [], waiting = [], lent = new Set();\n  let total = 0;\n  const lend = (conn, cb) => { lent.add(conn);\
-  \ cb(conn); };\n  const fresh = (cb) => { total++; lend(create(), cb); };\n  return {\n    acquire(cb)\
-  \ {\n      if (idle.length) lend(idle.pop(), cb);\n      else if (total < size) fresh(cb);\n      else\
-  \ waiting.push(cb);\n    },\n    release(conn, broken) {\n      if (!lent.delete(conn)) return;\n  \
-  \    if (broken) {\n        conn.close();\n        total--;\n        if (waiting.length) fresh(waiting.shift());\n\
-  \      } else if (waiting.length) lend(conn, waiting.shift());\n      else idle.push(conn);\n    },\n\
-  \    stats() { return { total, idle: idle.length, waiting: waiting.length }; },\n  };\n}"
+solution_explanation: ''

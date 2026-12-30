@@ -1,4 +1,4 @@
-title: 'Node: check API token scopes with wildcards'
+title: 'Node Security: refuse unsafe redirects'
 slug: academy-nodejs-067-automation-security-7
 technology: nodejs
 category: Harden
@@ -11,75 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: check API token scopes with wildcards.
+description: 'CONTEXT: Ticket: Node Security: refuse unsafe redirects.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `missingScopes`. It must make `missingScopes([''repo:read'',''user:write''],
-  [''repo:*''])` give `["user:write"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''redirects safe targets''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement missingScopes(required, granted) to return the scopes a token still lacks for an
-  API route.
-
-  Scopes are colon-separated strings such as ''repo:read''. A granted scope covers a required one when
-  they are equal, when the granted scope is ''*'',
-
-  or when the granted scope ends in '':*'' and the required scope starts with the text before the ''*''
-  (so ''repo:*'' covers ''repo:read'' and ''repo:hooks:write'' but not ''repo'' or ''repository:read'').
-
-  A ''*'' anywhere else has no special meaning, and a required scope containing ''*'' is only covered
-  by an identical grant or by a wildcard rule above.
-
-  Return the uncovered required scopes in their original order without duplicates (an empty array means
-  access is allowed).
+  OBJECTIVE: Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path starting
+  with a single "/", or an https URL whose host is in allowed; anything else 400. //host and backslash
+  tricks must be refused.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement missingScopes(required, granted) to return the scopes a token still lacks for an API route.
+- 'Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path starting with
+  a single "/", or an https URL whose host is in allowed; anything else 400. //host and backslash tricks
+  must be refused.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `missingScopes`. It must make `missingScopes(['repo:read','user:write'],
-  ['repo:*'])` give `["user:write"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'redirects
+  safe targets'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement missingScopes(required, granted) to return the scopes a token still lacks for an API route.
-
-    Scopes are colon-separated strings such as ''repo:read''. A granted scope covers a required one when
-    they are equal, when the granted scope is ''*'',
-
-    or when the granted scope ends in '':*'' and the required scope starts with the text before the ''*''
-    (so ''repo:*'' covers ''repo:read'' and ...'
+    Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path starting with
+    a single "/", or an https URL whose host is in allowed; anything else 400. //host and backslash tricks
+    must be refused.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''redirects safe targets'' does this:
 
-    missingScopes([''repo:read'',''user:write''], [''repo:*''])
-
-    should give ["user:write"]'
+    const app = m.createServer([''ok.test'']); for (const to of [''/home'', ''https://ok.test/a'']) {
+    const r = await request(app, { path: ''/go?to='' + encodeURIComponent(to) }); eq([r.status, r.headers.location],
+    [302, to]); }'
 - order: 3
   cost: 25
-  content: '`missingScopes` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: Return the uncovered required scopes in their original order without duplicates
-    (an empty array means access is allowed).'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const covers = (g, r) => g === r || g === ''*'' || (g.endsWith('':*'') && r.startsWith(g.slice(0,
-    -1)));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction missingScopes(required, granted) {\n  const covers\
-    \ = (g, r) => g === r || g === '*' || (g.endsWith(':*') && r.startsWith(g.slice(0, -1)));\n  return\
-    \ [...new Set(required)].filter(r => !granted.some(g => covers(g, r)));\n}"
-summary: 'Node: check API token scopes with wildcards: write missingScopes so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction createServer(allowed)\
+    \ {\n  const safe = (to) => {\n    if (!to || to.includes('\\\\')) return false;\n    if (to.startsWith('/'))\
+    \ return !to.startsWith('//');\n    try {\n      const url = new URL(to);\n      return url.protocol\
+    \ === 'https:' && allowed.includes(url.hostname);\n    } catch {\n      return false;\n    }\n  };\n\
+    \  return http.createServer((req, res) => {\n    const to = new URL(req.url, 'http://localhost').searchParams.get('to');\n\
+    \    if (!safe(to)) {\n      res.statusCode = 400;\n      return res.end();\n    }\n    res.writeHead(302,\
+    \ { Location: to });\n    res.end();\n  });\n}\n\nmodule.exports = { createServer };"
+summary: 'Node Security: refuse unsafe redirects: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -90,7 +73,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement missingScopes(required, granted) to return the scopes a token still lacks for an API route.
+- 'Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path starting with
+  a single "/", or an https URL whose host is in allowed; anything else 400. //host and backslash tricks
+  must be refused.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -111,74 +96,58 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: check API token scopes with wildcards'
-  description: Implement missingScopes(required, granted) to return the scopes a token still lacks for
-    an API route.
+  title: 'Node Security: refuse unsafe redirects'
+  description: 'Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path
+    starting with a single "/", or an https URL whose host is in allowed; anything else 400. //host and
+    backslash tricks must be refused.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement missingScopes(required, granted) to return the scopes a token still lacks for
-    an API route.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createServer(allowed): GET /go?to=URL answers 302 Location for a relative path
+    starting with a single "/", or an https URL whose host is in allowed; anything else 400. //host and
+    backslash tricks must be refused.
 
-    Scopes are colon-separated strings such as ''repo:read''. A granted scope covers a required one when
-    they are equal, when the granted scope is ''*'',
 
-    or when the granted scope ends in '':*'' and the required scope starts with the text before the ''*''
-    (so ''repo:*'' covers ''repo:read'' and ''repo:hooks:write'' but not ''repo'' or ''repository:read'').
-
-    A ''*'' anywhere else has no special meaning, and a required scope containing ''*'' is only covered
-    by an identical grant or by a wildcard rule above.
-
-    Return the uncovered required scopes in their original order without duplicates (an empty array means
-    access is allowed).
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function missingScopes(required, granted) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction createServer(allowed) {\n  const safe = (to) =>\
+      \ {\n    if (!to) return false;\n    if (to.startsWith('/')) return true;\n    try {\n      const\
+      \ url = new URL(to);\n      return url.protocol === 'https:' && allowed.some((h) => to.includes(h));\n\
+      \    } catch {\n      return false;\n    }\n  };\n  return http.createServer((req, res) => {\n \
+      \   const to = new URL(req.url, 'http://localhost').searchParams.get('to');\n    if (!safe(to))\
+      \ {\n      res.statusCode = 400;\n      return res.end();\n    }\n    res.writeHead(302, { Location:\
+      \ to });\n    res.end();\n  });\n}\n\nmodule.exports = { createServer };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['repo:read','user:write'], ['repo:*'])); assert(__eq(__got, (["user:write"])),
-      'got ' + JSON.stringify(__got));
+  - name: redirects safe targets
+    code: 'const app = m.createServer([''ok.test'']); for (const to of [''/home'', ''https://ok.test/a''])
+      { const r = await request(app, { path: ''/go?to='' + encodeURIComponent(to) }); eq([r.status, r.headers.location],
+      [302, to]); }'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['repo:hooks:write'], ['repo:*'])); assert(__eq(__got, ([])), 'got '
-      + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['repo','repository:read'], ['repo:*'])); assert(__eq(__got, (["repo",
-      "repository:read"])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['a:b','c'], ['*'])); assert(__eq(__got, ([])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['x:y','x:y'], [])); assert(__eq(__got, (["x:y"])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes(['repo:read'], ['repo:re*','*:read'])); assert(__eq(__got, (["repo:read"])),
-      'got ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(missingScopes([], [])); assert(__eq(__got, ([])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction missingScopes(required, granted) {\n\
-  \  const covers = (g, r) => g === r || g === '*' || (g.endsWith(':*') && r.startsWith(g.slice(0, -1)));\n\
-  \  return [...new Set(required)].filter(r => !granted.some(g => covers(g, r)));\n}"
+  - name: refuses the rest
+    code: 'const app = m.createServer([''ok.test'']); for (const to of ['''', ''//evil.test'', ''/\\evil.test'',
+      ''http://ok.test/'', ''https://evil.test/?ok.test'', ''https://ok.test.evil.test/'', ''https://ok.test@evil.test/'',
+      ''javascript:alert(1)'', ''home'']) eq((await request(app, { path: ''/go?to='' + encodeURIComponent(to)
+      })).status, 400, to);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

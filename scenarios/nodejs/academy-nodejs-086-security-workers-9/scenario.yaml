@@ -1,4 +1,4 @@
-title: 'Node: simulate a concurrency-limited worker pool'
+title: 'Node Workers: coalesce duplicate jobs'
 slug: academy-nodejs-086-security-workers-9
 technology: nodejs
 category: Harden
@@ -11,74 +11,51 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: simulate a concurrency-limited worker pool.
+description: 'CONTEXT: Ticket: Node Workers: coalesce duplicate jobs.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `scheduleTasks`. It must make `scheduleTasks([{id:''a'',ms:30},{id:''b'',ms:10},{id:''c'',ms:5}],
-  2)` give `{"runs": [{"id": "a", "worker": 0, "start": 0, "end": 30}, {"id": "...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''shares in flight''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes
-  a backlog.
-
-  tasks is an array of {id, ms}. Workers are numbered from 0. Tasks start in array order, each on the
-  worker that becomes free earliest (ties: lowest number), starting when that worker is free (the first
-  ones at time 0).
-
-  Return {runs, totalMs}: runs is an array in task order of {id, worker, start, end}, and totalMs is the
-  latest end (0 with no tasks).
-
-  concurrency must be a positive integer, otherwise throw Error(''invalid concurrency'').
+  OBJECTIVE: Export singleFlight(fn): the returned (key) function shares one in-flight promise per key;
+  once settled (either way) the next call runs again.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes a backlog.
+- 'Export singleFlight(fn): the returned (key) function shares one in-flight promise per key; once settled
+  (either way) the next call runs again.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `scheduleTasks`. It must make `scheduleTasks([{id:''a'',ms:30},{id:''b'',ms:10},{id:''c'',ms:5}],
-  2)` give `{"runs": [{"id": "a", "worker": 0, "start": 0, "end": 30}, {"id": "...`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'shares in
+  flight'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes a backlog.
-
-    tasks is an array of {id, ms}. Workers are numbered from 0. Tasks start in array order, each on the
-    worker that becomes free earliest (ties: lowest number), starting when that worker is free (the first
-    ones at time 0).
-
-    Return {runs, totalMs}: runs is an array in task order of {id, worker, ...'
+    Export singleFlight(fn): the returned (key) function shares one in-flight promise per key; once settled
+    (either way) the next call runs again.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''shares in flight'' does this:
 
-    scheduleTasks([{id:''a'',ms:30},{id:''b'',ms:10},{id:''c'',ms:5}], 2)
-
-    should give {"runs": [{"id": "a", "worker": 0, "start": 0, "end": 30}, {"id": "b", "worker": 1, "start":
-    0, "end": 10}, {"id": "c", "worker": 1, "start": 10, "end": 15}], "totalMs": 30}'
+    let n = 0; const f = m.singleFlight(async (k) => { await wait(5); return k + ++n; }); eq(await Promise.all([f(''a''),
+    f(''a''), f(''b'')]), [''a1'', ''a1'', ''b2'']); eq(await f(''a''), ''a3'');'
 - order: 3
   cost: 25
-  content: '`scheduleTasks` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: concurrency must be a positive integer, otherwise throw Error(''invalid
-    concurrency'').'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error(''invalid concurrency'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction scheduleTasks(tasks, concurrency) {\n  if (!Number.isInteger(concurrency)\
-    \ || concurrency < 1) throw new Error('invalid concurrency');\n  const free = new Array(concurrency).fill(0);\n\
-    \  const runs = tasks.map(({ id, ms }) => {\n    const worker = free.indexOf(Math.min(...free));\n\
-    \    const start = free[worker];\n    free[worker] = start + ms;\n    return { id, worker, start,\
-    \ end: start + ms };\n  });\n  return { runs, totalMs: Math.max(0, ...runs.map(r => r.end)) };\n}"
-summary: 'Node: simulate a concurrency-limited worker pool: write scheduleTasks so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction singleFlight(fn) {\n  const running = new Map();\n\
+    \  return (key) => {\n    if (running.has(key)) return running.get(key);\n    const promise = fn(key).finally(()\
+    \ => running.delete(key));\n    running.set(key, promise);\n    return promise;\n  };\n}\n\nmodule.exports\
+    \ = { singleFlight };"
+summary: 'Node Workers: coalesce duplicate jobs: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -89,7 +66,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes a backlog.
+- 'Export singleFlight(fn): the returned (key) function shares one in-flight promise per key; once settled
+  (either way) the next call runs again.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -110,78 +88,49 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: simulate a concurrency-limited worker pool'
-  description: Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes
-    a backlog.
+  title: 'Node Workers: coalesce duplicate jobs'
+  description: 'Export singleFlight(fn): the returned (key) function shares one in-flight promise per
+    key; once settled (either way) the next call runs again.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement scheduleTasks(tasks, concurrency) to predict how a fixed pool of workers processes
-    a backlog.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export singleFlight(fn): the returned (key) function shares one in-flight promise per
+    key; once settled (either way) the next call runs again.
 
-    tasks is an array of {id, ms}. Workers are numbered from 0. Tasks start in array order, each on the
-    worker that becomes free earliest (ties: lowest number), starting when that worker is free (the first
-    ones at time 0).
 
-    Return {runs, totalMs}: runs is an array in task order of {id, worker, start, end}, and totalMs is
-    the latest end (0 with no tasks).
-
-    concurrency must be a positive integer, otherwise throw Error(''invalid concurrency'').
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function scheduleTasks(tasks, concurrency) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function singleFlight(fn) {\n  const running = new Map();\n  return (key) => {\n    if (running.has(key))\
+      \ return fn(key);\n    const promise = fn(key).then(() => running.delete(key));\n    running.set(key,\
+      \ promise);\n    return promise;\n  };\n}\n\nmodule.exports = { singleFlight };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(scheduleTasks([{id:''a'',ms:30},{id:''b'',ms:10},{id:''c'',ms:5}], 2)); assert(__eq(__got,
-      ({"runs": [{"id": "a", "worker": 0, "start": 0, "end": 30}, {"id": "b", "worker": 1, "start": 0,
-      "end": 10}, {"id": "c", "worker": 1, "start": 10, "end": 15}], "totalMs": 30})), ''got '' + JSON.stringify(__got));'
+  - name: shares in flight
+    code: let n = 0; const f = m.singleFlight(async (k) => { await wait(5); return k + ++n; }); eq(await
+      Promise.all([f('a'), f('a'), f('b')]), ['a1', 'a1', 'b2']); eq(await f('a'), 'a3');
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(scheduleTasks([{id:1,ms:4},{id:2,ms:4}], 1).totalMs); assert(__eq(__got, (8)), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(scheduleTasks([{id:1,ms:5},{id:2,ms:5},{id:3,ms:1}], 2).runs[2]); assert(__eq(__got,
-      ({"id": 3, "worker": 0, "start": 5, "end": 6})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(scheduleTasks([], 3)); assert(__eq(__got, ({"runs": [], "totalMs": 0})), ''got '' +
-      JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(scheduleTasks([{id:1,ms:2}], 8).runs[0].worker); assert(__eq(__got, (0)), 'got ' +
-      JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return scheduleTasks([], 0)}catch(e){return 'error:'+e.message}})()); assert(__eq(__got,
-      ("error:invalid concurrency")), 'got ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return scheduleTasks([], 1.5)}catch(e){return 'error:'+e.message}})()); assert(__eq(__got,
-      ("error:invalid concurrency")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction scheduleTasks(tasks, concurrency) {\n\
-  \  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('invalid concurrency');\n\
-  \  const free = new Array(concurrency).fill(0);\n  const runs = tasks.map(({ id, ms }) => {\n    const\
-  \ worker = free.indexOf(Math.min(...free));\n    const start = free[worker];\n    free[worker] = start\
-  \ + ms;\n    return { id, worker, start, end: start + ms };\n  });\n  return { runs, totalMs: Math.max(0,\
-  \ ...runs.map(r => r.end)) };\n}"
+  - name: failure is not cached
+    code: let n = 0; const f = m.singleFlight(async () => { if (!n++) throw new Error('first'); return
+      'ok'; }); await rejects(f('k'), /first/); eq(await f('k'), 'ok');
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

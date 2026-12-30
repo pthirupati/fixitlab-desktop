@@ -1,4 +1,4 @@
-title: 'Node: check the Node version against engines'
+title: 'Node Deployment: a readiness gate'
 slug: academy-nodejs-050-integration-deployment-5
 technology: nodejs
 category: Project
@@ -11,81 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: check the Node version against engines.
+description: 'CONTEXT: Ticket: Node Deployment: a readiness gate.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `satisfiesEngine`. It must make `satisfiesEngine(''v20.11.0'',
-  ''>=18 <21'')` give `true`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''becomes ready''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement satisfiesEngine(version, range) to fail a deploy early when the Node version does
-  not match package.json engines.
-
-  version is ''MAJOR.MINOR.PATCH'' with an optional leading ''v''. range is one or more alternatives separated
-  by ''||''; each alternative is comparators separated by spaces that must all hold.
-
-  A comparator is an operator (>=, >, <=, <, =, ^ or nothing) followed directly by 1 to 3 numbers separated
-  by dots; missing parts count as 0.
-
-  ''^X.Y.Z'' means >= X.Y.Z and < (X+1).0.0 (majors are 1 or higher). A bare version or ''='' matches
-  only the parts written (''18'' matches every 18.x.y, ''18.2'' every 18.2.x). ''*'' matches anything.
-
-  Return true or false.
+  OBJECTIVE: Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until ready(),
+  then 200, and 503 again after drain(); GET /live always 200. After drain other requests get 503 with
+  Connection: close.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement satisfiesEngine(version, range) to fail a deploy early when the Node version does not match
-  package.json engines.
+- 'Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until ready(), then
+  200, and 503 again after drain(); GET /live always 200. After drain other requests get 503 with Connection:
+  close.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `satisfiesEngine`. It must make `satisfiesEngine('v20.11.0',
-  '>=18 <21')` give `true`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'becomes ready';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement satisfiesEngine(version, range) to fail a deploy early when the Node version does not match
-    package.json engines.
-
-    version is ''MAJOR.MINOR.PATCH'' with an optional leading ''v''. range is one or more alternatives
-    separated by ''||''; each alternative is comparators separated by spaces that must all hold.
-
-    A comparator is an operator (>=, >, <=, <, =, ^ or nothing) followed directly by 1 to 3 ...'
+    Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until ready(), then
+    200, and 503 again after drain(); GET /live always 200. After drain other requests get 503 with Connection:
+    close.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''becomes ready'' does this:
 
-    satisfiesEngine(''v20.11.0'', ''>=18 <21'')
-
-    should give true'
+    const a = m.createApp(); const get = async (path) => (await request(a.server, { path })).status; eq([await
+    get(''/live''), await get(''/ready'')], [200, 503]); a.ready(); eq(await get(''/ready''), 200);'
 - order: 3
   cost: 25
-  content: '`satisfiesEngine` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: Return true or false.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const cmp = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
-    return 0; };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction satisfiesEngine(version, range) {\n  const v =\
-    \ version.replace(/^v/, '').split('.').map(Number);\n  const cmp = (a, b) => { for (let i = 0; i <\
-    \ 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; };\n  const test = c => {\n  \
-    \  if (c === '*') return true;\n    const [, op = '', num] = /^(>=|<=|>|<|=|\\^)?(.+)$/.exec(c);\n\
-    \    const parts = num.split('.').map(Number);\n    const full = [parts[0], parts[1] || 0, parts[2]\
-    \ || 0];\n    if (op === '^') return cmp(v, full) >= 0 && v[0] === full[0];\n    if (op === '' ||\
-    \ op === '=') return parts.every((p, i) => p === v[i]);\n    const r = cmp(v, full);\n    return op\
-    \ === '>=' ? r >= 0 : op === '>' ? r > 0 : op === '<=' ? r <= 0 : r < 0;\n  };\n  return range.split('||').some(alt\
-    \ => alt.trim().split(/\\s+/).every(test));\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction createApp() {\n  let\
+    \ state = 'starting';\n  const server = http.createServer((req, res) => {\n    const send = (status)\
+    \ => {\n      res.statusCode = status;\n      res.end();\n    };\n    if (req.url === '/live') return\
+    \ send(200);\n    if (req.url === '/ready') return send(state === 'ready' ? 200 : 503);\n    if (state\
+    \ === 'draining') {\n      res.setHeader('Connection', 'close');\n      return send(503);\n    }\n\
+    \    send(200);\n  });\n  return {\n    server,\n    ready: () => {\n      if (state === 'starting')\
+    \ state = 'ready';\n    },\n    drain: () => (state = 'draining'),\n  };\n}\n\nmodule.exports = {\
+    \ createApp };"
 cross_technology: true
-summary: 'Node: check the Node version against engines: write satisfiesEngine so every check passes.'
+summary: 'Node Deployment: a readiness gate: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -96,8 +74,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement satisfiesEngine(version, range) to fail a deploy early when the Node version does not match
-  package.json engines.
+- 'Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until ready(), then
+  200, and 503 again after drain(); GET /live always 200. After drain other requests get 503 with Connection:
+  close.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -118,73 +97,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: check the Node version against engines'
-  description: Implement satisfiesEngine(version, range) to fail a deploy early when the Node version
-    does not match package.json engines.
+  title: 'Node Deployment: a readiness gate'
+  description: 'Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until
+    ready(), then 200, and 503 again after drain(); GET /live always 200. After drain other requests get
+    503 with Connection: close.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement satisfiesEngine(version, range) to fail a deploy early when the Node version
-    does not match package.json engines.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createApp(): returns { server, ready(), drain() }. GET /ready answers 503 until
+    ready(), then 200, and 503 again after drain(); GET /live always 200. After drain other requests get
+    503 with Connection: close.
 
-    version is ''MAJOR.MINOR.PATCH'' with an optional leading ''v''. range is one or more alternatives
-    separated by ''||''; each alternative is comparators separated by spaces that must all hold.
 
-    A comparator is an operator (>=, >, <=, <, =, ^ or nothing) followed directly by 1 to 3 numbers separated
-    by dots; missing parts count as 0.
-
-    ''^X.Y.Z'' means >= X.Y.Z and < (X+1).0.0 (majors are 1 or higher). A bare version or ''='' matches
-    only the parts written (''18'' matches every 18.x.y, ''18.2'' every 18.2.x). ''*'' matches anything.
-
-    Return true or false.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function satisfiesEngine(version, range) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction createApp() {\n  let state = 'starting';\n  const\
+      \ server = http.createServer((req, res) => {\n    const send = (status) => {\n      res.statusCode\
+      \ = status;\n      res.end();\n    };\n    if (req.url === '/live') return send(200);\n    if (req.url\
+      \ === '/ready') return send(state !== 'draining' ? 200 : 503);\n    if (false) {\n      res.setHeader('Connection',\
+      \ 'close');\n      return send(503);\n    }\n    send(200);\n  });\n  return {\n    server,\n  \
+      \  ready: () => {\n      if (state === 'starting') state = 'ready';\n    },\n    drain: () => (state\
+      \ = 'draining'),\n  };\n}\n\nmodule.exports = { createApp };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(satisfiesEngine('v20.11.0', '>=18 <21')); assert(__eq(__got, (true)), 'got ' + JSON.stringify(__got));
+  - name: becomes ready
+    code: const a = m.createApp(); const get = async (path) => (await request(a.server, { path })).status;
+      eq([await get('/live'), await get('/ready')], [200, 503]); a.ready(); eq(await get('/ready'), 200);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['16.20.0','18.0.0','20.9.9','21.0.0'].map(v=>satisfiesEngine(v,'>=18 <21'))); assert(__eq(__got,
-      ([false, true, true, false])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(['18.19.0','19.0.0','22.3.0','22.2.9'].map(v=>satisfiesEngine(v,'^18.12.0 || ^22.3')));
-      assert(__eq(__got, ([true, false, true, false])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([satisfiesEngine('18.2.5','18'), satisfiesEngine('18.2.5','18.2'), satisfiesEngine('18.3.0','=18.2'),
-      satisfiesEngine('1.2.3','*')]); assert(__eq(__got, ([true, true, false, true])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([satisfiesEngine('20.0.0','>20'), satisfiesEngine('20.0.1','>20'), satisfiesEngine('20.0.0','<=20')]);
-      assert(__eq(__got, ([false, true, true])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction satisfiesEngine(version, range) {\n\
-  \  const v = version.replace(/^v/, '').split('.').map(Number);\n  const cmp = (a, b) => { for (let i\
-  \ = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1; return 0; };\n  const test = c =>\
-  \ {\n    if (c === '*') return true;\n    const [, op = '', num] = /^(>=|<=|>|<|=|\\^)?(.+)$/.exec(c);\n\
-  \    const parts = num.split('.').map(Number);\n    const full = [parts[0], parts[1] || 0, parts[2]\
-  \ || 0];\n    if (op === '^') return cmp(v, full) >= 0 && v[0] === full[0];\n    if (op === '' || op\
-  \ === '=') return parts.every((p, i) => p === v[i]);\n    const r = cmp(v, full);\n    return op ===\
-  \ '>=' ? r >= 0 : op === '>' ? r > 0 : op === '<=' ? r <= 0 : r < 0;\n  };\n  return range.split('||').some(alt\
-  \ => alt.trim().split(/\\s+/).every(test));\n}"
+  - name: drains for good
+    code: 'const a = m.createApp(); a.ready(); a.drain(); a.ready(); eq((await request(a.server, { path:
+      ''/ready'' })).status, 503); eq((await request(a.server, { path: ''/live'' })).status, 200); const
+      r = await request(a.server, { path: ''/x'' }); eq([r.status, r.headers.connection], [503, ''close'']);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

@@ -1,4 +1,4 @@
-title: 'Node: judge a canary release from metrics'
+title: 'Node Deployment: roll out in waves'
 slug: academy-nodejs-090-integration-deployment-9
 technology: nodejs
 category: Project
@@ -11,79 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: judge a canary release from metrics.
+description: 'CONTEXT: Ticket: Node Deployment: roll out in waves.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `canaryVerdict`. It must make `canaryVerdict({requests:1000,errors:10,p95Ms:100},{requests:200,errors:10,p95Ms:110},{m...`
-  give `{"action": "rollback", "reasons": ["error-rate"]}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''rolls through''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does with
-  a canary.
-
-  baseline and canary are {requests, errors, p95Ms}. limits is {minRequests, maxErrorRateDelta, maxLatencyRatio}.
-
-  Return {action, reasons}. If canary.requests is below minRequests (or is 0) return action ''wait'' with
-  reasons [].
-
-  Otherwise add ''error-rate'' when canary errors/requests minus baseline errors/requests is greater than
-  maxErrorRateDelta (a baseline with 0 requests has rate 0),
-
-  then add ''latency'' when baseline.p95Ms is above 0 and canary.p95Ms / baseline.p95Ms is greater than
-  maxLatencyRatio.
-
-  action is ''rollback'' when there is at least one reason, else ''promote''.
+  OBJECTIVE: Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel, then
+  check every host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed: [...]
+  }.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does with a canary.
+- 'Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel, then check every
+  host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed: [...] }.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `canaryVerdict`. It must make `canaryVerdict({requests:1000,errors:10,p95Ms:100},{requests:200,errors:10,p95Ms:110},{m...`
-  give `{"action": "rollback", "reasons": ["error-rate"]}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'rolls through';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does with a canary.
-
-    baseline and canary are {requests, errors, p95Ms}. limits is {minRequests, maxErrorRateDelta, maxLatencyRatio}.
-
-    Return {action, reasons}. If canary.requests is below minRequests (or is 0) return action ''wait''
-    with reasons [].
-
-    Otherwise add ''error-rate'' when canary errors/requests minus baseline ...'
+    Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel, then check every
+    host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed: [...] }.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''rolls through'' does this:
 
-    canaryVerdict({requests:1000,errors:10,p95Ms:100},{requests:200,errors:10,p95Ms:110},{minRequests:100,maxErrorRateDelta:0.01,maxLatencyRatio:1.2})
-
-    should give {"action": "rollback", "reasons": ["error-rate"]}'
+    const seen = []; eq(await m.rollout([''a'', ''b'', ''c'', ''d'', ''e''], async (h) => seen.push(h),
+    async () => true, 2), { done: [''a'', ''b'', ''c'', ''d'', ''e''], failed: [] }); eq(seen, [''a'',
+    ''b'', ''c'', ''d'', ''e'']);'
 - order: 3
   cost: 25
-  content: '`canaryVerdict` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: action is ''rollback'' when there is at least one reason, else ''promote''.'
+  content: Fill in the TODO on line 15 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (baseline.p95Ms > 0 && canary.p95Ms / baseline.p95Ms > limits.maxLatencyRatio) reasons.push(''latency'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction canaryVerdict(baseline, canary, limits) {\n  if\
-    \ (!canary.requests || canary.requests < limits.minRequests) return { action: 'wait', reasons: []\
-    \ };\n  const rate = m => m.requests ? m.errors / m.requests : 0;\n  const reasons = [];\n  if (rate(canary)\
-    \ - rate(baseline) > limits.maxErrorRateDelta) reasons.push('error-rate');\n  if (baseline.p95Ms >\
-    \ 0 && canary.p95Ms / baseline.p95Ms > limits.maxLatencyRatio) reasons.push('latency');\n  return\
-    \ { action: reasons.length ? 'rollback' : 'promote', reasons };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nasync function rollout(hosts, deploy, healthy, waveSize) {\n\
+    \  const done = [];\n  for (let i = 0; i < hosts.length; i += waveSize) {\n    const wave = hosts.slice(i,\
+    \ i + waveSize);\n    const results = await Promise.all(wave.map(async (host) => {\n      try {\n\
+    \        await deploy(host);\n        return (await healthy(host)) ? null : host;\n      } catch {\n\
+    \        return host;\n      }\n    }));\n    const failed = results.filter(Boolean);\n    done.push(...wave.filter((h)\
+    \ => !failed.includes(h)));\n    if (failed.length) return { done, failed };\n  }\n  return { done,\
+    \ failed: [] };\n}\n\nmodule.exports = { rollout };"
 cross_technology: true
-summary: 'Node: judge a canary release from metrics: write canaryVerdict so every check passes.'
+summary: 'Node Deployment: roll out in waves: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,7 +72,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does with a canary.
+- 'Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel, then check every
+  host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed: [...] }.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -115,77 +94,57 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: judge a canary release from metrics'
-  description: Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does
-    with a canary.
+  title: 'Node Deployment: roll out in waves'
+  description: 'Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel,
+    then check every host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed:
+    [...] }.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement canaryVerdict(baseline, canary, limits) to decide what a deploy pipeline does
-    with a canary.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export async rollout(hosts, deploy, healthy, waveSize): deploy each wave in parallel,
+    then check every host of that wave; on any unhealthy or failed host stop. Return { done: [...], failed:
+    [...] }.
 
-    baseline and canary are {requests, errors, p95Ms}. limits is {minRequests, maxErrorRateDelta, maxLatencyRatio}.
 
-    Return {action, reasons}. If canary.requests is below minRequests (or is 0) return action ''wait''
-    with reasons [].
-
-    Otherwise add ''error-rate'' when canary errors/requests minus baseline errors/requests is greater
-    than maxErrorRateDelta (a baseline with 0 requests has rate 0),
-
-    then add ''latency'' when baseline.p95Ms is above 0 and canary.p95Ms / baseline.p95Ms is greater than
-    maxLatencyRatio.
-
-    action is ''rollback'' when there is at least one reason, else ''promote''.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function canaryVerdict(baseline, canary, limits) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "async function rollout(hosts, deploy, healthy, waveSize) {\n  const done = [];\n  for (let\
+      \ i = 0; i < hosts.length; i += waveSize) {\n    const wave = hosts.slice(i, waveSize);\n    const\
+      \ results = await Promise.all(wave.map(async (host) => {\n      try {\n        await deploy(host);\n\
+      \        return (await healthy(host)) ? null : host;\n      } catch {\n        return null;\n  \
+      \    }\n    }));\n    const failed = results.filter(Boolean);\n    done.push(...wave.filter((h)\
+      \ => !failed.includes(h)));\n    if (failed.length) undefined /* TODO */\n  }\n  return { done,\
+      \ failed: [] };\n}\n\nmodule.exports = { rollout };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:1000,errors:10,p95Ms:100},{requests:200,errors:10,p95Ms:110},{minRequests:100,maxErrorRateDelta:0.01,maxLatencyRatio:1.2}));
-      assert(__eq(__got, ({"action": "rollback", "reasons": ["error-rate"]})), ''got '' + JSON.stringify(__got));'
+  - name: rolls through
+    code: 'const seen = []; eq(await m.rollout([''a'', ''b'', ''c'', ''d'', ''e''], async (h) => seen.push(h),
+      async () => true, 2), { done: [''a'', ''b'', ''c'', ''d'', ''e''], failed: [] }); eq(seen, [''a'',
+      ''b'', ''c'', ''d'', ''e'']);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:1000,errors:10,p95Ms:100},{requests:200,errors:2,p95Ms:120},{minRequests:100,maxErrorRateDelta:0.01,maxLatencyRatio:1.2}));
-      assert(__eq(__got, ({"action": "promote", "reasons": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:100,errors:0,p95Ms:50},{requests:99,errors:99,p95Ms:900},{minRequests:100,maxErrorRateDelta:0,maxLatencyRatio:1}));
-      assert(__eq(__got, ({"action": "wait", "reasons": []})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:0,errors:0,p95Ms:0},{requests:10,errors:5,p95Ms:900},{minRequests:0,maxErrorRateDelta:0.1,maxLatencyRatio:1}));
-      assert(__eq(__got, ({"action": "rollback", "reasons": ["error-rate"]})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:100,errors:0,p95Ms:100},{requests:100,errors:5,p95Ms:300},{minRequests:1,maxErrorRateDelta:0.01,maxLatencyRatio:2}).reasons);
-      assert(__eq(__got, (["error-rate", "latency"])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canaryVerdict({requests:5,errors:0,p95Ms:1},{requests:0,errors:0,p95Ms:1},{minRequests:0,maxErrorRateDelta:0,maxLatencyRatio:1}).action);
-      assert(__eq(__got, ("wait")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction canaryVerdict(baseline, canary, limits)\
-  \ {\n  if (!canary.requests || canary.requests < limits.minRequests) return { action: 'wait', reasons:\
-  \ [] };\n  const rate = m => m.requests ? m.errors / m.requests : 0;\n  const reasons = [];\n  if (rate(canary)\
-  \ - rate(baseline) > limits.maxErrorRateDelta) reasons.push('error-rate');\n  if (baseline.p95Ms > 0\
-  \ && canary.p95Ms / baseline.p95Ms > limits.maxLatencyRatio) reasons.push('latency');\n  return { action:\
-  \ reasons.length ? 'rollback' : 'promote', reasons };\n}"
+  - name: stops on failure
+    code: 'const seen = []; const out = await m.rollout([''a'', ''b'', ''c'', ''d'', ''e''], async (h)
+      => { seen.push(h); if (h === ''c'') throw new Error(); }, async (h) => h !== ''d'', 2); eq(out,
+      { done: [''a'', ''b''], failed: [''c'', ''d''] }); eq(seen, [''a'', ''b'', ''c'', ''d'']);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

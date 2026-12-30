@@ -1,30 +1,20 @@
-title: 'Node: plan the parts of a multipart upload'
+title: 'Node: multipart upload parts'
 slug: nodejs-lab-47
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Ticket: Node: plan the parts of a multipart upload.
+description: 'CONTEXT: Ticket: Node: multipart upload parts.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `planParts` that gives wrong results or
-  misses cases. It must make `planParts(12582912, 5242880, 10000)` give `[{"part": 1, "start": 0, "end":
-  5242880}, {"part": 2, "start": 5242...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''assembles in numeric order''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
-
-  All numbers are bytes (or a count for maxParts). The part size starts at partSize but is never below
-  5242880 (5 MiB). If that
-
-  needs more than maxParts parts, raise it to the smallest whole number of MiB (1048576) that fits in
-  maxParts.
-
-  Return an array of {part, start, end}: part numbers from 1, end exclusive, covering exactly 0..size;
-  only the last part may be
-
-  smaller. A size of 0 returns one empty part.
+  OBJECTIVE: Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total,
+  dest) concatenates parts 1..total in number order into dest, failing with "missing part N" (writing
+  nothing), then removes the parts.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,100 +29,81 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
+- 'Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total, dest) concatenates
+  parts 1..total in number order into dest, failing with "missing part N" (writing nothing), then removes
+  the parts.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `planParts` that gives wrong results or misses cases.
-  It must make `planParts(12582912, 5242880, 10000)` give `[{"part": 1, "start": 0, "end": 5242880}, {"part":
-  2, "start": 5242...`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'assembles
+  in numeric order'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
-
-    All numbers are bytes (or a count for maxParts). The part size starts at partSize but is never below
-    5242880 (5 MiB). If that
-
-    needs more than maxParts parts, raise it to the smallest whole number of MiB (1048576) that fits in
-    maxParts.
-
-    Return an array of {part, start, end}: part numbers from 1, end exclusive, ...'
+    Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total, dest) concatenates
+    parts 1..total in number order into dest, failing with "missing part N" (writing nothing), then removes
+    the parts.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''assembles in numeric order'' does this:
 
-    planParts(12582912, 5242880, 10000)
-
-    should give [{"part": 1, "start": 0, "end": 5242880}, {"part": 2, "start": 5242880, "end": 10485760},
-    {"part": 3, "start": 10485760, "end": 12582912}]'
+    const u = m.createUpload(''up''); for (const n of [11, 2, 1, 3, 4, 5, 6, 7, 8, 9, 10]) await u.addPart(n,
+    ''['' + n + '']''); await u.complete(11, ''out''); eq(fs.readFileSync(''out'', ''utf8''), ''[1][2][3][4][5][6][7][8][9][10][11]'');
+    eq(fs.readdirSync(''up''), []);'
 - order: 3
   cost: 25
-  content: '`planParts` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: A size of 0 returns one empty part.'
+  content: Fill in the TODO on line 14, 17 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (Math.ceil(size / step) > maxParts) step = Math.ceil(size / maxParts / MiB) * MiB;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction planParts(size, partSize, maxParts) {\n  const\
-    \ MiB = 1048576;\n  let step = Math.max(partSize, 5 * MiB);\n  if (Math.ceil(size / step) > maxParts)\
-    \ step = Math.ceil(size / maxParts / MiB) * MiB;\n  const parts = [];\n  for (let start = 0; start\
-    \ < size || !parts.length; start += step) {\n    parts.push({ part: parts.length + 1, start, end:\
-    \ Math.min(size, start + step) });\n  }\n  return parts;\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\nconst path = require('path');\n\
+    \nfunction createUpload(dir) {\n  const part = (n) => path.join(dir, 'part-' + n);\n  return {\n \
+    \   async addPart(number, data) {\n      await fs.mkdir(dir, { recursive: true });\n      await fs.writeFile(part(number),\
+    \ data);\n    },\n    async complete(total, dest) {\n      const have = new Set(await fs.readdir(dir));\n\
+    \      const numbers = Array.from({ length: total }, (_, i) => i + 1);\n      for (const n of numbers)\
+    \ if (!have.has('part-' + n)) throw new Error('missing part ' + n);\n      const chunks = await Promise.all(numbers.map((n)\
+    \ => fs.readFile(part(n))));\n      await fs.writeFile(dest, Buffer.concat(chunks));\n      await\
+    \ Promise.all(numbers.map((n) => fs.unlink(part(n))));\n    },\n  };\n}\n\nmodule.exports = { createUpload\
+    \ };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
+  instructions: 'Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total,
+    dest) concatenates parts 1..total in number order into dest, failing with "missing part N" (writing
+    nothing), then removes the parts.
 
-    All numbers are bytes (or a count for maxParts). The part size starts at partSize but is never below
-    5242880 (5 MiB). If that
 
-    needs more than maxParts parts, raise it to the smallest whole number of MiB (1048576) that fits in
-    maxParts.
-
-    Return an array of {part, start, end}: part numbers from 1, end exclusive, covering exactly 0..size;
-    only the last part may be
-
-    smaller. A size of 0 returns one empty part.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function planParts(size, partSize, maxParts) {\n  const parts = [];\n  for (let start =\
-      \ 0; start < size; start += partSize) parts.push({ part: parts.length, start, end: start + partSize\
-      \ });\n  return parts;\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\nconst path = require('path');\n\nfunction createUpload(dir)\
+      \ {\n  const part = (n) => path.join(dir, 'part-' + n);\n  return {\n    async addPart(number, data)\
+      \ {\n      await fs.mkdir(dir, { recursive: true });\n      await fs.writeFile(part(number), data);\n\
+      \    },\n    async complete(total, dest) {\n      const have = new Set(await fs.readdir(dir));\n\
+      \      const numbers = Array.from({ length: total }, (_, i) => i + 1);\n      for (const n of numbers)\
+      \ undefined /* TODO */\n      const chunks = await Promise.all(numbers.map((n) => fs.readFile(part(n))));\n\
+      \      await fs.writeFile(dest, chunks.join(','));\n      /* TODO */\n    },\n  };\n}\n\nmodule.exports\
+      \ = { createUpload };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(planParts(12582912, 5242880, 10000)); assert(__eq(__got, ([{"part": 1, "start": 0,
-      "end": 5242880}, {"part": 2, "start": 5242880, "end": 10485760}, {"part": 3, "start": 10485760,
-      "end": 12582912}])), ''got '' + JSON.stringify(__got));'
+  - name: assembles in numeric order
+    code: const u = m.createUpload('up'); for (const n of [11, 2, 1, 3, 4, 5, 6, 7, 8, 9, 10]) await u.addPart(n,
+      '[' + n + ']'); await u.complete(11, 'out'); eq(fs.readFileSync('out', 'utf8'), '[1][2][3][4][5][6][7][8][9][10][11]');
+      eq(fs.readdirSync('up'), []);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(planParts(100, 10, 10)); assert(__eq(__got, ([{"part": 1, "start": 0, "end": 100}])),
-      ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(planParts(0, 5242880, 10)); assert(__eq(__got, ([{"part": 1, "start": 0, "end": 0}])),
-      ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const p=planParts(104857600, 5242880, 3); return [p.length, p[0].end, p[2].end]})());
-      assert(__eq(__got, ([3, 35651584, 104857600])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(planParts(10485760, 1, 10000).length); assert(__eq(__got, (2)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: plan the parts of a multipart upload: write planParts so every check passes.'
+  - name: missing part
+    code: const u = m.createUpload('up'); await u.addPart(1, 'a'); await u.addPart(3, 'c'); await rejects(u.complete(3,
+      'out'), /missing part 2/); eq(fs.existsSync('out'), false); eq(fs.readdirSync('up').length, 2);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: multipart upload parts: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -143,7 +114,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
+- 'Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total, dest) concatenates
+  parts 1..total in number order into dest, failing with "missing part N" (writing nothing), then removes
+  the parts.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -164,21 +137,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: plan the parts of a multipart upload'
-  description: Fix planParts(size, partSize, maxParts) for uploading a large object to storage.
+  title: 'Node: multipart upload parts'
+  description: 'Export createUpload(dir): addPart(number, data) saves dir/part-<number>; complete(total,
+    dest) concatenates parts 1..total in number order into dest, failing with "missing part N" (writing
+    nothing), then removes the parts.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction planParts(size, partSize, maxParts)\
-  \ {\n  const MiB = 1048576;\n  let step = Math.max(partSize, 5 * MiB);\n  if (Math.ceil(size / step)\
-  \ > maxParts) step = Math.ceil(size / maxParts / MiB) * MiB;\n  const parts = [];\n  for (let start\
-  \ = 0; start < size || !parts.length; start += step) {\n    parts.push({ part: parts.length + 1, start,\
-  \ end: Math.min(size, start + step) });\n  }\n  return parts;\n}"
+solution_explanation: ''

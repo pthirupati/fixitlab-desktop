@@ -5,28 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: report only rejections that stay unhandled.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createRejectionTracker` that gives wrong
-  results or misses cases. It must make `(()=>{const seen=[], a={}, b={}; const t=createRejectionTracker(m=>seen.push(m));
-  t.unh...` give `[1, ["nope"]]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''reports
+  the unhandled one''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createRejectionTracker(report) used with the process ''unhandledRejection'' and ''rejectionHandled''
-  events.
-
-  It returns {unhandled(reason, promise), handled(promise), flush()}. unhandled records the promise with
-  its reason; handled removes
-
-  it, because a handler was attached later. flush(), run once per tick, calls report(message) for each
-  rejection still recorded, in
-
-  the order first seen, then forgets them so none is reported twice. message is reason.message for an
-  Error and String(reason) for
-
-  anything else (including undefined). flush returns the number reported; if it is greater than 0 the
-  caller will exit.
+  OBJECTIVE: Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before reporting;
+  a later "rejectionHandled"(promise) cancels it.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -41,109 +28,70 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createRejectionTracker(report) used with the process 'unhandledRejection' and 'rejectionHandled'
-  events.
+- 'Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before reporting; a
+  later "rejectionHandled"(promise) cancels it.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `createRejectionTracker` that gives wrong results or
-  misses cases. It must make `(()=>{const seen=[], a={}, b={}; const t=createRejectionTracker(m=>seen.push(m));
-  t.unh...` give `[1, ["nope"]]`, among the other checks.
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'reports the unhandled
+  one'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createRejectionTracker(report) used with the process ''unhandledRejection'' and ''rejectionHandled''
-    events.
-
-    It returns {unhandled(reason, promise), handled(promise), flush()}. unhandled records the promise
-    with its reason; handled removes
-
-    it, because a handler was attached later. flush(), run once per tick, calls report(message) for each
-    rejection still recorded, in
-
-    the order first seen, then ...'
+    Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before reporting;
+    a later "rejectionHandled"(promise) cancels it.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''reports the unhandled one'' does this:
 
-    (()=>{const seen=[], a={}, b={}; const t=createRejectionTracker(m=>seen.push(m)); t.unhandled(new
-    Error(''db''), a); t.unhandled(''nope'', b); t.handled(a); return [t.flush(), seen]})()
-
-    should give [1, ["nope"]]'
+    const p = new events(); const got = []; m.track(p, (r) => got.push(r)); const a = {}, b = {}; p.emit(''unhandledRejection'',
+    ''A'', a); p.emit(''unhandledRejection'', ''B'', b); eq(got, []); p.emit(''rejectionHandled'', a);
+    await wait(50); eq(got, [''B'']);'
 - order: 3
   cost: 25
-  content: '`createRejectionTracker` already runs but is wrong: find what disagrees with the task and
-    fix it. One rule that is easy to miss: flush returns the number reported; if it is greater than 0
-    the caller will exit.'
+  content: Fill in the TODO on line 5, 10 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    reasons.forEach((r) => report(r instanceof Error ? r.message : String(r)));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createRejectionTracker(report) {\n  const pending\
-    \ = new Map();\n  return {\n    unhandled(reason, promise) { pending.set(promise, reason); },\n  \
-    \  handled(promise) { pending.delete(promise); },\n    flush() {\n      const reasons = [...pending.values()];\n\
-    \      pending.clear();\n      reasons.forEach((r) => report(r instanceof Error ? r.message : String(r)));\n\
-    \      return reasons.length;\n    },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction track(proc, report) {\n  const pending = new Map();\n\
+    \  proc.on('unhandledRejection', (reason, promise) => {\n    pending.set(promise, setTimeout(() =>\
+    \ {\n      pending.delete(promise);\n      report(reason);\n    }, 20));\n  });\n  proc.on('rejectionHandled',\
+    \ (promise) => {\n    clearTimeout(pending.get(promise));\n    pending.delete(promise);\n  });\n}\n\
+    \nmodule.exports = { track };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: fix
-  instructions: 'Fix createRejectionTracker(report) used with the process ''unhandledRejection'' and ''rejectionHandled''
-    events.
+  entrypoint: app.js
+  kind: impl
+  instructions: 'Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before
+    reporting; a later "rejectionHandled"(promise) cancels it.
 
-    It returns {unhandled(reason, promise), handled(promise), flush()}. unhandled records the promise
-    with its reason; handled removes
 
-    it, because a handler was attached later. flush(), run once per tick, calls report(message) for each
-    rejection still recorded, in
-
-    the order first seen, then forgets them so none is reported twice. message is reason.message for an
-    Error and String(reason) for
-
-    anything else (including undefined). flush returns the number reported; if it is greater than 0 the
-    caller will exit.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createRejectionTracker(report) {\n  return {\n    unhandled(reason, promise) {\
-      \ report(reason.message); },\n    handled(promise) {},\n    flush() { return 0; },\n  };\n}\n"
+  - path: app.js
+    content: "function track(proc, report) {\n  const pending = new Map();\n  proc.on('unhandledRejection',\
+      \ (reason, promise) => {\n    pending.set(promise, setTimeout(() => {\n      /* TODO */\n      report(reason);\n\
+      \    }, 20));\n  });\n  proc.on('rejectionHandled', (promise) => {\n    /* TODO */\n    pending.delete(promise);\n\
+      \  });\n}\n\nmodule.exports = { track };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const seen=[], a={}, b={}; const t=createRejectionTracker(m=>seen.push(m)); t.unhandled(new
-      Error('db'), a); t.unhandled('nope', b); t.handled(a); return [t.flush(), seen]})()); assert(__eq(__got,
-      ([1, ["nope"]])), 'got ' + JSON.stringify(__got));
+  - name: reports the unhandled one
+    code: const p = new events(); const got = []; m.track(p, (r) => got.push(r)); const a = {}, b = {};
+      p.emit('unhandledRejection', 'A', a); p.emit('unhandledRejection', 'B', b); eq(got, []); p.emit('rejectionHandled',
+      a); await wait(50); eq(got, ['B']);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const seen=[]; const t=createRejectionTracker(m=>seen.push(m)); t.unhandled(new
-      Error('x'), {}); const before=seen.length; return [before, t.flush(), t.flush(), seen]})()); assert(__eq(__got,
-      ([0, 1, 0, ["x"]])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const seen=[]; const t=createRejectionTracker(m=>seen.push(m)); t.unhandled(undefined,
-      {}); t.unhandled(42, {}); t.flush(); return seen})()); assert(__eq(__got, (["undefined", "42"])),
-      'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const t=createRejectionTracker(()=>{}); t.handled({}); return t.flush()})());
-      assert(__eq(__got, (0)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const seen=[], p={}, q={}; const t=createRejectionTracker(m=>seen.push(m)); t.unhandled(new
-      Error('first'), p); t.unhandled(new Error('second'), q); t.flush(); return seen})()); assert(__eq(__got,
-      (["first", "second"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: report only rejections that stay unhandled: write createRejectionTracker so every check
-  passes.'
+  - name: late handling is harmless
+    code: const p = new events(); const got = []; m.track(p, (r) => got.push(r)); const a = {}; p.emit('unhandledRejection',
+      'A', a); await wait(50); p.emit('rejectionHandled', a); eq(got, ['A']);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: report only rejections that stay unhandled: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -154,8 +102,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createRejectionTracker(report) used with the process 'unhandledRejection' and 'rejectionHandled'
-  events.
+- 'Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before reporting; a
+  later "rejectionHandled"(promise) cancels it.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -177,21 +125,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: report only rejections that stay unhandled'
-  description: Fix createRejectionTracker(report) used with the process 'unhandledRejection' and 'rejectionHandled'
-    events.
+  description: 'Export track(proc, report): on "unhandledRejection"(reason, promise) wait 20 ms before
+    reporting; a later "rejectionHandled"(promise) cancels it.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createRejectionTracker(report) {\n\
-  \  const pending = new Map();\n  return {\n    unhandled(reason, promise) { pending.set(promise, reason);\
-  \ },\n    handled(promise) { pending.delete(promise); },\n    flush() {\n      const reasons = [...pending.values()];\n\
-  \      pending.clear();\n      reasons.forEach((r) => report(r instanceof Error ? r.message : String(r)));\n\
-  \      return reasons.length;\n    },\n  };\n}"
+solution_explanation: ''

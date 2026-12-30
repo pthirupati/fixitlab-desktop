@@ -1,4 +1,4 @@
-title: 'Node: bind request context with child loggers'
+title: 'Node Logging: buffer writes and flush'
 slug: academy-nodejs-054-troubleshoot-logging-6
 technology: nodejs
 category: Fix
@@ -11,79 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: bind request context with child loggers.
+description: 'CONTEXT: Ticket: Node Logging: buffer writes and flush.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createLogger`. It must make `(()=>{const
-  out=[];createLogger(o=>out.push(o),{service:''api''}).info(''up'',{port:80});re...` give `[{"level":
-  "info", "service": "api", "port": 80, "msg": "up"}]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''writes in batches''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createLogger(sink, bindings) so that every log line of a request carries its context.
-
-  It returns {info(msg, fields), error(msg, fields), child(moreBindings)}. bindings and fields are optional
-  objects.
-
-  info and error call sink once with a plain object {level, ...bindings, ...fields, msg}, where level
-  is ''info'' or ''error''.
-
-  fields override bindings with the same name, but neither may override level or msg.
-
-  child returns a new logger whose bindings are the parent''s merged with moreBindings (child wins). Creating
-  a child or logging must never change the parent''s bindings,
-
-  and later changes to a bindings object passed in must not affect an existing logger.
+  OBJECTIVE: Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and appends
+  them in one write when `size` lines are buffered; flush() writes the rest (no write when empty); close()
+  flushes and then log() throws.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createLogger(sink, bindings) so that every log line of a request carries its context.
+- 'Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and appends them
+  in one write when `size` lines are buffered; flush() writes the rest (no write when empty); close()
+  flushes and then log() throws.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `createLogger`. It must make `(()=>{const out=[];createLogger(o=>out.push(o),{service:''api''}).info(''up'',{port:80});re...`
-  give `[{"level": "info", "service": "api", "port": 80, "msg": "up"}]`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'writes in
+  batches'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createLogger(sink, bindings) so that every log line of a request carries its context.
-
-    It returns {info(msg, fields), error(msg, fields), child(moreBindings)}. bindings and fields are optional
-    objects.
-
-    info and error call sink once with a plain object {level, ...bindings, ...fields, msg}, where level
-    is ''info'' or ''error''.
-
-    fields override bindings with the same name, but neither may ...'
+    Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and appends them
+    in one write when `size` lines are buffered; flush() writes the rest (no write when empty); close()
+    flushes and then log() throws.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''writes in batches'' does this:
 
-    (()=>{const out=[];createLogger(o=>out.push(o),{service:''api''}).info(''up'',{port:80});return out})()
-
-    should give [{"level": "info", "service": "api", "port": 80, "msg": "up"}]'
+    const l = new m.BufferedLog(''f'', 3); l.log(''a''); l.log(''b''); eq(fs.existsSync(''f''), false);
+    l.log(''c''); eq(fs.readFileSync(''f'', ''utf8''), ''a\nb\nc\n''); l.log(''d''); l.flush(); l.flush();
+    eq(fs.readFileSync(''f'', ''utf8''), ''a\nb\nc\nd\n'');'
 - order: 3
   cost: 25
-  content: '`createLogger` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: Creating a child or logging must never change the parent''s bindings, and
-    later changes to a bindings object passed in must not affect an existing logger.'
+  content: Fill in the TODO on line 12, 20, 24 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    return { info: write(''info''), error: write(''error''), child: more => createLogger(sink, { ...base,
-    ...more }) };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createLogger(sink, bindings) {\n  const base =\
-    \ { ...bindings };\n  const write = level => (msg, fields) => sink({ level, ...base, ...fields, ...{\
-    \ level, msg } });\n  return { info: write('info'), error: write('error'), child: more => createLogger(sink,\
-    \ { ...base, ...more }) };\n}"
-summary: 'Node: bind request context with child loggers: write createLogger so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\n\nclass BufferedLog {\n  constructor(file,\
+    \ size) {\n    this.file = file;\n    this.size = size;\n    this.lines = [];\n    this.closed = false;\n\
+    \  }\n\n  log(line) {\n    if (this.closed) throw new Error('log is closed');\n    this.lines.push(line);\n\
+    \    if (this.lines.length >= this.size) this.flush();\n  }\n\n  flush() {\n    if (!this.lines.length)\
+    \ return;\n    fs.appendFileSync(this.file, this.lines.map((l) => l + '\\n').join(''));\n    this.lines\
+    \ = [];\n  }\n\n  close() {\n    this.flush();\n    this.closed = true;\n  }\n}\n\nmodule.exports\
+    \ = { BufferedLog };"
+summary: 'Node Logging: buffer writes and flush: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,7 +73,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createLogger(sink, bindings) so that every log line of a request carries its context.
+- 'Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and appends them
+  in one write when `size` lines are buffered; flush() writes the rest (no write when empty); close()
+  flushes and then log() throws.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -115,73 +96,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: bind request context with child loggers'
-  description: Implement createLogger(sink, bindings) so that every log line of a request carries its
-    context.
+  title: 'Node Logging: buffer writes and flush'
+  description: 'Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and
+    appends them in one write when `size` lines are buffered; flush() writes the rest (no write when empty);
+    close() flushes and then log() throws.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement createLogger(sink, bindings) so that every log line of a request carries its
-    context.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export class BufferedLog: constructor(file, size); log(line) keeps lines in memory and
+    appends them in one write when `size` lines are buffered; flush() writes the rest (no write when empty);
+    close() flushes and then log() throws.
 
-    It returns {info(msg, fields), error(msg, fields), child(moreBindings)}. bindings and fields are optional
-    objects.
 
-    info and error call sink once with a plain object {level, ...bindings, ...fields, msg}, where level
-    is ''info'' or ''error''.
-
-    fields override bindings with the same name, but neither may override level or msg.
-
-    child returns a new logger whose bindings are the parent''s merged with moreBindings (child wins).
-    Creating a child or logging must never change the parent''s bindings,
-
-    and later changes to a bindings object passed in must not affect an existing logger.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createLogger(sink, bindings) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\n\nclass BufferedLog {\n  constructor(file, size) {\n    this.file\
+      \ = file;\n    this.size = size;\n    this.lines = [];\n    this.closed = false;\n  }\n\n  log(line)\
+      \ {\n    /* TODO */\n    this.lines.push(line);\n    if (this.lines.length > this.size) this.flush();\n\
+      \  }\n\n  flush() {\n    if (!this.lines.length) return;\n    fs.appendFileSync(this.file, this.lines.map((l)\
+      \ => l + '\\n').join(''));\n    /* TODO */\n  }\n\n  close() {\n    /* TODO */\n    this.closed\
+      \ = true;\n  }\n}\n\nmodule.exports = { BufferedLog };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[];createLogger(o=>out.push(o),{service:''api''}).info(''up'',{port:80});return
-      out})()); assert(__eq(__got, ([{"level": "info", "service": "api", "port": 80, "msg": "up"}])),
-      ''got '' + JSON.stringify(__got));'
+  - name: writes in batches
+    code: const l = new m.BufferedLog('f', 3); l.log('a'); l.log('b'); eq(fs.existsSync('f'), false);
+      l.log('c'); eq(fs.readFileSync('f', 'utf8'), 'a\nb\nc\n'); l.log('d'); l.flush(); l.flush(); eq(fs.readFileSync('f',
+      'utf8'), 'a\nb\nc\nd\n');
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[];const root=createLogger(o=>out.push(o),{s:1});root.child({reqId:''r1'',s:2}).error(''fail'');root.info(''ok'');return
-      out})()); assert(__eq(__got, ([{"level": "error", "s": 2, "reqId": "r1", "msg": "fail"}, {"level":
-      "info", "s": 1, "msg": "ok"}])), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[];createLogger(o=>out.push(o),{level:''x'',msg:''y''}).info(''real'',{level:''debug'',msg:''fake''});return
-      out[0]})()); assert(__eq(__got, ({"level": "info", "msg": "real"})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[],b={u:'a'};const l=createLogger(o=>out.push(o),b);b.u='changed';l.info('m');return
-      out[0].u})()); assert(__eq(__got, ("a")), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const out=[];createLogger(o=>out.push(o)).child({a:1}).child({b:2}).info(''m'',{a:3});return
-      out[0]})()); assert(__eq(__got, ({"level": "info", "a": 3, "b": 2, "msg": "m"})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createLogger(sink, bindings) {\n  const\
-  \ base = { ...bindings };\n  const write = level => (msg, fields) => sink({ level, ...base, ...fields,\
-  \ ...{ level, msg } });\n  return { info: write('info'), error: write('error'), child: more => createLogger(sink,\
-  \ { ...base, ...more }) };\n}"
+  - name: close flushes
+    code: const l = new m.BufferedLog('g', 10); l.log('z'); l.close(); eq(fs.readFileSync('g', 'utf8'),
+      'z\n'); await rejects(async () => l.log('late'), /closed/);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

@@ -5,23 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: size the worker pool for cluster mode.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `clusterWorkerCount` that gives wrong results
-  or misses cases. It must make `clusterWorkerCount({}, 8, 8192)` give `8`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''sizes the pool''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without exhausting
-  it.
-
-  env.WEB_CONCURRENCY, when it is a string of digits with a value of 1 or more, is used as is and nothing
-  else is considered.
-
-  Otherwise (unset, empty, ''0'' or not a plain number) start from cpus, cap it at the number of 256 MB
-  workers that fit in memoryMb
-
-  (round down), and never return less than 1.
+  OBJECTIVE: Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive integer)
+  or else `available` of them, and fork a replacement when a worker exits with a non-zero code. Return
+  the number started. `cluster` is an EventEmitter with fork().
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -36,100 +29,77 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without exhausting it.
+- 'Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive integer) or
+  else `available` of them, and fork a replacement when a worker exits with a non-zero code. Return the
+  number started. `cluster` is an EventEmitter with fork().'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `clusterWorkerCount` that gives wrong results or misses
-  cases. It must make `clusterWorkerCount({}, 8, 8192)` give `8`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'sizes the
+  pool'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without exhausting it.
-
-    env.WEB_CONCURRENCY, when it is a string of digits with a value of 1 or more, is used as is and nothing
-    else is considered.
-
-    Otherwise (unset, empty, ''0'' or not a plain number) start from cpus, cap it at the number of 256
-    MB workers that fit in memoryMb
-
-    (round down), and never return less than 1.'
+    Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive integer) or
+    else `available` of them, and fork a replacement when a worker exits with a non-zero code. Return
+    the number started. `cluster` is an EventEmitter with fork().'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''sizes the pool'' does this:
 
-    clusterWorkerCount({}, 8, 8192)
-
-    should give 8'
+    const make = () => { const c = new events(); c.n = 0; c.fork = () => c.n++; return c; }; const a =
+    make(); eq([m.startCluster(a, 4, {}), a.n], [4, 4]); const b = make(); eq([m.startCluster(b, 4, {
+    WEB_CONCURRENCY: ''2'' }), b.n], [2, 2]); eq(m.startCluster(make(), 3, { WEB_CONCURRENCY: ''0'' }),
+    3); eq(m.startCluster(make(), require(''os'').availableParallelism(), { WEB_CONCURRENCY: ''x'' }),
+    4);'
 - order: 3
   cost: 25
-  content: '`clusterWorkerCount` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: Otherwise (unset, empty, ''0'' or not a plain number) start from
-    cpus, cap it at the number of 256 MB workers that fit in memoryMb (round down), and never return less
-    than 1.'
+  content: Fill in the TODO on line 5 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (/^\d+$/.test(raw || '''') && Number(raw) >= 1) return Number(raw);'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction clusterWorkerCount(env, cpus, memoryMb) {\n  const\
-    \ raw = env.WEB_CONCURRENCY;\n  if (/^\\d+$/.test(raw || '') && Number(raw) >= 1) return Number(raw);\n\
-    \  return Math.max(1, Math.min(cpus, Math.floor(memoryMb / 256)));\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction startCluster(cluster, available, env = process.env)\
+    \ {\n  const wanted = Number(env.WEB_CONCURRENCY);\n  const size = Number.isInteger(wanted) && wanted\
+    \ > 0 ? wanted : available;\n  cluster.on('exit', (worker, code) => {\n    if (code !== 0) cluster.fork();\n\
+    \  });\n  for (let i = 0; i < size; i++) cluster.fork();\n  return size;\n}\n\nmodule.exports = {\
+    \ startCluster };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without
-    exhausting it.
+  instructions: 'Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive
+    integer) or else `available` of them, and fork a replacement when a worker exits with a non-zero code.
+    Return the number started. `cluster` is an EventEmitter with fork().
 
-    env.WEB_CONCURRENCY, when it is a string of digits with a value of 1 or more, is used as is and nothing
-    else is considered.
 
-    Otherwise (unset, empty, ''0'' or not a plain number) start from cpus, cap it at the number of 256
-    MB workers that fit in memoryMb
-
-    (round down), and never return less than 1.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function clusterWorkerCount(env, cpus, memoryMb) {\n  return parseInt(env.WEB_CONCURRENCY)\
-      \ || 1;\n}\n"
+  - path: app.js
+    content: "function startCluster(cluster, available, env = process.env) {\n  const wanted = Number(env.WEB_CONCURRENCY);\n\
+      \  const size = available * 4;\n  cluster.on('exit', (worker, code) => {\n    /* TODO */\n  });\n\
+      \  for (let i = 0; i < size; i++) cluster.fork();\n  return size;\n}\n\nmodule.exports = { startCluster\
+      \ };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({}, 8, 8192)); assert(__eq(__got, (8)), 'got ' + JSON.stringify(__got));
+  - name: sizes the pool
+    code: 'const make = () => { const c = new events(); c.n = 0; c.fork = () => c.n++; return c; }; const
+      a = make(); eq([m.startCluster(a, 4, {}), a.n], [4, 4]); const b = make(); eq([m.startCluster(b,
+      4, { WEB_CONCURRENCY: ''2'' }), b.n], [2, 2]); eq(m.startCluster(make(), 3, { WEB_CONCURRENCY: ''0''
+      }), 3); eq(m.startCluster(make(), require(''os'').availableParallelism(), { WEB_CONCURRENCY: ''x''
+      }), 4);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({WEB_CONCURRENCY:'3'}, 8, 8192)); assert(__eq(__got, (3)), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({WEB_CONCURRENCY:'12'}, 2, 512)); assert(__eq(__got, (12)), 'got
-      ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({}, 16, 1100)); assert(__eq(__got, (4)), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({WEB_CONCURRENCY:'0'}, 4, 4096)); assert(__eq(__got, (4)), 'got
-      ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({WEB_CONCURRENCY:'2abc'}, 4, 4096)); assert(__eq(__got, (4)), 'got
-      ' + JSON.stringify(__got));
-  - name: case 7
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(clusterWorkerCount({}, 4, 100)); assert(__eq(__got, (1)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: size the worker pool for cluster mode: write clusterWorkerCount so every check passes.'
+  - name: replaces crashed workers
+    code: const c = new events(); c.n = 0; c.fork = () => c.n++; m.startCluster(c, 2, {}); c.emit('exit',
+      {}, 1); eq(c.n, 3); c.emit('exit', {}, 0); eq(c.n, 3);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: size the worker pool for cluster mode: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -140,7 +110,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without exhausting it.
+- 'Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive integer) or
+  else `available` of them, and fork a replacement when a worker exits with a non-zero code. Return the
+  number started. `cluster` is an EventEmitter with fork().'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -162,19 +134,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: size the worker pool for cluster mode'
-  description: Fix clusterWorkerCount(env, cpus, memoryMb) so cluster mode uses the machine without exhausting
-    it.
+  description: 'Export startCluster(cluster, available, env): fork WEB_CONCURRENCY workers (a positive
+    integer) or else `available` of them, and fork a replacement when a worker exits with a non-zero code.
+    Return the number started. `cluster` is an EventEmitter with fork().'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction clusterWorkerCount(env, cpus, memoryMb)\
-  \ {\n  const raw = env.WEB_CONCURRENCY;\n  if (/^\\d+$/.test(raw || '') && Number(raw) >= 1) return\
-  \ Number(raw);\n  return Math.max(1, Math.min(cpus, Math.floor(memoryMb / 256)));\n}"
+solution_explanation: ''

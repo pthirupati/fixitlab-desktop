@@ -2,12 +2,21 @@ title: Implement retry with Exponential Backoff
 slug: nodejs-impl-retry-backoff-async
 technology: nodejs
 category: Build
-description: "CONTEXT: Ticket: Implement retry with Exponential Backoff.\n\nTASK: Implement retryWithBackoff(fn,
-  options) where options = { retries, baseMs, sleep }.\n  - Call fn(); return its value on success.\n
-  \ - On throw, if retries remain, call options.sleep(delay) then try again.\n  - delay for the i-th wait
-  (i starts at 0) is options.baseMs * 2 ** i.\n  - At most retries + 1 attempts. If all fail, re-throw
-  the LAST error.\nUse ONLY options.sleep to wait — never setTimeout. A test passes a fake sleep that
-  records delays."
+description: 'CONTEXT: Ticket: Implement retry with Exponential Backoff.
+
+
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
+
+
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''backs off''; Check Solution runs the rest.
+
+
+  OBJECTIVE: Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs
+  * 2 ** i (i from 0) with await sleep(ms); rethrow the last error.
+
+
+  VERIFY: Check Solution passes all hidden tests.'
 difficulty: medium
 scenario_type: do
 lab_mode: simulation
@@ -19,179 +28,70 @@ max_score: 100
 is_free: true
 dual_terminal: false
 objectives:
-- Return fn's value on the first successful attempt
-- Retry on throw up to options.retries, calling options.sleep between attempts
-- Compute exponential delays baseMs * 2**index and re-throw the last error if all fail
-initial_state: 'Implement retryWithBackoff(fn, options): call fn; on throw, retry up to options.retries
-  times (retries+1 attempts total). Before each retry call options.sleep(baseMs * 2**retryIndex), index
-  starting at 0. Return fn''s value on success; re-throw the last error if every attempt fails. The injected
-  sleep is synchronous (it just records the delay) so the schedule is deterministic — no real timers.
-  The stub returns undefined so tests fail.'
-solution_explanation: "Backoff spaces out retries so a struggling dependency isn't hammered. Loop over
-  attempts: call fn() inside try and return on success. On catch, remember the error; if attempts remain,
-  compute delay = baseMs * 2**(retry index) and call the injected sleep before looping again. Injecting
-  sleep (instead of a real timer) makes the schedule observable and the test deterministic — the test's
-  fake sleep just records the requested delays. After the final attempt fails, re-throw the last error
-  so the caller sees the real failure, not a generic one.\n\nReference solution (solution.js):\nfunction
-  retryWithBackoff(fn, options) {\n  const { retries, baseMs, sleep } = options;\n  let lastErr;\n  for
-  (let i = 0; i <= retries; i++) {\n    try { return fn(); } catch (e) {\n      lastErr = e;\n      if
-  (i < retries) sleep(baseMs * 2 ** i);\n    }\n  }\n  throw lastErr;\n}"
+- 'Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs * 2 ** i
+  (i from 0) with await sleep(ms); rethrow the last error.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'backs off';
+  Check Solution runs the rest.
+solution_explanation: ''
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: "Implement retryWithBackoff(fn, options) where options = { retries, baseMs, sleep }.\n
-    \ - Call fn(); return its value on success.\n  - On throw, if retries remain, call options.sleep(delay)
-    then try again.\n  - delay for the i-th wait (i starts at 0) is options.baseMs * 2 ** i.\n  - At most
-    retries + 1 attempts. If all fail, re-throw the LAST error.\nUse ONLY options.sleep to wait — never
-    setTimeout. A test passes a fake sleep that records delays.\nClick Run to try it, then Check Solution
-    to grade against all tests.\n"
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs
+    * 2 ** i (i from 0) with await sleep(ms); rethrow the last error.
+
+
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
+
+    Click Run to try it, then Check Solution to grade.
+
+    '
   files:
-  - path: solution.js
-    content: "function retryWithBackoff(fn, options) {\n  // options = { retries, baseMs, sleep }\n  //
-      TODO: call fn(); on throw, call options.sleep(baseMs * 2**i) and retry up to `retries` times.\n
-      \ // Return fn's value on success; re-throw the last error if all attempts fail.\n}\n"
+  - path: app.js
+    content: "async function retry(fn, { retries, baseMs, sleep = (ms) => new Promise((r) => setTimeout(r,\
+      \ ms)) }) {\n  for (let i = 0; ; i++) {\n    try {\n      return /* TODO */fn();\n    } catch (e)\
+      \ {\n      if (i > retries) throw e;\n      await sleep(baseMs);\n    }\n  }\n}\n\nmodule.exports\
+      \ = { retry };\n"
     readonly: false
   visible_tests:
-  - name: succeeds after a couple of failures
-    code: 'let n = 0;
-
-      const delays = [];
-
-      const fn = () => { n++; if (n < 3) throw new Error(''flaky''); return ''ok''; };
-
-      const sleep = (ms) => { delays.push(ms); };
-
-      const v = retryWithBackoff(fn, { retries: 5, baseMs: 100, sleep });
-
-      assert(v === ''ok'', ''value='' + v);
-
-      assert(n === 3, ''attempts='' + n);
-
-      assert(JSON.stringify(delays) === JSON.stringify([100, 200]), ''delays='' + JSON.stringify(delays));
-
-      '
-  - name: first-try success never sleeps
-    code: 'let slept = false;
-
-      const v = retryWithBackoff(() => 42, { retries: 3, baseMs: 50, sleep: () => { slept = true; } });
-
-      assert(v === 42, ''value='' + v);
-
-      assert(slept === false, ''should not sleep on immediate success'');
-
-      '
+  - name: backs off
+    code: 'let n = 0; const waits = []; eq(await m.retry(async () => { if (++n < 3) throw new Error();
+      return ''ok''; }, { retries: 5, baseMs: 7, sleep: async (ms) => waits.push(ms) }), ''ok''); eq(waits,
+      [7, 14]);'
   hidden_tests:
-  - name: re-throws the LAST error after exhausting retries
-    code: 'let n = 0;
-
-      const fn = () => { n++; throw new Error(''err-'' + n); };
-
-      let caught = null;
-
-      try { retryWithBackoff(fn, { retries: 2, baseMs: 10, sleep: () => {} }); }
-
-      catch (e) { caught = e.message; }
-
-      assert(n === 3, ''expected 3 attempts (retries+1), got '' + n);
-
-      assert(caught === ''err-3'', ''expected last error err-3, got '' + caught);
-
-      '
-  - name: exponential delay schedule is correct
-    code: 'const delays = [];
-
-      const fn = () => { throw new Error(''no''); };
-
-      try { retryWithBackoff(fn, { retries: 4, baseMs: 1, sleep: (ms) => { delays.push(ms); } }); } catch
-      (e) {}
-
-      assert(JSON.stringify(delays) === JSON.stringify([1, 2, 4, 8]), ''delays='' + JSON.stringify(delays));
-
-      '
-  - name: zero retries means a single attempt and no sleep
-    code: 'let n = 0; let slept = false;
-
-      try { retryWithBackoff(() => { n++; throw new Error(''x''); }, { retries: 0, baseMs: 10, sleep:
-      () => { slept = true; } }); } catch (e) {}
-
-      assert(n === 1, ''attempts='' + n);
-
-      assert(slept === false, ''should not sleep with zero retries'');
-
-      '
-  - name: sleeps before retrying (ordering)
-    code: 'const events = [];
-
-      let n = 0;
-
-      const fn = () => { events.push(''try'' + n); n++; if (n < 2) throw new Error(''again''); return
-      ''done''; };
-
-      const sleep = (ms) => { events.push(''sleep'' + ms); };
-
-      const v = retryWithBackoff(fn, { retries: 3, baseMs: 5, sleep });
-
-      assert(v === ''done'', ''value='' + v);
-
-      assert(JSON.stringify(events) === JSON.stringify([''try0'', ''sleep5'', ''try1'']), JSON.stringify(events));
-
-      '
-  - name: returns the value unchanged on success without retries
-    code: 'const obj = { a: 1 };
-
-      const v = retryWithBackoff(() => obj, { retries: 2, baseMs: 1, sleep: () => {} });
-
-      assert(v === obj, ''should return fn result by reference'');
-
-      '
-  timeout: 8
+  - name: stops
+    code: 'let n = 0; await rejects(m.retry(async () => { throw new Error(''no '' + ++n); }, { retries:
+      2, baseMs: 1 }), /no 3/);'
+  timeout: 15
+  runtime: node-api
 hints:
 - order: 1
   cost: 0
-  content: "Read the task closely:\nImplement retryWithBackoff(fn, options) where options = { retries,
-    baseMs, sleep }.\n  - Call fn(); return its value on success.\n  - On throw, if retries remain, call
-    options.sleep(delay) then try again.\n  - delay for the i-th wait (i starts at 0) is options.baseMs
-    * 2 ** i.\n  - At most retries + 1 attempts. If all fail, re-throw the LAST error.\nUse ONLY options.sleep
-    to wait — never setTimeout. A ..."
+  content: 'Read the task closely:
+
+    Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs * 2 **
+    i (i from 0) with await sleep(ms); rethrow the last error.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''backs off'' does this:
 
-    let n = 0;
-
-    const delays = [];
-
-    const fn = () => { n++; if (n < 3) throw new Error(''flaky''); return ''ok''; };
-
-    const sleep = (ms) => { delays.push(ms); };
-
-    const v = retryWithBackoff(fn, { retries: 5, baseMs: 100, sleep });
-
-    assert(v === ''ok'', ''value='' + v);
-
-    assert(n === 3, ''attempts='' + n);
-
-    assert(JSON.s'
+    let n = 0; const waits = []; eq(await m.retry(async () => { if (++n < 3) throw new Error(); return
+    ''ok''; }, { retries: 5, baseMs: 7, sleep: async (ms) => waits.push(ms) }), ''ok''); eq(waits, [7,
+    14]);'
 - order: 3
   cost: 25
-  content: '`retryWithBackoff` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: A test passes a fake sleep that records delays. Hidden checks also
-    cover: re-throws the LAST error after exhausting retries, exponential delay schedule is correct, zero
-    retries means a single attempt and no sleep.'
+  content: Fill in the TODO on line 4 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const { retries, baseMs, sleep } = options;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction retryWithBackoff(fn, options) {\n  const { retries,
-    baseMs, sleep } = options;\n  let lastErr;\n  for (let i = 0; i <= retries; i++) {\n    try { return
-    fn(); } catch (e) {\n      lastErr = e;\n      if (i < retries) sleep(baseMs * 2 ** i);\n    }\n  }\n
-    \ throw lastErr;\n}"
-summary: Complete the implement retry with exponential backoff nodejs lab and verify success with the
-  checker
+  cost: 45
+  content: "Reference solution (app.js):\nasync function retry(fn, { retries, baseMs, sleep = (ms) =>\
+    \ new Promise((r) => setTimeout(r, ms)) }) {\n  for (let i = 0; ; i++) {\n    try {\n      return\
+    \ await fn();\n    } catch (e) {\n      if (i >= retries) throw e;\n      await sleep(baseMs * 2 **\
+    \ i);\n    }\n  }\n}\n\nmodule.exports = { retry };"
+summary: 'Implement retry with Exponential Backoff: write app.js so every check passes.'
 estimated_minutes: 30
 xp_reward: 100
 prerequisites:
@@ -202,9 +102,10 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Return fn's value on the first successful attempt
-- Retry on throw up to options.retries, calling options.sleep between attempts
-- Compute exponential delays baseMs * 2**index and re-throw the last error if all fail
+- 'Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs * 2 ** i
+  (i from 0) with await sleep(ms); rethrow the last error.'
+- Pass the visible tests with Run
+- Pass the hidden tests with Check Solution
 environment:
   nodes:
   - role: primary
@@ -224,41 +125,16 @@ environment:
 tasks:
 - id: task_1
   title: Implement retry with Exponential Backoff
-  description: Restore healthy behavior for Implement retry with Exponential Backoff by investigating
-    the failure, applying the smallest safe fix, and validating the outcome.
-  background: 'This nodejs lab teaches systematic troubleshooting: observe, hypothesize, change, verify.'
+  description: 'Export retry(fn, { retries, baseMs, sleep }): at most retries + 1 attempts, waiting baseMs
+    * 2 ** i (i from 0) with await sleep(ms); rethrow the last error.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-guided_mode:
-  enabled: true
-  steps:
-  - step: 1
-    title: Inspect current state
-    instruction: Run a read-only diagnostic before changing anything.
-    command: check.sh
-    expected_output: Output shows the current failure mode
-    explanation: Evidence-first troubleshooting avoids guessing.
-    next_on: command_success
-  - step: 2
-    title: Apply the minimal fix
-    instruction: Make one reversible change aligned with the objectives.
-    command: '# your fix command here'
-    expected_output: State moves toward the objective
-    explanation: Small changes make rollback easy if the hypothesis was wrong.
-    next_on: command_success
-  - step: 3
-    title: Verify with the grader
-    instruction: Run the same verification the checker uses.
-    command: check.sh
-    expected_output: all hidden tests pass
-    explanation: The lab passes only when real state is healthy.
-    next_on: command_success

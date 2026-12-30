@@ -1,4 +1,4 @@
-title: 'Node: collapse repeated log messages'
+title: 'Node Logging: sample under load'
 slug: academy-nodejs-094-troubleshoot-logging-10
 technology: nodejs
 category: Fix
@@ -11,82 +11,55 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: collapse repeated log messages.
+description: 'CONTEXT: Ticket: Node Logging: sample under load.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createDedupLogger`. It must make `(()=>{const
-  o=[];const l=createDedupLogger(m=>o.push(m),1000);l.log(''down'',0);l.log(''do...` give `["down", "down
-  (repeated 2 times)", "up"]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''caps and reports''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log with
-  one message.
-
-  It returns {log(message, nowMs), flush()}. Calls arrive with non-decreasing nowMs.
-
-  The first message is written with sink(message) and opens a window. A later identical message less than
-  windowMs after the window opened is not written, only counted.
-
-  When a different message arrives, or the same one arrives windowMs or more after the window opened,
-  first write sink(''<message> (repeated N times)'') for the previous message if N > 0,
-
-  then write the new message and open a new window.
-
-  flush() writes the pending repeat summary if any and resets the state, so that the next message is written
-  normally.
+  OBJECTIVE: Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other
+  levels at most perSecond per one-second window, and at the start of the next window reports "dropped
+  N".
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log with one message.
+- 'Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other levels at
+  most perSecond per one-second window, and at the start of the next window reports "dropped N".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `createDedupLogger`. It must make `(()=>{const o=[];const
-  l=createDedupLogger(m=>o.push(m),1000);l.log('down',0);l.log('do...` give `["down", "down (repeated
-  2 times)", "up"]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'caps and
+  reports'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log with one message.
-
-    It returns {log(message, nowMs), flush()}. Calls arrive with non-decreasing nowMs.
-
-    The first message is written with sink(message) and opens a window. A later identical message less
-    than windowMs after the window opened is not written, only counted.
-
-    When a different message arrives, or the ...'
+    Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other levels at
+    most perSecond per one-second window, and at the start of the next window reports "dropped N".'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''caps and reports'' does this:
 
-    (()=>{const o=[];const l=createDedupLogger(m=>o.push(m),1000);l.log(''down'',0);l.log(''down'',10);l.log(''down'',20);l.log(''up'',30);return
-    o})()
-
-    should give ["down", "down (repeated 2 times)", "up"]'
+    let t = 0; const out = []; const s = m.createSampler((l) => out.push(l), 2, () => t); for (const x
+    of ''abcd'') s.log(''info'', x); s.log(''error'', ''E''); t = 1000; s.log(''info'', ''e''); t = 2000;
+    s.log(''info'', ''f''); eq(out, [''a'', ''b'', ''E'', ''dropped 2'', ''e'', ''f'']);'
 - order: 3
   cost: 25
-  content: '`createDedupLogger` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: flush() writes the pending repeat summary if any and resets the state,
-    so that the next message is written normally.'
+  content: Fill in the TODO on line 7, 11 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (message === last && now - start < windowMs) { repeats++; return; }'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createDedupLogger(sink, windowMs) {\n  let last\
-    \ = null, start = 0, repeats = 0;\n  const flush = () => {\n    if (repeats > 0) sink(last + ' (repeated\
-    \ ' + repeats + ' times)');\n    last = null;\n    repeats = 0;\n  };\n  return {\n    flush,\n  \
-    \  log(message, now) {\n      if (message === last && now - start < windowMs) { repeats++; return;\
-    \ }\n      flush();\n      last = message;\n      start = now;\n      sink(message);\n    },\n  };\n\
-    }"
-summary: 'Node: collapse repeated log messages: write createDedupLogger so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction createSampler(write, perSecond, now = Date.now) {\n\
+    \  let windowStart = now();\n  let used = 0;\n  let dropped = 0;\n  return {\n    log(level, msg)\
+    \ {\n      if (now() - windowStart >= 1000) {\n        if (dropped) write('dropped ' + dropped);\n\
+    \        windowStart = now();\n        used = 0;\n        dropped = 0;\n      }\n      if (level ===\
+    \ 'error') return write(msg);\n      if (used < perSecond) {\n        used++;\n        write(msg);\n\
+    \      } else dropped++;\n    },\n  };\n}\n\nmodule.exports = { createSampler };"
+summary: 'Node Logging: sample under load: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -97,7 +70,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log with one message.
+- 'Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other levels at
+  most perSecond per one-second window, and at the start of the next window reports "dropped N".'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -118,73 +92,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: collapse repeated log messages'
-  description: Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log
-    with one message.
+  title: 'Node Logging: sample under load'
+  description: 'Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other
+    levels at most perSecond per one-second window, and at the start of the next window reports "dropped
+    N".'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement createDedupLogger(sink, windowMs) to stop a crash loop from flooding the log
-    with one message.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createSampler(write, perSecond, now): log(level, msg) writes errors always; other
+    levels at most perSecond per one-second window, and at the start of the next window reports "dropped
+    N".
 
-    It returns {log(message, nowMs), flush()}. Calls arrive with non-decreasing nowMs.
 
-    The first message is written with sink(message) and opens a window. A later identical message less
-    than windowMs after the window opened is not written, only counted.
-
-    When a different message arrives, or the same one arrives windowMs or more after the window opened,
-    first write sink(''<message> (repeated N times)'') for the previous message if N > 0,
-
-    then write the new message and open a new window.
-
-    flush() writes the pending repeat summary if any and resets the state, so that the next message is
-    written normally.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createDedupLogger(sink, windowMs) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function createSampler(write, perSecond, now = Date.now) {\n  let windowStart = now();\n\
+      \  let used = 0;\n  let dropped = 0;\n  return {\n    log(level, msg) {\n      if (undefined /*\
+      \ TODO */) {\n        if (dropped) write('dropped ' + dropped);\n        windowStart = now();\n\
+      \        used = 0;\n        /* TODO */\n      }\n      if (false) return write(msg);\n      if (used\
+      \ < perSecond) {\n        used++;\n        write(msg);\n      } else dropped++;\n    },\n  };\n\
+      }\n\nmodule.exports = { createSampler };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const o=[];const l=createDedupLogger(m=>o.push(m),1000);l.log('down',0);l.log('down',10);l.log('down',20);l.log('up',30);return
-      o})()); assert(__eq(__got, (["down", "down (repeated 2 times)", "up"])), 'got ' + JSON.stringify(__got));
+  - name: caps and reports
+    code: let t = 0; const out = []; const s = m.createSampler((l) => out.push(l), 2, () => t); for (const
+      x of 'abcd') s.log('info', x); s.log('error', 'E'); t = 1000; s.log('info', 'e'); t = 2000; s.log('info',
+      'f'); eq(out, ['a', 'b', 'E', 'dropped 2', 'e', 'f']);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const o=[];const l=createDedupLogger(m=>o.push(m),100);l.log('a',0);l.log('a',99);l.log('a',100);return
-      o})()); assert(__eq(__got, (["a", "a (repeated 1 times)", "a"])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const o=[];const l=createDedupLogger(m=>o.push(m),100);l.log('a',0);l.log('a',60);l.log('a',120);l.flush();return
-      o})()); assert(__eq(__got, (["a", "a (repeated 1 times)", "a"])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const o=[];const l=createDedupLogger(m=>o.push(m),100);l.log('a',0);l.log('a',1);l.flush();l.flush();l.log('a',2);return
-      o})()); assert(__eq(__got, (["a", "a (repeated 1 times)", "a"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const o=[];const l=createDedupLogger(m=>o.push(m),100);l.flush();l.log('x',0);l.log('y',1);l.log('x',2);return
-      o})()); assert(__eq(__got, (["x", "y", "x"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createDedupLogger(sink, windowMs) {\n\
-  \  let last = null, start = 0, repeats = 0;\n  const flush = () => {\n    if (repeats > 0) sink(last\
-  \ + ' (repeated ' + repeats + ' times)');\n    last = null;\n    repeats = 0;\n  };\n  return {\n  \
-  \  flush,\n    log(message, now) {\n      if (message === last && now - start < windowMs) { repeats++;\
-  \ return; }\n      flush();\n      last = message;\n      start = now;\n      sink(message);\n    },\n\
-  \  };\n}"
+  - name: errors do not use budget
+    code: const out = []; const s = m.createSampler((l) => out.push(l), 1, () => 0); s.log('error', 1);
+      s.log('error', 2); s.log('debug', 3); eq(out, [1, 2, 3]);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

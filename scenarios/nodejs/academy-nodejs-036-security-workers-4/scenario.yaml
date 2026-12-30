@@ -1,4 +1,4 @@
-title: 'Node: lease jobs with a visibility timeout'
+title: 'Node Workers: a delayed job scheduler'
 slug: academy-nodejs-036-security-workers-4
 technology: nodejs
 category: Harden
@@ -11,79 +11,57 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: lease jobs with a visibility timeout.
+description: 'CONTEXT: Ticket: Node Workers: a delayed job scheduler.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createLeaseQueue`. It must make `(()=>{const
-  q=createLeaseQueue([''a'',''b''],100);return [q.claim(''w1'',0),q.claim(''w2'',10),...` give `[{"jobId":
-  "a", "token": 1}, {"jobId": "b", "token": 2}, null]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''runs, cancels,
+  replaces''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed
-  out again, and a late worker cannot acknowledge it.
-
-  jobs is an array of job ids. It returns {claim(worker, now), ack(jobId, token, now), remaining()}.
-
-  claim returns {jobId, token} for the first job (in the original order) that is not completed and has
-  no unexpired lease, or null. A lease expires at claim time + leaseMs (at that instant it is expired).
-
-  token is a number that is new for every claim, starting at 1.
-
-  ack returns true and completes the job only if token belongs to the job''s latest claim and that lease
-  has not expired; otherwise false. remaining() counts jobs not completed. worker is informational only.
+  OBJECTIVE: Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning
+  true when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error"
+  (err, id).
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed out again,
-  and a late worker cannot acknowledge it.
+- 'Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning true
+  when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error" (err,
+  id).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `createLeaseQueue`. It must make `(()=>{const q=createLeaseQueue([''a'',''b''],100);return
-  [q.claim(''w1'',0),q.claim(''w2'',10),...` give `[{"jobId": "a", "token": 1}, {"jobId": "b", "token":
-  2}, null]`, among the other checks.'
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'runs, cancels, replaces';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed out again,
-    and a late worker cannot acknowledge it.
-
-    jobs is an array of job ids. It returns {claim(worker, now), ack(jobId, token, now), remaining()}.
-
-    claim returns {jobId, token} for the first job (in the original order) that is not completed and has
-    no unexpired lease, or null. A lease expires at claim ...'
+    Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning true
+    when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error" (err,
+    id).'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''runs, cancels, replaces'' does this:
 
-    (()=>{const q=createLeaseQueue([''a'',''b''],100);return [q.claim(''w1'',0),q.claim(''w2'',10),q.claim(''w3'',20)]})()
-
-    should give [{"jobId": "a", "token": 1}, {"jobId": "b", "token": 2}, null]'
+    const s = new m.Scheduler(); const got = []; s.on(''done'', (id, r) => got.push(id + r)); s.schedule(''a'',
+    5, async () => 1); s.schedule(''b'', 5, async () => 2); s.schedule(''a'', 10, async () => 3); eq(s.cancel(''b''),
+    true); eq(s.cancel(''b''), false); await wait(30); eq(got, [''a3'']); eq(s.cancel(''a''), false);'
 - order: 3
   cost: 25
-  content: '`createLeaseQueue` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: worker is informational only.'
+  content: Fill in the TODO on line 7, 20 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!item || item.done || item.token !== token || now >= item.until) return false;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createLeaseQueue(jobs, leaseMs) {\n  const items\
-    \ = jobs.map(id => ({ id, done: false, token: 0, until: -Infinity }));\n  let next = 0;\n  return\
-    \ {\n    remaining: () => items.filter(i => !i.done).length,\n    claim(worker, now) {\n      const\
-    \ item = items.find(i => !i.done && now >= i.until);\n      if (!item) return null;\n      item.token\
-    \ = ++next;\n      item.until = now + leaseMs;\n      return { jobId: item.id, token: item.token };\n\
-    \    },\n    ack(jobId, token, now) {\n      const item = items.find(i => i.id === jobId);\n     \
-    \ if (!item || item.done || item.token !== token || now >= item.until) return false;\n      item.done\
-    \ = true;\n      return true;\n    },\n  };\n}"
-summary: 'Node: lease jobs with a visibility timeout: write createLeaseQueue so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nclass Scheduler\
+    \ extends EventEmitter {\n  timers = new Map();\n\n  schedule(id, delayMs, job) {\n    this.cancel(id);\n\
+    \    this.timers.set(id, setTimeout(async () => {\n      this.timers.delete(id);\n      try {\n  \
+    \      this.emit('done', id, await job());\n      } catch (e) {\n        this.emit('error', e, id);\n\
+    \      }\n    }, delayMs));\n  }\n\n  cancel(id) {\n    const had = this.timers.has(id);\n    clearTimeout(this.timers.get(id));\n\
+    \    this.timers.delete(id);\n    return had;\n  }\n}\n\nmodule.exports = { Scheduler };"
+summary: 'Node Workers: a delayed job scheduler: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,8 +72,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed out again,
-  and a late worker cannot acknowledge it.
+- 'Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning true
+  when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error" (err,
+  id).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -116,75 +95,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: lease jobs with a visibility timeout'
-  description: Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed
-    out again, and a late worker cannot acknowledge it.
+  title: 'Node Workers: a delayed job scheduler'
+  description: 'Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning
+    true when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error"
+    (err, id).'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: impl
-  instructions: 'Implement createLeaseQueue(jobs, leaseMs) so that a job held by a crashed worker is handed
-    out again, and a late worker cannot acknowledge it.
+  instructions: 'Export class Scheduler extends EventEmitter: schedule(id, delayMs, job), cancel(id) returning
+    true when it was pending. Scheduling an existing id replaces it. Emit "done" (id, result) or "error"
+    (err, id).
 
-    jobs is an array of job ids. It returns {claim(worker, now), ack(jobId, token, now), remaining()}.
 
-    claim returns {jobId, token} for the first job (in the original order) that is not completed and has
-    no unexpired lease, or null. A lease expires at claim time + leaseMs (at that instant it is expired).
-
-    token is a number that is new for every claim, starting at 1.
-
-    ack returns true and completes the job only if token belongs to the job''s latest claim and that lease
-    has not expired; otherwise false. remaining() counts jobs not completed. worker is informational only.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createLeaseQueue(jobs, leaseMs) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nclass Scheduler extends EventEmitter {\n\
+      \  timers = new Map();\n\n  schedule(id, delayMs, job) {\n    /* TODO */\n    this.timers.set(id,\
+      \ setTimeout(async () => {\n      this.timers.delete(id);\n      try {\n        this.emit('done',\
+      \ id, await job());\n      } catch (e) {\n        this.emit('error', e, id);\n      }\n    }, delayMs));\n\
+      \  }\n\n  cancel(id) {\n    const had = this.timers.has(id);\n    /* TODO */\n    this.timers.delete(id);\n\
+      \    return had;\n  }\n}\n\nmodule.exports = { Scheduler };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createLeaseQueue([''a'',''b''],100);return [q.claim(''w1'',0),q.claim(''w2'',10),q.claim(''w3'',20)]})());
-      assert(__eq(__got, ([{"jobId": "a", "token": 1}, {"jobId": "b", "token": 2}, null])), ''got '' +
-      JSON.stringify(__got));'
+  - name: runs, cancels, replaces
+    code: const s = new m.Scheduler(); const got = []; s.on('done', (id, r) => got.push(id + r)); s.schedule('a',
+      5, async () => 1); s.schedule('b', 5, async () => 2); s.schedule('a', 10, async () => 3); eq(s.cancel('b'),
+      true); eq(s.cancel('b'), false); await wait(30); eq(got, ['a3']); eq(s.cancel('a'), false);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createLeaseQueue([''a''],100);const x=q.claim(''w1'',0);const y=q.claim(''w2'',100);return
-      [y,q.ack(''a'',x.token,101),q.ack(''a'',y.token,101),q.remaining()]})()); assert(__eq(__got, ([{"jobId":
-      "a", "token": 2}, false, true, 0])), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createLeaseQueue(['a'],100);const x=q.claim('w',0);return [q.ack('a',x.token,100),q.ack('a',x.token,99),q.ack('a',x.token,99)]})());
-      assert(__eq(__got, ([false, true, false])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createLeaseQueue(['a'],50);return [q.ack('a',0,0),q.ack('zz',1,0),q.remaining()]})());
-      assert(__eq(__got, ([false, false, 1])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createLeaseQueue(['a','b'],10);const x=q.claim('w',0);q.ack('a',x.token,1);return
-      [q.claim('w',2).jobId,q.claim('w',3),q.claim('w',12).jobId]})()); assert(__eq(__got, (["b", null,
-      "b"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createLeaseQueue(jobs, leaseMs) {\n\
-  \  const items = jobs.map(id => ({ id, done: false, token: 0, until: -Infinity }));\n  let next = 0;\n\
-  \  return {\n    remaining: () => items.filter(i => !i.done).length,\n    claim(worker, now) {\n   \
-  \   const item = items.find(i => !i.done && now >= i.until);\n      if (!item) return null;\n      item.token\
-  \ = ++next;\n      item.until = now + leaseMs;\n      return { jobId: item.id, token: item.token };\n\
-  \    },\n    ack(jobId, token, now) {\n      const item = items.find(i => i.id === jobId);\n      if\
-  \ (!item || item.done || item.token !== token || now >= item.until) return false;\n      item.done =\
-  \ true;\n      return true;\n    },\n  };\n}"
+  - name: reports failures
+    code: const s = new m.Scheduler(); const got = []; s.on('error', (e, id) => got.push(id + ':' + e.message));
+      s.schedule('x', 1, async () => { throw new Error('no'); }); await wait(20); eq(got, ['x:no']);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

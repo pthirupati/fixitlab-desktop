@@ -5,26 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: check POSIX file permission bits.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `canAccess` that gives wrong results or
-  misses cases. It must make `[canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, ''r''), canAccess({mode:0o1...`
-  give `[true, false]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''finds risky files''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
-
-  stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
-  is a string made of ''r'', ''w'', ''x''.
-
-  Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is in
-  user.gids, else other bits.
-
-  Every requested permission must be present in that class. uid 0 may always read and write, and may execute
-  only if at least one of
-
-  the three execute bits is set.
+  OBJECTIVE: Export audit(dir): the sorted paths (relative) of files that are world writable, plus any
+  "*.key" file readable by group or others. Walk recursively using fs.statSync(path).mode.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,103 +28,74 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+- 'Export audit(dir): the sorted paths (relative) of files that are world writable, plus any "*.key" file
+  readable by group or others. Walk recursively using fs.statSync(path).mode.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `canAccess` that gives wrong results or misses cases.
-  It must make `[canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, 'r'), canAccess({mode:0o1...`
-  give `[true, false]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'finds risky
+  files'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
-
-    stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
-    is a string made of ''r'', ''w'', ''x''.
-
-    Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is
-    in user.gids, else other bits.
-
-    Every requested permission must be ...'
+    Export audit(dir): the sorted paths (relative) of files that are world writable, plus any "*.key"
+    file readable by group or others. Walk recursively using fs.statSync(path).mode.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''finds risky files'' does this:
 
-    [canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, ''r''), canAccess({mode:0o100640,uid:10,gid:20},
-    {uid:11,gids:[20]}, ''rw'')]
-
-    should give [true, false]'
+    fs.mkdirSync(''d/sub'', { recursive: true }); const make = (f, mode) => { fs.writeFileSync(f, '''');
+    fs.chmodSync(f, mode); }; make(''d/ok'', 0o644); make(''d/shared'', 0o664); make(''d/open'', 0o666);
+    make(''d/sub/tls.key'', 0o640); make(''d/sub/safe.key'', 0o600); eq(m.audit(''d''), [''open'', ''sub/tls.key'']);'
 - order: 3
   cost: 25
-  content: '`canAccess` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: uid 0 may always read and write, and may execute only if at least one of the
-    three execute bits is set.'
+  content: Fill in the TODO on line 11 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid) ? 3 : 0;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction canAccess(stat, user, want) {\n  const need =\
-    \ [...want].reduce((n, c) => n | { r: 4, w: 2, x: 1 }[c], 0);\n  if (user.uid === 0) return !(need\
-    \ & 1) || (stat.mode & 0o111) !== 0;\n  const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid)\
-    \ ? 3 : 0;\n  return ((stat.mode >> shift) & need) === need;\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs');\nconst path = require('path');\n\n\
+    function audit(dir) {\n  const bad = [];\n  const walk = (rel) => {\n    for (const name of fs.readdirSync(path.join(dir,\
+    \ rel))) {\n      const child = path.join(rel, name);\n      const stat = fs.statSync(path.join(dir,\
+    \ child));\n      if (stat.isDirectory()) {\n        walk(child);\n        continue;\n      }\n  \
+    \    const mode = stat.mode & 0o777;\n      if (mode & 0o002 || (name.endsWith('.key') && mode & 0o077))\
+    \ bad.push(child);\n    }\n  };\n  walk('');\n  return bad.sort();\n}\n\nmodule.exports = { audit\
+    \ };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix canAccess(stat, user, want) to predict whether a process may access a file before
-    trying.
+  instructions: 'Export audit(dir): the sorted paths (relative) of files that are world writable, plus
+    any "*.key" file readable by group or others. Walk recursively using fs.statSync(path).mode.
 
-    stat is {mode, uid, gid} (mode as in fs.stat, for example 0o100640). user is {uid, gids: [...]}. want
-    is a string made of ''r'', ''w'', ''x''.
 
-    Exactly one class applies: owner bits if user.uid equals stat.uid, else group bits if stat.gid is
-    in user.gids, else other bits.
-
-    Every requested permission must be present in that class. uid 0 may always read and write, and may
-    execute only if at least one of
-
-    the three execute bits is set.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function canAccess(stat, user, want) {\n  if (user.uid === 0) return true;\n  const bits\
-      \ = (stat.mode >> 6) | (stat.mode >> 3) | stat.mode;\n  return want.includes('r') ? !!(bits & 4)\
-      \ : !!(bits & 2);\n}\n"
+  - path: app.js
+    content: "const fs = require('fs');\nconst path = require('path');\n\nfunction audit(dir) {\n  const\
+      \ bad = [];\n  const walk = (rel) => {\n    for (const name of fs.readdirSync(path.join(dir, rel)))\
+      \ {\n      const child = path.join(rel, name);\n      const stat = fs.statSync(path.join(dir, child));\n\
+      \      if (stat.isDirectory()) {\n        /* TODO */\n        continue;\n      }\n      const mode\
+      \ = stat.mode & 0xffff;\n      if (mode & 0o020 || (name.endsWith('.key') && mode & 0o007)) bad.push(child);\n\
+      \    }\n  };\n  walk('');\n  return bad.sort();\n}\n\nmodule.exports = { audit };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([canAccess({mode:0o100640,uid:10,gid:20}, {uid:11,gids:[20]}, 'r'), canAccess({mode:0o100640,uid:10,gid:20},
-      {uid:11,gids:[20]}, 'rw')]); assert(__eq(__got, ([true, false])), 'got ' + JSON.stringify(__got));
+  - name: finds risky files
+    code: 'fs.mkdirSync(''d/sub'', { recursive: true }); const make = (f, mode) => { fs.writeFileSync(f,
+      ''''); fs.chmodSync(f, mode); }; make(''d/ok'', 0o644); make(''d/shared'', 0o664); make(''d/open'',
+      0o666); make(''d/sub/tls.key'', 0o640); make(''d/sub/safe.key'', 0o600); eq(m.audit(''d''), [''open'',
+      ''sub/tls.key'']);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canAccess({mode:0o100044,uid:10,gid:20}, {uid:10,gids:[20]}, 'r')); assert(__eq(__got,
-      (false)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(canAccess({mode:0o100604,uid:10,gid:20}, {uid:11,gids:[20]}, 'r')); assert(__eq(__got,
-      (false)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([canAccess({mode:0o100600,uid:1,gid:1}, {uid:0,gids:[0]}, 'rw'), canAccess({mode:0o100600,uid:1,gid:1},
-      {uid:0,gids:[0]}, 'x'), canAccess({mode:0o100601,uid:1,gid:1}, {uid:0,gids:[0]}, 'x')]); assert(__eq(__got,
-      ([true, false, true])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=([canAccess({mode:0o100751,uid:1,gid:2}, {uid:9,gids:[]}, 'x'), canAccess({mode:0o100751,uid:1,gid:2},
-      {uid:9,gids:[3,2]}, 'rx'), canAccess({mode:0o100751,uid:1,gid:2}, {uid:9,gids:[]}, 'r')]); assert(__eq(__got,
-      ([true, true, false])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: check POSIX file permission bits: write canAccess so every check passes.'
+  - name: clean
+    code: fs.mkdirSync('e'); eq(m.audit('e'), []);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: check POSIX file permission bits: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -146,7 +106,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+- 'Export audit(dir): the sorted paths (relative) of files that are world writable, plus any "*.key" file
+  readable by group or others. Walk recursively using fs.statSync(path).mode.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -168,19 +129,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: check POSIX file permission bits'
-  description: Fix canAccess(stat, user, want) to predict whether a process may access a file before trying.
+  description: 'Export audit(dir): the sorted paths (relative) of files that are world writable, plus
+    any "*.key" file readable by group or others. Walk recursively using fs.statSync(path).mode.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction canAccess(stat, user, want) {\n  const\
-  \ need = [...want].reduce((n, c) => n | { r: 4, w: 2, x: 1 }[c], 0);\n  if (user.uid === 0) return !(need\
-  \ & 1) || (stat.mode & 0o111) !== 0;\n  const shift = user.uid === stat.uid ? 6 : user.gids.includes(stat.gid)\
-  \ ? 3 : 0;\n  return ((stat.mode >> shift) & need) === need;\n}"
+solution_explanation: ''

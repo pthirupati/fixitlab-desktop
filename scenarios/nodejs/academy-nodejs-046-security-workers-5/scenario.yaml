@@ -1,4 +1,4 @@
-title: 'Node: run a job only once per idempotency key'
+title: 'Node Workers: a heartbeat monitor'
 slug: academy-nodejs-046-security-workers-5
 technology: nodejs
 category: Harden
@@ -11,80 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: run a job only once per idempotency key.
+description: 'CONTEXT: Ticket: Node Workers: a heartbeat monitor.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createIdempotentRunner`. It must make
-  `(()=>{let n=0;const run=createIdempotentRunner(1000,()=>0);const f=p=>p.amt+(n++);retur...` give `[{"replayed":
-  false, "result": 5}, {"replayed": true, "result": 5}, 1]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has the outline with parts marked TODO. The Run check is ''detects
+  silence''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge
-  a customer twice.
-
-  It returns run(key, payload, fn). The first call for a key runs fn(payload), stores the result and returns
-  {replayed: false, result}.
-
-  A later call with the same key less than ttlMs after it was stored returns {replayed: true, result}
-  without calling fn; at ttlMs or later the entry is expired and fn runs again.
-
-  Reusing a live key with a different payload (compare JSON.stringify of the payloads) throws Error(''idempotency
-  key reuse'').
-
-  When fn throws, nothing is stored and the error propagates, so the job can be retried. now() returns
-  milliseconds.
+  OBJECTIVE: Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers or
+  refreshes a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats again;
+  stop() clears every timer.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge a customer
-  twice.
+- 'Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers or refreshes
+  a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats again; stop()
+  clears every timer.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `createIdempotentRunner`. It must make `(()=>{let
-  n=0;const run=createIdempotentRunner(1000,()=>0);const f=p=>p.amt+(n++);retur...` give `[{"replayed":
-  false, "result": 5}, {"replayed": true, "result": 5}, 1]`, among the other checks.'
+initial_state: app.js has the outline with parts marked TODO. The Run check is 'detects silence'; Check
+  Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge a customer
-    twice.
-
-    It returns run(key, payload, fn). The first call for a key runs fn(payload), stores the result and
-    returns {replayed: false, result}.
-
-    A later call with the same key less than ttlMs after it was stored returns {replayed: true, result}
-    without calling fn; at ttlMs or later the entry is ...'
+    Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers or refreshes
+    a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats again; stop()
+    clears every timer.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''detects silence'' does this:
 
-    (()=>{let n=0;const run=createIdempotentRunner(1000,()=>0);const f=p=>p.amt+(n++);return [run(''k'',{amt:5},f),run(''k'',{amt:5},f),n]})()
-
-    should give [{"replayed": false, "result": 5}, {"replayed": true, "result": 5}, 1]'
+    const mon = new m.Monitor(40); const got = []; mon.on(''dead'', (i) => got.push(''dead '' + i)).on(''back'',
+    (i) => got.push(''back '' + i)); mon.beat(''a''); mon.beat(''b''); for (let i = 0; i < 6; i++) { await
+    wait(10); mon.beat(''a''); } eq(got, [''dead b'']); mon.beat(''b''); eq(got, [''dead b'', ''back b'']);
+    mon.stop();'
 - order: 3
   cost: 25
-  content: '`createIdempotentRunner` is a stub: write the body so the visible example gives what it expects.
-    One rule that is easy to miss: now() returns milliseconds.'
+  content: Fill in the TODO on line 12, 13, 21 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (hit.print !== print) throw new Error(''idempotency key reuse'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createIdempotentRunner(ttlMs, now) {\n  const\
-    \ store = new Map();\n  return (key, payload, fn) => {\n    const print = JSON.stringify(payload);\n\
-    \    const hit = store.get(key);\n    if (hit && now() - hit.at < ttlMs) {\n      if (hit.print !==\
-    \ print) throw new Error('idempotency key reuse');\n      return { replayed: true, result: hit.result\
-    \ };\n    }\n    const result = fn(payload);\n    store.set(key, { at: now(), print, result });\n\
-    \    return { replayed: false, result };\n  };\n}"
-summary: 'Node: run a job only once per idempotency key: write createIdempotentRunner so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nclass Monitor\
+    \ extends EventEmitter {\n  constructor(timeoutMs) {\n    super();\n    this.timeoutMs = timeoutMs;\n\
+    \    this.timers = new Map();\n    this.dead = new Set();\n  }\n\n  beat(id) {\n    if (this.dead.delete(id))\
+    \ this.emit('back', id);\n    clearTimeout(this.timers.get(id));\n    this.timers.set(id, setTimeout(()\
+    \ => {\n      this.dead.add(id);\n      this.emit('dead', id);\n    }, this.timeoutMs));\n  }\n\n\
+    \  stop() {\n    for (const t of this.timers.values()) clearTimeout(t);\n    this.timers.clear();\n\
+    \  }\n}\n\nmodule.exports = { Monitor };"
+summary: 'Node Workers: a heartbeat monitor: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -95,8 +74,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge a customer
-  twice.
+- 'Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers or refreshes
+  a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats again; stop()
+  clears every timer.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -117,75 +97,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: run a job only once per idempotency key'
-  description: Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge
-    a customer twice.
+  title: 'Node Workers: a heartbeat monitor'
+  description: 'Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers
+    or refreshes a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats
+    again; stop() clears every timer.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: impl
-  instructions: 'Implement createIdempotentRunner(ttlMs, now) so that a redelivered message does not charge
-    a customer twice.
+  instructions: 'Export class Monitor extends EventEmitter: constructor(timeoutMs); beat(id) registers
+    or refreshes a worker; emit "dead"(id) once when no beat arrives in time and "back"(id) if it beats
+    again; stop() clears every timer.
 
-    It returns run(key, payload, fn). The first call for a key runs fn(payload), stores the result and
-    returns {replayed: false, result}.
 
-    A later call with the same key less than ttlMs after it was stored returns {replayed: true, result}
-    without calling fn; at ttlMs or later the entry is expired and fn runs again.
-
-    Reusing a live key with a different payload (compare JSON.stringify of the payloads) throws Error(''idempotency
-    key reuse'').
-
-    When fn throws, nothing is stored and the error propagates, so the job can be retried. now() returns
-    milliseconds.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createIdempotentRunner(ttlMs, now) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nclass Monitor extends EventEmitter {\n  constructor(timeoutMs)\
+      \ {\n    super();\n    this.timeoutMs = timeoutMs;\n    this.timers = new Map();\n    this.dead\
+      \ = new Set();\n  }\n\n  beat(id) {\n    if (undefined /* TODO */) this.emit('back', id);\n    /*\
+      \ TODO */\n    this.timers.set(id, setTimeout(() => {\n      this.dead.add(id);\n      this.emit('dead',\
+      \ id);\n    }, this.timeoutMs));\n  }\n\n  stop() {\n    /* TODO */\n    this.timers.clear();\n\
+      \  }\n}\n\nmodule.exports = { Monitor };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0;const run=createIdempotentRunner(1000,()=>0);const f=p=>p.amt+(n++);return
-      [run(''k'',{amt:5},f),run(''k'',{amt:5},f),n]})()); assert(__eq(__got, ([{"replayed": false, "result":
-      5}, {"replayed": true, "result": 5}, 1])), ''got '' + JSON.stringify(__got));'
+  - name: detects silence
+    code: const mon = new m.Monitor(40); const got = []; mon.on('dead', (i) => got.push('dead ' + i)).on('back',
+      (i) => got.push('back ' + i)); mon.beat('a'); mon.beat('b'); for (let i = 0; i < 6; i++) { await
+      wait(10); mon.beat('a'); } eq(got, ['dead b']); mon.beat('b'); eq(got, ['dead b', 'back b']); mon.stop();
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{const run=createIdempotentRunner(10,()=>0);run('k',1,x=>x);return run('k',2,x=>x)}catch(e){return
-      'error:'+e.message}})()); assert(__eq(__got, ("error:idempotency key reuse")), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let t=0,n=0;const run=createIdempotentRunner(100,()=>t);const f=()=>++n;run('k',1,f);t=99;const
-      a=run('k',1,f);t=100;const b=run('k',2,f);return [a.result,b.replayed,b.result]})()); assert(__eq(__got,
-      ([1, false, 2])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const run=createIdempotentRunner(100,()=>0);let m;try{run(''k'',1,()=>{throw
-      new Error(''gw'')})}catch(e){m=e.message}return [m,run(''k'',1,()=>''ok'')]})()); assert(__eq(__got,
-      (["gw", {"replayed": false, "result": "ok"}])), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const run=createIdempotentRunner(100,()=>0);run('a',1,()=>'A');return run('b',1,()=>'B').result})());
-      assert(__eq(__got, ("B")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createIdempotentRunner(ttlMs, now)\
-  \ {\n  const store = new Map();\n  return (key, payload, fn) => {\n    const print = JSON.stringify(payload);\n\
-  \    const hit = store.get(key);\n    if (hit && now() - hit.at < ttlMs) {\n      if (hit.print !==\
-  \ print) throw new Error('idempotency key reuse');\n      return { replayed: true, result: hit.result\
-  \ };\n    }\n    const result = fn(payload);\n    store.set(key, { at: now(), print, result });\n  \
-  \  return { replayed: false, result };\n  };\n}"
+  - name: stop silences
+    code: const mon = new m.Monitor(10); let n = 0; mon.on('dead', () => n++); mon.beat('x'); mon.stop();
+      await wait(30); eq(n, 0);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

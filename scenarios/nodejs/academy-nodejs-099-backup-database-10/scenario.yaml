@@ -1,4 +1,4 @@
-title: 'Node: verify a backup against its manifest'
+title: 'Node Database: connect with backoff'
 slug: academy-nodejs-099-backup-database-10
 technology: nodejs
 category: Fix
@@ -11,84 +11,53 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: verify a backup against its manifest.
+description: 'CONTEXT: Ticket: Node Database: connect with backoff.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `verifyManifest`. It must make `verifyManifest([{path:''b'',size:2,sha256:''bb''},{path:''a'',size:1,sha256:''aa''},{path:''c'',s...`
-  give `{"ok": false, "missing": ["b"], "corrupted": ["c"], "unexpected": [...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''backs off''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete before
-  the old one is deleted.
-
-  manifest is an array of {path, size, sha256}; files is an array of the same shape describing what is
-  actually in storage.
-
-  Return {ok, missing, corrupted, unexpected}, each list holding paths sorted alphabetically. missing:
-  in the manifest but not in storage.
-
-  corrupted: present but size differs or sha256 differs (compare hashes case-insensitively). unexpected:
-  in storage but not in the manifest.
-
-  ok is true only when all three lists are empty and the manifest is not empty.
+  OBJECTIVE: Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves, waiting
+  baseMs, 2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow the
+  last error.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete before the old
-  one is deleted.
+- 'Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves, waiting baseMs,
+  2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow the last error.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has only an empty stub for `verifyManifest`. It must make `verifyManifest([{path:''b'',size:2,sha256:''bb''},{path:''a'',size:1,sha256:''aa''},{path:''c'',s...`
-  give `{"ok": false, "missing": ["b"], "corrupted": ["c"], "unexpected": [...`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'backs off';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete before the
-    old one is deleted.
-
-    manifest is an array of {path, size, sha256}; files is an array of the same shape describing what
-    is actually in storage.
-
-    Return {ok, missing, corrupted, unexpected}, each list holding paths sorted alphabetically. missing:
-    in the manifest but not in storage.
-
-    corrupted: present but ...'
+    Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves, waiting baseMs,
+    2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow the last error.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''backs off'' does this:
 
-    verifyManifest([{path:''b'',size:2,sha256:''bb''},{path:''a'',size:1,sha256:''aa''},{path:''c'',size:3,sha256:''cc''}],
-    [{path:''a'',size:1,sha256:''AA''},{path:''c'',size:4,sha256:''cc''},{path:''tmp'',size:0,sha256:''e''}])
-
-    should give {"ok": false, "missing": ["b"], "corrupted": ["c"], "unexpected": ["tmp"]}'
+    let n = 0; const waits = []; const out = await m.connect(async () => { if (++n < 4) throw new Error(''down'');
+    return ''db''; }, { attempts: 5, baseMs: 10, sleep: async (ms) => waits.push(ms) }); eq([out, waits],
+    [''db'', [10, 20, 40]]);'
 - order: 3
   cost: 25
-  content: '`verifyManifest` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: ok is true only when all three lists are empty and the manifest is not
-    empty.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    return { ok: manifest.length > 0 && !missing.length && !corrupted.length && !unexpected.length, missing,
-    corrupted, unexpected };'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction verifyManifest(manifest, files) {\n  const stored\
-    \ = new Map(files.map(f => [f.path, f]));\n  const listed = new Set(manifest.map(m => m.path));\n\
-    \  const missing = [], corrupted = [];\n  for (const m of manifest) {\n    const f = stored.get(m.path);\n\
-    \    if (!f) missing.push(m.path);\n    else if (f.size !== m.size || f.sha256.toLowerCase() !== m.sha256.toLowerCase())\
-    \ corrupted.push(m.path);\n  }\n  const unexpected = files.filter(f => !listed.has(f.path)).map(f\
-    \ => f.path);\n  missing.sort(); corrupted.sort(); unexpected.sort();\n  return { ok: manifest.length\
-    \ > 0 && !missing.length && !corrupted.length && !unexpected.length, missing, corrupted, unexpected\
-    \ };\n}"
-summary: 'Node: verify a backup against its manifest: write verifyManifest so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nasync function connect(open, { attempts, baseMs, sleep }) {\n\
+    \  for (let n = 0; ; n++) {\n    try {\n      return await open();\n    } catch (e) {\n      if (e.fatal\
+    \ || n >= attempts - 1) throw e;\n      await sleep(baseMs * 2 ** n);\n    }\n  }\n}\n\nmodule.exports\
+    \ = { connect };"
+summary: 'Node Database: connect with backoff: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -99,8 +68,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete before the old
-  one is deleted.
+- 'Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves, waiting baseMs,
+  2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow the last error.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -121,79 +90,54 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: verify a backup against its manifest'
-  description: Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete
-    before the old one is deleted.
+  title: 'Node Database: connect with backoff'
+  description: 'Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves,
+    waiting baseMs, 2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow
+    the last error.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement verifyManifest(manifest, files) to prove that an uploaded backup is complete
-    before the old one is deleted.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export async connect(open, { attempts, baseMs, sleep }): call open() until it resolves,
+    waiting baseMs, 2x, 4x ... between tries via sleep(ms). Do not retry errors with .fatal = true; rethrow
+    the last error.
 
-    manifest is an array of {path, size, sha256}; files is an array of the same shape describing what
-    is actually in storage.
 
-    Return {ok, missing, corrupted, unexpected}, each list holding paths sorted alphabetically. missing:
-    in the manifest but not in storage.
-
-    corrupted: present but size differs or sha256 differs (compare hashes case-insensitively). unexpected:
-    in storage but not in the manifest.
-
-    ok is true only when all three lists are empty and the manifest is not empty.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function verifyManifest(manifest, files) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "async function connect(open, { attempts, baseMs, sleep }) {\n  for (let n = 0; ; n++) {\n\
+      \    try {\n      return await open();\n    } catch (e) {\n      if (n >= attempts) throw e;\n \
+      \     await sleep(baseMs * n);\n    }\n  }\n}\n\nmodule.exports = { connect };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([{path:''b'',size:2,sha256:''bb''},{path:''a'',size:1,sha256:''aa''},{path:''c'',size:3,sha256:''cc''}],
-      [{path:''a'',size:1,sha256:''AA''},{path:''c'',size:4,sha256:''cc''},{path:''tmp'',size:0,sha256:''e''}]));
-      assert(__eq(__got, ({"ok": false, "missing": ["b"], "corrupted": ["c"], "unexpected": ["tmp"]})),
-      ''got '' + JSON.stringify(__got));'
+  - name: backs off
+    code: 'let n = 0; const waits = []; const out = await m.connect(async () => { if (++n < 4) throw new
+      Error(''down''); return ''db''; }, { attempts: 5, baseMs: 10, sleep: async (ms) => waits.push(ms)
+      }); eq([out, waits], [''db'', [10, 20, 40]]);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([{path:''a'',size:1,sha256:''ab''}], [{path:''a'',size:1,sha256:''AB''}]));
-      assert(__eq(__got, ({"ok": true, "missing": [], "corrupted": [], "unexpected": []})), ''got '' +
-      JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([], []).ok); assert(__eq(__got, (false)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([{path:'a',size:1,sha256:'ab'}], [{path:'a',size:1,sha256:'ac'}]).corrupted);
-      assert(__eq(__got, (["a"])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([{path:'z',size:1,sha256:'1'},{path:'m',size:1,sha256:'1'}], []).missing);
-      assert(__eq(__got, (["m", "z"])), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(verifyManifest([{path:'a',size:1,sha256:'1'}], [{path:'a',size:1,sha256:'1'},{path:'b',size:1,sha256:'1'}]).ok);
-      assert(__eq(__got, (false)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction verifyManifest(manifest, files) {\n\
-  \  const stored = new Map(files.map(f => [f.path, f]));\n  const listed = new Set(manifest.map(m =>\
-  \ m.path));\n  const missing = [], corrupted = [];\n  for (const m of manifest) {\n    const f = stored.get(m.path);\n\
-  \    if (!f) missing.push(m.path);\n    else if (f.size !== m.size || f.sha256.toLowerCase() !== m.sha256.toLowerCase())\
-  \ corrupted.push(m.path);\n  }\n  const unexpected = files.filter(f => !listed.has(f.path)).map(f =>\
-  \ f.path);\n  missing.sort(); corrupted.sort(); unexpected.sort();\n  return { ok: manifest.length >\
-  \ 0 && !missing.length && !corrupted.length && !unexpected.length, missing, corrupted, unexpected };\n\
-  }"
+  - name: gives up
+    code: 'let n = 0; await rejects(m.connect(async () => { throw new Error(''try '' + ++n); }, { attempts:
+      3, baseMs: 1, sleep: async () => {} }), /try 3/); n = 0; await rejects(m.connect(async () => { n++;
+      throw Object.assign(new Error(''bad password''), { fatal: true }); }, { attempts: 3, baseMs: 1,
+      sleep: async () => {} }), /password/); eq(n, 1);'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

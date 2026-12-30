@@ -5,23 +5,16 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: snapshot state without shared references.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createSnapshotStore` that gives wrong
-  results or misses cases. It must make `(()=>{const s=createSnapshotStore(), live={user:{tags:[''a'']}};
-  s.save(''one'', live); liv...` give `{"user": {"tags": ["a"]}}`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''isolated copies''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createSnapshotStore() used to back up in-memory state before risky operations.
-
-  It returns {save(name, state), restore(name), names()}. A snapshot must be a deep copy: later changes
-  to the saved object, or to a
-
-  restored one, must not affect the snapshot. Dates stay Dates, Maps stay Maps and Sets stay Sets.
-
-  restore of an unknown name returns null. names() lists snapshot names oldest first; saving an existing
-  name moves it to the end.
+  OBJECTIVE: Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update lets
+  fn mutate a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map and nested
+  arrays included). Emit "change"(snapshot).
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -36,99 +29,80 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createSnapshotStore() used to back up in-memory state before risky operations.
+- 'Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update lets fn mutate
+  a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map and nested arrays
+  included). Emit "change"(snapshot).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createSnapshotStore` that gives wrong results or misses
-  cases. It must make `(()=>{const s=createSnapshotStore(), live={user:{tags:[''a'']}}; s.save(''one'',
-  live); liv...` give `{"user": {"tags": ["a"]}}`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'isolated
+  copies'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createSnapshotStore() used to back up in-memory state before risky operations.
-
-    It returns {save(name, state), restore(name), names()}. A snapshot must be a deep copy: later changes
-    to the saved object, or to a
-
-    restored one, must not affect the snapshot. Dates stay Dates, Maps stay Maps and Sets stay Sets.
-
-    restore of an unknown name returns null. names() lists snapshot names oldest first; ...'
+    Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update lets fn mutate
+    a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map and nested arrays
+    included). Emit "change"(snapshot).'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''isolated copies'' does this:
 
-    (()=>{const s=createSnapshotStore(), live={user:{tags:[''a'']}}; s.save(''one'', live); live.user.tags.push(''b'');
-    return s.restore(''one'')})()
-
-    should give {"user": {"tags": ["a"]}}'
+    const input = { list: [{ n: 1 }], at: new Date(0), m: new Map([[''a'', { v: 1 }]]) }; const s = m.createState(input);
+    input.list[0].n = 9; const a = s.snapshot(); a.list[0].n = 5; a.m.get(''a'').v = 5; const b = s.snapshot();
+    eq([b.list[0].n, b.m.get(''a'').v, b.at instanceof Date], [1, 1, true]);'
 - order: 3
   cost: 25
-  content: '`createSnapshotStore` already runs but is wrong: find what disagrees with the task and fix
-    it. One rule that is easy to miss: names() lists snapshot names oldest first; saving an existing name
-    moves it to the end.'
+  content: 'Compare each line of app.js with the rules in the task: nothing is missing, something is wrong.'
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    restore(name) { return store.has(name) ? structuredClone(store.get(name)) : null; },'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createSnapshotStore() {\n  const store = new Map();\n\
-    \  return {\n    save(name, state) {\n      store.delete(name);\n      store.set(name, structuredClone(state));\n\
-    \    },\n    restore(name) { return store.has(name) ? structuredClone(store.get(name)) : null; },\n\
-    \    names() { return [...store.keys()]; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nfunction copy(v)\
+    \ {\n  if (v instanceof Date) return new Date(v);\n  if (v instanceof Map) return new Map([...v].map(([k,\
+    \ x]) => [k, copy(x)]));\n  if (Array.isArray(v)) return v.map(copy);\n  if (v && typeof v === 'object')\
+    \ return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, copy(x)]));\n  return v;\n}\n\n\
+    function createState(initial) {\n  let state = copy(initial);\n  const api = new EventEmitter();\n\
+    \  api.snapshot = () => copy(state);\n  api.update = (fn) => {\n    const draft = copy(state);\n \
+    \   fn(draft);\n    state = draft;\n    api.emit('change', api.snapshot());\n  };\n  return api;\n\
+    }\n\nmodule.exports = { createState };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createSnapshotStore() used to back up in-memory state before risky operations.
+  instructions: 'Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update
+    lets fn mutate a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map
+    and nested arrays included). Emit "change"(snapshot).
 
-    It returns {save(name, state), restore(name), names()}. A snapshot must be a deep copy: later changes
-    to the saved object, or to a
 
-    restored one, must not affect the snapshot. Dates stay Dates, Maps stay Maps and Sets stay Sets.
-
-    restore of an unknown name returns null. names() lists snapshot names oldest first; saving an existing
-    name moves it to the end.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createSnapshotStore() {\n  const store = {};\n  return {\n    save(name, state)\
-      \ { store[name] = { ...state }; },\n    restore(name) { return store[name] || null; },\n    names()\
-      \ { return Object.keys(store); },\n  };\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nfunction copy(v) {\n  if (v instanceof Date)\
+      \ return new Date(v);\n  if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, copy(x)]));\n\
+      \  if (Array.isArray(v)) return v.map(copy);\n  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k,\
+      \ x]) => [k, x]));\n  return v;\n}\n\nfunction createState(initial) {\n  let state = initial;\n\
+      \  const api = new EventEmitter();\n  api.snapshot = () => copy(state);\n  api.update = (fn) =>\
+      \ {\n    const draft = state;\n    fn(draft);\n    state = draft;\n    api.emit('change', api.snapshot());\n\
+      \  };\n  return api;\n}\n\nmodule.exports = { createState };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createSnapshotStore(), live={user:{tags:[''a'']}}; s.save(''one'', live);
-      live.user.tags.push(''b''); return s.restore(''one'')})()); assert(__eq(__got, ({"user": {"tags":
-      ["a"]}})), ''got '' + JSON.stringify(__got));'
+  - name: isolated copies
+    code: 'const input = { list: [{ n: 1 }], at: new Date(0), m: new Map([[''a'', { v: 1 }]]) }; const
+      s = m.createState(input); input.list[0].n = 9; const a = s.snapshot(); a.list[0].n = 5; a.m.get(''a'').v
+      = 5; const b = s.snapshot(); eq([b.list[0].n, b.m.get(''a'').v, b.at instanceof Date], [1, 1, true]);'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createSnapshotStore(); s.save(''x'',{n:[1]}); s.restore(''x'').n.push(2);
-      return s.restore(''x'')})()); assert(__eq(__got, ({"n": [1]})), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createSnapshotStore(); s.save('x',{at:new Date(0), m:new Map([['k',1]]),
-      s:new Set([1])}); const r=s.restore('x'); return [r.at instanceof Date && r.at.getTime(), r.m.get('k'),
-      r.s.has(1)]})()); assert(__eq(__got, ([0, 1, true])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createSnapshotStore(); s.save('a',{}); s.save('b',{}); s.save('a',{});
-      return [s.names(), s.restore('zz'), s.restore('constructor')]})()); assert(__eq(__got, ([["b", "a"],
-      null, null])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const s=createSnapshotStore(); s.save('10',{}); s.save('2',{}); return s.names()})());
-      assert(__eq(__got, (["10", "2"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: snapshot state without shared references: write createSnapshotStore so every check passes.'
+  - name: failed update changes nothing
+    code: 'const s = m.createState({ n: { c: 1 } }); let events = 0; s.on(''change'', () => events++);
+      await rejects(async () => s.update((d) => { d.n.c = 2; throw new Error(''stop''); }), /stop/); eq([s.snapshot().n.c,
+      events], [1, 0]); s.update((d) => d.n.c++); eq([s.snapshot().n.c, events], [2, 1]);'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: snapshot state without shared references: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -139,7 +113,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createSnapshotStore() used to back up in-memory state before risky operations.
+- 'Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update lets fn mutate
+  a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map and nested arrays
+  included). Emit "change"(snapshot).'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -161,19 +137,18 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: snapshot state without shared references'
-  description: Fix createSnapshotStore() used to back up in-memory state before risky operations.
+  description: 'Export createState(initial): { update(fn), snapshot(), on } (an EventEmitter). update
+    lets fn mutate a private draft; if it throws nothing changes. snapshot() is a deep copy (Date, Map
+    and nested arrays included). Emit "change"(snapshot).'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createSnapshotStore() {\n  const store\
-  \ = new Map();\n  return {\n    save(name, state) {\n      store.delete(name);\n      store.set(name,\
-  \ structuredClone(state));\n    },\n    restore(name) { return store.has(name) ? structuredClone(store.get(name))\
-  \ : null; },\n    names() { return [...store.keys()]; },\n  };\n}"
+solution_explanation: ''

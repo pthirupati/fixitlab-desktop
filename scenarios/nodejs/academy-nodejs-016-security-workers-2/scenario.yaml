@@ -1,4 +1,4 @@
-title: 'Node: queue jobs by priority'
+title: 'Node Workers: a priority job queue'
 slug: academy-nodejs-016-security-workers-2
 technology: nodejs
 category: Harden
@@ -11,77 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: queue jobs by priority.
+description: 'CONTEXT: Ticket: Node Workers: a priority job queue.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `createJobQueue`. It must make `(()=>{const
-  q=createJobQueue(10);q.push({id:''a'',priority:1});q.push({id:''b'',priority:5}...` give `["b", "c",
-  "a", null]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''highest first, stable''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow without
-  bound.
-
-  It returns {push(job), pop(), size()}. A job is {id, priority} where priority is a number and higher
-  runs first.
-
-  push returns false without adding when the queue already holds maxSize jobs or already holds a job with
-  the same id; otherwise it adds the job and returns true.
-
-  pop removes and returns the job with the highest priority, the earliest pushed among equals, or null
-  when empty. After a job is popped its id may be pushed again.
+  OBJECTIVE: Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next()
+  removes and returns the highest priority job (first in wins among equals), or null. A worker created
+  with work(handler) processes jobs as they are added, one at a time.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow without bound.
+- 'Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next() removes and
+  returns the highest priority job (first in wins among equals), or null. A worker created with work(handler)
+  processes jobs as they are added, one at a time.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `createJobQueue`. It must make `(()=>{const q=createJobQueue(10);q.push({id:'a',priority:1});q.push({id:'b',priority:5}...`
-  give `["b", "c", "a", null]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'highest first,
+  stable'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow without bound.
-
-    It returns {push(job), pop(), size()}. A job is {id, priority} where priority is a number and higher
-    runs first.
-
-    push returns false without adding when the queue already holds maxSize jobs or already holds a job
-    with the same id; otherwise it adds the job and returns true.
-
-    pop removes and returns ...'
+    Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next() removes
+    and returns the highest priority job (first in wins among equals), or null. A worker created with
+    work(handler) processes jobs as they are added, one at a time.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''highest first, stable'' does this:
 
-    (()=>{const q=createJobQueue(10);q.push({id:''a'',priority:1});q.push({id:''b'',priority:5});q.push({id:''c'',priority:5});return
-    [q.pop().id,q.pop().id,q.pop().id,q.pop()]})()
-
-    should give ["b", "c", "a", null]'
+    const q = new m.PriorityQueue(); q.add(''a'', 1); q.add(''b'', 5); q.add(''c'', 1); q.add(''d'', 5);
+    eq([q.next(), q.next(), q.next(), q.next(), q.next()], [''b'', ''d'', ''a'', ''c'', null]);'
 - order: 3
   cost: 25
-  content: '`createJobQueue` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: After a job is popped its id may be pushed again.'
+  content: Fill in the TODO on line 9, 20 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    for (let i = 1; i < jobs.length; i++) if (jobs[i].priority > jobs[best].priority) best = i;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createJobQueue(maxSize) {\n  const jobs = [];\n\
-    \  return {\n    size: () => jobs.length,\n    push(job) {\n      if (jobs.length >= maxSize || jobs.some(j\
-    \ => j.id === job.id)) return false;\n      jobs.push(job);\n      return true;\n    },\n    pop()\
-    \ {\n      if (!jobs.length) return null;\n      let best = 0;\n      for (let i = 1; i < jobs.length;\
-    \ i++) if (jobs[i].priority > jobs[best].priority) best = i;\n      return jobs.splice(best, 1)[0];\n\
-    \    },\n  };\n}"
-summary: 'Node: queue jobs by priority: write createJobQueue so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nconst { EventEmitter } = require('events');\n\nclass PriorityQueue\
+    \ extends EventEmitter {\n  items = [];\n  seq = 0;\n\n  add(job, priority = 0) {\n    this.items.push({\
+    \ job, priority, seq: this.seq++ });\n    this.items.sort((a, b) => b.priority - a.priority || a.seq\
+    \ - b.seq);\n    this.emit('added');\n  }\n\n  next() {\n    return this.items.length ? this.items.shift().job\
+    \ : null;\n  }\n\n  work(handler) {\n    let busy = false;\n    const drain = async () => {\n    \
+    \  if (busy) return;\n      busy = true;\n      let job;\n      while ((job = this.next()) !== null)\
+    \ await handler(job);\n      busy = false;\n    };\n    this.on('added', drain);\n  }\n}\n\nmodule.exports\
+    \ = { PriorityQueue };"
+summary: 'Node Workers: a priority job queue: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -92,7 +73,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow without bound.
+- 'Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next() removes and
+  returns the highest priority job (first in wins among equals), or null. A worker created with work(handler)
+  processes jobs as they are added, one at a time.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -113,71 +96,56 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: queue jobs by priority'
-  description: Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow without
-    bound.
+  title: 'Node Workers: a priority job queue'
+  description: 'Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next()
+    removes and returns the highest priority job (first in wins among equals), or null. A worker created
+    with work(handler) processes jobs as they are added, one at a time.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement createJobQueue(maxSize) to feed workers by priority while refusing to grow
-    without bound.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export class PriorityQueue extends EventEmitter: add(job, priority) emits "added"; next()
+    removes and returns the highest priority job (first in wins among equals), or null. A worker created
+    with work(handler) processes jobs as they are added, one at a time.
 
-    It returns {push(job), pop(), size()}. A job is {id, priority} where priority is a number and higher
-    runs first.
 
-    push returns false without adding when the queue already holds maxSize jobs or already holds a job
-    with the same id; otherwise it adds the job and returns true.
-
-    pop removes and returns the job with the highest priority, the earliest pushed among equals, or null
-    when empty. After a job is popped its id may be pushed again.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createJobQueue(maxSize) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "const { EventEmitter } = require('events');\n\nclass PriorityQueue extends EventEmitter\
+      \ {\n  items = [];\n  seq = 0;\n\n  add(job, priority = 0) {\n    this.items.push({ job, priority,\
+      \ seq: this.seq++ });\n    /* TODO */\n    this.emit('added');\n  }\n\n  next() {\n    return this.items.length\
+      \ ? this.items.pop().job : null;\n  }\n\n  work(handler) {\n    let busy = false;\n    const drain\
+      \ = async () => {\n      /* TODO */\n      let job;\n      while ((job = this.next()) !== null)\
+      \ await handler(job);\n      busy = false;\n    };\n    this.on('added', drain);\n  }\n}\n\nmodule.exports\
+      \ = { PriorityQueue };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createJobQueue(10);q.push({id:'a',priority:1});q.push({id:'b',priority:5});q.push({id:'c',priority:5});return
-      [q.pop().id,q.pop().id,q.pop().id,q.pop()]})()); assert(__eq(__got, (["b", "c", "a", null])), 'got
-      ' + JSON.stringify(__got));
+  - name: highest first, stable
+    code: const q = new m.PriorityQueue(); q.add('a', 1); q.add('b', 5); q.add('c', 1); q.add('d', 5);
+      eq([q.next(), q.next(), q.next(), q.next(), q.next()], ['b', 'd', 'a', 'c', null]);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createJobQueue(2);return [q.push({id:1,priority:0}),q.push({id:2,priority:0}),q.push({id:3,priority:9}),q.size()]})());
-      assert(__eq(__got, ([true, true, false, 2])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createJobQueue(5);q.push({id:'x',priority:1});const r=q.push({id:'x',priority:2});q.pop();return
-      [r,q.push({id:'x',priority:2}),q.size()]})()); assert(__eq(__got, ([false, true, 1])), 'got ' +
-      JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createJobQueue(0);return [q.push({id:1,priority:1}),q.pop()]})()); assert(__eq(__got,
-      ([false, null])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=createJobQueue(3);q.push({id:1,priority:-5});q.push({id:2,priority:-1});return
-      q.pop()})()); assert(__eq(__got, ({"id": 2, "priority": -1})), ''got '' + JSON.stringify(__got));'
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction createJobQueue(maxSize) {\n  const\
-  \ jobs = [];\n  return {\n    size: () => jobs.length,\n    push(job) {\n      if (jobs.length >= maxSize\
-  \ || jobs.some(j => j.id === job.id)) return false;\n      jobs.push(job);\n      return true;\n   \
-  \ },\n    pop() {\n      if (!jobs.length) return null;\n      let best = 0;\n      for (let i = 1;\
-  \ i < jobs.length; i++) if (jobs[i].priority > jobs[best].priority) best = i;\n      return jobs.splice(best,\
-  \ 1)[0];\n    },\n  };\n}"
+  - name: one job at a time
+    code: const q = new m.PriorityQueue(); let live = 0, peak = 0; const done = []; q.work(async (j) =>
+      { peak = Math.max(peak, ++live); await wait(3); live--; done.push(j); }); q.add(1); q.add(2); q.add(3);
+      await wait(40); eq([done, peak], [[1, 2, 3], 1]);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

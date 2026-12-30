@@ -5,29 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: compare API keys in constant time.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `safeEqual` that gives wrong results or
-  misses cases. It must make `(()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b...`
-  give `[true, [true]]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''accepts any configured key''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
-
-  timingSafeEqual behaves like crypto.timingSafeEqual: it takes two Buffers and throws when their lengths
-  differ.
-
-  Return true only when both keys are strings with identical UTF-8 bytes; anything else (undefined, numbers,
-  arrays) returns false
-
-  without calling timingSafeEqual. For two strings never compare them with == or ===: call timingSafeEqual
-  exactly once on Buffers of
-
-  equal length, even when the key lengths differ (compare the expected key with itself and return false),
-  so timing reveals nothing
-
-  about how much matched.
+  OBJECTIVE: Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of keys.
+  Compare SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -42,115 +28,75 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
+- 'Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of keys. Compare
+  SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `safeEqual` that gives wrong results or misses cases.
-  It must make `(()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b...`
-  give `[true, [true]]`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'accepts any
+  configured key'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
-
-    timingSafeEqual behaves like crypto.timingSafeEqual: it takes two Buffers and throws when their lengths
-    differ.
-
-    Return true only when both keys are strings with identical UTF-8 bytes; anything else (undefined,
-    numbers, arrays) returns false
-
-    without calling timingSafeEqual. For two strings never compare them with == or ===: ...'
+    Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of keys. Compare
+    SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''accepts any configured key'' does this:
 
-    (()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-    calls.push(same); if(!same) throw new RangeError(''lengths differ''); return a.every((x,i)=>x===b[i])};
-    return [safeEqual(''sk_123'',''sk_123'',eq), calls]})()
-
-    should give [true, [true]]'
+    const ok = m.requireKey([''alpha'', ''beta'']); const app = http.createServer((q, r) => ok(q, r) &&
+    r.end(''in'')); for (const k of [''alpha'', ''beta'']) eq((await request(app, { headers: { ''X-API-Key'':
+    k } })).body, ''in'');'
 - order: 3
   cost: 25
-  content: '`safeEqual` already runs but is wrong: find what disagrees with the task and fix it. One rule
-    that is easy to miss: For two strings never compare them with == or ===: call timingSafeEqual exactly
-    once on Buffers of equal length, even when the key lengths differ (compare the expected key with itself
-    and return false), so timing reveals nothing about how much matched.'
+  content: Fill in the TODO on line 10 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (typeof provided !== ''string'' || typeof expected !== ''string'') return false;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction safeEqual(provided, expected, timingSafeEqual)\
-    \ {\n  if (typeof provided !== 'string' || typeof expected !== 'string') return false;\n  const a\
-    \ = Buffer.from(provided, 'utf8');\n  const b = Buffer.from(expected, 'utf8');\n  if (a.length !==\
-    \ b.length) {\n    timingSafeEqual(b, b);\n    return false;\n  }\n  return timingSafeEqual(a, b);\n\
-    }"
+  cost: 45
+  content: "Reference solution (app.js):\nconst crypto = require('crypto');\n\nconst sha = (s) => crypto.createHash('sha256').update(String(s)).digest();\n\
+    \nfunction requireKey(keys) {\n  const digests = keys.map(sha);\n  return (req, res) => {\n    const\
+    \ given = sha(req.headers['x-api-key'] || '');\n    let ok = false;\n    for (const d of digests)\
+    \ ok = crypto.timingSafeEqual(d, given) || ok;\n    if (ok && Boolean(req.headers['x-api-key'])) return\
+    \ true;\n    res.statusCode = 401;\n    res.end();\n    return false;\n  };\n}\n\nmodule.exports =\
+    \ { requireKey };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
+  instructions: 'Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of
+    keys. Compare SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.
 
-    timingSafeEqual behaves like crypto.timingSafeEqual: it takes two Buffers and throws when their lengths
-    differ.
 
-    Return true only when both keys are strings with identical UTF-8 bytes; anything else (undefined,
-    numbers, arrays) returns false
-
-    without calling timingSafeEqual. For two strings never compare them with == or ===: call timingSafeEqual
-    exactly once on Buffers of
-
-    equal length, even when the key lengths differ (compare the expected key with itself and return false),
-    so timing reveals nothing
-
-    about how much matched.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function safeEqual(provided, expected, timingSafeEqual) {\n  return provided == expected;\n\
-      }\n"
+  - path: app.js
+    content: "const crypto = require('crypto');\n\nconst sha = (s) => crypto.createHash('sha256').update(String(s)).digest();\n\
+      \nfunction requireKey(keys) {\n  const digests = keys.map(sha);\n  return (req, res) => {\n    const\
+      \ given = sha(req.headers['x-api-key'] || '');\n    let ok = false;\n    for (const d of digests)\
+      \ ok = undefined /* TODO */;\n    if (ok) return true;\n    res.statusCode = 401;\n    res.end();\n\
+      \    return false;\n  };\n}\n\nmodule.exports = { requireKey };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-      calls.push(same); if(!same) throw new RangeError('lengths differ'); return a.every((x,i)=>x===b[i])};
-      return [safeEqual('sk_123','sk_123',eq), calls]})()); assert(__eq(__got, ([true, [true]])), 'got
-      ' + JSON.stringify(__got));
+  - name: accepts any configured key
+    code: 'const ok = m.requireKey([''alpha'', ''beta'']); const app = http.createServer((q, r) => ok(q,
+      r) && r.end(''in'')); for (const k of [''alpha'', ''beta'']) eq((await request(app, { headers: {
+      ''X-API-Key'': k } })).body, ''in'');'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-      calls.push(same); if(!same) throw new RangeError('lengths differ'); return a.every((x,i)=>x===b[i])};
-      return [safeEqual('sk_124','sk_123',eq), calls]})()); assert(__eq(__got, ([false, [true]])), 'got
-      ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-      calls.push(same); if(!same) throw new RangeError('lengths differ'); return a.every((x,i)=>x===b[i])};
-      return [safeEqual('sk_1','sk_123',eq), calls]})()); assert(__eq(__got, ([false, [true]])), 'got
-      ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-      calls.push(same); if(!same) throw new RangeError('lengths differ'); return a.every((x,i)=>x===b[i])};
-      return [safeEqual(undefined,undefined,eq), safeEqual(5,'5',eq), safeEqual(['k'],'k',eq), calls]})());
-      assert(__eq(__got, ([false, false, false, []])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const calls=[]; const eq=(a,b)=>{const same=Buffer.isBuffer(a)&&Buffer.isBuffer(b)&&a.length===b.length;
-      calls.push(same); if(!same) throw new RangeError('lengths differ'); return a.every((x,i)=>x===b[i])};
-      return [safeEqual('\u00e9','e',eq), safeEqual('','',eq), calls.length]})()); assert(__eq(__got,
-      ([false, true, 2])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: compare API keys in constant time: write safeEqual so every check passes.'
+  - name: rejects
+    code: 'let calls = 0; const real = crypto.timingSafeEqual; crypto.timingSafeEqual = (a, b) => { calls++;
+      return real(a, b); }; const ok = m.requireKey([''alpha'', ''beta'', '''']); const app = http.createServer((q,
+      r) => ok(q, r) && r.end(''in'')); for (const k of [''alph'', ''alphax'', ''gamma'']) eq((await request(app,
+      { headers: { ''X-API-Key'': k } })).status, 401, k); eq((await request(app, {})).status, 401); assert(calls
+      >= 9, ''every key compared'');'
+  timeout: 15
+  runtime: node-api
+summary: 'Node: compare API keys in constant time: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -161,7 +107,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
+- 'Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of keys. Compare
+  SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -183,19 +130,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: compare API keys in constant time'
-  description: Fix safeEqual(provided, expected, timingSafeEqual) used to check API keys.
+  description: 'Export requireKey(keys) returning (req, res) => boolean: X-API-Key must equal one of keys.
+    Compare SHA-256 digests with crypto.timingSafeEqual and check every key; otherwise answer 401.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction safeEqual(provided, expected, timingSafeEqual)\
-  \ {\n  if (typeof provided !== 'string' || typeof expected !== 'string') return false;\n  const a =\
-  \ Buffer.from(provided, 'utf8');\n  const b = Buffer.from(expected, 'utf8');\n  if (a.length !== b.length)\
-  \ {\n    timingSafeEqual(b, b);\n    return false;\n  }\n  return timingSafeEqual(a, b);\n}"
+solution_explanation: ''

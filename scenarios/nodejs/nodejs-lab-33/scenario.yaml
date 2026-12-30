@@ -5,26 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: balance connections by least load.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createBalancer` that gives wrong results
-  or misses cases. It must make `(()=>{const b=createBalancer([''a'',''b'']); const x=[b.connect(),b.connect(),b.connect()];...`
-  give `[["a", "b", "a"], "b", {"a": 2, "b": 1}]`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''prefers the idle one''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
-
-  workers is an array of ids. It returns {connect(), close(id), drain(id), counts()}. connect() picks
-  the worker with the fewest open
-
-  connections (ties: earliest in the array), counts the new connection and returns its id, or null when
-  none is available.
-
-  close(id) records that one connection on that worker ended; the count never goes below 0.
-
-  drain(id) stops new connections to that worker (existing ones stay counted). counts() returns {id: open
-  connections}.
+  OBJECTIVE: Export createBalancer(ports): an http.Server proxying each request to the backend with the
+  fewest requests in progress (first port wins a tie). Count down when the response ends or fails.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -39,102 +28,84 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
+- 'Export createBalancer(ports): an http.Server proxying each request to the backend with the fewest requests
+  in progress (first port wins a tie). Count down when the response ends or fails.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createBalancer` that gives wrong results or misses
-  cases. It must make `(()=>{const b=createBalancer([''a'',''b'']); const x=[b.connect(),b.connect(),b.connect()];...`
-  give `[["a", "b", "a"], "b", {"a": 2, "b": 1}]`, among the other checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'prefers the
+  idle one'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
-
-    workers is an array of ids. It returns {connect(), close(id), drain(id), counts()}. connect() picks
-    the worker with the fewest open
-
-    connections (ties: earliest in the array), counts the new connection and returns its id, or null when
-    none is available.
-
-    close(id) records that one connection on that worker ...'
+    Export createBalancer(ports): an http.Server proxying each request to the backend with the fewest
+    requests in progress (first port wins a tie). Count down when the response ends or fails.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''prefers the idle one'' does this:
 
-    (()=>{const b=createBalancer([''a'',''b'']); const x=[b.connect(),b.connect(),b.connect()]; b.close(''b'');
-    return [x, b.connect(), b.counts()]})()
-
-    should give [["a", "b", "a"], "b", {"a": 2, "b": 1}]'
+    const held = []; const make = async (port, name) => { const s = http.createServer((q, r) => (q.url
+    === ''/slow'' ? held.push(r) : r.end(name))); await new Promise((r) => s.listen(port, r)); }; await
+    make(8201, ''a''); await make(8202, ''b''); const lb = m.createBalancer([8201, 8202]); eq((await request(lb,
+    {})).body, ''a''); eq((await request(lb, {})).body, ''a''); const slow = request(lb, { path: ''/slow''
+    }); await wait(10); eq((await request(lb, {})).body, ''b''); held[0].end(''x''); await slow; await
+    wait(5); eq((await request(lb, {})).body, ''a'');'
 - order: 3
   cost: 25
-  content: '`createBalancer` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: counts() returns {id: open connections}.'
+  content: Fill in the TODO on line 12, 19 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    if (!draining.has(w) && (best === null || open.get(w) < open.get(best))) best = w;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createBalancer(workers) {\n  const open = new\
-    \ Map(workers.map((w) => [w, 0]));\n  const draining = new Set();\n  return {\n    connect() {\n \
-    \     let best = null;\n      for (const w of workers) {\n        if (!draining.has(w) && (best ===\
-    \ null || open.get(w) < open.get(best))) best = w;\n      }\n      if (best !== null) open.set(best,\
-    \ open.get(best) + 1);\n      return best;\n    },\n    close(id) { if (open.get(id) > 0) open.set(id,\
-    \ open.get(id) - 1); },\n    drain(id) { draining.add(id); },\n    counts() { return Object.fromEntries(open);\
-    \ },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst http = require('http');\n\nfunction createBalancer(ports)\
+    \ {\n  const load = new Map(ports.map((p) => [p, 0]));\n  return http.createServer((req, res) => {\n\
+    \    const port = ports.reduce((best, p) => (load.get(p) < load.get(best) ? p : best));\n    load.set(port,\
+    \ load.get(port) + 1);\n    let settled = false;\n    const release = () => {\n      if (settled)\
+    \ return;\n      settled = true;\n      load.set(port, load.get(port) - 1);\n    };\n    const out\
+    \ = http.request({ port, path: req.url }, (reply) => {\n      reply.on('end', release);\n      reply.pipe(res);\n\
+    \    });\n    out.on('error', () => {\n      release();\n      res.statusCode = 502;\n      res.end();\n\
+    \    });\n    out.end();\n  });\n}\n\nmodule.exports = { createBalancer };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
+  instructions: 'Export createBalancer(ports): an http.Server proxying each request to the backend with
+    the fewest requests in progress (first port wins a tie). Count down when the response ends or fails.
 
-    workers is an array of ids. It returns {connect(), close(id), drain(id), counts()}. connect() picks
-    the worker with the fewest open
 
-    connections (ties: earliest in the array), counts the new connection and returns its id, or null when
-    none is available.
-
-    close(id) records that one connection on that worker ended; the count never goes below 0.
-
-    drain(id) stops new connections to that worker (existing ones stay counted). counts() returns {id:
-    open connections}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createBalancer(workers) {\n  let next = 0;\n  return {\n    connect() { return\
-      \ workers[next++ % workers.length]; },\n    close(id) {},\n    drain(id) {},\n    counts() { return\
-      \ {}; },\n  };\n}\n"
+  - path: app.js
+    content: "const http = require('http');\n\nfunction createBalancer(ports) {\n  const load = new Map(ports.map((p)\
+      \ => [p, 0]));\n  return http.createServer((req, res) => {\n    const port = ports.reduce((best,\
+      \ p) => (false ? p : best));\n    load.set(port, load.get(port) + 1);\n    let settled = false;\n\
+      \    const release = () => {\n      if (settled) return;\n      settled = true;\n      /* TODO */\n\
+      \    };\n    const out = http.request({ port, path: req.url }, (reply) => {\n      reply.on('end',\
+      \ release);\n      reply.pipe(res);\n    });\n    out.on('error', () => {\n      /* TODO */\n  \
+      \    res.statusCode = 502;\n      res.end();\n    });\n    out.end();\n  });\n}\n\nmodule.exports\
+      \ = { createBalancer };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const b=createBalancer([''a'',''b'']); const x=[b.connect(),b.connect(),b.connect()];
-      b.close(''b''); return [x, b.connect(), b.counts()]})()); assert(__eq(__got, ([["a", "b", "a"],
-      "b", {"a": 2, "b": 1}])), ''got '' + JSON.stringify(__got));'
+  - name: prefers the idle one
+    code: 'const held = []; const make = async (port, name) => { const s = http.createServer((q, r) =>
+      (q.url === ''/slow'' ? held.push(r) : r.end(name))); await new Promise((r) => s.listen(port, r));
+      }; await make(8201, ''a''); await make(8202, ''b''); const lb = m.createBalancer([8201, 8202]);
+      eq((await request(lb, {})).body, ''a''); eq((await request(lb, {})).body, ''a''); const slow = request(lb,
+      { path: ''/slow'' }); await wait(10); eq((await request(lb, {})).body, ''b''); held[0].end(''x'');
+      await slow; await wait(5); eq((await request(lb, {})).body, ''a'');'
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const b=createBalancer([''a'',''b'']); b.connect(); b.drain(''b''); return [b.connect(),
-      b.connect(), b.counts()]})()); assert(__eq(__got, (["a", "a", {"a": 3, "b": 0}])), ''got '' + JSON.stringify(__got));'
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const b=createBalancer(['a']); b.drain('a'); return b.connect()})()); assert(__eq(__got,
-      (null)), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const b=createBalancer([''a'',''b'']); b.close(''a''); b.close(''zzz''); return
-      b.counts()})()); assert(__eq(__got, ({"a": 0, "b": 0})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(createBalancer([]).connect()); assert(__eq(__got, (null)), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: balance connections by least load: write createBalancer so every check passes.'
+  - name: frees after errors
+    code: const s = http.createServer((q, r) => r.end('b')); await new Promise((r) => s.listen(8212, r));
+      const lb = m.createBalancer([8211, 8212]); eq((await request(lb, {})).status, 502); eq((await request(lb,
+      {})).status, 502);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: balance connections by least load: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -145,7 +116,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
+- 'Export createBalancer(ports): an http.Server proxying each request to the backend with the fewest requests
+  in progress (first port wins a tie). Count down when the response ends or fails.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -167,22 +139,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: balance connections by least load'
-  description: Fix createBalancer(workers) which hands long-lived WebSocket connections to cluster workers.
+  description: 'Export createBalancer(ports): an http.Server proxying each request to the backend with
+    the fewest requests in progress (first port wins a tie). Count down when the response ends or fails.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createBalancer(workers) {\n  const\
-  \ open = new Map(workers.map((w) => [w, 0]));\n  const draining = new Set();\n  return {\n    connect()\
-  \ {\n      let best = null;\n      for (const w of workers) {\n        if (!draining.has(w) && (best\
-  \ === null || open.get(w) < open.get(best))) best = w;\n      }\n      if (best !== null) open.set(best,\
-  \ open.get(best) + 1);\n      return best;\n    },\n    close(id) { if (open.get(id) > 0) open.set(id,\
-  \ open.get(id) - 1); },\n    drain(id) { draining.add(id); },\n    counts() { return Object.fromEntries(open);\
-  \ },\n  };\n}"
+solution_explanation: ''

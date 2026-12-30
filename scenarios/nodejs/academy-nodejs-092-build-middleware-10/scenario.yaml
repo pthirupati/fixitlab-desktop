@@ -1,4 +1,4 @@
-title: 'Node: validate request bodies against a schema'
+title: 'Node Middleware: idempotency keys'
 slug: academy-nodejs-092-build-middleware-10
 technology: nodejs
 category: Build
@@ -11,91 +11,59 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: Ticket: Node: validate request bodies against a schema.
+description: 'CONTEXT: Ticket: Node Middleware: idempotency keys.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `validateBody`. It must make `(()=>{let
-  out;const res={end:b=>out=b};validateBody({name:{type:''string'',required:true}...` give `[400, ["name
-  is required", "age must be number", "admin is not allo...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''replays''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement validateBody(schema) to create middleware (req, res, next) that rejects bad input
-  before the handler runs.
-
-  schema maps field names to {type, required}, where type is ''string'', ''number'', ''boolean'' or ''array''.
-  A number must be finite.
-
-  Collect errors in schema order: ''<field> is required'' when a required field is undefined or null (or,
-  for strings, blank after trimming);
-
-  ''<field> must be <type>'' when a present value has the wrong type (optional fields that are undefined
-  or null are fine).
-
-  After those add ''<key> is not allowed'' for every key of req.body that is not in schema, in body order.
-
-  If there are errors set res.statusCode = 400 and call res.end(JSON.stringify({errors})). Otherwise call
-  next(). A req.body that is not a plain object is treated as {}.
+  OBJECTIVE: Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay the
+  stored status and body for a repeated key, and answer 409 while the first is still running. Other requests
+  pass through.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement validateBody(schema) to create middleware (req, res, next) that rejects bad input before the
-  handler runs.
+- 'Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay the stored status
+  and body for a repeated key, and answer 409 while the first is still running. Other requests pass through.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `validateBody`. It must make `(()=>{let out;const
-  res={end:b=>out=b};validateBody({name:{type:'string',required:true}...` give `[400, ["name is required",
-  "age must be number", "admin is not allo...`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'replays';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement validateBody(schema) to create middleware (req, res, next) that rejects bad input before
-    the handler runs.
-
-    schema maps field names to {type, required}, where type is ''string'', ''number'', ''boolean'' or
-    ''array''. A number must be finite.
-
-    Collect errors in schema order: ''<field> is required'' when a required field is undefined or null
-    (or, for strings, blank after trimming);
-
-    ''<field> must be ...'
+    Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay the stored status
+    and body for a repeated key, and answer 409 while the first is still running. Other requests pass
+    through.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''replays'' does this:
 
-    (()=>{let out;const res={end:b=>out=b};validateBody({name:{type:''string'',required:true},age:{type:''number''}})({body:{age:''3'',admin:true}},res,()=>{});return
-    [res.statusCode,JSON.parse(out).errors]})()
-
-    should give [400, ["name is required", "age must be number", "admin is not allowed"]]'
+    let n = 0; const mw = m.idempotent(); const app = http.createServer((q, r) => mw(q, r, () => { r.statusCode
+    = 201; r.end(''order '' + ++n); })); const post = async (k) => { const r = await request(app, { method:
+    ''POST'', headers: k ? { ''Idempotency-Key'': k } : {} }); return [r.status, r.body]; }; eq([await
+    post(''a''), await post(''a''), await post(''b''), await post(), await post()], [[201, ''order 1''],
+    [201, ''order 1''], [201, ''order 2''], [201, ''order 3''], [201, ''order 4'']]);'
 - order: 3
   cost: 25
-  content: '`validateBody` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: A req.body that is not a plain object is treated as {}.'
+  content: Fill in the TODO on line 12, 15 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    for (const key of Object.keys(body)) if (!Object.prototype.hasOwnProperty.call(schema, key)) errors.push(key
-    + '' is not allowed'');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction validateBody(schema) {\n  return (req, res, next)\
-    \ => {\n    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body\
-    \ : {};\n    const errors = [];\n    for (const [field, rule] of Object.entries(schema)) {\n     \
-    \ const v = Object.prototype.hasOwnProperty.call(body, field) ? body[field] : undefined;\n      const\
-    \ missing = v === undefined || v === null || (rule.type === 'string' && typeof v === 'string' && !v.trim());\n\
-    \      if (missing && rule.required) errors.push(field + ' is required');\n      else if (v !== undefined\
-    \ && v !== null) {\n        const ok = rule.type === 'array' ? Array.isArray(v) : rule.type === 'number'\
-    \ ? Number.isFinite(v) : typeof v === rule.type;\n        if (!ok) errors.push(field + ' must be '\
-    \ + rule.type);\n      }\n    }\n    for (const key of Object.keys(body)) if (!Object.prototype.hasOwnProperty.call(schema,\
-    \ key)) errors.push(key + ' is not allowed');\n    if (!errors.length) return next();\n    res.statusCode\
-    \ = 400;\n    return res.end(JSON.stringify({ errors }));\n  };\n}"
-summary: 'Node: validate request bodies against a schema: write validateBody so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction idempotent() {\n  const seen = new Map();\n  return\
+    \ (req, res, next) => {\n    const key = req.headers['idempotency-key'];\n    if (req.method !== 'POST'\
+    \ || !key) return next();\n    const entry = seen.get(key);\n    if (entry) {\n      res.statusCode\
+    \ = entry.done ? entry.status : 409;\n      return res.end(entry.body);\n    }\n    const record =\
+    \ { done: false };\n    seen.set(key, record);\n    const end = res.end.bind(res);\n    res.end =\
+    \ (body) => {\n      Object.assign(record, { done: true, status: res.statusCode, body });\n      return\
+    \ end(body);\n    };\n    next();\n  };\n}\n\nmodule.exports = { idempotent };"
+summary: 'Node Middleware: idempotency keys: write app.js so every check passes.'
 estimated_minutes: 15
 xp_reward: 100
 prerequisites:
@@ -106,8 +74,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement validateBody(schema) to create middleware (req, res, next) that rejects bad input before the
-  handler runs.
+- 'Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay the stored status
+  and body for a repeated key, and answer 409 while the first is still running. Other requests pass through.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -128,82 +96,59 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: validate request bodies against a schema'
-  description: Implement validateBody(schema) to create middleware (req, res, next) that rejects bad input
-    before the handler runs.
+  title: 'Node Middleware: idempotency keys'
+  description: 'Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay
+    the stored status and body for a repeated key, and answer 409 while the first is still running. Other
+    requests pass through.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement validateBody(schema) to create middleware (req, res, next) that rejects bad
-    input before the handler runs.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export idempotent(): (req, res, next) for POST with an Idempotency-Key header: replay
+    the stored status and body for a repeated key, and answer 409 while the first is still running. Other
+    requests pass through.
 
-    schema maps field names to {type, required}, where type is ''string'', ''number'', ''boolean'' or
-    ''array''. A number must be finite.
 
-    Collect errors in schema order: ''<field> is required'' when a required field is undefined or null
-    (or, for strings, blank after trimming);
-
-    ''<field> must be <type>'' when a present value has the wrong type (optional fields that are undefined
-    or null are fine).
-
-    After those add ''<key> is not allowed'' for every key of req.body that is not in schema, in body
-    order.
-
-    If there are errors set res.statusCode = 400 and call res.end(JSON.stringify({errors})). Otherwise
-    call next(). A req.body that is not a plain object is treated as {}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function validateBody(schema) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function idempotent() {\n  const seen = new Map();\n  return (req, res, next) => {\n   \
+      \ const key = req.headers['idempotency-key'];\n    if (req.method !== 'POST' || !key) return next();\n\
+      \    const entry = seen.get(key);\n    if (entry) {\n      res.statusCode = entry.status;\n    \
+      \  return res.end(entry.body);\n    }\n    const record = { done: false };\n    /* TODO */\n   \
+      \ const end = res.end.bind(res);\n    res.end = (body) => {\n      /* TODO */\n      return end(body);\n\
+      \    };\n    next();\n  };\n}\n\nmodule.exports = { idempotent };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let out;const res={end:b=>out=b};validateBody({name:{type:'string',required:true},age:{type:'number'}})({body:{age:'3',admin:true}},res,()=>{});return
-      [res.statusCode,JSON.parse(out).errors]})()); assert(__eq(__got, ([400, ["name is required", "age
-      must be number", "admin is not allowed"]])), 'got ' + JSON.stringify(__got));
+  - name: replays
+    code: 'let n = 0; const mw = m.idempotent(); const app = http.createServer((q, r) => mw(q, r, () =>
+      { r.statusCode = 201; r.end(''order '' + ++n); })); const post = async (k) => { const r = await
+      request(app, { method: ''POST'', headers: k ? { ''Idempotency-Key'': k } : {} }); return [r.status,
+      r.body]; }; eq([await post(''a''), await post(''a''), await post(''b''), await post(), await post()],
+      [[201, ''order 1''], [201, ''order 1''], [201, ''order 2''], [201, ''order 3''], [201, ''order 4'']]);'
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let n=0;validateBody({a:{type:'boolean',required:true},t:{type:'array'}})({body:{a:false,t:null}},{end(){}},()=>n++);return
-      n})()); assert(__eq(__got, (1)), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let out;validateBody({s:{type:'string',required:true},n:{type:'number',required:true}})({body:{s:'  ',n:0}},{end:b=>out=b},()=>{});return
-      JSON.parse(out).errors})()); assert(__eq(__got, (["s is required"])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let out;validateBody({n:{type:'number'},l:{type:'array'}})({body:{n:Infinity,l:{}}},{end:b=>out=b},()=>{});return
-      JSON.parse(out).errors})()); assert(__eq(__got, (["n must be number", "l must be array"])), 'got
-      ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{let out;validateBody({constructor:{type:'string',required:true}})({body:null},{end:b=>out=b},()=>{});return
-      JSON.parse(out).errors})()); assert(__eq(__got, (["constructor is required"])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction validateBody(schema) {\n  return (req,\
-  \ res, next) => {\n    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body)\
-  \ ? req.body : {};\n    const errors = [];\n    for (const [field, rule] of Object.entries(schema))\
-  \ {\n      const v = Object.prototype.hasOwnProperty.call(body, field) ? body[field] : undefined;\n\
-  \      const missing = v === undefined || v === null || (rule.type === 'string' && typeof v === 'string'\
-  \ && !v.trim());\n      if (missing && rule.required) errors.push(field + ' is required');\n      else\
-  \ if (v !== undefined && v !== null) {\n        const ok = rule.type === 'array' ? Array.isArray(v)\
-  \ : rule.type === 'number' ? Number.isFinite(v) : typeof v === rule.type;\n        if (!ok) errors.push(field\
-  \ + ' must be ' + rule.type);\n      }\n    }\n    for (const key of Object.keys(body)) if (!Object.prototype.hasOwnProperty.call(schema,\
-  \ key)) errors.push(key + ' is not allowed');\n    if (!errors.length) return next();\n    res.statusCode\
-  \ = 400;\n    return res.end(JSON.stringify({ errors }));\n  };\n}"
+  - name: 409 while running
+    code: 'const mw = m.idempotent(); let release; const app = http.createServer((q, r) => mw(q, r, ()
+      => { release = () => r.end(''ok''); })); const o = { method: ''POST'', headers: { ''Idempotency-Key'':
+      ''k'' } }; const first = request(app, o); await wait(5); eq((await request(app, o)).status, 409);
+      release(); eq((await first).body, ''ok''); eq((await request(app, o)).body, ''ok'');'
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

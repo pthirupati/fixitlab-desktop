@@ -1,4 +1,4 @@
-title: 'Node: render a counter for a metrics endpoint'
+title: 'Node Observability: a trace across async calls'
 slug: academy-nodejs-048-observability-testing-5
 technology: nodejs
 category: Optimize
@@ -11,82 +11,58 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: Ticket: Node: render a counter for a metrics endpoint.
+description: 'CONTEXT: Ticket: Node Observability: a trace across async calls.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has only an empty stub for `renderCounter`. It must make `renderCounter(''http_requests_total'',''Requests'',[{labels:{status:''200'',method:''GET''},val...`
-  give `"# HELP http_requests_total Requests\n# TYPE http_requests_total co...`, among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''nests parents''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Implement renderCounter(name, help, samples) to produce Prometheus text exposition for one
-  counter.
-
-  name must match [a-zA-Z_:][a-zA-Z0-9_:]*, otherwise throw Error(''invalid metric name''). samples is
-  an array of {labels, value}; labels is optional.
-
-  The output is ''# HELP name help\n# TYPE name counter\n'' followed by one line per sample: name{k="v",...}
-  value and a newline.
-
-  Label names are sorted alphabetically; with no labels omit the braces. In label values escape backslash
-  as \\, double quote as \" and newline as \n.
-
-  In help escape only backslash and newline. A sample whose value is not a finite number >= 0 throws Error(''invalid
-  counter value'').
+  OBJECTIVE: Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error
+  } in tracer.spans, where parent is the enclosing span''s name (pass span as fn''s argument for children).
+  Errors are recorded and rethrown.
 
 
   VERIFY: Check Solution passes all hidden tests.'
 objectives:
-- Implement renderCounter(name, help, samples) to produce Prometheus text exposition for one counter.
+- 'Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error } in tracer.spans,
+  where parent is the enclosing span''s name (pass span as fn''s argument for children). Errors are recorded
+  and rethrown.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has only an empty stub for `renderCounter`. It must make `renderCounter('http_requests_total','Requests',[{labels:{status:'200',method:'GET'},val...`
-  give `"# HELP http_requests_total Requests\n# TYPE http_requests_total co...`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'nests parents';
+  Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Implement renderCounter(name, help, samples) to produce Prometheus text exposition for one counter.
-
-    name must match [a-zA-Z_:][a-zA-Z0-9_:]*, otherwise throw Error(''invalid metric name''). samples
-    is an array of {labels, value}; labels is optional.
-
-    The output is ''# HELP name help\n# TYPE name counter\n'' followed by one line per sample: name{k="v",...}
-    value and a newline.
-
-    Label names are sorted ...'
+    Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error } in tracer.spans,
+    where parent is the enclosing span''s name (pass span as fn''s argument for children). Errors are
+    recorded and rethrown.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''nests parents'' does this:
 
-    renderCounter(''http_requests_total'',''Requests'',[{labels:{status:''200'',method:''GET''},value:3}])
-
-    should give "# HELP http_requests_total Requests\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",status=\"200\"}
-    3\n"'
+    const t = m.createTracer(); const out = await t.span(''req'', async (s) => { await Promise.all([s(''db'',
+    async () => wait(10)), s(''cache'', async (s2) => s2(''net'', async () => 1))]); return 7; }); eq(out,
+    7); eq(t.spans.map((x) => [x.name, x.parent]), [[''req'', null], [''db'', ''req''], [''cache'', ''req''],
+    [''net'', ''cache'']]); assert(t.spans[1].ms >= 8, ''timed'');'
 - order: 3
   cost: 25
-  content: '`renderCounter` is a stub: write the body so the visible example gives what it expects. One
-    rule that is easy to miss: A sample whose value is not a finite number >= 0 throws Error(''invalid
-    counter value'').'
+  content: Fill in the TODO on line 10, 13 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    const l = Object.keys(labels).sort().map(k => k + ''="'' + esc(labels[k]).replace(/"/g, ''\\"'') +
-    ''"'').join('','');'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction renderCounter(name, help, samples) {\n  if (!/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(name))\
-    \ throw new Error('invalid metric name');\n  const esc = s => String(s).replace(/\\\\/g, '\\\\\\\\\
-    ').replace(/\\n/g, '\\\\n');\n  let out = '# HELP ' + name + ' ' + esc(help) + '\\n# TYPE ' + name\
-    \ + ' counter\\n';\n  for (const { labels = {}, value } of samples) {\n    if (!Number.isFinite(value)\
-    \ || value < 0) throw new Error('invalid counter value');\n    const l = Object.keys(labels).sort().map(k\
-    \ => k + '=\"' + esc(labels[k]).replace(/\"/g, '\\\\\"') + '\"').join(',');\n    out += name + (l\
-    \ ? '{' + l + '}' : '') + ' ' + value + '\\n';\n  }\n  return out;\n}"
-summary: 'Node: render a counter for a metrics endpoint: write renderCounter so every check passes.'
+  cost: 45
+  content: "Reference solution (app.js):\nfunction createTracer() {\n  const spans = [];\n  const make\
+    \ = (parent) => async (name, fn) => {\n    const record = { name, parent, ms: 0, error: null };\n\
+    \    spans.push(record);\n    const started = Date.now();\n    try {\n      return await fn(make(name));\n\
+    \    } catch (e) {\n      record.error = e.message;\n      throw e;\n    } finally {\n      record.ms\
+    \ = Date.now() - started;\n    }\n  };\n  return { spans, span: make(null) };\n}\n\nmodule.exports\
+    \ = { createTracer };"
+summary: 'Node Observability: a trace across async calls: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -97,7 +73,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Implement renderCounter(name, help, samples) to produce Prometheus text exposition for one counter.
+- 'Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error } in tracer.spans,
+  where parent is the enclosing span''s name (pass span as fn''s argument for children). Errors are recorded
+  and rethrown.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -118,79 +96,55 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: render a counter for a metrics endpoint'
-  description: Implement renderCounter(name, help, samples) to produce Prometheus text exposition for
-    one counter.
+  title: 'Node Observability: a trace across async calls'
+  description: 'Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error
+    } in tracer.spans, where parent is the enclosing span''s name (pass span as fn''s argument for children).
+    Errors are recorded and rethrown.'
   validation:
     type: script
     script: hidden_tests
     error_message: Hidden tests still failing — keep iterating in the IDE.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
 coding_mode: true
 coding_spec:
   language: javascript
-  entrypoint: solution.js
-  kind: impl
-  instructions: 'Implement renderCounter(name, help, samples) to produce Prometheus text exposition for
-    one counter.
+  entrypoint: app.js
+  kind: fix
+  instructions: 'Export createTracer(): span(name, fn) runs async fn and records { name, parent, ms, error
+    } in tracer.spans, where parent is the enclosing span''s name (pass span as fn''s argument for children).
+    Errors are recorded and rethrown.
 
-    name must match [a-zA-Z_:][a-zA-Z0-9_:]*, otherwise throw Error(''invalid metric name''). samples
-    is an array of {labels, value}; labels is optional.
 
-    The output is ''# HELP name help\n# TYPE name counter\n'' followed by one line per sample: name{k="v",...}
-    value and a newline.
-
-    Label names are sorted alphabetically; with no labels omit the braces. In label values escape backslash
-    as \\, double quote as \" and newline as \n.
-
-    In help escape only backslash and newline. A sample whose value is not a finite number >= 0 throws
-    Error(''invalid counter value'').
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function renderCounter(name, help, samples) {\n  // TODO\n}\n"
+  - path: app.js
+    content: "function createTracer() {\n  const spans = [];\n  const make = (parent) => async (name,\
+      \ fn) => {\n    const record = { name, parent, ms: 0, error: null };\n    spans.push(record);\n\
+      \    const started = Date.now();\n    try {\n      return await fn(make(parent));\n    } catch (e)\
+      \ {\n      /* TODO */\n      throw e;\n    } finally {\n      /* TODO */\n    }\n  };\n  return\
+      \ { spans, span: make(null) };\n}\n\nmodule.exports = { createTracer };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(renderCounter('http_requests_total','Requests',[{labels:{status:'200',method:'GET'},value:3}]));
-      assert(__eq(__got, ("# HELP http_requests_total Requests\n# TYPE http_requests_total counter\nhttp_requests_total{method=\"GET\",status=\"200\"}
-      3\n")), 'got ' + JSON.stringify(__got));
+  - name: nests parents
+    code: const t = m.createTracer(); const out = await t.span('req', async (s) => { await Promise.all([s('db',
+      async () => wait(10)), s('cache', async (s2) => s2('net', async () => 1))]); return 7; }); eq(out,
+      7); eq(t.spans.map((x) => [x.name, x.parent]), [['req', null], ['db', 'req'], ['cache', 'req'],
+      ['net', 'cache']]); assert(t.spans[1].ms >= 8, 'timed');
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(renderCounter('up','U',[{value:1}])); assert(__eq(__got, ("# HELP up U\n# TYPE up counter\nup
-      1\n")), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(renderCounter('e','a\nb "q"',[{labels:{p:'C:\\x "y"\n'},value:0}])); assert(__eq(__got,
-      ("# HELP e a\\nb \"q\"\n# TYPE e counter\ne{p=\"C:\\\\x \\\"y\\\"\\n\"} 0\n")), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(renderCounter('n','none',[])); assert(__eq(__got, ("# HELP n none\n# TYPE n counter\n")),
-      'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return renderCounter('1bad','h',[])}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid metric name")), 'got ' + JSON.stringify(__got));
-  - name: case 6
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{try{return renderCounter('ok','h',[{value:-1}])}catch(e){return 'error:'+e.message}})());
-      assert(__eq(__got, ("error:invalid counter value")), 'got ' + JSON.stringify(__got));
-  timeout: 8
-solution_explanation: "Reference solution (solution.js):\nfunction renderCounter(name, help, samples)\
-  \ {\n  if (!/^[a-zA-Z_:][a-zA-Z0-9_:]*$/.test(name)) throw new Error('invalid metric name');\n  const\
-  \ esc = s => String(s).replace(/\\\\/g, '\\\\\\\\').replace(/\\n/g, '\\\\n');\n  let out = '# HELP '\
-  \ + name + ' ' + esc(help) + '\\n# TYPE ' + name + ' counter\\n';\n  for (const { labels = {}, value\
-  \ } of samples) {\n    if (!Number.isFinite(value) || value < 0) throw new Error('invalid counter value');\n\
-  \    const l = Object.keys(labels).sort().map(k => k + '=\"' + esc(labels[k]).replace(/\"/g, '\\\\\"\
-  ') + '\"').join(',');\n    out += name + (l ? '{' + l + '}' : '') + ' ' + value + '\\n';\n  }\n  return\
-  \ out;\n}"
+  - name: records errors
+    code: const t = m.createTracer(); await rejects(t.span('a', async () => { throw new Error('bad');
+      }), /bad/); eq([t.spans[0].error, typeof t.spans[0].ms], ['bad', 'number']);
+  timeout: 15
+  runtime: node-api
+solution_explanation: ''

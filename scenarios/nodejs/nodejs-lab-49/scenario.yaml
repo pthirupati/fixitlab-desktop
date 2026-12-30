@@ -1,31 +1,20 @@
-title: 'Node: never overlap runs of a scheduled job'
+title: 'Node: never overlap job runs'
 slug: nodejs-lab-49
 technology: nodejs
 category: Fix
-description: 'CONTEXT: Ticket: Node: never overlap runs of a scheduled job.
+description: 'CONTEXT: Ticket: Node: never overlap job runs.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `createJobRunner` that gives wrong results
-  or misses cases. It must make `(()=>{const q=[]; const r=createJobRunner(done=>q.push(done)); const
-  a=[r.trigger(), r....` give `[["started", "queued", "queued"], 2, {"runs": 2, "failures": 0, "ru...`,
-  among the other checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''one follow up''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
-
-  job(done) starts work and calls done(err) when finished (maybe immediately). It returns {trigger(),
-  stats()}.
-
-  trigger() while idle starts the job and returns ''started''. While a run is active it returns ''queued'',
-  and any number of such
-
-  triggers cause exactly one follow-up run, started when the current one finishes. A job that fails, throws
-  synchronously or calls
-
-  done twice must not wedge or double start the runner. stats() returns {runs, failures, running}.
+  OBJECTIVE: Export exclusive(job) returning trigger(): if the job is running, do not start another; instead
+  run it once more after it finishes. Every trigger() promise resolves after a run that started after
+  the call. Failures do not block later runs.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -40,107 +29,75 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
+- 'Export exclusive(job) returning trigger(): if the job is running, do not start another; instead run
+  it once more after it finishes. Every trigger() promise resolves after a run that started after the
+  call. Failures do not block later runs.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: 'solution.js has a first version of `createJobRunner` that gives wrong results or misses
-  cases. It must make `(()=>{const q=[]; const r=createJobRunner(done=>q.push(done)); const a=[r.trigger(),
-  r....` give `[["started", "queued", "queued"], 2, {"runs": 2, "failures": 0, "ru...`, among the other
-  checks.'
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'one follow
+  up'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
-
-    job(done) starts work and calls done(err) when finished (maybe immediately). It returns {trigger(),
-    stats()}.
-
-    trigger() while idle starts the job and returns ''started''. While a run is active it returns ''queued'',
-    and any number of such
-
-    triggers cause exactly one follow-up run, started when the current one finishes. A ...'
+    Export exclusive(job) returning trigger(): if the job is running, do not start another; instead run
+    it once more after it finishes. Every trigger() promise resolves after a run that started after the
+    call. Failures do not block later runs.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''one follow up'' does this:
 
-    (()=>{const q=[]; const r=createJobRunner(done=>q.push(done)); const a=[r.trigger(), r.trigger(),
-    r.trigger()]; q[0](); const mid=r.stats(); q[1](); return [a, mid.runs, r.stats()]})()
-
-    should give [["started", "queued", "queued"], 2, {"runs": 2, "failures": 0, "running": false}]'
+    let live = 0, peak = 0, runs = 0; const t = m.exclusive(async () => { peak = Math.max(peak, ++live);
+    await wait(8); live--; runs++; }); await Promise.all([t(), t(), t(), t()]); eq([runs, peak], [2, 1]);
+    await t(); eq(runs, 3);'
 - order: 3
   cost: 25
-  content: '`createJobRunner` already runs but is wrong: find what disagrees with the task and fix it.
-    One rule that is easy to miss: stats() returns {runs, failures, running}.'
+  content: Fill in the TODO on line 10, 12 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    let running = false, queued = false, runs = 0, failures = 0;'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction createJobRunner(job) {\n  let running = false,\
-    \ queued = false, runs = 0, failures = 0;\n  const start = () => {\n    running = true;\n    runs++;\n\
-    \    let finished = false;\n    const done = (err) => {\n      if (finished) return;\n      finished\
-    \ = true;\n      running = false;\n      if (err) failures++;\n      if (queued) { queued = false;\
-    \ start(); }\n    };\n    try { job(done); } catch (err) { done(err); }\n  };\n  return {\n    trigger()\
-    \ {\n      if (running) { queued = true; return 'queued'; }\n      start();\n      return 'started';\n\
-    \    },\n    stats() { return { runs, failures, running }; },\n  };\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nfunction exclusive(job) {\n  let running = null;\n  let queued\
+    \ = null;\n  const start = () => {\n    running = Promise.resolve().then(job).finally(() => (running\
+    \ = null));\n    return running;\n  };\n  return function trigger() {\n    if (!running) return start();\n\
+    \    if (!queued) {\n      queued = running.catch(() => {}).then(() => {\n        queued = null;\n\
+    \        return start();\n      });\n    }\n    return queued;\n  };\n}\n\nmodule.exports = { exclusive\
+    \ };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
+  instructions: 'Export exclusive(job) returning trigger(): if the job is running, do not start another;
+    instead run it once more after it finishes. Every trigger() promise resolves after a run that started
+    after the call. Failures do not block later runs.
 
-    job(done) starts work and calls done(err) when finished (maybe immediately). It returns {trigger(),
-    stats()}.
 
-    trigger() while idle starts the job and returns ''started''. While a run is active it returns ''queued'',
-    and any number of such
-
-    triggers cause exactly one follow-up run, started when the current one finishes. A job that fails,
-    throws synchronously or calls
-
-    done twice must not wedge or double start the runner. stats() returns {runs, failures, running}.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function createJobRunner(job) {\n  let runs = 0;\n  return {\n    trigger() { runs++; job(()\
-      \ => {}); return 'started'; },\n    stats() { return { runs, failures: 0, running: false }; },\n\
-      \  };\n}\n"
+  - path: app.js
+    content: "function exclusive(job) {\n  let running = null;\n  let queued = null;\n  const start =\
+      \ () => {\n    running = Promise.resolve().then(job).then(() => (running = null));\n    return running;\n\
+      \  };\n  return function trigger() {\n    if (!running) return start();\n    if (undefined /* TODO\
+      \ */) {\n      queued = running.catch(() => {}).then(() => {\n        /* TODO */\n        return\
+      \ start();\n      });\n    }\n    return queued;\n  };\n}\n\nmodule.exports = { exclusive };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=[]; const r=createJobRunner(done=>q.push(done)); const a=[r.trigger(),
-      r.trigger(), r.trigger()]; q[0](); const mid=r.stats(); q[1](); return [a, mid.runs, r.stats()]})());
-      assert(__eq(__got, ([["started", "queued", "queued"], 2, {"runs": 2, "failures": 0, "running": false}])),
-      ''got '' + JSON.stringify(__got));'
+  - name: one follow up
+    code: let live = 0, peak = 0, runs = 0; const t = m.exclusive(async () => { peak = Math.max(peak,
+      ++live); await wait(8); live--; runs++; }); await Promise.all([t(), t(), t(), t()]); eq([runs, peak],
+      [2, 1]); await t(); eq(runs, 3);
   hidden_tests:
-  - name: case 2
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const r=createJobRunner(()=>{throw new Error(''x'')}); r.trigger(); r.trigger();
-      return r.stats()})()); assert(__eq(__got, ({"runs": 2, "failures": 2, "running": false})), ''got
-      '' + JSON.stringify(__got));'
-  - name: case 3
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const r=createJobRunner(done=>done(new Error(''y''))); r.trigger(); return r.stats()})());
-      assert(__eq(__got, ({"runs": 1, "failures": 1, "running": false})), ''got '' + JSON.stringify(__got));'
-  - name: case 4
-    code: 'const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a===''object''&&typeof b===''object''&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const q=[]; const r=createJobRunner(done=>q.push(done)); r.trigger(); r.trigger();
-      q[0](); q[0](); return r.stats()})()); assert(__eq(__got, ({"runs": 2, "failures": 0, "running":
-      true})), ''got '' + JSON.stringify(__got));'
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=((()=>{const r=createJobRunner(done=>done()); return [r.trigger(), r.trigger(), r.stats().runs]})());
-      assert(__eq(__got, (["started", "started", 2])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: never overlap runs of a scheduled job: write createJobRunner so every check passes.'
+  - name: failures
+    code: let n = 0; const t = m.exclusive(async () => { await wait(3); if (++n === 1) throw new Error('first');
+      }); const a = t(), b = t(); await rejects(a, /first/); await b; await t(); eq(n, 3);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: never overlap job runs: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -151,7 +108,9 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
+- 'Export exclusive(job) returning trigger(): if the job is running, do not start another; instead run
+  it once more after it finishes. Every trigger() promise resolves after a run that started after the
+  call. Failures do not block later runs.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -172,23 +131,19 @@ environment:
     password: lab123
 tasks:
 - id: task_1
-  title: 'Node: never overlap runs of a scheduled job'
-  description: Fix createJobRunner(job) driven by a timer, where a slow run must not pile up.
+  title: 'Node: never overlap job runs'
+  description: 'Export exclusive(job) returning trigger(): if the job is running, do not start another;
+    instead run it once more after it finishes. Every trigger() promise resolves after a run that started
+    after the call. Failures do not block later runs.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction createJobRunner(job) {\n  let running\
-  \ = false, queued = false, runs = 0, failures = 0;\n  const start = () => {\n    running = true;\n \
-  \   runs++;\n    let finished = false;\n    const done = (err) => {\n      if (finished) return;\n \
-  \     finished = true;\n      running = false;\n      if (err) failures++;\n      if (queued) { queued\
-  \ = false; start(); }\n    };\n    try { job(done); } catch (err) { done(err); }\n  };\n  return {\n\
-  \    trigger() {\n      if (running) { queued = true; return 'queued'; }\n      start();\n      return\
-  \ 'started';\n    },\n    stats() { return { runs, failures, running }; },\n  };\n}"
+solution_explanation: ''

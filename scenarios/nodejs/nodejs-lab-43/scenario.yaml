@@ -5,28 +5,15 @@ category: Fix
 description: 'CONTEXT: Ticket: Node: plan log file rotation.
 
 
-  ENVIRONMENT: FixitLab code editor. Edit solution.js, press Run for the visible checks, then Check Solution.
+  ENVIRONMENT: FixitLab code editor. Edit app.js, press Run for the visible checks, then Check Solution.
 
 
-  SYMPTOM / STARTING STATE: solution.js has a first version of `rotationPlan` that gives wrong results
-  or misses cases. It must make `rotationPlan([''app.log'',''app.log.1'',''app.log.2'',''app.log.3'',''app.log.bak'',''db.log''],
-  ''a...` give `[["delete", "app.log.3"], ["rename", "app.log.2", "app.log.3"], ["r...`, among the other
-  checks.
+  SYMPTOM / STARTING STATE: app.js has code that runs but breaks the rules of the task. The Run check
+  is ''shifts and prunes''; Check Solution runs the rest.
 
 
-  OBJECTIVE: Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
-
-  files is a directory listing. Rotated files are base + ''.'' + n with n a positive integer; everything
-  else is left alone.
-
-  Return an ordered array of actions that never overwrites a file: [''delete'', name] for every rotated
-  file whose number would reach
-
-  keep + 1 or more (highest number first), then [''rename'', from, to] shifting each remaining one up
-  by one (highest number first),
-
-  then [''rename'', base, base + ''.1''] when base exists. With keep 0, delete the base file instead of
-  renaming it.
+  OBJECTIVE: Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1,
+  create an empty name and delete anything numbered above keep. Missing files are fine.
 
 
   VERIFY: Check Solution passes all hidden tests.'
@@ -41,104 +28,78 @@ max_score: 100
 is_free: false
 dual_terminal: false
 objectives:
-- Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
+- 'Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1, create an
+  empty name and delete anything numbered above keep. Missing files are fine.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
-initial_state: solution.js has a first version of `rotationPlan` that gives wrong results or misses cases.
-  It must make `rotationPlan(['app.log','app.log.1','app.log.2','app.log.3','app.log.bak','db.log'], 'a...`
-  give `[["delete", "app.log.3"], ["rename", "app.log.2", "app.log.3"], ["r...`, among the other checks.
+initial_state: app.js has code that runs but breaks the rules of the task. The Run check is 'shifts and
+  prunes'; Check Solution runs the rest.
 hints:
 - order: 1
   cost: 0
   content: 'Read the task closely:
 
-    Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
-
-    files is a directory listing. Rotated files are base + ''.'' + n with n a positive integer; everything
-    else is left alone.
-
-    Return an ordered array of actions that never overwrites a file: [''delete'', name] for every rotated
-    file whose number would reach
-
-    keep + 1 or more (highest number first), then [''rename'', ...'
+    Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1, create
+    an empty name and delete anything numbered above keep. Missing files are fine.'
 - order: 2
   cost: 10
-  content: 'Press Run and study the first failing check. A passing answer satisfies:
+  content: 'The Run check ''shifts and prunes'' does this:
 
-    rotationPlan([''app.log'',''app.log.1'',''app.log.2'',''app.log.3'',''app.log.bak'',''db.log''], ''app.log'',
-    3)
-
-    should give [["delete", "app.log.3"], ["rename", "app.log.2", "app.log.3"], ["rename", "app.log.1",
-    "app.log.2"], ["rename", "app.log", "app.log.1"]]'
+    fs.mkdirSync(''d''); for (const [f, v] of [[''a'', ''0''], [''a.1'', ''1''], [''a.2'', ''2''], [''a.3'',
+    ''3''], [''a.9'', ''9''], [''b'', ''b'']]) fs.writeFileSync(''d/'' + f, v); await m.rotate(''d'',
+    ''a'', 3); eq(fs.readdirSync(''d''), [''a'', ''a.1'', ''a.2'', ''a.3'', ''b'']); eq([''a'', ''a.1'',
+    ''a.2'', ''a.3''].map((f) => fs.readFileSync(''d/'' + f, ''utf8'')), ['''', ''0'', ''1'', ''2'']);'
 - order: 3
   cost: 25
-  content: '`rotationPlan` already runs but is wrong: find what disagrees with the task and fix it. One
-    rule that is easy to miss: With keep 0, delete the base file instead of renaming it.'
+  content: Fill in the TODO on line 19 of app.js.
 - order: 4
-  cost: 40
-  content: 'One line of a working answer:
-
-    numbers.filter((n) => n < keep).forEach((n) => plan.push([''rename'', base + ''.'' + n, base + ''.''
-    + (n + 1)]));'
-- order: 5
-  cost: 60
-  content: "Reference solution (solution.js):\nfunction rotationPlan(files, base, keep) {\n  const numbers\
-    \ = files\n    .filter((f) => f.startsWith(base + '.') && /^[1-9]\\d*$/.test(f.slice(base.length +\
-    \ 1)))\n    .map((f) => Number(f.slice(base.length + 1)))\n    .sort((a, b) => b - a);\n  const plan\
-    \ = numbers.filter((n) => n >= keep).map((n) => ['delete', base + '.' + n]);\n  numbers.filter((n)\
-    \ => n < keep).forEach((n) => plan.push(['rename', base + '.' + n, base + '.' + (n + 1)]));\n  if\
-    \ (files.includes(base)) plan.push(keep > 0 ? ['rename', base, base + '.1'] : ['delete', base]);\n\
-    \  return plan;\n}"
+  cost: 45
+  content: "Reference solution (app.js):\nconst fs = require('fs').promises;\nconst path = require('path');\n\
+    \nasync function rotate(dir, name, keep) {\n  const numbers = (await fs.readdir(dir))\n    .filter((f)\
+    \ => f.startsWith(name + '.'))\n    .map((f) => Number(f.slice(name.length + 1)))\n    .filter(Number.isInteger)\n\
+    \    .sort((a, b) => b - a);\n  for (const n of numbers) {\n    const from = path.join(dir, `${name}.${n}`);\n\
+    \    if (n >= keep) await fs.unlink(from);\n    else await fs.rename(from, path.join(dir, `${name}.${n\
+    \ + 1}`));\n  }\n  const live = path.join(dir, name);\n  try {\n    await fs.rename(live, live + '.1');\n\
+    \  } catch (e) {\n    if (e.code !== 'ENOENT') throw e;\n  }\n  await fs.writeFile(live, '');\n}\n\
+    \nmodule.exports = { rotate };"
 coding_spec:
   language: javascript
-  entrypoint: solution.js
+  entrypoint: app.js
   kind: fix
-  instructions: 'Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
+  instructions: 'Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1,
+    create an empty name and delete anything numbered above keep. Missing files are fine.
 
-    files is a directory listing. Rotated files are base + ''.'' + n with n a positive integer; everything
-    else is left alone.
 
-    Return an ordered array of actions that never overwrites a file: [''delete'', name] for every rotated
-    file whose number would reach
-
-    keep + 1 or more (highest number first), then [''rename'', from, to] shifting each remaining one up
-    by one (highest number first),
-
-    then [''rename'', base, base + ''.1''] when base exists. With keep 0, delete the base file instead
-    of renaming it.
+    Export what the task names from app.js with module.exports. require() gives sandbox versions of fs,
+    path, events, stream, http and crypto: files are kept in memory and servers listen on an in-memory
+    network. npm packages are not available.
 
     Click Run to try it, then Check Solution to grade.
 
     '
   files:
-  - path: solution.js
-    content: "function rotationPlan(files, base, keep) {\n  return files.filter((f) => f.startsWith(base)).sort().map((f,\
-      \ i) => ['rename', f, base + '.' + (i + 1)]);\n}\n"
+  - path: app.js
+    content: "const fs = require('fs').promises;\nconst path = require('path');\n\nasync function rotate(dir,\
+      \ name, keep) {\n  const numbers = (await fs.readdir(dir))\n    .filter((f) => f.startsWith(name\
+      \ + '.'))\n    .map((f) => Number(f.slice(name.length + 1)))\n    .filter(Number.isInteger)\n  \
+      \  .sort((a, b) => a - b);\n  for (const n of numbers) {\n    const from = path.join(dir, `${name}.${n}`);\n\
+      \    if (n > keep) await fs.unlink(from);\n    else await fs.rename(from, path.join(dir, `${name}.${n\
+      \ + 1}`));\n  }\n  const live = path.join(dir, name);\n  try {\n    await fs.rename(live, live +\
+      \ '.1');\n  } catch (e) {\n    /* TODO */\n  }\n  await fs.writeFile(live, '');\n}\n\nmodule.exports\
+      \ = { rotate };\n"
     readonly: false
   visible_tests:
-  - name: case 1
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rotationPlan(['app.log','app.log.1','app.log.2','app.log.3','app.log.bak','db.log'],
-      'app.log', 3)); assert(__eq(__got, ([["delete", "app.log.3"], ["rename", "app.log.2", "app.log.3"],
-      ["rename", "app.log.1", "app.log.2"], ["rename", "app.log", "app.log.1"]])), 'got ' + JSON.stringify(__got));
+  - name: shifts and prunes
+    code: fs.mkdirSync('d'); for (const [f, v] of [['a', '0'], ['a.1', '1'], ['a.2', '2'], ['a.3', '3'],
+      ['a.9', '9'], ['b', 'b']]) fs.writeFileSync('d/' + f, v); await m.rotate('d', 'a', 3); eq(fs.readdirSync('d'),
+      ['a', 'a.1', 'a.2', 'a.3', 'b']); eq(['a', 'a.1', 'a.2', 'a.3'].map((f) => fs.readFileSync('d/'
+      + f, 'utf8')), ['', '0', '1', '2']);
   hidden_tests:
-  - name: case 2
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rotationPlan(['a.2','a.10','a.9'], 'a', 10)); assert(__eq(__got, ([["delete", "a.10"],
-      ["rename", "a.9", "a.10"], ["rename", "a.2", "a.3"]])), 'got ' + JSON.stringify(__got));
-  - name: case 3
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rotationPlan(['a','a.1'], 'a', 0)); assert(__eq(__got, ([["delete", "a.1"], ["delete",
-      "a"]])), 'got ' + JSON.stringify(__got));
-  - name: case 4
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rotationPlan([], 'a', 3)); assert(__eq(__got, ([])), 'got ' + JSON.stringify(__got));
-  - name: case 5
-    code: const __eq=(a,b)=>Object.is(a,b)||(!!a&&!!b&&typeof a==='object'&&typeof b==='object'&&Array.isArray(a)===Array.isArray(b)&&Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>Object.prototype.hasOwnProperty.call(b,k)&&__eq(a[k],b[k])));
-      const __got=(rotationPlan(['a','a.01','a.1.gz'], 'a', 2)); assert(__eq(__got, ([["rename", "a",
-      "a.1"]])), 'got ' + JSON.stringify(__got));
-  timeout: 8
-summary: 'Node: plan log file rotation: write rotationPlan so every check passes.'
+  - name: first rotation
+    code: fs.mkdirSync('e'); await m.rotate('e', 'a', 2); eq(fs.readdirSync('e'), ['a']);
+  timeout: 15
+  runtime: node-api
+summary: 'Node: plan log file rotation: write app.js so every check passes.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -149,7 +110,8 @@ tags:
 - nodejs
 linked_tutorial: nodejs-zero-hero
 what_you_will_learn:
-- Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
+- 'Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1, create an
+  empty name and delete anything numbered above keep. Missing files are fine.'
 - Pass the visible tests with Run
 - Pass the hidden tests with Check Solution
 environment:
@@ -171,21 +133,17 @@ environment:
 tasks:
 - id: task_1
   title: 'Node: plan log file rotation'
-  description: Fix rotationPlan(files, base, keep) which renames log files when the current one is full.
+  description: 'Export async rotate(dir, name, keep): shift name.1..name.(keep-1) up, move name to name.1,
+    create an empty name and delete anything numbered above keep. Missing files are fine.'
   validation:
     type: custom_script
     script: hidden_tests
     error_message: One or more hidden tests failed. Read the public test output, fix your solution, and
       submit again.
 solution:
-  summary: Edit solution.js so that every visible and hidden check passes.
+  summary: ''
   files_changed:
-  - solution.js
+  - app.js
   commands_run: []
   reference_docs: nodejs-fundamentals
-solution_explanation: "Reference solution (solution.js):\nfunction rotationPlan(files, base, keep) {\n\
-  \  const numbers = files\n    .filter((f) => f.startsWith(base + '.') && /^[1-9]\\d*$/.test(f.slice(base.length\
-  \ + 1)))\n    .map((f) => Number(f.slice(base.length + 1)))\n    .sort((a, b) => b - a);\n  const plan\
-  \ = numbers.filter((n) => n >= keep).map((n) => ['delete', base + '.' + n]);\n  numbers.filter((n) =>\
-  \ n < keep).forEach((n) => plan.push(['rename', base + '.' + n, base + '.' + (n + 1)]));\n  if (files.includes(base))\
-  \ plan.push(keep > 0 ? ['rename', base, base + '.1'] : ['delete', base]);\n  return plan;\n}"
+solution_explanation: ''
