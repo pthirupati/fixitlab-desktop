@@ -1482,20 +1482,27 @@ function PrometheusStatusPanel({ prom, statusSub, sessionId, onReload, state }) 
   )
 }
 
-function PromQueryGraph({ result }) {
-  const rows = result?.data?.result || []
-  if (rows.length === 0) return null
-  const values = rows.slice(0, 1).map((r) => Number(r.value[1])).filter((n) => !Number.isNaN(n))
-  const v = values[0] ?? 0
-  const pts = Array.from({ length: 24 }, (_, i) => v * (0.85 + Math.sin(i / 3) * 0.08 + (i / 24) * 0.05))
-  const W = 640, H = 120, min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1
-  const path = pts.map((p, i) => `${(i / (pts.length - 1)) * W},${H - ((p - min) / span) * (H - 12) - 6}`).join(' ')
+const GRAPH_COLOURS = ['#e6522c', '#2563eb', '#16a34a', '#9333ea', '#d97706', '#0891b2']
+
+/* The last hour of the query, as the server evaluates it at each step. */
+function PromQueryGraph({ range }) {
+  const series = (range?.data?.result || []).slice(0, GRAPH_COLOURS.length)
+    .map((r) => (r.values || []).map(([t, v]) => [Number(t), Number(v)]).filter(([, v]) => Number.isFinite(v)))
+    .filter((pts) => pts.length > 1)
+  if (series.length === 0) return null
+  const all = series.flat()
+  const times = all.map(([t]) => t), values = all.map(([, v]) => v)
+  const from = Math.min(...times), to = Math.max(...times), min = Math.min(...values), max = Math.max(...values)
+  const W = 640, H = 120
+  const x = (t) => ((t - from) / (to - from || 1)) * W
+  const y = (v) => H - ((v - min) / (max - min || 1)) * (H - 12) - 6
   return (
     <div className="mon-card bg-white !border-gray-200 mb-3">
-      <div className="text-xs text-gray-500 mb-1 px-1">Graph</div>
-      <svg width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block">
-        <polyline points={path} fill="none" stroke="#e6522c" strokeWidth="2" />
-        <polyline points={`0,${H} ${path} ${W},${H}`} fill="rgba(230,82,44,0.12)" stroke="none" />
+      <div className="text-xs text-gray-500 mb-1 px-1">Graph (last hour, {min.toPrecision(3)} to {max.toPrecision(3)})</div>
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="block" role="img" aria-label="Query result over the last hour">
+        {series.map((pts, i) => (
+          <polyline key={i} points={pts.map(([t, v]) => `${x(t)},${y(v)}`).join(' ')} fill="none" stroke={GRAPH_COLOURS[i]} strokeWidth="2" />
+        ))}
       </svg>
     </div>
   )
@@ -1508,6 +1515,7 @@ function PrometheusView({ state, sessionId, scenario: _scenario, defaultExpr, ac
   const [sub, setSub] = useState('query')
   const [expr, setExpr] = useState(defaultExpr || 'up')
   const [result, setResult] = useState(null)
+  const [range, setRange] = useState(null)
   const [running, setRunning] = useState(false)
 
   const runQuery = useCallback(async (q) => {
@@ -1515,6 +1523,9 @@ function PrometheusView({ state, sessionId, scenario: _scenario, defaultExpr, ac
     try {
       const res = await monitoringApi.query(sessionId, q ?? expr)
       setResult(res?.result || { status: 'error', error: 'no response' })
+      setRange(null)
+      const ranged = await monitoringApi.queryRange(sessionId, q ?? expr).catch(() => null)
+      setRange(ranged?.result || null)
     } catch (e) {
       setResult({ status: 'error', error: e?.message || 'query failed' })
     } finally {
@@ -1579,7 +1590,7 @@ function PrometheusView({ state, sessionId, scenario: _scenario, defaultExpr, ac
               <button key={s} className="mon-tab !text-[11px] font-mono" onClick={() => { setExpr(s); runQuery(s) }}>{s}</button>
             ))}
           </div>
-          {result && result.status !== 'error' && <PromQueryGraph result={result} />}
+          {result && result.status !== 'error' && <PromQueryGraph range={range} />}
           {result && (
             <div className="mon-card !p-0 overflow-hidden bg-white !border-gray-200">
               {result.status === 'error' ? (

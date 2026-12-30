@@ -41,7 +41,7 @@ def account_refusal(env_id, user: str, action: str, console: str = "", payload: 
     name, groups = account["name"], [g for g, _ in account["groups"]]
     if not account["enabled"] or account["locked"]:
         return f"Sign-in failed: the directory account {name} is {'locked' if account['locked'] else 'disabled'}"
-    if action in ("login", "logout"):
+    if action == "login":
         return ""
     read_only = any(company_roles.READ_ONLY_GROUP.search(g) for g in groups)
     if console not in company_roles.PLATFORMS:  # an application: only the read-only groups limit it
@@ -72,6 +72,34 @@ def _refuse(message: str, status: int = 403):
     return JsonResponse({"ok": False, "error": message}, status=status)
 
 
+def _sign_out(env_id, console: str, response):
+    """``logout`` leaves the directory account in every console, including those with no sign-out of their own."""
+    error = (getattr(response, "data", None) or {}).get("error") if response.status_code == 400 else ""
+    if response.status_code not in (200, 400) or error == "Lab session not running":
+        return response
+    if _signed_in(env_id, console):
+        _remember(env_id, console, "")
+    return response if response.status_code == 200 else JsonResponse({"ok": True, "message": "Signed out"})
+
+
+def viewing(view, console: str):
+    """A console's state route: a directory account disabled or locked since it signed in sees nothing."""
+
+    @functools.wraps(view)
+    def seen(request, *args, **kwargs):
+        response = view(request, *args, **kwargs)
+        if request.method != "GET" or response.status_code != 200:
+            return response  # authentication and ownership are the view's, and it has answered
+        env_id = kwargs.get("session_id")
+        user = _signed_in(env_id, console)
+        refusal = account_refusal(env_id, user, "view", console) if user else ""
+        if refusal:
+            return JsonResponse({"ok": False, "error": refusal, "code": "directory_account_refused"}, status=403)
+        return response
+
+    return seen
+
+
 def guard(view, console: str):
     """``view`` is a console's action route. ``console`` is its name in the URL ("" for vSphere)."""
 
@@ -84,6 +112,8 @@ def guard(view, console: str):
             payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
         except (ValueError, AttributeError, UnicodeDecodeError):
             return view(request, *args, **kwargs)
+        if action in ("logout", "sign_out"):  # before the refusal: a disabled account must still be able to leave
+            return _sign_out(env_id, console, view(request, *args, **kwargs))
         signing_in = action == "login"
         user = str(payload.get("user") or payload.get("username") or "") if signing_in else _signed_in(env_id, console)
         refusal = account_refusal(env_id, user, action, console, payload) if user else ""
@@ -109,7 +139,7 @@ def guard(view, console: str):
         response = view(request, *args, **kwargs)
         if signing_in and company_env.directory_user(env_id, user):
             # A console with no sign-in of its own still takes a directory account.
-            if response.status_code == 400:
+            if response.status_code == 400 and (getattr(response, "data", None) or {}).get("error") != "Lab session not running":
                 response = JsonResponse({"ok": True, "message": f"Signed in as {user}"})
             if response.status_code == 200:
                 _remember(env_id, console, user)
@@ -163,5 +193,6 @@ def guard_all(patterns) -> None:
         console = route.split("sessions/")[0].strip("/")
         if route.endswith("sessions/<uuid:session_id>/action/"):
             pattern.callback = guard(pattern.callback, console)
-        elif route.endswith("sessions/<uuid:session_id>/") and console in company_roles.PLATFORMS:
-            pattern.callback = access_lists(pattern.callback, console)
+        elif route.endswith("sessions/<uuid:session_id>/"):
+            listed = access_lists(pattern.callback, console) if console in company_roles.PLATFORMS else pattern.callback
+            pattern.callback = viewing(listed, console)

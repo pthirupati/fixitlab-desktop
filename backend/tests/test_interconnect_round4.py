@@ -207,6 +207,40 @@ class RemainingAdapterCellTests(Case):
 
 
 @override_settings(CACHES=LOCMEM)
+class DirectorySessionTests(Case):
+    def post(self, console: str, action: str, payload: dict | None = None):
+        return self.client.post(self.url(console) + "action/", {"action": action, "payload": payload or {}},
+                                format="json")
+
+    def sign_in(self, *consoles):
+        self.open("windows")
+        self.act("windows", "create_ad_user", {"name": "ravi"})
+        for console in consoles:
+            self.open(console)
+            self.assertEqual(self.post(console, "login", {"user": "ravi"}).status_code, 200, console)
+
+    def test_a_console_without_a_sign_out_of_its_own_can_leave_the_directory_account(self):
+        self.sign_in("", "aws")
+        self.act("windows", "disable_ad_user", {"name": "ravi"})
+        for console, action in (("", "logout"), ("aws", "sign_out")):
+            with self.subTest(console=console or "vmware"):
+                self.assertEqual(self.client.get(self.url(console)).status_code, 403)
+                response = self.post(console, action)
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertTrue(response.json()["ok"])
+                self.assertEqual(self.client.get(self.url(console)).status_code, 200)
+
+    def test_a_disabled_account_cannot_view_a_console(self):
+        self.sign_in("commvault", "awx", "monitoring")
+        self.act("windows", "disable_ad_user", {"name": "ravi"})
+        for console in ("commvault", "awx", "monitoring"):
+            with self.subTest(console=console):
+                response = self.client.get(self.url(console))
+                self.assertEqual(response.status_code, 403, response.content)
+                self.assertEqual(response.json()["code"], "directory_account_refused")
+
+
+@override_settings(CACHES=LOCMEM)
 class BmcChangeControlTests(Case):
     def test_the_floor_bmc_power_control_is_change_controlled_in_the_console(self):
         self.open("datacenter")
