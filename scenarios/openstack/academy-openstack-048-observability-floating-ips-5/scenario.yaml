@@ -1,5 +1,5 @@
-title: 'Floating ips: the billing server is shut off, the search server is too small and a forgotten test server
-  burns quota'
+title: 'Floating ips: the public address still points at the old server, a new server has no floating IP at all
+  and a deleted volume must be restored'
 slug: academy-openstack-048-observability-floating-ips-5
 technology: openstack
 category: Observability
@@ -19,11 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. An old
-  load-test server, loadtest-old, was never removed.
+  SYMPTOM: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from outside
+  and no address was ever allocated for it. The wiki volume was deleted; only snap-wiki-nightly remains.
 
 
-  OBJECTIVE: Start billing-01. Resize search-01 to flavor m1.large. Delete the server loadtest-old and keep loadtest-runner.
+  OBJECTIVE: Move floating IP 172.24.4.160 from portal-old to portal-new. Allocate a floating IP from the public
+  network and associate it with partner-gw-01. Create the volume vol-wiki-restored from snap-wiki-nightly.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,60 +34,66 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Start billing-01.
-- Resize search-01 to flavor m1.large.
-- Delete the server loadtest-old and keep loadtest-runner.
-initial_state: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. An
-  old load-test server, loadtest-old, was never removed.'
+- Move floating IP 172.24.4.160 from portal-old to portal-new.
+- Allocate a floating IP from the public network and associate it with partner-gw-01.
+- Create the volume vol-wiki-restored from snap-wiki-nightly.
+initial_state: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from
+  outside and no address was ever allocated for it. The wiki volume was deleted; only snap-wiki-nightly remains.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances (openstack server list). (2) Compute > Instances > search-01,
-    flavor. (3) Compute > Instances.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volume snapshots > snap-wiki-nightly.
 - order: 2
   cost: 10
-  content: What is wrong. (1) billing-01 is SHUTOFF. (2) search-01 runs on m1.small (2 GB). (3) loadtest-old is
-    no longer used.
+  content: What is wrong. (1) 172.24.4.160 is associated with portal-old. (2) partner-gw-01 has no floating IP.
+    (3) The wiki data exists only as a snapshot.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack server start (2) openstack server resize --flavor (3) openstack
-    server delete
+  content: Which control changes it. (1) Disassociate it, then associate it with the new server. (2) openstack floating
+    ip create public, then openstack server add floating ip (3) openstack volume create --snapshot
 - order: 4
   cost: 40
-  content: Target state. (1) billing-01 is ACTIVE. (2) search-01 has flavor m1.large; do not rebuild it. (3) loadtest-old
-    gone, loadtest-runner kept.
+  content: Target state. (1) 172.24.4.160 on portal-new. (2) partner-gw-01 holds a floating IP. (3) vol-wiki-restored
+    created from snap-wiki-nightly; keep the snapshot.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the billing server is shut off: openstack server start billing-01 is ACTIVE.
+    1. the public address still points at the old server: Disassociate it, then associate it with the new server.
+    172.24.4.160 on portal-new.
 
-    2. the search server is too small: openstack server resize --flavor search-01 has flavor m1.large; do not rebuild
-    it.
+    2. a new server has no floating IP at all: openstack floating ip create public, then openstack server add floating
+    ip partner-gw-01 holds a floating IP.
 
-    3. a forgotten test server burns quota: openstack server delete loadtest-old gone, loadtest-runner kept.'
+    3. a deleted volume must be restored: openstack volume create --snapshot vol-wiki-restored created from snap-wiki-nightly;
+    keep the snapshot.'
 solution:
-  summary: 'The billing server is shut off: openstack server start billing-01 is ACTIVE. The search server is too
-    small: openstack server resize --flavor search-01 has flavor m1.large; do not rebuild it. A forgotten test server
-    burns quota: openstack server delete loadtest-old gone, loadtest-runner kept.'
+  summary: 'The public address still points at the old server: Disassociate it, then associate it with the new server.
+    172.24.4.160 on portal-new. A new server has no floating IP at all: openstack floating ip create public, then
+    openstack server add floating ip partner-gw-01 holds a floating IP. A deleted volume must be restored: openstack
+    volume create --snapshot vol-wiki-restored created from snap-wiki-nightly; keep the snapshot.'
   files_changed: []
   commands_run:
-  - start_instance(instance_id='billing-01')
-  - resize_instance(instance_id='search-01', flavor='m1.large')
-  - delete_instance(instance_id='loadtest-old')
+  - disassociate_floating_ip(address='172.24.4.160')
+  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
+  - allocate_floating_ip(pool='public')
+  - openstack server add floating ip partner-gw-01 <the address the previous command printed>
+  - create_volume(name='vol-wiki-restored', snapshot='snap-wiki-nightly')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. billing-01 is SHUTOFF. openstack server start billing-01 is ACTIVE.
+solution_explanation: '1. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the
+  new server. 172.24.4.160 on portal-new.
 
-  2. search-01 runs on m1.small (2 GB). openstack server resize --flavor search-01 has flavor m1.large; do not rebuild
-  it.
+  2. partner-gw-01 has no floating IP. openstack floating ip create public, then openstack server add floating ip
+  partner-gw-01 holds a floating IP.
 
-  3. loadtest-old is no longer used. openstack server delete loadtest-old gone, loadtest-runner kept.'
+  3. The wiki data exists only as a snapshot. openstack volume create --snapshot vol-wiki-restored created from
+  snap-wiki-nightly; keep the snapshot.'
 what_you_will_learn:
-- billing-01 is SHUTOFF.
-- search-01 runs on m1.small (2 GB).
-- loadtest-old is no longer used.
-summary: 'Fix 3 problems: the billing server is shut off; the search server is too small; a forgotten test server
-  burns quota.'
+- 172.24.4.160 is associated with portal-old.
+- partner-gw-01 has no floating IP.
+- The wiki data exists only as a snapshot.
+summary: 'Fix 3 problems: the public address still points at the old server; a new server has no floating IP at
+  all; a deleted volume must be restored.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -94,35 +101,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: server_start
-    command: '# task:server_start'
+    task: fip_move
+    command: '# task:fip_move'
     next_on: task_check
-    title: Start billing-01.
-    instruction: openstack server start Press Check this task when you are done; the check reads the live state.
-    expected_output: Start billing-01.
+    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
   - step: 2
-    task: server_resize
-    command: '# task:server_resize'
+    task: fip_allocate
+    command: '# task:fip_allocate'
     next_on: task_check
-    title: Resize search-01 to flavor m1.large.
-    instruction: openstack server resize --flavor Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Resize search-01 to flavor m1.large.
+    title: Allocate a floating IP from the public network and associate it with partner-gw…
+    instruction: openstack floating ip create public, then openstack server add floating ip Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Allocate a floating IP from the public network and associate it with partner-gw-01.
   - step: 3
-    task: server_stray
-    command: '# task:server_stray'
+    task: vol_restore
+    command: '# task:vol_restore'
     next_on: task_check
-    title: Delete the server loadtest-old and keep loadtest-runner.
-    instruction: openstack server delete Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the server loadtest-old and keep loadtest-runner.
+    title: Create the volume vol-wiki-restored from snap-wiki-nightly.
+    instruction: openstack volume create --snapshot Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Create the volume vol-wiki-restored from snap-wiki-nightly.
 tasks:
 - id: task_1
-  title: 'Floating ips: the billing server is shut off, the search server is too small and a forgotten test server
-    burns quota'
-  description: 'Fix 3 problems: the billing server is shut off; the search server is too small; a forgotten test
-    server burns quota.'
-  background: 'Invoices are not generated: billing-01 is SHUTOFF. search-01 swaps constantly on an m1.small. An
-    old load-test server, loadtest-old, was never removed.'
+  title: 'Floating ips: the public address still points at the old server, a new server has no floating IP at all
+    and a deleted volume must be restored'
+  description: 'Fix 3 problems: the public address still points at the old server; a new server has no floating
+    IP at all; a deleted volume must be restored.'
+  background: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from outside
+    and no address was ever allocated for it. The wiki volume was deleted; only snap-wiki-nightly remains.
   validation:
     type: custom_script
     script: check.sh

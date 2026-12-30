@@ -1,5 +1,4 @@
-title: 'Security groups: SSH is open to the internet, an unused floating IP is still allocated and a subnet is not
-  routed'
+title: 'Security groups: the API port is not open, SSH is open to the internet and a subnet is not routed'
 slug: academy-openstack-067-automation-security-groups-7
 technology: openstack
 category: Automation
@@ -19,13 +18,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. 172.24.4.170 has been idle for months
-  and uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface on
-  it.
+  SYMPTOM: Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+  Servers on reports-net cannot leave their subnet: router1 has no interface on it.
 
 
-  OBJECTIVE: In jump-sg allow SSH from the office range only. Release the floating IP 172.24.4.170. Add reports-net-subnet
-  as an interface of router1.
+  OBJECTIVE: Allow TCP 8443 from anywhere in the security group api-sg. In jump-sg allow SSH from the office range
+  only. Add reports-net-subnet as an interface of router1.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -35,61 +33,60 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Allow TCP 8443 from anywhere in the security group api-sg.
 - In jump-sg allow SSH from the office range only.
-- Release the floating IP 172.24.4.170.
 - Add reports-net-subnet as an interface of router1.
-initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. 172.24.4.170 has been idle for
-  months and uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface
-  on it.'
+initial_state: 'Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+  Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Network > Security groups > jump-sg. (2) Network > Floating IPs. (3) Network > Routers
-    > router1, interfaces.
+  content: Where to look. (1) Network > Security groups > api-sg. (2) Network > Security groups > jump-sg. (3) Network
+    > Routers > router1, interfaces.
 - order: 2
   cost: 10
-  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) 172.24.4.170 is allocated to nothing. (3)
+  content: What is wrong. (1) api-sg has no ingress rule for 8443. (2) jump-sg allows tcp/22 from 0.0.0.0/0. (3)
     router1 has no port on reports-net-subnet.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) openstack floating ip
-    delete (3) openstack router add subnet
+  content: Which control changes it. (1) openstack security group rule create --dst-port (2) Delete the wide rule
+    and create a narrow one. (3) openstack router add subnet
 - order: 4
   cost: 40
-  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) The address is released. (3) router1 has an interface
-    on reports-net-subnet.
+  content: Target state. (1) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened. (2) tcp/22 only from 198.51.100.0/24.
+    (3) router1 has an interface on reports-net-subnet.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
+    1. the API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened.
 
-    2. an unused floating IP is still allocated: openstack floating ip delete The address is released.
+    2. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
 
     3. a subnet is not routed: openstack router add subnet router1 has an interface on reports-net-subnet.'
 solution:
-  summary: 'SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
-    An unused floating IP is still allocated: openstack floating ip delete The address is released. A subnet is
-    not routed: openstack router add subnet router1 has an interface on reports-net-subnet.'
+  summary: 'The API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
+    A subnet is not routed: openstack router add subnet router1 has an interface on reports-net-subnet.'
   files_changed: []
   commands_run:
+  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
   - delete_security_group_rule(sg='jump-sg', port=22)
   - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
-  - release_floating_ip(address='172.24.4.170')
   - add_router_interface(router='router1', subnet='reports-net-subnet')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0. Delete the wide rule and create a narrow one. tcp/22
-  only from 198.51.100.0/24.
+solution_explanation: '1. api-sg has no ingress rule for 8443. openstack security group rule create --dst-port Ingress
+  tcp 8443 from 0.0.0.0/0; no SSH opened.
 
-  2. 172.24.4.170 is allocated to nothing. openstack floating ip delete The address is released.
+  2. jump-sg allows tcp/22 from 0.0.0.0/0. Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
 
   3. router1 has no port on reports-net-subnet. openstack router add subnet router1 has an interface on reports-net-subnet.'
 what_you_will_learn:
+- api-sg has no ingress rule for 8443.
 - jump-sg allows tcp/22 from 0.0.0.0/0.
-- 172.24.4.170 is allocated to nothing.
 - router1 has no port on reports-net-subnet.
-summary: 'Fix 3 problems: SSH is open to the internet; an unused floating IP is still allocated; a subnet is not
-  routed.'
+summary: 'Fix 3 problems: the API port is not open; SSH is open to the internet; a subnet is not routed.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -97,6 +94,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: sg_open
+    command: '# task:sg_open'
+    next_on: task_check
+    title: Allow TCP 8443 from anywhere in the security group api-sg.
+    instruction: openstack security group rule create --dst-port Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
+  - step: 2
     task: sg_ssh
     command: '# task:sg_ssh'
     next_on: task_check
@@ -104,14 +109,6 @@ guided_mode:
     instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
       reads the live state.
     expected_output: In jump-sg allow SSH from the office range only.
-  - step: 2
-    task: fip_release
-    command: '# task:fip_release'
-    next_on: task_check
-    title: Release the floating IP 172.24.4.170.
-    instruction: openstack floating ip delete Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Release the floating IP 172.24.4.170.
   - step: 3
     task: router_iface
     command: '# task:router_iface'
@@ -121,13 +118,10 @@ guided_mode:
     expected_output: Add reports-net-subnet as an interface of router1.
 tasks:
 - id: task_1
-  title: 'Security groups: SSH is open to the internet, an unused floating IP is still allocated and a subnet is
-    not routed'
-  description: 'Fix 3 problems: SSH is open to the internet; an unused floating IP is still allocated; a subnet
-    is not routed.'
-  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. 172.24.4.170 has been idle for months
-    and uses the floating IP quota. Servers on reports-net cannot leave their subnet: router1 has no interface on
-    it.'
+  title: 'Security groups: the API port is not open, SSH is open to the internet and a subnet is not routed'
+  description: 'Fix 3 problems: the API port is not open; SSH is open to the internet; a subnet is not routed.'
+  background: 'Clients cannot reach api-01 on 8443. Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg.
+    Servers on reports-net cannot leave their subnet: router1 has no interface on it.'
   validation:
     type: custom_script
     script: check.sh

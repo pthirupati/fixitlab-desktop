@@ -1,4 +1,5 @@
-title: 'Flavors: the CRM volume has no snapshot, an orphaned volume occupies quota and the API port is not open'
+title: 'Flavors: the analytics flavor does not exist, a flavor was published with the wrong size and an orphaned
+  volume occupies quota'
 slug: academy-openstack-129-backup-flavors-13
 technology: openstack
 category: Backup & Recovery
@@ -18,12 +19,13 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An upgrade starts at 18:00 and vol-crm has no restore point. vol-old-migration was left behind and counts
-  against the storage quota. Clients cannot reach api-01 on 8443.
+  SYMPTOM: The data team''s deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB but
+  was created with 1 GB, so web servers run out of memory. vol-old-migration was left behind and counts against
+  the storage quota.
 
 
-  OBJECTIVE: Create the snapshot snap-crm-preupgrade of vol-crm. Delete vol-old-migration and keep vol-archive.
-  Allow TCP 8443 from anywhere in the security group api-sg.
+  OBJECTIVE: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk. Recreate flavor w1.web with 2 vCPUs,
+  4 GB RAM and a 20 GB disk. Delete vol-old-migration and keep vol-archive.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -33,61 +35,65 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Create the snapshot snap-crm-preupgrade of vol-crm.
+- Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
+- Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
 - Delete vol-old-migration and keep vol-archive.
-- Allow TCP 8443 from anywhere in the security group api-sg.
-initial_state: An upgrade starts at 18:00 and vol-crm has no restore point. vol-old-migration was left behind and
-  counts against the storage quota. Clients cannot reach api-01 on 8443.
+initial_state: The data team's deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB
+  but was created with 1 GB, so web servers run out of memory. vol-old-migration was left behind and counts against
+  the storage quota.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Volume snapshots. (2) Volumes. (3) Network > Security groups > api-sg.
+  content: Where to look. (1) Admin > Flavors (openstack flavor list). (2) Admin > Flavors > w1.web. (3) Volumes.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of vol-crm exists. (2) vol-old-migration is not attached and not needed.
-    (3) api-sg has no ingress rule for 8443.
+  content: What is wrong. (1) There is no flavor r1.large. (2) w1.web has 1 GB RAM; flavor sizes cannot be edited
+    in place. (3) vol-old-migration is not attached and not needed.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack volume snapshot create (2) openstack volume delete (3) openstack
-    security group rule create --dst-port
+  content: Which control changes it. (1) openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large (2) openstack
+    flavor delete, then openstack flavor create with the same name. (3) openstack volume delete
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot snap-crm-preupgrade of vol-crm. (2) vol-old-migration gone, vol-archive kept.
-    (3) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.
+  content: 'Target state. (1) r1.large: 2 vCPU, 16384 MB, 40 GB. (2) w1.web: 2 vCPU, 4096 MB, 20 GB. (3) vol-old-migration
+    gone, vol-archive kept.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
+    1. the analytics flavor does not exist: openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large r1.large:
+    2 vCPU, 16384 MB, 40 GB.
 
-    2. an orphaned volume occupies quota: openstack volume delete vol-old-migration gone, vol-archive kept.
+    2. a flavor was published with the wrong size: openstack flavor delete, then openstack flavor create with the
+    same name. w1.web: 2 vCPU, 4096 MB, 20 GB.
 
-    3. the API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
-    no SSH opened.'
+    3. an orphaned volume occupies quota: openstack volume delete vol-old-migration gone, vol-archive kept.'
 solution:
-  summary: 'The CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
-    An orphaned volume occupies quota: openstack volume delete vol-old-migration gone, vol-archive kept. The API
-    port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0; no SSH opened.'
+  summary: 'The analytics flavor does not exist: openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large
+    r1.large: 2 vCPU, 16384 MB, 40 GB. A flavor was published with the wrong size: openstack flavor delete, then
+    openstack flavor create with the same name. w1.web: 2 vCPU, 4096 MB, 20 GB. An orphaned volume occupies quota:
+    openstack volume delete vol-old-migration gone, vol-archive kept.'
   files_changed: []
   commands_run:
-  - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
+  - create_flavor(name='r1.large', vcpus=2, ram_gb=16, disk_gb=40)
+  - delete_flavor(name='w1.web')
+  - create_flavor(name='w1.web', vcpus=2, ram_gb=4, disk_gb=20)
   - delete_volume(volume='vol-old-migration')
-  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No snapshot of vol-crm exists. openstack volume snapshot create Snapshot snap-crm-preupgrade
-  of vol-crm.
+solution_explanation: '1. There is no flavor r1.large. openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large
+  r1.large: 2 vCPU, 16384 MB, 40 GB.
 
-  2. vol-old-migration is not attached and not needed. openstack volume delete vol-old-migration gone, vol-archive
-  kept.
+  2. w1.web has 1 GB RAM; flavor sizes cannot be edited in place. openstack flavor delete, then openstack flavor
+  create with the same name. w1.web: 2 vCPU, 4096 MB, 20 GB.
 
-  3. api-sg has no ingress rule for 8443. openstack security group rule create --dst-port Ingress tcp 8443 from
-  0.0.0.0/0; no SSH opened.'
+  3. vol-old-migration is not attached and not needed. openstack volume delete vol-old-migration gone, vol-archive
+  kept.'
 what_you_will_learn:
-- No snapshot of vol-crm exists.
+- There is no flavor r1.large.
+- w1.web has 1 GB RAM; flavor sizes cannot be edited in place.
 - vol-old-migration is not attached and not needed.
-- api-sg has no ingress rule for 8443.
-summary: 'Fix 3 problems: the CRM volume has no snapshot; an orphaned volume occupies quota; the API port is not
-  open.'
+summary: 'Fix 3 problems: the analytics flavor does not exist; a flavor was published with the wrong size; an orphaned
+  volume occupies quota.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -95,35 +101,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: vol_snapshot
-    command: '# task:vol_snapshot'
+    task: flavor_create
+    command: '# task:flavor_create'
     next_on: task_check
-    title: Create the snapshot snap-crm-preupgrade of vol-crm.
-    instruction: openstack volume snapshot create Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
+    title: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
+    instruction: openstack flavor create --vcpus 2 --ram 16384 --disk 40 r1.large Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Create flavor r1.large with 2 vCPUs, 16 GB RAM and a 40 GB disk.
   - step: 2
+    task: flavor_wrong_size
+    command: '# task:flavor_wrong_size'
+    next_on: task_check
+    title: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+    instruction: openstack flavor delete, then openstack flavor create with the same name. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+  - step: 3
     task: vol_orphan
     command: '# task:vol_orphan'
     next_on: task_check
     title: Delete vol-old-migration and keep vol-archive.
     instruction: openstack volume delete Press Check this task when you are done; the check reads the live state.
     expected_output: Delete vol-old-migration and keep vol-archive.
-  - step: 3
-    task: sg_open
-    command: '# task:sg_open'
-    next_on: task_check
-    title: Allow TCP 8443 from anywhere in the security group api-sg.
-    instruction: openstack security group rule create --dst-port Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
 tasks:
 - id: task_1
-  title: 'Flavors: the CRM volume has no snapshot, an orphaned volume occupies quota and the API port is not open'
-  description: 'Fix 3 problems: the CRM volume has no snapshot; an orphaned volume occupies quota; the API port
-    is not open.'
-  background: An upgrade starts at 18:00 and vol-crm has no restore point. vol-old-migration was left behind and
-    counts against the storage quota. Clients cannot reach api-01 on 8443.
+  title: 'Flavors: the analytics flavor does not exist, a flavor was published with the wrong size and an orphaned
+    volume occupies quota'
+  description: 'Fix 3 problems: the analytics flavor does not exist; a flavor was published with the wrong size;
+    an orphaned volume occupies quota.'
+  background: The data team's deploy asks for flavor r1.large, which nobody created. Flavor w1.web promises 4 GB
+    but was created with 1 GB, so web servers run out of memory. vol-old-migration was left behind and counts against
+    the storage quota.
   validation:
     type: custom_script
     script: check.sh

@@ -1,5 +1,5 @@
-title: 'Security groups: a debugging group was left on a server, the public address still points at the old server
-  and an unused floating IP is still allocated'
+title: 'Security groups: the API port is not open, a debugging group was left on a server and an attached database
+  volume is full'
 slug: academy-openstack-027-automation-security-groups-3
 technology: openstack
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: db-01 still carries debug-open-sg, which opens every TCP port. DNS resolves to 172.24.4.160, which is
-  still on portal-old. 172.24.4.170 has been idle for months and uses the floating IP quota.
+  SYMPTOM: Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port. vol-ledger
+  on ledger-01 is full and this cloud cannot extend in-use volumes.
 
 
-  OBJECTIVE: Remove debug-open-sg from db-01 and keep db-sg. Move floating IP 172.24.4.160 from portal-old to portal-new.
-  Release the floating IP 172.24.4.170.
+  OBJECTIVE: Allow TCP 8443 from anywhere in the security group api-sg. Remove debug-open-sg from db-01 and keep
+  db-sg. Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,63 +34,63 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Allow TCP 8443 from anywhere in the security group api-sg.
 - Remove debug-open-sg from db-01 and keep db-sg.
-- Move floating IP 172.24.4.160 from portal-old to portal-new.
-- Release the floating IP 172.24.4.170.
-initial_state: db-01 still carries debug-open-sg, which opens every TCP port. DNS resolves to 172.24.4.160, which
-  is still on portal-old. 172.24.4.170 has been idle for months and uses the floating IP quota.
+- Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+initial_state: Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port.
+  vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances > db-01, security groups. (2) Network > Floating IPs. (3) Network
-    > Floating IPs.
+  content: Where to look. (1) Network > Security groups > api-sg. (2) Compute > Instances > db-01, security groups.
+    (3) Volumes > vol-ledger.
 - order: 2
   cost: 10
-  content: What is wrong. (1) debug-open-sg is attached to db-01. (2) 172.24.4.160 is associated with portal-old.
-    (3) 172.24.4.170 is allocated to nothing.
+  content: What is wrong. (1) api-sg has no ingress rule for 8443. (2) debug-open-sg is attached to db-01. (3) vol-ledger
+    is 40 GB and in-use.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack server remove security group (2) Disassociate it, then associate
-    it with the new server. (3) openstack floating ip delete
+  content: Which control changes it. (1) openstack security group rule create --dst-port (2) openstack server remove
+    security group (3) Detach, extend, attach again.
 - order: 4
   cost: 40
-  content: Target state. (1) db-01 has db-sg and not debug-open-sg. (2) 172.24.4.160 on portal-new. (3) The address
-    is released.
+  content: Target state. (1) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened. (2) db-01 has db-sg and not debug-open-sg.
+    (3) 80 GB or more and attached to ledger-01.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a debugging group was left on a server: openstack server remove security group db-01 has db-sg and not debug-open-sg.
+    1. the API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened.
 
-    2. the public address still points at the old server: Disassociate it, then associate it with the new server.
-    172.24.4.160 on portal-new.
+    2. a debugging group was left on a server: openstack server remove security group db-01 has db-sg and not debug-open-sg.
 
-    3. an unused floating IP is still allocated: openstack floating ip delete The address is released.'
+    3. an attached database volume is full: Detach, extend, attach again. 80 GB or more and attached to ledger-01.'
 solution:
-  summary: 'A debugging group was left on a server: openstack server remove security group db-01 has db-sg and not
-    debug-open-sg. The public address still points at the old server: Disassociate it, then associate it with the
-    new server. 172.24.4.160 on portal-new. An unused floating IP is still allocated: openstack floating ip delete
-    The address is released.'
+  summary: 'The API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened. A debugging group was left on a server: openstack server remove security group db-01 has db-sg
+    and not debug-open-sg. An attached database volume is full: Detach, extend, attach again. 80 GB or more and
+    attached to ledger-01.'
   files_changed: []
   commands_run:
+  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
   - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
-  - disassociate_floating_ip(address='172.24.4.160')
-  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
-  - release_floating_ip(address='172.24.4.170')
+  - detach_volume(volume='vol-ledger')
+  - extend_volume(volume='vol-ledger', size_gb=80)
+  - attach_volume(volume='vol-ledger', instance_id='ledger-01')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. debug-open-sg is attached to db-01. openstack server remove security group db-01 has db-sg
-  and not debug-open-sg.
+solution_explanation: '1. api-sg has no ingress rule for 8443. openstack security group rule create --dst-port Ingress
+  tcp 8443 from 0.0.0.0/0; no SSH opened.
 
-  2. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the new server. 172.24.4.160
-  on portal-new.
+  2. debug-open-sg is attached to db-01. openstack server remove security group db-01 has db-sg and not debug-open-sg.
 
-  3. 172.24.4.170 is allocated to nothing. openstack floating ip delete The address is released.'
+  3. vol-ledger is 40 GB and in-use. Detach, extend, attach again. 80 GB or more and attached to ledger-01.'
 what_you_will_learn:
+- api-sg has no ingress rule for 8443.
 - debug-open-sg is attached to db-01.
-- 172.24.4.160 is associated with portal-old.
-- 172.24.4.170 is allocated to nothing.
-summary: 'Fix 3 problems: a debugging group was left on a server; the public address still points at the old server;
-  an unused floating IP is still allocated.'
+- vol-ledger is 40 GB and in-use.
+summary: 'Fix 3 problems: the API port is not open; a debugging group was left on a server; an attached database
+  volume is full.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -98,6 +98,14 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: sg_open
+    command: '# task:sg_open'
+    next_on: task_check
+    title: Allow TCP 8443 from anywhere in the security group api-sg.
+    instruction: openstack security group rule create --dst-port Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
+  - step: 2
     task: sg_detach
     command: '# task:sg_detach'
     next_on: task_check
@@ -105,30 +113,22 @@ guided_mode:
     instruction: openstack server remove security group Press Check this task when you are done; the check reads
       the live state.
     expected_output: Remove debug-open-sg from db-01 and keep db-sg.
-  - step: 2
-    task: fip_move
-    command: '# task:fip_move'
-    next_on: task_check
-    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
-    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
   - step: 3
-    task: fip_release
-    command: '# task:fip_release'
+    task: vol_grow_used
+    command: '# task:vol_grow_used'
     next_on: task_check
-    title: Release the floating IP 172.24.4.170.
-    instruction: openstack floating ip delete Press Check this task when you are done; the check reads the live
+    title: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+    instruction: Detach, extend, attach again. Press Check this task when you are done; the check reads the live
       state.
-    expected_output: Release the floating IP 172.24.4.170.
+    expected_output: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 tasks:
 - id: task_1
-  title: 'Security groups: a debugging group was left on a server, the public address still points at the old server
-    and an unused floating IP is still allocated'
-  description: 'Fix 3 problems: a debugging group was left on a server; the public address still points at the old
-    server; an unused floating IP is still allocated.'
-  background: db-01 still carries debug-open-sg, which opens every TCP port. DNS resolves to 172.24.4.160, which
-    is still on portal-old. 172.24.4.170 has been idle for months and uses the floating IP quota.
+  title: 'Security groups: the API port is not open, a debugging group was left on a server and an attached database
+    volume is full'
+  description: 'Fix 3 problems: the API port is not open; a debugging group was left on a server; an attached database
+    volume is full.'
+  background: Clients cannot reach api-01 on 8443. db-01 still carries debug-open-sg, which opens every TCP port.
+    vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
   validation:
     type: custom_script
     script: check.sh

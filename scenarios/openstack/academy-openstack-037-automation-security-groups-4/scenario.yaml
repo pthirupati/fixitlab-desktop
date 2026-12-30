@@ -1,5 +1,5 @@
-title: 'Security groups: a debugging group was left on a server, the shop server has no public address and an unused
-  floating IP is still allocated'
+title: 'Security groups: SSH is open to the internet, a server lacks its security group and the CRM volume has no
+  snapshot'
 slug: academy-openstack-037-automation-security-groups-4
 technology: openstack
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. 172.24.4.170 has been idle for months and uses the floating IP quota.
+  SYMPTOM: Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090: it
+  never got the group metrics-sg. An upgrade starts at 18:00 and vol-crm has no restore point.
 
 
-  OBJECTIVE: Remove debug-open-sg from db-01 and keep db-sg. Associate floating IP 172.24.4.150 with shop-01. Release
-  the floating IP 172.24.4.170.
+  OBJECTIVE: In jump-sg allow SSH from the office range only. Add the security group metrics-sg to metrics-01. Create
+  the snapshot snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,59 +34,60 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Remove debug-open-sg from db-01 and keep db-sg.
-- Associate floating IP 172.24.4.150 with shop-01.
-- Release the floating IP 172.24.4.170.
-initial_state: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-  its floating IP was never associated. 172.24.4.170 has been idle for months and uses the floating IP quota.'
+- In jump-sg allow SSH from the office range only.
+- Add the security group metrics-sg to metrics-01.
+- Create the snapshot snap-crm-preupgrade of vol-crm.
+initial_state: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090:
+  it never got the group metrics-sg. An upgrade starts at 18:00 and vol-crm has no restore point.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Instances > db-01, security groups. (2) Network > Floating IPs. (3) Network
-    > Floating IPs.
+  content: Where to look. (1) Network > Security groups > jump-sg. (2) Compute > Instances > metrics-01, security
+    groups. (3) Volume snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) debug-open-sg is attached to db-01. (2) 172.24.4.150 is DOWN and unassigned. (3) 172.24.4.170
-    is allocated to nothing.
+  content: What is wrong. (1) jump-sg allows tcp/22 from 0.0.0.0/0. (2) metrics-01 only has the default group. (3)
+    No snapshot of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack server remove security group (2) openstack server add floating
-    ip (3) openstack floating ip delete
+  content: Which control changes it. (1) Delete the wide rule and create a narrow one. (2) openstack server add
+    security group (3) openstack volume snapshot create
 - order: 4
   cost: 40
-  content: Target state. (1) db-01 has db-sg and not debug-open-sg. (2) 172.24.4.150 on shop-01. (3) The address
-    is released.
+  content: Target state. (1) tcp/22 only from 198.51.100.0/24. (2) metrics-sg attached to metrics-01. (3) Snapshot
+    snap-crm-preupgrade of vol-crm.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a debugging group was left on a server: openstack server remove security group db-01 has db-sg and not debug-open-sg.
+    1. SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
 
-    2. the shop server has no public address: openstack server add floating ip 172.24.4.150 on shop-01.
+    2. a server lacks its security group: openstack server add security group metrics-sg attached to metrics-01.
 
-    3. an unused floating IP is still allocated: openstack floating ip delete The address is released.'
+    3. the CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
 solution:
-  summary: 'A debugging group was left on a server: openstack server remove security group db-01 has db-sg and not
-    debug-open-sg. The shop server has no public address: openstack server add floating ip 172.24.4.150 on shop-01.
-    An unused floating IP is still allocated: openstack floating ip delete The address is released.'
+  summary: 'SSH is open to the internet: Delete the wide rule and create a narrow one. tcp/22 only from 198.51.100.0/24.
+    A server lacks its security group: openstack server add security group metrics-sg attached to metrics-01. The
+    CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
   files_changed: []
   commands_run:
-  - remove_server_sg(instance_id='db-01', security_group='debug-open-sg')
-  - associate_floating_ip(address='172.24.4.150', instance_id='shop-01')
-  - release_floating_ip(address='172.24.4.170')
+  - delete_security_group_rule(sg='jump-sg', port=22)
+  - add_security_group_rule(name='jump-sg', protocol='tcp', port=22, remote='198.51.100.0/24')
+  - add_server_sg(instance_id='metrics-01', security_group='metrics-sg')
+  - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. debug-open-sg is attached to db-01. openstack server remove security group db-01 has db-sg
-  and not debug-open-sg.
+solution_explanation: '1. jump-sg allows tcp/22 from 0.0.0.0/0. Delete the wide rule and create a narrow one. tcp/22
+  only from 198.51.100.0/24.
 
-  2. 172.24.4.150 is DOWN and unassigned. openstack server add floating ip 172.24.4.150 on shop-01.
+  2. metrics-01 only has the default group. openstack server add security group metrics-sg attached to metrics-01.
 
-  3. 172.24.4.170 is allocated to nothing. openstack floating ip delete The address is released.'
+  3. No snapshot of vol-crm exists. openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
-- debug-open-sg is attached to db-01.
-- 172.24.4.150 is DOWN and unassigned.
-- 172.24.4.170 is allocated to nothing.
-summary: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; an unused
-  floating IP is still allocated.'
+- jump-sg allows tcp/22 from 0.0.0.0/0.
+- metrics-01 only has the default group.
+- No snapshot of vol-crm exists.
+summary: 'Fix 3 problems: SSH is open to the internet; a server lacks its security group; the CRM volume has no
+  snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -94,37 +95,37 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: sg_detach
-    command: '# task:sg_detach'
+    task: sg_ssh
+    command: '# task:sg_ssh'
     next_on: task_check
-    title: Remove debug-open-sg from db-01 and keep db-sg.
-    instruction: openstack server remove security group Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Remove debug-open-sg from db-01 and keep db-sg.
+    title: In jump-sg allow SSH from the office range only.
+    instruction: Delete the wide rule and create a narrow one. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: In jump-sg allow SSH from the office range only.
   - step: 2
-    task: fip_attach
-    command: '# task:fip_attach'
+    task: sg_attach
+    command: '# task:sg_attach'
     next_on: task_check
-    title: Associate floating IP 172.24.4.150 with shop-01.
-    instruction: openstack server add floating ip Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Associate floating IP 172.24.4.150 with shop-01.
+    title: Add the security group metrics-sg to metrics-01.
+    instruction: openstack server add security group Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Add the security group metrics-sg to metrics-01.
   - step: 3
-    task: fip_release
-    command: '# task:fip_release'
+    task: vol_snapshot
+    command: '# task:vol_snapshot'
     next_on: task_check
-    title: Release the floating IP 172.24.4.170.
-    instruction: openstack floating ip delete Press Check this task when you are done; the check reads the live
+    title: Create the snapshot snap-crm-preupgrade of vol-crm.
+    instruction: openstack volume snapshot create Press Check this task when you are done; the check reads the live
       state.
-    expected_output: Release the floating IP 172.24.4.170.
+    expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
 tasks:
 - id: task_1
-  title: 'Security groups: a debugging group was left on a server, the shop server has no public address and an
-    unused floating IP is still allocated'
-  description: 'Fix 3 problems: a debugging group was left on a server; the shop server has no public address; an
-    unused floating IP is still allocated.'
-  background: 'db-01 still carries debug-open-sg, which opens every TCP port. shop-01 cannot be reached from outside:
-    its floating IP was never associated. 172.24.4.170 has been idle for months and uses the floating IP quota.'
+  title: 'Security groups: SSH is open to the internet, a server lacks its security group and the CRM volume has
+    no snapshot'
+  description: 'Fix 3 problems: SSH is open to the internet; a server lacks its security group; the CRM volume has
+    no snapshot.'
+  background: 'Scan report: jump-01 accepts SSH from 0.0.0.0/0 through jump-sg. metrics-01 is unreachable on 9090:
+    it never got the group metrics-sg. An upgrade starts at 18:00 and vol-crm has no restore point.'
   validation:
     type: custom_script
     script: check.sh

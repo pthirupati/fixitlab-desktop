@@ -1,5 +1,5 @@
-title: 'Flavors: the CRM volume has no snapshot, a router is administratively down and new servers get no address
-  configuration'
+title: 'Flavors: a latency flavor does not pin CPUs, a flavor was published with the wrong size and the CRM volume
+  has no snapshot'
 slug: academy-openstack-079-backup-flavors-8
 technology: openstack
 category: Backup & Recovery
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: An upgrade starts at 18:00 and vol-crm has no restore point. The partner network is cut off: partner-router
-  is down. Servers on lab-net boot without network: DHCP is off on the subnet.
+  SYMPTOM: The packet processor jitters: flavor c1.pinned shares host CPUs. Flavor w1.web promises 4 GB but was
+  created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore point.
 
 
-  OBJECTIVE: Create the snapshot snap-crm-preupgrade of vol-crm. Bring partner-router administratively up. Enable
-  DHCP on lab-net-subnet.
+  OBJECTIVE: Set hw:cpu_policy=dedicated on flavor c1.pinned. Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and
+  a 20 GB disk. Create the snapshot snap-crm-preupgrade of vol-crm.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,58 +34,65 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Set hw:cpu_policy=dedicated on flavor c1.pinned.
+- Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
 - Create the snapshot snap-crm-preupgrade of vol-crm.
-- Bring partner-router administratively up.
-- Enable DHCP on lab-net-subnet.
-initial_state: 'An upgrade starts at 18:00 and vol-crm has no restore point. The partner network is cut off: partner-router
-  is down. Servers on lab-net boot without network: DHCP is off on the subnet.'
+initial_state: 'The packet processor jitters: flavor c1.pinned shares host CPUs. Flavor w1.web promises 4 GB but
+  was created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore
+  point.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Volume snapshots. (2) Network > Routers. (3) Network > Networks > lab-net > subnet.
+  content: Where to look. (1) Admin > Flavors > c1.pinned, metadata (openstack flavor show c1.pinned). (2) Admin
+    > Flavors > w1.web. (3) Volume snapshots.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No snapshot of vol-crm exists. (2) partner-router admin state is DOWN. (3) DHCP is
-    disabled on lab-net-subnet.
+  content: What is wrong. (1) The flavor has no hw:cpu_policy extra spec. (2) w1.web has 1 GB RAM; flavor sizes
+    cannot be edited in place. (3) No snapshot of vol-crm exists.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack volume snapshot create (2) openstack router set --enable (3)
-    openstack subnet set --dhcp
+  content: Which control changes it. (1) openstack flavor set --property hw:cpu_policy=dedicated c1.pinned (2) openstack
+    flavor delete, then openstack flavor create with the same name. (3) openstack volume snapshot create
 - order: 4
   cost: 40
-  content: Target state. (1) Snapshot snap-crm-preupgrade of vol-crm. (2) partner-router admin state UP. (3) DHCP
-    enabled.
+  content: 'Target state. (1) c1.pinned has property hw:cpu_policy=''dedicated''. (2) w1.web: 2 vCPU, 4096 MB, 20
+    GB. (3) Snapshot snap-crm-preupgrade of vol-crm.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
+    1. a latency flavor does not pin CPUs: openstack flavor set --property hw:cpu_policy=dedicated c1.pinned c1.pinned
+    has property hw:cpu_policy=''dedicated''.
 
-    2. a router is administratively down: openstack router set --enable partner-router admin state UP.
+    2. a flavor was published with the wrong size: openstack flavor delete, then openstack flavor create with the
+    same name. w1.web: 2 vCPU, 4096 MB, 20 GB.
 
-    3. new servers get no address configuration: openstack subnet set --dhcp DHCP enabled.'
+    3. the CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
 solution:
-  summary: 'The CRM volume has no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.
-    A router is administratively down: openstack router set --enable partner-router admin state UP. New servers
-    get no address configuration: openstack subnet set --dhcp DHCP enabled.'
+  summary: 'A latency flavor does not pin CPUs: openstack flavor set --property hw:cpu_policy=dedicated c1.pinned
+    c1.pinned has property hw:cpu_policy=''dedicated''. A flavor was published with the wrong size: openstack flavor
+    delete, then openstack flavor create with the same name. w1.web: 2 vCPU, 4096 MB, 20 GB. The CRM volume has
+    no snapshot: openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
   files_changed: []
   commands_run:
+  - set_flavor(name='c1.pinned', property='hw:cpu_policy=dedicated')
+  - delete_flavor(name='w1.web')
+  - create_flavor(name='w1.web', vcpus=2, ram_gb=4, disk_gb=20)
   - create_volume_snapshot(volume='vol-crm', snapshot_name='snap-crm-preupgrade')
-  - set_router(router='partner-router', enable='true')
-  - set_subnet(subnet='lab-net-subnet', dhcp='true')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No snapshot of vol-crm exists. openstack volume snapshot create Snapshot snap-crm-preupgrade
-  of vol-crm.
+solution_explanation: '1. The flavor has no hw:cpu_policy extra spec. openstack flavor set --property hw:cpu_policy=dedicated
+  c1.pinned c1.pinned has property hw:cpu_policy=''dedicated''.
 
-  2. partner-router admin state is DOWN. openstack router set --enable partner-router admin state UP.
+  2. w1.web has 1 GB RAM; flavor sizes cannot be edited in place. openstack flavor delete, then openstack flavor
+  create with the same name. w1.web: 2 vCPU, 4096 MB, 20 GB.
 
-  3. DHCP is disabled on lab-net-subnet. openstack subnet set --dhcp DHCP enabled.'
+  3. No snapshot of vol-crm exists. openstack volume snapshot create Snapshot snap-crm-preupgrade of vol-crm.'
 what_you_will_learn:
+- The flavor has no hw:cpu_policy extra spec.
+- w1.web has 1 GB RAM; flavor sizes cannot be edited in place.
 - No snapshot of vol-crm exists.
-- partner-router admin state is DOWN.
-- DHCP is disabled on lab-net-subnet.
-summary: 'Fix 3 problems: the CRM volume has no snapshot; a router is administratively down; new servers get no
-  address configuration.'
+summary: 'Fix 3 problems: a latency flavor does not pin CPUs; a flavor was published with the wrong size; the CRM
+  volume has no snapshot.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -93,6 +100,22 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: flavor_pinning
+    command: '# task:flavor_pinning'
+    next_on: task_check
+    title: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+    instruction: openstack flavor set --property hw:cpu_policy=dedicated c1.pinned Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Set hw:cpu_policy=dedicated on flavor c1.pinned.
+  - step: 2
+    task: flavor_wrong_size
+    command: '# task:flavor_wrong_size'
+    next_on: task_check
+    title: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+    instruction: openstack flavor delete, then openstack flavor create with the same name. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Recreate flavor w1.web with 2 vCPUs, 4 GB RAM and a 20 GB disk.
+  - step: 3
     task: vol_snapshot
     command: '# task:vol_snapshot'
     next_on: task_check
@@ -100,29 +123,15 @@ guided_mode:
     instruction: openstack volume snapshot create Press Check this task when you are done; the check reads the live
       state.
     expected_output: Create the snapshot snap-crm-preupgrade of vol-crm.
-  - step: 2
-    task: router_up
-    command: '# task:router_up'
-    next_on: task_check
-    title: Bring partner-router administratively up.
-    instruction: openstack router set --enable Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Bring partner-router administratively up.
-  - step: 3
-    task: subnet_dhcp
-    command: '# task:subnet_dhcp'
-    next_on: task_check
-    title: Enable DHCP on lab-net-subnet.
-    instruction: openstack subnet set --dhcp Press Check this task when you are done; the check reads the live state.
-    expected_output: Enable DHCP on lab-net-subnet.
 tasks:
 - id: task_1
-  title: 'Flavors: the CRM volume has no snapshot, a router is administratively down and new servers get no address
-    configuration'
-  description: 'Fix 3 problems: the CRM volume has no snapshot; a router is administratively down; new servers get
-    no address configuration.'
-  background: 'An upgrade starts at 18:00 and vol-crm has no restore point. The partner network is cut off: partner-router
-    is down. Servers on lab-net boot without network: DHCP is off on the subnet.'
+  title: 'Flavors: a latency flavor does not pin CPUs, a flavor was published with the wrong size and the CRM volume
+    has no snapshot'
+  description: 'Fix 3 problems: a latency flavor does not pin CPUs; a flavor was published with the wrong size;
+    the CRM volume has no snapshot.'
+  background: 'The packet processor jitters: flavor c1.pinned shares host CPUs. Flavor w1.web promises 4 GB but
+    was created with 1 GB, so web servers run out of memory. An upgrade starts at 18:00 and vol-crm has no restore
+    point.'
   validation:
     type: custom_script
     script: check.sh

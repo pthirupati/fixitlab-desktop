@@ -1,5 +1,5 @@
-title: 'Security groups: the deploy key pair is missing, a leaked key pair is still registered and a departed user
-  is still enabled'
+title: 'Security groups: the API port is not open, a server lacks its security group and the deploy key pair is
+  missing'
 slug: academy-openstack-017-automation-security-groups-2
 technology: openstack
 category: Automation
@@ -19,12 +19,12 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found in
-  a public repository. bob left the company last week and can still log in.
+  SYMPTOM: Clients cannot reach api-01 on 8443. metrics-01 is unreachable on 9090: it never got the group metrics-sg.
+  Deployments fail: the key pair deploy-key does not exist.
 
 
-  OBJECTIVE: Register the key pair deploy-key. Delete the key pair old-ci-key and keep lab-key. Disable the user
-  bob (do not delete the account).
+  OBJECTIVE: Allow TCP 8443 from anywhere in the security group api-sg. Add the security group metrics-sg to metrics-01.
+  Register the key pair deploy-key.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,55 +34,59 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
+- Allow TCP 8443 from anywhere in the security group api-sg.
+- Add the security group metrics-sg to metrics-01.
 - Register the key pair deploy-key.
-- Delete the key pair old-ci-key and keep lab-key.
-- Disable the user bob (do not delete the account).
-initial_state: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-  in a public repository. bob left the company last week and can still log in.'
+initial_state: 'Clients cannot reach api-01 on 8443. metrics-01 is unreachable on 9090: it never got the group metrics-sg.
+  Deployments fail: the key pair deploy-key does not exist.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Compute > Key pairs. (2) Compute > Key pairs. (3) Identity > Users.
+  content: Where to look. (1) Network > Security groups > api-sg. (2) Compute > Instances > metrics-01, security
+    groups. (3) Compute > Key pairs.
 - order: 2
   cost: 10
-  content: What is wrong. (1) No key pair named deploy-key. (2) old-ci-key is still registered. (3) bob is enabled.
+  content: What is wrong. (1) api-sg has no ingress rule for 8443. (2) metrics-01 only has the default group. (3)
+    No key pair named deploy-key.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack keypair create (2) openstack keypair delete (3) openstack user
-    set --disable
+  content: Which control changes it. (1) openstack security group rule create --dst-port (2) openstack server add
+    security group (3) openstack keypair create
 - order: 4
   cost: 40
-  content: Target state. (1) Key pair deploy-key. (2) old-ci-key gone, lab-key kept. (3) bob disabled.
+  content: Target state. (1) Ingress tcp 8443 from 0.0.0.0/0; no SSH opened. (2) metrics-sg attached to metrics-01.
+    (3) Key pair deploy-key.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. the deploy key pair is missing: openstack keypair create Key pair deploy-key.
+    1. the API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened.
 
-    2. a leaked key pair is still registered: openstack keypair delete old-ci-key gone, lab-key kept.
+    2. a server lacks its security group: openstack server add security group metrics-sg attached to metrics-01.
 
-    3. a departed user is still enabled: openstack user set --disable bob disabled.'
+    3. the deploy key pair is missing: openstack keypair create Key pair deploy-key.'
 solution:
-  summary: 'The deploy key pair is missing: openstack keypair create Key pair deploy-key. A leaked key pair is still
-    registered: openstack keypair delete old-ci-key gone, lab-key kept. A departed user is still enabled: openstack
-    user set --disable bob disabled.'
+  summary: 'The API port is not open: openstack security group rule create --dst-port Ingress tcp 8443 from 0.0.0.0/0;
+    no SSH opened. A server lacks its security group: openstack server add security group metrics-sg attached to
+    metrics-01. The deploy key pair is missing: openstack keypair create Key pair deploy-key.'
   files_changed: []
   commands_run:
+  - add_security_group_rule(name='api-sg', protocol='tcp', port=8443, remote='0.0.0.0/0')
+  - add_server_sg(instance_id='metrics-01', security_group='metrics-sg')
   - create_keypair(name='deploy-key')
-  - delete_keypair(name='old-ci-key')
-  - set_user(user='bob', disable='true')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. No key pair named deploy-key. openstack keypair create Key pair deploy-key.
+solution_explanation: '1. api-sg has no ingress rule for 8443. openstack security group rule create --dst-port Ingress
+  tcp 8443 from 0.0.0.0/0; no SSH opened.
 
-  2. old-ci-key is still registered. openstack keypair delete old-ci-key gone, lab-key kept.
+  2. metrics-01 only has the default group. openstack server add security group metrics-sg attached to metrics-01.
 
-  3. bob is enabled. openstack user set --disable bob disabled.'
+  3. No key pair named deploy-key. openstack keypair create Key pair deploy-key.'
 what_you_will_learn:
+- api-sg has no ingress rule for 8443.
+- metrics-01 only has the default group.
 - No key pair named deploy-key.
-- old-ci-key is still registered.
-- bob is enabled.
-summary: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a departed user
-  is still enabled.'
+summary: 'Fix 3 problems: the API port is not open; a server lacks its security group; the deploy key pair is missing.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -90,35 +94,36 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
+    task: sg_open
+    command: '# task:sg_open'
+    next_on: task_check
+    title: Allow TCP 8443 from anywhere in the security group api-sg.
+    instruction: openstack security group rule create --dst-port Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Allow TCP 8443 from anywhere in the security group api-sg.
+  - step: 2
+    task: sg_attach
+    command: '# task:sg_attach'
+    next_on: task_check
+    title: Add the security group metrics-sg to metrics-01.
+    instruction: openstack server add security group Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Add the security group metrics-sg to metrics-01.
+  - step: 3
     task: keypair_add
     command: '# task:keypair_add'
     next_on: task_check
     title: Register the key pair deploy-key.
     instruction: openstack keypair create Press Check this task when you are done; the check reads the live state.
     expected_output: Register the key pair deploy-key.
-  - step: 2
-    task: keypair_revoke
-    command: '# task:keypair_revoke'
-    next_on: task_check
-    title: Delete the key pair old-ci-key and keep lab-key.
-    instruction: openstack keypair delete Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the key pair old-ci-key and keep lab-key.
-  - step: 3
-    task: user_disable
-    command: '# task:user_disable'
-    next_on: task_check
-    title: Disable the user bob (do not delete the account).
-    instruction: openstack user set --disable Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: Disable the user bob (do not delete the account).
 tasks:
 - id: task_1
-  title: 'Security groups: the deploy key pair is missing, a leaked key pair is still registered and a departed
-    user is still enabled'
-  description: 'Fix 3 problems: the deploy key pair is missing; a leaked key pair is still registered; a departed
-    user is still enabled.'
-  background: 'Deployments fail: the key pair deploy-key does not exist. The private half of old-ci-key was found
-    in a public repository. bob left the company last week and can still log in.'
+  title: 'Security groups: the API port is not open, a server lacks its security group and the deploy key pair is
+    missing'
+  description: 'Fix 3 problems: the API port is not open; a server lacks its security group; the deploy key pair
+    is missing.'
+  background: 'Clients cannot reach api-01 on 8443. metrics-01 is unreachable on 9090: it never got the group metrics-sg.
+    Deployments fail: the key pair deploy-key does not exist.'
   validation:
     type: custom_script
     script: check.sh

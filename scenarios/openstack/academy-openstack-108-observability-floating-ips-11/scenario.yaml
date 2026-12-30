@@ -1,5 +1,5 @@
-title: 'Floating ips: a compute host was left disabled, a forgotten test server burns quota and an attached database
-  volume is full'
+title: 'Floating ips: the public address still points at the old server, a new server has no floating IP at all
+  and an attached database volume is full'
 slug: academy-openstack-108-observability-floating-ips-11
 technology: openstack
 category: Observability
@@ -19,12 +19,13 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   is contacted.
 
 
-  SYMPTOM: Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. An old load-test
-  server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.
+  SYMPTOM: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from outside
+  and no address was ever allocated for it. vol-ledger on ledger-01 is full and this cloud cannot extend in-use
+  volumes.
 
 
-  OBJECTIVE: Enable the nova-compute service on compute-02. Delete the server loadtest-old and keep loadtest-runner.
-  Grow vol-ledger to 80 GB and leave it attached to ledger-01.
+  OBJECTIVE: Move floating IP 172.24.4.160 from portal-old to portal-new. Allocate a floating IP from the public
+  network and associate it with partner-gw-01. Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,61 +35,67 @@ description: 'CONTEXT: The private cloud team has raised a ticket with 3 separat
   LIMITATIONS: A training model of OpenStack 2024.1 in memory: no hypervisor, message bus or real network path,
   and it was never compared with a live deployment. Build and migration times are seconds.'
 objectives:
-- Enable the nova-compute service on compute-02.
-- Delete the server loadtest-old and keep loadtest-runner.
+- Move floating IP 172.24.4.160 from portal-old to portal-new.
+- Allocate a floating IP from the public network and associate it with partner-gw-01.
 - Grow vol-ledger to 80 GB and leave it attached to ledger-01.
-initial_state: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. An old load-test
-  server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this cloud cannot extend in-use volumes.'
+initial_state: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from
+  outside and no address was ever allocated for it. vol-ledger on ledger-01 is full and this cloud cannot extend
+  in-use volumes.
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) Admin > Compute services (openstack compute service list). (2) Compute > Instances.
-    (3) Volumes > vol-ledger.
+  content: Where to look. (1) Network > Floating IPs. (2) Network > Floating IPs. (3) Volumes > vol-ledger.
 - order: 2
   cost: 10
-  content: What is wrong. (1) nova-compute on compute-02 is disabled. (2) loadtest-old is no longer used. (3) vol-ledger
-    is 40 GB and in-use.
+  content: What is wrong. (1) 172.24.4.160 is associated with portal-old. (2) partner-gw-01 has no floating IP.
+    (3) vol-ledger is 40 GB and in-use.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) openstack compute service set --enable (2) openstack server delete (3)
-    Detach, extend, attach again.
+  content: Which control changes it. (1) Disassociate it, then associate it with the new server. (2) openstack floating
+    ip create public, then openstack server add floating ip (3) Detach, extend, attach again.
 - order: 4
   cost: 40
-  content: Target state. (1) compute-02 service status enabled. (2) loadtest-old gone, loadtest-runner kept. (3)
-    80 GB or more and attached to ledger-01.
+  content: Target state. (1) 172.24.4.160 on portal-new. (2) partner-gw-01 holds a floating IP. (3) 80 GB or more
+    and attached to ledger-01.
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. a compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
+    1. the public address still points at the old server: Disassociate it, then associate it with the new server.
+    172.24.4.160 on portal-new.
 
-    2. a forgotten test server burns quota: openstack server delete loadtest-old gone, loadtest-runner kept.
+    2. a new server has no floating IP at all: openstack floating ip create public, then openstack server add floating
+    ip partner-gw-01 holds a floating IP.
 
     3. an attached database volume is full: Detach, extend, attach again. 80 GB or more and attached to ledger-01.'
 solution:
-  summary: 'A compute host was left disabled: openstack compute service set --enable compute-02 service status enabled.
-    A forgotten test server burns quota: openstack server delete loadtest-old gone, loadtest-runner kept. An attached
-    database volume is full: Detach, extend, attach again. 80 GB or more and attached to ledger-01.'
+  summary: 'The public address still points at the old server: Disassociate it, then associate it with the new server.
+    172.24.4.160 on portal-new. A new server has no floating IP at all: openstack floating ip create public, then
+    openstack server add floating ip partner-gw-01 holds a floating IP. An attached database volume is full: Detach,
+    extend, attach again. 80 GB or more and attached to ledger-01.'
   files_changed: []
   commands_run:
-  - set_compute_service(host='compute-02', enable=True)
-  - delete_instance(instance_id='loadtest-old')
+  - disassociate_floating_ip(address='172.24.4.160')
+  - associate_floating_ip(address='172.24.4.160', instance_id='portal-new')
+  - allocate_floating_ip(pool='public')
+  - openstack server add floating ip partner-gw-01 <the address the previous command printed>
   - detach_volume(volume='vol-ledger')
   - extend_volume(volume='vol-ledger', size_gb=80)
   - attach_volume(volume='vol-ledger', instance_id='ledger-01')
   reference_docs: openstack-fundamentals
-solution_explanation: '1. nova-compute on compute-02 is disabled. openstack compute service set --enable compute-02
-  service status enabled.
+solution_explanation: '1. 172.24.4.160 is associated with portal-old. Disassociate it, then associate it with the
+  new server. 172.24.4.160 on portal-new.
 
-  2. loadtest-old is no longer used. openstack server delete loadtest-old gone, loadtest-runner kept.
+  2. partner-gw-01 has no floating IP. openstack floating ip create public, then openstack server add floating ip
+  partner-gw-01 holds a floating IP.
 
   3. vol-ledger is 40 GB and in-use. Detach, extend, attach again. 80 GB or more and attached to ledger-01.'
 what_you_will_learn:
-- nova-compute on compute-02 is disabled.
-- loadtest-old is no longer used.
+- 172.24.4.160 is associated with portal-old.
+- partner-gw-01 has no floating IP.
 - vol-ledger is 40 GB and in-use.
-summary: 'Fix 3 problems: a compute host was left disabled; a forgotten test server burns quota; an attached database
-  volume is full.'
+summary: 'Fix 3 problems: the public address still points at the old server; a new server has no floating IP at
+  all; an attached database volume is full.'
 estimated_minutes: 36
 graded_family: openstack_practice
 guided_mode:
@@ -96,20 +103,21 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: host_enable
-    command: '# task:host_enable'
+    task: fip_move
+    command: '# task:fip_move'
     next_on: task_check
-    title: Enable the nova-compute service on compute-02.
-    instruction: openstack compute service set --enable Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Enable the nova-compute service on compute-02.
+    title: Move floating IP 172.24.4.160 from portal-old to portal-new.
+    instruction: Disassociate it, then associate it with the new server. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Move floating IP 172.24.4.160 from portal-old to portal-new.
   - step: 2
-    task: server_stray
-    command: '# task:server_stray'
+    task: fip_allocate
+    command: '# task:fip_allocate'
     next_on: task_check
-    title: Delete the server loadtest-old and keep loadtest-runner.
-    instruction: openstack server delete Press Check this task when you are done; the check reads the live state.
-    expected_output: Delete the server loadtest-old and keep loadtest-runner.
+    title: Allocate a floating IP from the public network and associate it with partner-gw…
+    instruction: openstack floating ip create public, then openstack server add floating ip Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Allocate a floating IP from the public network and associate it with partner-gw-01.
   - step: 3
     task: vol_grow_used
     command: '# task:vol_grow_used'
@@ -120,13 +128,13 @@ guided_mode:
     expected_output: Grow vol-ledger to 80 GB and leave it attached to ledger-01.
 tasks:
 - id: task_1
-  title: 'Floating ips: a compute host was left disabled, a forgotten test server burns quota and an attached database
-    volume is full'
-  description: 'Fix 3 problems: a compute host was left disabled; a forgotten test server burns quota; an attached
-    database volume is full.'
-  background: 'Capacity is missing: nova-compute on compute-02 is still disabled after maintenance. An old load-test
-    server, loadtest-old, was never removed. vol-ledger on ledger-01 is full and this cloud cannot extend in-use
-    volumes.'
+  title: 'Floating ips: the public address still points at the old server, a new server has no floating IP at all
+    and an attached database volume is full'
+  description: 'Fix 3 problems: the public address still points at the old server; a new server has no floating
+    IP at all; an attached database volume is full.'
+  background: DNS resolves to 172.24.4.160, which is still on portal-old. partner-gw-01 must be reachable from outside
+    and no address was ever allocated for it. vol-ledger on ledger-01 is full and this cloud cannot extend in-use
+    volumes.
   validation:
     type: custom_script
     script: check.sh
