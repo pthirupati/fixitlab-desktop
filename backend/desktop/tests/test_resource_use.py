@@ -7,6 +7,7 @@ from unittest import mock
 
 from django.core.cache import cache
 from django.db import connection
+from django.conf import settings
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
@@ -79,6 +80,22 @@ class CachePruneTests(SimpleTestCase):
                 self.assertEqual(cache.prune_expired(), 1)
             self.assertEqual(len(list(Path(folder).glob("*.djcache"))), 2)
             self.assertEqual((cache.get("kept"), cache.get("forever")), (2, 3))
+
+
+    def test_a_full_cache_drops_the_oldest_not_a_random_third(self):
+        with tempfile.TemporaryDirectory() as folder:
+            cache = LockedFileCache(folder, {"OPTIONS": {"MAX_ENTRIES": 4}})
+            for number in range(4):
+                cache.set(f"k{number}", number, None)
+                os.utime(cache._key_to_file(f"k{number}"), (1000 + number, 1000 + number))
+            cache.set("new", 4, None)
+            self.assertIsNone(cache.get("k0"))
+            self.assertEqual([cache.get(k) for k in ("k1", "k2", "k3", "new")], [1, 2, 3, 4])
+
+
+class ThrottleTests(SimpleTestCase):
+    def test_an_ordinary_request_keeps_no_history(self):
+        self.assertEqual(settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"], [])
 
 
 class MigrateTests(TestCase):
