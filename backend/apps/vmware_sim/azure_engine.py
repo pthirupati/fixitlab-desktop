@@ -808,7 +808,8 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         existing = next((c for c in kv.get("certificates") or [] if c.get("name") == cname), None)
         if existing:
             existing["enabled"] = True
-            existing["expires"] = payload.get("expires") or existing.get("expires") or "2028-01-01"
+            # a re-imported certificate carries the dates of the new file, not of the version it replaces
+            existing["expires"] = payload.get("expires") or "2028-01-01"
         else:
             kv.setdefault("certificates", []).append({
                 "name": cname,
@@ -1137,7 +1138,8 @@ def _az_vm(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
         if sub not in ("attach", "detach"):
             return _az_error(f"'{sub}' is not in the 'az vm disk' command group. {_AZ_HINT}")
         vm_name = opts.get("vm_name") or opts.get("name") or ""
-        disk = opts.get("disk") or opts.get("disk_name") or (rest[1] if len(rest) > 1 else "")
+        disk = (opts.get("disk") or opts.get("disk_name") or (opts.get("name") if opts.get("vm_name") else "")
+                or (rest[1] if len(rest) > 1 else ""))
         if not vm_name:
             return _az_error("the following arguments are required: --vm-name")
         if not disk:
@@ -1530,6 +1532,11 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_group(state, session_id, args, opts)
     if group == "lock":
         return _az_lock(state, session_id, args, opts)
+    if group == "snapshot" and args and args[0] == "create":
+        name, source = opts.get("name") or "", opts.get("source") or ""
+        if not name or not source:
+            return _az_error("the following arguments are required: --name/-n, --source")
+        return apply_action(session_id, "snapshot_disk", {"disk_name": source.rsplit("/", 1)[-1], "name": name})
     if group == "snapshot" and args and args[0] == "list":
         rows = [[s.get("name", ""), s.get("source_disk", ""), str(s.get("size_gb", "")), s.get("created", "")]
                 for s in state.get("snapshots") or []]

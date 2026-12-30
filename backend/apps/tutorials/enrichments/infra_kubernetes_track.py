@@ -111,34 +111,34 @@ An empty result has only a few causes. The selector matches no labels (every lab
 A named `targetPort` such as `http` is looked up in each Pod's container port names. It lets different versions listen on different numbers during a migration, but a Pod that does not declare the name is left out. A numeric `targetPort` is trusted as written: endpoints appear even if nothing listens there, and the failure is a refused connection.
 
 Services without a selector are a separate tool: you manage EndpointSlices yourself to point a cluster name at an external database. `publishNotReadyAddresses` lists unready Pods too, which clustered databases use to find each other during bootstrap. Using it on an ordinary web Service sends traffic to Pods that cannot serve.""",
-        diagram="""Service selector app=inventory ----match----> Pods in the same namespace
+        diagram="""Service selector app=tracking ----match----> Pods in the same namespace
                                                  ready?   named port found?
                                                    v            v
                         EndpointSlice: 10.244.1.31:8086 ready=true
 client -> ClusterIP:80 -> one ready endpoint:8086""",
-        example="""**Endpoints exist, yet one request in three fails.** A selector of `app: inventory` also matches an old debugging Pod carrying the same label, which listens on a different port.
+        example="""**Endpoints exist, yet one request in three fails.** A selector of `app: tracking` also matches an old debugging Pod carrying the same label, which listens on a different port.
 
 Illustrative output (not captured from a live system):
 
 ```bash
-$ kubectl get pods -n shop -l app=inventory --show-labels
+$ kubectl get pods -n shipping -l app=tracking --show-labels
 NAME                READY   STATUS    LABELS
-inventory-7d9-aa1   1/1     Running   app=inventory,pod-template-hash=7d9
-inventory-7d9-bb2   1/1     Running   app=inventory,pod-template-hash=7d9
-inventory-debug     1/1     Running   app=inventory
-$ kubectl get endpointslices -n shop -l kubernetes.io/service-name=inventory -o yaml | grep -c 'addresses:'
+tracking-7d9-aa1   1/1     Running   app=tracking,pod-template-hash=7d9
+tracking-7d9-bb2   1/1     Running   app=tracking,pod-template-hash=7d9
+tracking-debug     1/1     Running   app=tracking
+$ kubectl get endpointslices -n shipping -l kubernetes.io/service-name=tracking -o yaml | grep -c 'addresses:'
 3
 ```
 
 Three endpoints, two real replicas. Delete or relabel the stray Pod, and make selectors specific enough (name plus component) that ad hoc Pods cannot join by accident.""",
-        commands="""kubectl get endpointslices -n shop -l kubernetes.io/service-name=inventory   # addresses and ports
-kubectl get svc inventory -n shop -o jsonpath='{.spec.selector}'   # the labels required
-kubectl get pods -n shop -l app=inventory -o wide    # does the selector return the Pods you expect
-kubectl get pods -n shop -o jsonpath='{.items[*].spec.containers[*].ports}'   # declared port names
-kubectl exec -n shop deploy/toolbox -- curl -s -m 3 http://inventory.shop/items   # test through the Service
-kubectl exec -n shop deploy/toolbox -- nslookup inventory.shop   # name resolves to the ClusterIP""",
+        commands="""kubectl get endpointslices -n shipping -l kubernetes.io/service-name=tracking   # addresses and ports
+kubectl get svc tracking -n shipping -o jsonpath='{.spec.selector}'   # the labels required
+kubectl get pods -n shipping -l app=tracking -o wide    # does the selector return the Pods you expect
+kubectl get pods -n shipping -o jsonpath='{.items[*].spec.containers[*].ports}'   # declared port names
+kubectl exec -n shipping deploy/toolbox -- curl -s -m 3 http://tracking.shipping/parcels   # test through the Service
+kubectl exec -n shipping deploy/toolbox -- nslookup tracking.shipping   # name resolves to the ClusterIP""",
         machine="kubernetes-service-endpoints",
-        run=("kubectl describe service inventory -n shop", "kubectl get pods -n shop --show-labels"),
+        run=("kubectl describe service tracking -n shipping", "kubectl get pods -n shipping --show-labels"),
         failures=(
             ("Endpoints are empty but labels match", "READY column of the matching Pods", "Fix the readiness failure so the Pods are listed as ready"),
             ("Endpoints listed but connection refused", "Numeric targetPort against the listening port", "Set targetPort to the port the container listens on"),
@@ -229,25 +229,25 @@ container usage -> reaches its limit -> kernel OOM kill -> exit 137 -> restart""
 Illustrative output (not captured from a live system):
 
 ```bash
-$ kubectl describe quota compute -n shop
+$ kubectl describe quota media-budget -n media
 Name:            compute
 Resource         Used    Hard
 --------         ----    ----
 limits.memory    1536Mi  1800Mi
 requests.memory  768Mi   1Gi
-$ kubectl describe rs thumbnailer-6b9 -n shop
-  Warning  FailedCreate  pods "thumbnailer-6b9-x2" is forbidden: exceeded quota: compute, requested: limits.memory=512Mi, used: limits.memory=1536Mi, limited: limits.memory=1800Mi
+$ kubectl describe rs transcoder-6b9 -n media
+  Warning  FailedCreate  pods "transcoder-6b9-x2" is forbidden: exceeded quota: compute, requested: limits.memory=512Mi, used: limits.memory=1536Mi, limited: limits.memory=1800Mi
 ```
 
 Either raise the quota with its owner or use `maxSurge: 0` and `maxUnavailable: 1`, accepting two thirds capacity during updates.""",
-        commands="""kubectl top pod -n shop --containers      # current working set, compare with the limit
-kubectl get pod POD -n shop -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'
-kubectl describe quota -n shop            # headroom left for surge Pods
-kubectl get events -n shop --field-selector reason=FailedCreate   # quota rejections
-kubectl get limitrange -n shop -o yaml    # injected defaults that count against the quota
+        commands="""kubectl top pod -n media --containers      # current working set, compare with the limit
+kubectl get pod POD -n media -o jsonpath='{.status.containerStatuses[0].lastState.terminated.reason}'
+kubectl describe quota -n media            # headroom left for surge Pods
+kubectl get events -n media --field-selector reason=FailedCreate   # quota rejections
+kubectl get limitrange -n media -o yaml    # injected defaults that count against the quota
 kubectl describe node worker-1            # distinguish node pressure from a container limit""",
         machine="kubernetes-resources-and-quota",
-        run=("kubectl describe pod -n shop -l app=thumbnailer", "kubectl describe quota compute -n shop"),
+        run=("kubectl describe pod -n media -l app=transcoder", "kubectl describe quota media-budget -n media"),
         failures=(
             ("OOMKilled soon after start on a JVM service", "Heap settings against the container limit", "Size the heap to leave room for non-heap memory within the limit"),
             ("Memory climbs steadily until killed every few hours", "Working set graph over several days", "Profile and fix the leak rather than only raising the limit"),
@@ -280,28 +280,28 @@ The Deployment's conditions tell the story. `Progressing` turns False with reaso
 Illustrative output (not captured from a live system):
 
 ```bash
-$ kubectl rollout history deployment/checkout -n shop
+$ kubectl rollout history deployment/search-api -n search
 REVISION  CHANGE-CAUSE
 3         release 2.6.0
 4         release 2.7.0
 5         release 2.8.0
-$ kubectl rollout history deployment/checkout -n shop --revision=3
+$ kubectl rollout history deployment/search-api -n search --revision=3
   Containers:
-   checkout:
-    Image:  registry.example.com/checkout:2.6.0
-$ kubectl rollout undo deployment/checkout -n shop --to-revision=3
-deployment.apps/checkout rolled back
+   search-api:
+    Image:  registry.example.com/search-api:2.6.0
+$ kubectl rollout undo deployment/search-api -n search --to-revision=3
+deployment.apps/search-api rolled back
 ```
 
 CHANGE-CAUSE comes from the `kubernetes.io/change-cause` annotation, so pipelines should set it; without it the column shows `<none>` and you must open each revision.""",
-        commands="""kubectl rollout status deployment/checkout -n shop --timeout=120s   # non-zero exit on failure
-kubectl get deploy checkout -n shop -o jsonpath='{.status.conditions}'   # Progressing and Available
-kubectl get rs -n shop                       # which ReplicaSet holds the ready Pods
-kubectl describe pod -n shop -l app=checkout # why the new Pod is not ready
-kubectl rollout history deployment/checkout -n shop      # revisions available
-kubectl annotate deploy/checkout -n shop kubernetes.io/change-cause="release 2.8.1" --overwrite""",
+        commands="""kubectl rollout status deployment/search-api -n search --timeout=120s   # non-zero exit on failure
+kubectl get deploy search-api -n search -o jsonpath='{.status.conditions}'   # Progressing and Available
+kubectl get rs -n search                       # which ReplicaSet holds the ready Pods
+kubectl describe pod -n search -l app=search-api # why the new Pod is not ready
+kubectl rollout history deployment/search-api -n search      # revisions available
+kubectl annotate deploy/search-api -n search kubernetes.io/change-cause="release 2.8.1" --overwrite""",
         machine="kubernetes-rollout-recovery",
-        run=("kubectl get rs -n shop", "kubectl rollout history deployment/checkout -n shop"),
+        run=("kubectl get rs -n search", "kubectl rollout history deployment/search-api -n search"),
         failures=(
             ("error: unable to find specified revision", "kubectl rollout history for the kept revisions", "Redeploy the wanted version from Git when its revision was pruned"),
             ("Undo succeeds but the application still fails", "ConfigMap, Secret and schema changes made with the release", "Revert the related configuration or schema change as well"),
@@ -336,7 +336,7 @@ Illustrative output (not captured from a live system):
 ```bash
 $ kubectl get pv
 NAME      CAPACITY   ACCESS MODES   RECLAIM POLICY   STATUS     CLAIM
-pv-9a1c   20Gi       RWO            Retain           Released   shop/ledger-data
+pv-9a1c   20Gi       RWO            Retain           Released   shop/wiki-pages
 $ kubectl patch pv pv-9a1c --type=json -p '[{"op":"remove","path":"/spec/claimRef"}]'
 persistentvolume/pv-9a1c patched
 $ kubectl get pv pv-9a1c
@@ -345,14 +345,14 @@ pv-9a1c   20Gi       RWO            Retain           Available
 ```
 
 Now apply a claim with `volumeName: pv-9a1c`, the matching class, size and access mode. Without `volumeName` another claim could take the volume first.""",
-        commands="""kubectl get pvc -n shop                   # STATUS, bound volume and class
-kubectl describe pvc ledger-data -n shop  # the provisioning event that explains Pending
+        commands="""kubectl get pvc -n wiki                   # STATUS, bound volume and class
+kubectl describe pvc wiki-pages -n wiki  # the provisioning event that explains Pending
 kubectl get storageclass                  # which class is default, its binding mode
 kubectl get pv -o custom-columns=NAME:.metadata.name,RECLAIM:.spec.persistentVolumeReclaimPolicy,STATUS:.status.phase
 kubectl patch pv pv-9a1c -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}'   # protect data before risky work
 kubectl get pods -n kube-system           # is the CSI controller running""",
         machine="kubernetes-persistent-storage",
-        run=("kubectl describe pvc ledger-data -n shop", "kubectl get storageclass", "kubectl get pv"),
+        run=("kubectl describe pvc wiki-pages -n wiki", "kubectl get storageclass", "kubectl get pv"),
         failures=(
             ("waiting for first consumer to be created before binding", "Whether any Pod references the claim and can be scheduled", "Create or unblock the Pod that uses the claim"),
             ("ProvisioningFailed with access denied or quota exceeded", "Claim events and CSI controller logs", "Grant the driver permission or raise the storage quota"),
@@ -433,24 +433,24 @@ CPU is often the wrong signal. Queue consumers and IO bound services can be over
 Illustrative output (not captured from a live system):
 
 ```bash
-$ kubectl get hpa web -n shop
+$ kubectl get hpa ticketing -n events
 NAME   REFERENCE        TARGETS        MINPODS   MAXPODS   REPLICAS
 web    Deployment/web   cpu: 88%/60%   2         10        9
-$ kubectl describe hpa web -n shop
+$ kubectl describe hpa ticketing -n events
 Events:
   Normal  SuccessfulRescale  New size: 9; reason: cpu resource utilization above target
   Normal  SuccessfulRescale  New size: 4; reason: All metrics below target
 ```
 
 A readiness probe that passes only after warm up helps, and a scale up policy limiting Pods per minute stops the controller reacting to its own start up load. Measure before and after; do not guess the window.""",
-        commands="""kubectl get hpa -n shop                     # current against target and replica bounds
-kubectl describe hpa web -n shop            # conditions AbleToScale, ScalingActive, ScalingLimited
-kubectl top pods -n shop                    # are metrics available at all
+        commands="""kubectl get hpa -n events                     # current against target and replica bounds
+kubectl describe hpa ticketing -n events            # conditions AbleToScale, ScalingActive, ScalingLimited
+kubectl top pods -n events                    # are metrics available at all
 kubectl get apiservices v1beta1.metrics.k8s.io   # metrics API registered and Available
 kubectl -n kube-system get deploy metrics-server   # the usage data source
-kubectl get hpa web -n shop -o yaml         # behavior policies and stabilisation window""",
+kubectl get hpa ticketing -n events -o yaml         # behavior policies and stabilisation window""",
         machine="kubernetes-autoscaling",
-        run=("kubectl get hpa -n shop", "kubectl describe hpa web -n shop"),
+        run=("kubectl get hpa -n events", "kubectl describe hpa ticketing -n events"),
         failures=(
             ("unable to get metrics for resource cpu", "kubectl get apiservices and the metrics-server logs", "Restore metrics-server so the metrics API is Available"),
             ("Replicas oscillate under steady load", "Rescale events against Pod start up time", "Tune the stabilisation window and delay readiness until warm up is done"),
@@ -687,27 +687,27 @@ not reverted: CRDs, database changes, volume data""",
 Illustrative output (not captured from a live system):
 
 ```bash
-$ helm get values web -n shop --revision 1
+$ helm get values storefront -n retail --revision 1
 USER-SUPPLIED VALUES:
 image:
   tag: "1.26"
-$ helm get values web -n shop --revision 2
+$ helm get values storefront -n retail --revision 2
 USER-SUPPLIED VALUES:
 image:
   tag: 1.27-missing
-$ helm rollback web 1 -n shop --wait --timeout 3m
+$ helm rollback storefront 1 -n retail --wait --timeout 3m
 Rollback was a success! Happy Helming!
 ```
 
 The tag is the whole difference. Correct the values file in Git now; the pipeline still holds the bad tag and its next run would upgrade the release to it again.""",
-        commands="""helm history web -n shop                 # revision numbers and STATUS
-helm status web -n shop                  # current state of the release
-helm get values web -n shop --revision 2 # what was supplied at that revision
-helm get manifest web -n shop --revision 1   # objects you are returning to
-helm rollback web 1 -n shop --wait --timeout 3m
-kubectl rollout status deployment/web -n shop   # the workload really is healthy""",
+        commands="""helm history storefront -n retail                 # revision numbers and STATUS
+helm status storefront -n retail                  # current state of the release
+helm get values storefront -n retail --revision 2 # what was supplied at that revision
+helm get manifest storefront -n retail --revision 1   # objects you are returning to
+helm rollback storefront 1 -n retail --wait --timeout 3m
+kubectl rollout status deployment/web -n retail   # the workload really is healthy""",
         machine="kubernetes-helm-rollback",
-        run=("helm history web -n shop", "kubectl get pods -n shop"),
+        run=("helm history storefront -n retail", "kubectl get pods -n retail"),
         failures=(
             ("Error: release: not found", "The namespace used; helm list -A", "Run the command in the namespace where the release is installed"),
             ("Release stuck in pending-upgrade", "helm history and whether a pipeline is still running", "Stop the other operation and roll back to the last good revision"),
@@ -718,7 +718,7 @@ kubectl rollout status deployment/web -n shop   # the workload really is healthy
 
 Prometheus and kube-state-metrics show the failing Pods; a deployment marker on dashboards ties an error spike to a revision. Restrict who may run Helm against production, since release Secrets contain all supplied values. Database migrations ship as separate, backward compatible steps so application rollback stays possible.""",
         quiz=(
-            ("After helm rollback web 1 from revision 2, what is the current revision?", "3", ("1", "2", "0"), "Rollback adds a revision."),
+            ("After helm rollback storefront 1 from revision 2, what is the current revision?", "3", ("1", "2", "0"), "Rollback adds a revision."),
             ("Which of these does helm rollback not revert?", "Data changed by a migration", ("The Deployment image", "A Service port from the chart", "A ConfigMap from the chart"), "Helm manages objects, not application data."),
             ("Without --wait, what does a successful rollback message mean?", "The objects were accepted by the API", ("All Pods are ready", "Users can reach the service", "The database is consistent"), "Check readiness separately."),
         ),

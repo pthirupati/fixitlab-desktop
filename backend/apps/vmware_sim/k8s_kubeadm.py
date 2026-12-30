@@ -14,6 +14,7 @@ import fnmatch
 import hashlib
 import re
 import shlex
+import zlib
 from typing import Any
 
 import yaml
@@ -497,8 +498,21 @@ def _etcd(ctx: Any, node: dict, prog: str, args: list[str]) -> tuple[str, int]:
         return f"Error: open {path}: no such file or directory", 1
     if verb == "status":
         ctx.note("etcd-status", "Node", "", M.name_of(node))
-        return (f"+----------+----------+------------+\n| REVISION | TOTAL KEYS | FILE      |\n+----------+----------+------------+\n"
-                f"| {snap['rev']} | {snap['keys']} | {path} |\n+----------+----------+------------+"), 0
+        rev, keys = snap["rev"], snap["keys"]
+        digest = f"{zlib.crc32(f'{path} {rev} {keys}'.encode()):08x}"
+        size = f"{max(20, keys * 4)} kB"
+        form = _flag(args, "-w") or _flag(args, "--write-out") or "simple"
+        if form == "simple":
+            return f"{digest}, {rev}, {keys}, {size}", 0
+        if form != "table":
+            return f"Error: unsupported output format {form!r} (use simple or table)", 1
+        cells = (digest, str(rev), str(keys), size)
+        heads = ("HASH", "REVISION", "TOTAL KEYS", "TOTAL SIZE")
+        widths = [max(len(h), len(c)) + 2 for h, c in zip(heads, cells)]
+        rule = "+" + "+".join("-" * w for w in widths) + "+"
+        head = "|" + "|".join(h.center(w) for h, w in zip(heads, widths)) + "|"
+        row = "|" + "|".join(f" {c:>{w - 2}} " for c, w in zip(cells, widths)) + "|"
+        return "\n".join((rule, head, rule, row, rule)), 0
     if verb == "restore":
         if prog != "etcdutl":
             return "Error: `etcdctl snapshot restore` was removed in etcd 3.6; use `etcdutl snapshot restore`", 1
