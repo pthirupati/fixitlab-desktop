@@ -485,7 +485,7 @@ F("beacon", "a host calling home on a timer", "Endpoint protection suspects malw
 
 # lab series (the word in the slug) -> the faults that teach it; a lab of the series gets two of them
 TOPICS = {
-    "dhcp": ("arp-spoof", "dhcp-rogue"),
+    "dhcp": ("dhcp-rogue",),
     "export": ("tcp-rstmid", "dns-tunnel", "http-cleartext", "exfil"),
     "latency": ("tcp-rto", "tcp-zerowin", "dns-noreply", "http-slow", "beacon"),
     "dns": ("dns-nxdomain", "dns-noreply", "dns-servfail", "dns-tunnel"),
