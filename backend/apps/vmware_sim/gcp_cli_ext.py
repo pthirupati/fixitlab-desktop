@@ -14,6 +14,7 @@ from typing import Callable
 import yaml
 
 from . import gcp_model as gm
+from . import gcp_objects
 from . import gcp_model2 as m2
 
 Apply = Callable[[str, str, dict], dict]
@@ -250,10 +251,36 @@ def _iam(state, sid, apply, args, opts):
 
 def _storage(state, sid, apply, args, opts):
     """`gcloud storage ...` (the modern replacement of gsutil)."""
+    # A boolean flag written before the URL swallows it: give the URL back.
+    for key, value in list(opts.items()):
+        if str(value).startswith("gs://"):
+            opts[key] = "true"
+            args = [*args, value]
+    if args[:1] in (["cp"], ["rm"]):
+        urls = [a for a in args[1:] if not a.startswith("-")]
+        precondition = opts.get("if_generation_match")
+        if args[0] == "cp":
+            if len(urls) != 2:
+                return _fail("(gcloud.storage.cp) argument SOURCE DESTINATION: Must be specified.")
+            return _res(apply(sid, "copy_object", {"source": urls[0], "destination": urls[1], "if_generation_match": precondition}))
+        if not urls:
+            return _fail("(gcloud.storage.rm) argument URLS: Must be specified.")
+        bucket, _, key = _strip(urls[0]).partition("/")
+        recursive = "recursive" in opts or "-r" in args or "-R" in args
+        if not key:
+            if not recursive:
+                return _fail("(gcloud.storage.rm) Deleting a bucket needs --recursive.")
+            return _res(apply(sid, "delete_bucket", {"name": bucket}))
+        key, _, gen = key.partition("#")
+        return _res(apply(sid, "delete_object", {"bucket": bucket, "name": key, "generation": gen,
+                                                 "if_generation_match": precondition,
+                                                 "all_versions": "all_versions" in opts or "-a" in args}))
     if args[:1] == ["ls"]:
-        if len(args) > 1:
-            b = _by(state.get("buckets"), _strip(args[1]))
-            return _out("\n".join(f"gs://{b['name']}/{o['name']}" for o in b.get("objects") or [])) if b else _fail(f"gs://{_strip(args[1])} not found: 404")
+        every = "all_versions" in opts or "-a" in args
+        urls = [a for a in args[1:] if not a.startswith("-")]
+        if urls:
+            b = _by(state.get("buckets"), _strip(urls[0]))
+            return _out(gcp_objects.listing(state, b, every)) if b else _fail(f"gs://{_strip(urls[0])} not found: 404")
         return _out("\n".join(f"gs://{b['name']}/" for b in state.get("buckets") or []))
     if args[:2] == ["buckets", "list"]:
         return _table(["NAME", "LOCATION", "UNIFORM", "PAP"], [[b["name"], b.get("location", ""), b.get("uniform_access"), b.get("public_access_prevention")] for b in state.get("buckets") or []])
@@ -271,9 +298,12 @@ def _storage(state, sid, apply, args, opts):
             return _iam_cmd(state, sid, apply, "remove_bucket_iam" if verb.startswith("remove") else "add_bucket_iam", args, opts, verb, bucket=bucket)
         if verb == "describe":
             return _dump({"name": bucket, "uniform_bucket_level_access": b.get("uniform_access"), "public_access_prevention": b.get("public_access_prevention"),
-                          "iam": b.get("iam") or [], "public_via": m2_exposure(b)}, opts)
+                          "versioning_enabled": bool(b.get("versioning")), "iam": b.get("iam") or [], "public_via": m2_exposure(b)}, opts)
         if verb == "update":
             msgs = []
+            versioning = _truthy(opts, "versioning")
+            if versioning is not None:
+                msgs.append(apply(sid, "set_bucket_versioning", {"bucket": bucket, "enabled": versioning}))
             u = _truthy(opts, "uniform_bucket_level_access")
             if u is not None:
                 msgs.append(apply(sid, "set_bucket_uniform_access", {"bucket": bucket, "enabled": u}))
@@ -560,7 +590,12 @@ def _logging(state, sid, apply, args, opts):
     return None
 
 
-GROUPS = {"compute": _compute, "iam": _iam, "storage": _storage, "secrets": _secrets, "sql": _sql, "run": _run, "functions": _functions,
+def _kms(state, sid, apply, args, opts):
+    """`gcloud kms ...`: one engine action, so a change is saved like any other."""
+    return _res(apply(sid, "kms_cli", {"args": args, "opts": opts}))
+
+
+GROUPS = {"kms": _kms, "compute": _compute, "iam": _iam, "storage": _storage, "secrets": _secrets, "sql": _sql, "run": _run, "functions": _functions,
           "pubsub": _pubsub, "container": _container, "logging": _logging}
 
 

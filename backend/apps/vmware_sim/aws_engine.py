@@ -672,6 +672,8 @@ def _base_state() -> dict:
 # see _ACADEMY_UNMAPPED_OK. Grading those in the console would mean an
 # objective the learner has no control to satisfy, so they stay on the terminal
 # sentinel path instead.
+# Console pages that are inventory only: no action changes them (the console says so from this list).
+VIEW_ONLY_SERVICES = ("organizations", "cost-explorer", "trusted-advisor", "guardduty")
 _ACADEMY_SLUG_RE = re.compile(r"^academy-aws-\d+-([a-z]+)-([a-z0-9-]+?)(?:-\d+)?$")
 
 
@@ -984,6 +986,7 @@ def get_state(session_id: str, scenario_slug: str = "") -> dict:
     if managed:
         state["genericResources"] = {**(state.get("genericResources") or {}), "eks": {"clusters": [], "node-groups": []}}
         state["goal"] = {}
+    state["view_only_services"] = list(VIEW_ONLY_SERVICES)
     lab = None
     if state.get("graded"):
         from . import aws_lab_ops, aws_labs
@@ -2352,10 +2355,19 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
 
     if action == "delete_iam_user":
         uname = payload.get("name") or ""
-        before = len(state.get("iamUsers") or [])
-        state["iamUsers"] = [u for u in (state.get("iamUsers") or []) if u.get("name") != uname]
-        if len(state.get("iamUsers") or []) == before:
+        user = next((u for u in state.get("iamUsers") or [] if u.get("name") == uname), None)
+        if not user:
             return {"ok": False, "error": f"NoSuchEntity: The user with name {uname} cannot be found"}
+        # The API (CLI, SDK) refuses while anything still belongs to the user. The IAM console removes it all itself.
+        if payload.get("api"):
+            for held, must in (("accessKeys", "delete access keys"), ("policies", "detach all policies"),
+                               ("inlinePolicies", "delete policies"), ("groups", "remove users from group")):
+                if user.get(held):
+                    return {"ok": False, "error": f"DeleteConflict: Cannot delete entity, must {must} first."}
+        state["iamUsers"] = [u for u in state["iamUsers"] if u is not user]
+        for group in state.get("iamGroups") or []:
+            if uname in (group.get("users") or []):
+                group["users"] = [n for n in group["users"] if n != uname]
         _event(state, f"IAM user {uname} deleted", "info")
         _save(session_id, entry)
         return {"ok": True, "message": "DeleteUser succeeded"}
@@ -2807,6 +2819,30 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _event(state, f"Policy {policy} attached to {uname}", "info")
         _save(session_id, entry)
         return {"ok": True, "message": "AttachUserPolicy succeeded"}
+
+    if action in ("add_user_to_group", "remove_user_from_group"):
+        uname, gname = payload.get("name"), payload.get("group")
+        user = next((u for u in state.get("iamUsers", []) if u.get("name") == uname), None)
+        if not user:
+            return {"ok": False, "error": f"NoSuchEntity: The user with name {uname} cannot be found."}
+        group = next((g for g in state.get("iamGroups", []) if g.get("name") == gname), None)
+        if not group:
+            return {"ok": False, "error": f"NoSuchEntity: The group with name {gname} cannot be found."}
+        for holder, key, value in ((user, "groups", gname), (group, "users", uname)):
+            rest = [n for n in holder.get(key) or [] if n != value]
+            holder[key] = rest + [value] if action == "add_user_to_group" else rest
+        _event(state, f"{action}: {uname} / {gname}", "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": f"{action} succeeded"}
+
+    if action == "delete_user_policy":
+        uname, pname = payload.get("name"), payload.get("policy_name")
+        user = next((u for u in state.get("iamUsers", []) if u.get("name") == uname), None)
+        if not user or (user.get("inlinePolicies") or {}).pop(pname, None) is None:
+            return {"ok": False, "error": f"NoSuchEntity: The user policy with name {pname} cannot be found."}
+        _event(state, f"Inline policy {pname} deleted from {uname}", "info")
+        _save(session_id, entry)
+        return {"ok": True, "message": "DeleteUserPolicy succeeded"}
 
     if action == "create_iam_role":
         rname = (payload.get("name") or "").strip()

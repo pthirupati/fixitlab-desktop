@@ -151,9 +151,9 @@ LABS.register(
 
 # ── 12. ExternalSecret that cannot find its store or its key ──────────────────────────────
 
-SECRET_STORE = ("apiVersion: external-secrets.io/v1beta1\nkind: SecretStore\nmetadata:\n  name: vault\n  namespace: orders\nspec:\n  provider:\n    vault:\n      server: https://vault.fixitlab.internal\n"
+SECRET_STORE = ("apiVersion: external-secrets.io/v1\nkind: SecretStore\nmetadata:\n  name: vault\n  namespace: orders\nspec:\n  provider:\n    vault:\n      server: https://vault.fixitlab.internal\n"
                 "      path: secret\n")
-EXTERNAL_SECRET = ("apiVersion: external-secrets.io/v1beta1\nkind: ExternalSecret\nmetadata:\n  name: orders-db\n  namespace: orders\nspec:\n  refreshInterval: 1h\n  secretStoreRef:\n"
+EXTERNAL_SECRET = ("apiVersion: external-secrets.io/v1\nkind: ExternalSecret\nmetadata:\n  name: orders-db\n  namespace: orders\nspec:\n  refreshInterval: 1h\n  secretStoreRef:\n"
                    "    name: vault-backend\n    kind: SecretStore\n  target:\n    name: orders-db\n  data:\n    - secretKey: username\n      remoteRef:\n        key: secret/orders/db-creds\n"
                    "        property: username\n    - secretKey: password\n      remoteRef:\n        key: secret/orders/db-creds\n        property: password\n")
 

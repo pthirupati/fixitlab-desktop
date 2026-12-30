@@ -2483,6 +2483,85 @@ def cmd_top(state: dict, args: list[str]) -> Out:
     return o
 
 
+# Directories every Linux image has, though the modelled filesystem only lists files.
+_BASE_DIRS = ("/", "/etc", "/home", "/opt", "/root", "/srv", "/tmp", "/usr", "/var")
+
+
+def _cp_tree(state: dict, c: dict, path: str) -> dict:
+    """{relative path: node} of everything below `path` in the container: image, writable layer and mounts."""
+    base = rtm._norm(path, c["cfg"].get("workdir") or "/").rstrip("/")
+    node, table_, rel_, mnt = rtm.fs_get(state, c, base or "/", "/")
+    if mnt:
+        prefix = rel_.rstrip("/") + "/"
+        entries = {k[len(prefix):]: v for k, v in table_.items() if k.startswith(prefix) and k != prefix}
+    else:
+        img = rtm.find_image_by_id(state, c["cfg"]["image_id"]) or {"fs": {}}
+        merged = {**img["fs"], **(c.get("cow") or {})}
+        entries = {k[len(base) + 1:]: v for k, v in merged.items() if k.startswith(base + "/")}
+    return {k: v for k, v in entries.items() if k and v is not None}
+
+
+def _cp_host_file(state: dict, full: str) -> bool:
+    from . import docker_shell
+    return docker_shell.fkey(state, full) in rtm.context_files(state)
+
+
+def _cp_host_dir(state: dict, full: str) -> bool:
+    from . import docker_shell
+    key = docker_shell.fkey(state, full)
+    return key == "" or full in (rtm.rt(state).get("hostdirs") or {}) or any(
+        k.startswith(key.rstrip("/") + "/") for k in rtm.context_files(state))
+
+
+def _cp_host_mkdir(state: dict, full: str) -> None:
+    rtm.rt(state).setdefault("hostdirs", {}).setdefault(full, {"/": {"dir": True, "mode": "0755", "uid": 1000, "gid": 1000}})
+
+
+def _cp_dir_in(state: dict, c: dict, cname: str, src: str, cpath: str, archive: bool, o: Out) -> Out:
+    """`docker cp DIR CONTAINER:PATH`."""
+    from . import docker_shell
+    workdir = c["cfg"].get("workdir") or "/"
+    source = docker_shell.abspath(state, src)
+    dest = rtm._norm(cpath, workdir)
+    dest_node, _, _, mnt = rtm.fs_get(state, c, dest, "/")
+    exists = dest in _BASE_DIRS or dest_node is not None or bool(_cp_tree(state, c, dest))
+    if dest_node is not None and not dest_node.get("dir"):
+        return o.err("Error response from daemon: cannot copy a directory to a file", 1)
+    if not exists:
+        parent = posixpath.dirname(dest)
+        if parent not in _BASE_DIRS and rtm.fs_get(state, c, parent, "/")[0] is None and not _cp_tree(state, c, parent):
+            return o.err(f"Error response from daemon: Could not find the file {parent} in container {cname}", 1)
+    elif not src.endswith("/."):
+        dest = posixpath.join(dest, posixpath.basename(source))
+    key = docker_shell.fkey(state, source)
+    prefix = key.rstrip("/") + "/" if key else ""
+    files = {k[len(prefix):]: v for k, v in rtm.context_files(state).items()
+             if (k.startswith(prefix) if prefix else not k.startswith("/"))}
+    mnt = rtm.fs_get(state, c, dest, "/")[3]
+    if mnt and mnt.get("ro"):
+        return o.err("Error response from daemon: mounted volume is marked read-only", 1)
+    if c["cfg"].get("read_only") and mnt is None:
+        return o.err("Error response from daemon: container rootfs is marked read-only", 1)
+    uid = 1000 if archive else 0
+
+    def put(path: str, node: dict) -> None:
+        _, table_, rel_, _ = rtm.fs_get(state, c, path, "/")
+        table_[rel_] = node
+
+    dirs = {""}
+    for rel in files:
+        while "/" in rel:
+            rel = posixpath.dirname(rel)
+            dirs.add(rel)
+    for rel in sorted(dirs):
+        put(posixpath.join(dest, rel).rstrip("/") or "/", {"dir": True, "mode": "0755", "uid": uid, "gid": uid})
+    for rel, entry in files.items():
+        put(posixpath.join(dest, rel), {"dir": False, "mode": entry.get("mode", "0644"), "uid": uid, "gid": uid,
+                                        "content": entry.get("content", ""), "size": len(entry.get("content", ""))})
+    evidence(state, "cp", f"{cname}:{dest}")
+    return o
+
+
 def cmd_cp(state: dict, args: list[str]) -> Out:
     from . import docker_shell
     o = Out()
@@ -2506,10 +2585,30 @@ def cmd_cp(state: dict, args: list[str]) -> Out:
             return o.err(f"Error response from daemon: No such container:path: {cname}:{cpath}", 1)
         node, table_, rel_, mnt = rtm.fs_get(state, c, cpath, c["cfg"].get("workdir") or "/")
         vf = rtm.virtual_file(state, c, cpath)
-        if node is None and vf is None:
+        if node is None and vf is None and not _cp_tree(state, c, cpath):
             return o.err(f"Error response from daemon: Could not find the file {cpath} in container {cname}", 1)
-        if node is not None and node.get("dir"):
-            return o.err("Error response from daemon: copying directories is not modelled in this lab terminal; copy individual files", 1)
+        below = _cp_tree(state, c, cpath)
+        if (node is not None and node.get("dir")) or (node is None and vf is None and below):
+            if dst == "-":
+                return o.err("(lab terminal: docker cp cannot stream a directory as a tar archive)", 1)
+            a = docker_shell.abspath(state, dst)
+            if docker_shell._root_only(a) and not root:
+                return o.err(f"open {dst}: permission denied", 1)
+            if _cp_host_file(state, a):
+                return o.err("Error response from daemon: cannot copy a directory to a file", 1)
+            # `SRC/.` copies the contents; otherwise an existing destination directory receives SRC itself.
+            if not cpath.endswith("/.") and _cp_host_dir(state, a):
+                a = posixpath.join(a, posixpath.basename(rtm._norm(cpath, c["cfg"].get("workdir") or "/")))
+            _cp_host_mkdir(state, a)
+            for rel, entry in sorted(below.items()):
+                full = posixpath.join(a, rel)
+                if entry.get("dir"):
+                    _cp_host_mkdir(state, full)
+                else:
+                    rtm.rt(state).setdefault("files", {})[docker_shell.fkey(state, full)] = {
+                        "content": entry.get("content", ""), "mode": entry.get("mode", "0644")}
+            evidence(state, "cp", f"{cname}:{cpath}")
+            return o
         content = vf if vf is not None else node.get("content", "")
         key = docker_shell.fkey(state, dst)
         if dst == "-":
@@ -2528,6 +2627,8 @@ def cmd_cp(state: dict, args: list[str]) -> Out:
     if c is None:
         return o.err(f"Error response from daemon: No such container:path: {cname}:{cpath}", 1)
     node = rtm.context_files(state).get(docker_shell.fkey(state, src))
+    if node is None and _cp_host_dir(state, docker_shell.abspath(state, src)):
+        return _cp_dir_in(state, c, cname, src, cpath or "/", _on(opts, "--archive"), o)
     if node is None:
         return o.err(f"lstat {docker_shell.abspath(state, src)}: no such file or directory", 1)
     cpath = cpath or "/"

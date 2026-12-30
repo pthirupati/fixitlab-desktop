@@ -325,7 +325,7 @@ def render_rows(state: dict, kind: str, items: list[dict], wide: bool, all_ns: b
         R = [[M.name_of(o), str(o.get("value", 0)), str(bool(o.get("globalDefault"))).lower(), ag(o)] for o in items]
     elif kind == "Namespace":
         H = ["NAME", "STATUS", "AGE"]
-        R = [[M.name_of(o), "Active", ag(o)] for o in items]
+        R = [[M.name_of(o), "Terminating" if o["metadata"].get("deletionTimestamp") else "Active", ag(o)] for o in items]
     elif kind == "StorageClass":
         H = ["NAME", "PROVISIONER", "RECLAIMPOLICY", "VOLUMEBINDINGMODE", "ALLOWVOLUMEEXPANSION", "AGE"]
         for o in items:
@@ -1018,7 +1018,7 @@ def describe_generic(state: dict, o: dict) -> str:
         L.append(_kv("ReclaimPolicy", o.get("reclaimPolicy", "Delete")))
         L.append(_kv("VolumeBindingMode", o.get("volumeBindingMode", "Immediate")))
     elif kind == "Namespace":
-        L.append(_kv("Status", "Active"))
+        L.append(_kv("Status", "Terminating" if o["metadata"].get("deletionTimestamp") else "Active"))
     elif kind == "PriorityClass":
         L.append(_kv("Value", o.get("value", 0)))
         L.append(_kv("GlobalDefault", str(bool(o.get("globalDefault"))).lower()))

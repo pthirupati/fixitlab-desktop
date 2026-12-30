@@ -12,6 +12,8 @@ from apps.labs.models import LabSession
 from apps.labs.provisioner.simulation import sim_store
 from apps.labs.provisioner.simulation.networking_state import NetworkingState
 
+from . import vyos_vpn_qos
+
 SESSION_TTL = 60 * 60 * 6  # 6 hours
 
 
@@ -72,6 +74,9 @@ def apply_cli_line(net: NetworkingState, line: str, shell_state=None) -> str:
     if low == "confirm" or low.startswith("confirm "):
         return net.vyos_confirm()
     if low == "commit" or low.startswith("commit "):
+        errors = vyos_vpn_qos.commit_errors(vyos_vpn_qos.tree_of(net.vyos_candidate)) if net.vyos_configure_mode else []
+        if errors:
+            return "\n\n".join(errors) + "\n\n[[commit]] failed\nCommit failed"
         return net.vyos_commit()
     if low.startswith("rollback"):
         parts_r = line.split()
@@ -86,7 +91,11 @@ def apply_cli_line(net: NetworkingState, line: str, shell_state=None) -> str:
     if low.startswith("set "):
         return net.vyos_set(line[4:].strip())
     if low.startswith("delete "):
-        return net.vyos_delete(line[7:].strip())
+        out = net.vyos_delete(line[7:].strip())
+        if net.vyos_configure_mode:  # the lines below the deleted node go with it
+            below = f"    # set {net._resolve_path(line[7:].strip())} "
+            net.vyos_candidate = "".join(l for l in net.vyos_candidate.splitlines(True) if not l.startswith(below))
+        return out
     if low.startswith("edit "):
         return net.vyos_edit(line[5:].strip())
     if low == "edit":
@@ -97,6 +106,9 @@ def apply_cli_line(net: NetworkingState, line: str, shell_state=None) -> str:
         return net.vyos_top()
     if low in ("show", "show ") or low == "show pending" or "show pending" in low:
         return net.vyos_show_pending()
+    words = " ".join(low.removeprefix("run ").split())
+    if words in ("show vpn ipsec sa", "show vpn ike sa"):
+        return vyos_vpn_qos.show(vyos_vpn_qos.tree_of(net.vyos_running), words)
     if "show conf" in low or "configuration" in low:
         cand = "candidate" in low or net.vyos_configure_mode
         return net.vyos_show_config(candidate=cand)

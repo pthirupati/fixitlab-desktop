@@ -610,13 +610,58 @@ def _ensure(session_id: str, slug: str = "") -> dict:
 _ensure_session = _ensure
 
 
+def _follow_floor(state: dict, session_id: str) -> bool:
+    """A server that went down on the data center floor raises an availability alert and an incident here, and both
+    close when it comes back. Seeded floor faults and graded labs are left alone. Returns True when something changed."""
+    if state.get("graded"):
+        return False
+    from apps.labs.provisioner.simulation import company_env
+
+    down = {o["name"]: o for o in company_env.outages(session_id) if o.get("engine") == "datacenter" and not o.get("link")}
+    raised = state.get("floor_incidents") or {}
+    changed = False
+    for name in sorted(set(down) - set(raised)):
+        number = state["floor_seq"] = state.get("floor_seq", 0) + 1
+        alert_id = f"AL-DC-{number:03d}"
+        inc_id = f"INC-{len(state.get('incidents') or []) + 1001}"
+        title = f"Server {name} is down on the data center floor"
+        state.setdefault("alerts", []).append({
+            "id": alert_id, "title": title, "severity": "high", "asset": name, "status": "escalated",
+            "acknowledged": False, "source_ip": down[name].get("ip") or "", "category": "availability", "source": "DCIM",
+        })
+        state.setdefault("incidents", []).append({
+            "id": inc_id, "title": title, "alert_id": alert_id, "asset": name, "severity": "high", "status": "open",
+        })
+        state.setdefault("log_index", []).append({
+            "time": _now_iso(), "host": name, "message": f"DCIM: {name} lost power or a critical component", "source": "DCIM",
+        })
+        _event(state, f"{inc_id} opened: {title}", "warning")
+        raised[name] = {"alert": alert_id, "incident": inc_id}
+        changed = True
+    for name in sorted(set(raised) - set(down)):
+        ids = raised.pop(name)
+        for row in (_find_alert(state, ids["alert"]), _find_incident(state, ids["incident"])):
+            if row and row.get("status") != "closed":
+                row["status"] = "closed"
+                row["resolution"] = "The server is back"
+        state.setdefault("log_index", []).append({
+            "time": _now_iso(), "host": name, "message": f"DCIM: {name} is back in service", "source": "DCIM",
+        })
+        _event(state, f"{ids['incident']} closed: {name} is back", "info")
+        changed = True
+    if changed:
+        state["floor_incidents"] = raised
+    return changed
+
+
 @sim_store.locked
 def get_state(session_id: str, scenario_slug: str = "") -> dict:
     entry = _ensure(session_id, scenario_slug)
     keys_before = set(entry["state"].keys())
     ensure_v2(entry["state"])
     soc_casework.ensure(entry["state"])
-    if set(entry["state"].keys()) != keys_before:
+    followed = _follow_floor(entry["state"], session_id)
+    if followed or set(entry["state"].keys()) != keys_before:
         _save(session_id, entry)
     state = copy.deepcopy(entry["state"])
     slug = entry.get("scenario_slug") or scenario_slug

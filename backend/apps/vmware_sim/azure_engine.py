@@ -14,6 +14,8 @@ scripted "connection refused" string.
 from __future__ import annotations
 
 import copy
+import uuid
+import json
 import random
 import re
 import time
@@ -22,7 +24,7 @@ from typing import Any
 from apps.labs.provisioner.simulation import company_env
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
-from . import k8s_managed_console
+from . import azure_messaging, k8s_managed_console
 from .azure_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -407,6 +409,11 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         return k8s_managed_console.action(session_id, "aks", payload)
     if action in ("create_aks_cluster", "scale_aks_node_pool") and k8s_managed_console.view(session_id, "aks"):
         return {"ok": False, "error": "This lab's AKS cluster is managed on the Kubernetes services page or with `az aks` in the lab terminal"}
+
+    from . import cloud_delete
+    locked = cloud_delete.readonly_block(state, action, payload)
+    if locked:
+        return locked
 
     if state.get("graded"):
         if action == "az_cli":
@@ -924,6 +931,13 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Snapshot created", "snapshot": snap}
 
+    if action == "messaging_write":
+        res, changed = azure_messaging.run(state, list(payload.get("words") or []), dict(payload.get("opts") or {}))
+        if changed:
+            _event(state, " ".join(payload["words"]), "info")
+            _save(session_id, entry)
+        return res
+
     if action in ("create_lock", "delete_lock"):
         from . import cloud_delete
         res = cloud_delete.azure_locks(state, action, payload)
@@ -1040,7 +1054,7 @@ def _az_parse(tokens: list[str]) -> tuple[list[str], dict[str, str]]:
                 key, value = raw.split("=", 1)
             else:
                 key = raw
-                if i + 1 < len(tokens) and not tokens[i + 1].startswith("-"):
+                if i + 1 < len(tokens) and (not tokens[i + 1].startswith("-") or tokens[i + 1][1:].isdigit()):
                     value = tokens[i + 1]
                     i += 1
                 else:
@@ -1078,7 +1092,9 @@ _AZ_HELP = """Available command groups:
   az network public-ip list|create|delete
   az group list|create|delete
   az lock list|create|delete
+  az servicebus namespace|queue|topic create|list|delete  |  az eventgrid topic create|list|delete
   az storage account list|create|delete  |  az storage container create|list
+  az storage blob list|upload --data|show|delete  |  az storage blob lease acquire|release|break
   az keyvault secret set|list  |  az keyvault certificate import|list
   az role assignment create|delete|list
 """
@@ -1314,6 +1330,103 @@ def _az_network(state: dict, session_id: str, args: list[str], opts: dict) -> di
     return _az_error(f"'{sub}' is not in the 'az network' command group. {_AZ_HINT}")
 
 
+def _blobs(container: dict) -> list[dict]:
+    """The blobs of one container. A seeded container only had a count: it is given that many files."""
+    items = container.get("blob_items")
+    if items is None:
+        items = container["blob_items"] = [{"name": f"file-{n:03}.dat", "size": 1024, "lease": None}
+                                           for n in range(1, int(container.get("blobs") or 0) + 1)]
+    return items
+
+
+def _az_blob(state: dict, session_id: str, verb: str, rest: list[str], opts: dict) -> dict:
+    """`az storage blob list|upload|show|delete` and `az storage blob lease acquire|release|break`."""
+    if verb == "lease":
+        verb = "lease " + (rest[0] if rest else "")
+    if verb not in ("list", "upload", "show", "delete", "lease acquire", "lease release", "lease break"):
+        return _az_error(f"'{verb}' is not in the 'az storage blob' command group. {_AZ_HINT}")
+    account = opts.get("account_name") or ""
+    cname = opts.get("container_name") or opts.get("c") or ""
+    name = opts.get("name") or opts.get("blob_name") or opts.get("b") or ""
+    if not account or not cname:
+        return _az_error("the following arguments are required: --account-name, --container-name/-c", rc=2)
+    sa = next((s for s in state.get("storage_accounts") or [] if s.get("name") == account), None)
+    container = next((c for c in (sa or {}).get("blob_containers") or [] if c.get("name") == cname), None)
+    if container is None:
+        return _az_error("The specified container does not exist.\nErrorCode:ContainerNotFound", rc=3)
+    items = _blobs(container)
+    entry = _load(session_id)
+    if verb == "list":
+        rows = [[b["name"], "BlockBlob", str(b["size"])] for b in sorted(items, key=lambda b: b["name"])]
+        return _az_ok(_az_table(["Name", "Blob Type", "Length"], rows))
+    if not name:
+        return _az_error("the following arguments are required: --name/-n", rc=2)
+    blob = next((b for b in items if b["name"] == name), None)
+    lease = (blob or {}).get("lease")
+    if lease and lease.get("expires") and lease["expires"] <= time.time():
+        lease = blob["lease"] = None
+    given = opts.get("lease_id") or ""
+
+    def done(message: str, out: str) -> dict:
+        container["blobs"] = len(items)
+        entry["state"] = state
+        _event(state, message, "info")
+        _save(session_id, entry)
+        return _az_ok(out, message=message)
+
+    if verb == "upload":
+        data = opts.get("data")
+        if data is None:
+            path = opts.get("file") or opts.get("f") or ""
+            if not path:
+                return _az_error("please specify --file or --data", rc=1)
+            return _az_error(f"[Errno 2] No such file or directory: '{path}'. This Cloud Shell has no files: "
+                             "pass the content with --data.")
+        if blob and opts.get("overwrite") not in ("true", "True"):
+            return _az_error("The specified blob already exists. If you want to overwrite the existing one, please "
+                             "add --overwrite in your command.\nErrorCode:BlobAlreadyExists")
+        if lease and given != lease["id"]:
+            return _az_error("There is currently a lease on the blob and no lease ID was specified in the request."
+                             "\nErrorCode:LeaseIdMissing" if not given else
+                             "The lease ID specified did not match the lease ID for the blob."
+                             "\nErrorCode:LeaseIdMismatchWithBlobOperation")
+        if blob is None:
+            blob = {"name": name, "lease": None}
+            items.append(blob)
+        blob["size"] = len(data.encode())
+        return done(f"Uploaded blob {cname}/{name}", json.dumps({"lastModified": _now_iso()}, indent=2))
+    if blob is None:
+        return _az_error("The specified blob does not exist.\nErrorCode:BlobNotFound", rc=3)
+    if verb == "show":
+        return _az_ok(json.dumps({"name": name, "properties": {"contentLength": blob["size"], "lease": {
+            "state": "leased" if lease else "available", "status": "locked" if lease else "unlocked"}}}, indent=2))
+    if verb == "delete":
+        if lease and given != lease["id"]:
+            return _az_error("There is currently a lease on the blob and no lease ID was specified in the request."
+                             "\nErrorCode:LeaseIdMissing")
+        items.remove(blob)
+        return done(f"Deleted blob {cname}/{name}", "")
+    if verb == "lease acquire":
+        if lease:
+            return _az_error("There is already a lease present.\nErrorCode:LeaseAlreadyPresent")
+        try:
+            seconds = int(opts.get("lease_duration") or -1)
+        except ValueError:
+            seconds = 0
+        if seconds != -1 and not 15 <= seconds <= 60:
+            return _az_error("The value for one of the HTTP headers is not in the correct format: "
+                             "--lease-duration is 15 to 60 seconds, or -1.\nErrorCode:InvalidHeaderValue")
+        lease_id = str(uuid.uuid4())
+        blob["lease"] = {"id": lease_id, "expires": None if seconds == -1 else time.time() + seconds}
+        return done(f"Leased blob {cname}/{name}", f'"{lease_id}"')
+    if verb == "lease release":
+        if not lease or given != lease["id"]:
+            return _az_error("The lease ID specified did not match the lease ID for the blob."
+                             "\nErrorCode:LeaseIdMismatchWithLeaseOperation")
+    blob["lease"] = None
+    return done(f"Lease on {cname}/{name} {'released' if verb == 'lease release' else 'broken'}", "")
+
+
 def _az_storage(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
     if not args:
         return _az_error(f"the following arguments are required: subgroup. {_AZ_HINT}")
@@ -1339,6 +1452,9 @@ def _az_storage(state: dict, session_id: str, args: list[str], opts: dict) -> di
         if verb == "delete":
             return _az_delete(session_id, "storage_account", opts.get("name") or "")
         return _az_error(f"'{verb}' is not in the 'az storage account' command group. {_AZ_HINT}")
+
+    if sub == "blob":
+        return _az_blob(state, session_id, verb, rest[1:], opts)
 
     if sub == "container":
         account = opts.get("account_name") or opts.get("account") or ""
@@ -1456,11 +1572,25 @@ def _az_lock(state: dict, session_id: str, args: list[str], opts: dict) -> dict:
         return _az_ok(_az_table(["Name", "Level", "ResourceGroup", "Resource"], rows))
     if verb in ("create", "delete"):
         return apply_action(session_id, f"{verb}_lock", {"name": opts.get("name"), "resource_group": opts.get("resource_group"),
-                                                          "lock_type": opts.get("lock_type"), "resource": opts.get("resource_name") or opts.get("resource")})
+                                                          "lock_type": opts.get("lock_type") or opts.get("t"), "resource": opts.get("resource_name") or opts.get("resource")})
     return _az_error(f"'{verb}' is not in the 'az lock' command group. {_AZ_HINT}")
 
 
+def _shell_shaped(run):
+    """A command that hands back an engine result ({ok, message|error}) still answers like a shell."""
+    def wrapped(session_id: str, command: str) -> dict:
+        result = run(session_id, command)
+        if "rc" in result:
+            return result
+        ok = bool(result.get("ok"))
+        text = str((result.get("message") if ok else result.get("error")) or "")
+        return {**result, "rc": 0 if ok else 1, "stdout": text if ok else "", "stderr": "" if ok else f"ERROR: {text}"}
+
+    return wrapped
+
+
 @sim_store.locked
+@_shell_shaped
 def run_command(session_id: str, command: str) -> dict:
     """Execute one `az ...` CLI line against the session state.
 
@@ -1532,6 +1662,11 @@ def run_command(session_id: str, command: str) -> dict:
         return _az_group(state, session_id, args, opts)
     if group == "lock":
         return _az_lock(state, session_id, args, opts)
+    if group in ("servicebus", "eventgrid"):
+        if azure_messaging.writes(positionals):
+            return apply_action(session_id, "messaging_write", {"words": positionals, "opts": opts,
+                                                                "resource_group": opts.get("resource_group")})
+        return azure_messaging.run(state, positionals, opts)[0]
     if group == "snapshot" and args and args[0] == "create":
         name, source = opts.get("name") or "", opts.get("source") or ""
         if not name or not source:
