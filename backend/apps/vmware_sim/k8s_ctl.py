@@ -109,7 +109,10 @@ def _gc(state: dict) -> None:
         for key, o in list(M.objs(state, kind).items()):
             r = owner_ref(o)
             if r and r.get("uid") not in owners:
-                del M.objs(state, kind)[key]
+                if A.held(o):
+                    o["metadata"].setdefault("deletionTimestamp", A.iso(int(state.get("clock", 0))))
+                else:
+                    del M.objs(state, kind)[key]
     # a Service that was deleted takes its generated Endpoints with it
     svcs = {(M.ns_of(s), M.name_of(s)) for s in M.objs(state, "Service").values()}
     for key, ep in list(M.objs(state, "Endpoints").items()):
@@ -117,7 +120,7 @@ def _gc(state: dict) -> None:
             del M.objs(state, "Endpoints")[key]
     # PVC protection: a deleting claim goes once no scheduled pod uses it
     for key, pvc in list(M.objs(state, "PersistentVolumeClaim").items()):
-        if pvc["metadata"].get("deletionTimestamp") and not A._pvc_in_use(state, pvc):
+        if pvc["metadata"].get("deletionTimestamp") and not A.held(pvc) and not A._pvc_in_use(state, pvc):
             vol = (pvc["spec"] or {}).get("volumeName")
             del M.objs(state, "PersistentVolumeClaim")[key]
             pv = M.get(state, "PersistentVolume", "", vol) if vol else None
@@ -189,7 +192,7 @@ def _nodes(state: dict) -> None:
         if node is None:
             continue
         if A.node_ready(node):
-            if pod["metadata"].get("deletionTimestamp"):
+            if pod["metadata"].get("deletionTimestamp") and not A.held(pod):
                 del M.objs(state, "Pod")[key]  # the kubelet is back and finishes the pending deletion
             continue
         r = owner_ref(pod)

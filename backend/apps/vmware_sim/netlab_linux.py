@@ -12,6 +12,7 @@ import re
 import shlex
 
 from . import netlab_boot as boot
+from . import netlab_capture as capture
 from . import netlab_model as nm
 from .netlab_cisco import traceroute_rows
 from .netlab_model import Net
@@ -22,7 +23,6 @@ NOT_MODELLED = {
     "resolvectl": "systemd-resolved is not modelled; /etc/resolv.conf is the resolver config",
     "sysctl": "kernel tunables are not modelled",
     "iptables": "host firewalls are not modelled on this host",
-    "tcpdump": "packet capture is not modelled here (see the Wireshark simulator)",
     "vi": "no editor on this console; use echo '...' > file, echo '...' >> file or sed -i",
     "vim": "no editor on this console; use echo '...' > file, echo '...' >> file or sed -i",
     "nano": "no editor on this console; use echo '...' > file, echo '...' >> file or sed -i",
@@ -34,7 +34,7 @@ NOT_MODELLED = {
 }
 
 READONLY_OK = ("ip", "ifconfig", "route", "arp", "ping", "traceroute", "tracepath", "curl", "nc", "dig", "nslookup", "host", "getent", "cat",
-               "ethtool", "tc", "iperf3", "ss", "netstat", "hostname", "whoami", "echo", "clear", "help", "id", "uname", "uptime", "date", "nmcli", "ssh", "telnet", "ls", "pwd", "cd", "history", "man", "which", "exit", "logout")
+               "ethtool", "tc", "iperf3", "tcpdump", "jobs", "kill", "pkill", "base64", "ss", "netstat", "hostname", "whoami", "echo", "clear", "help", "id", "uname", "uptime", "date", "nmcli", "ssh", "telnet", "ls", "pwd", "cd", "history", "man", "which", "exit", "logout")
 
 
 class Sh:
@@ -520,12 +520,13 @@ def cmd_ping(sh: Sh, args: list[str]) -> None:
         hops_n = len([h for h in f["hops"] if sh.net.is_router(h["dev"])])
         ttl = 64 - hops_n
         delay, jitter, loss = _path_netem(sh, res)
-        times = []
+        times, answered = [], []
         for s in range(1, count + 1):
             if int(s * loss + 1e-9) > int((s - 1) * loss + 1e-9):
                 continue   # a netem drop: ping prints nothing for the missing sequence number
             t = round(_rtt(res["hops"], s) + delay + jitter * ((s % 3) - 1), 3)
             times.append(t)
+            answered.append(s)
             sh.say(f"{size + 8} bytes from {ip}: icmp_seq={s} ttl={ttl} time={t} ms")
         lost = round(100 * (count - len(times)) / count)
         sh.say("", f"--- {target} ping statistics ---", f"{count} packets transmitted, {len(times)} received, {lost}% packet loss, time {1003 * (count - 1)}ms")
@@ -536,6 +537,7 @@ def cmd_ping(sh: Sh, args: list[str]) -> None:
         else:
             sh.ok = False
         _record(sh, res)
+        capture.record(sh, ip, res, size, answered)
         return
     kind = res["kind"]
     if kind in ("noroute",) and f["at"] == sh.dev_name:
@@ -618,9 +620,13 @@ def cmd_traceroute(sh: Sh, args: list[str]) -> None:
         sh.fail("connect: Network is unreachable")
         return
     rows = traceroute_rows(sh.net, sh.dev_name, tr, maxh)
+    queued = 0.0  # netem delay picked up on the way out to each hop
     for k, (hip, flag) in enumerate(rows[:maxh], 1):
+        if k <= len(tr["hops"]):
+            h = tr["hops"][k - 1]
+            queued += ((sh.state["devices"][h["from"]]["ifaces"].get(h["out_if"]) or {}).get("netem") or {}).get("delay", 0.0)
         if hip:
-            t1 = _rtt(k, 1)
+            t1 = round(_rtt(k, 1) + queued, 3)
             sh.say(f" {k:<2} {hip}  {t1} ms  {t1 + 0.04:.3f} ms  {t1 + 0.07:.3f} ms" + (f" {flag}" if flag else ""))
         else:
             sh.say(f" {k:<2} * * *")
@@ -1251,7 +1257,7 @@ def cmd_telnet(sh: Sh, args: list[str]) -> None:
 
 
 HELP = ["Modelled commands: ip addr|link|route|neigh, ifconfig, route -n, ping, traceroute, tracepath, curl, nc -zv, dig, nslookup, getent hosts,",
-        "dhclient, ethtool, tc qdisc (netem), iperf3 -c, ss -ltn, ssh, telnet, nmcli, uptime, reboot, cat /etc/resolv.conf, echo '...' > /etc/resolv.conf, sed -i. Anything else is reported as not modelled."]
+        "dhclient, ethtool, tc qdisc (netem), iperf3 -c, tcpdump (in the background with &; ping traffic only; -w/-r, base64 to export), jobs, kill %N, ss -ltn, ssh, telnet, nmcli, uptime, reboot, cat /etc/resolv.conf, echo '...' > /etc/resolv.conf, sed -i. Anything else is reported as not modelled."]
 
 
 def run(state: dict, dev: str, line: str) -> dict:
@@ -1281,7 +1287,8 @@ def run(state: dict, dev: str, line: str) -> dict:
         return {"out": f"bash: {dev} is not yours to change in this lab (read-only: another team owns it).", "prompt": pr, "ok": False}
     table = {"ip": cmd_ip, "ping": cmd_ping, "traceroute": cmd_traceroute, "tracepath": cmd_tracepath, "curl": cmd_curl, "nc": cmd_nc, "dig": cmd_dig,
              "nslookup": cmd_nslookup, "host": cmd_nslookup, "getent": cmd_getent, "dhclient": cmd_dhclient, "ethtool": cmd_ethtool,
-             "iperf3": cmd_iperf3, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed, "tc": cmd_tc}
+             "iperf3": cmd_iperf3, "tcpdump": capture.tcpdump, "jobs": capture.jobs, "kill": capture.kill,
+             "pkill": capture.kill, "base64": capture.base64_file, "ss": cmd_ss, "netstat": cmd_ss, "cat": cmd_cat, "ifconfig": cmd_ifconfig, "sed": cmd_sed, "tc": cmd_tc}
     if cmd in table:
         table[cmd](sh, rest)
     elif cmd == "route":
@@ -1342,8 +1349,8 @@ def run(state: dict, dev: str, line: str) -> dict:
     return {"out": "\n".join(sh.out), "prompt": pr, "ok": sh.ok}
 
 
-COMMANDS = ["arp", "cat", "clear", "curl", "date", "dhclient", "dig", "echo", "ethtool", "getent", "help", "host", "hostname", "id", "ifconfig", "ip",
-            "iperf3", "nc", "netstat", "nmcli", "nslookup", "ping", "reboot", "route", "sed", "shutdown", "ss", "tc", "traceroute", "tracepath", "uname",
+COMMANDS = ["arp", "base64", "cat", "clear", "curl", "date", "dhclient", "dig", "echo", "ethtool", "getent", "help", "host", "hostname", "id", "ifconfig", "ip",
+            "iperf3", "jobs", "kill", "nc", "netstat", "nmcli", "nslookup", "ping", "reboot", "route", "sed", "shutdown", "ss", "tc", "tcpdump", "traceroute", "tracepath", "uname",
             "uptime", "whoami"]
 SUB = {"ip": ["address", "addr", "link", "route", "neighbour", "neigh"], "nmcli": ["connection", "device"],
        "ip address": ["show", "add", "del", "flush"], "ip route": ["show", "add", "del", "replace"], "ip link": ["show", "set"],

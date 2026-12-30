@@ -1396,6 +1396,66 @@ def _file(path: str) -> str:
     return files[p]
 
 
+def _filebase64(path: str) -> str:
+    import base64
+    return base64.b64encode(_file(path).encode()).decode()
+
+
+def _glob_regex(pattern: str) -> str:
+    """Terraform's fileset pattern: `*` and `?` stay inside one directory, `**` crosses them, `{a,b}` is either."""
+    out, i, braces = [], 0, 0
+    while i < len(pattern):
+        ch = pattern[i]
+        if pattern[i:i + 3] == "**/":
+            out.append("(?:.*/)?")
+            i += 3
+            continue
+        if pattern[i:i + 2] == "**":
+            out.append(".*")
+            i += 2
+            continue
+        if ch == "*":
+            out.append("[^/]*")
+        elif ch == "?":
+            out.append("[^/]")
+        elif ch == "{":
+            braces += 1
+            out.append("(?:")
+        elif ch == "}" and braces:
+            braces -= 1
+            out.append(")")
+        elif ch == "," and braces:
+            out.append("|")
+        elif ch == "[" and "]" in pattern[i + 1:]:
+            end = pattern.index("]", i + 1)
+            body = pattern[i + 1:end]
+            out.append("[" + ("^" + body[1:] if body.startswith(("!", "^")) else body) + "]")
+            i = end
+        else:
+            out.append(re.escape(ch))
+        i += 1
+    return "".join(out)
+
+
+def _fileset(path: str, pattern: str) -> list[str]:
+    """The files of the configuration below `path` that match `pattern`, relative to `path`."""
+    files = WORKSPACE_FILES.get() or {}
+    base = posixpath.normpath(_tostr(path) or ".")
+    prefix = "" if base == "." else base + "/"
+    try:
+        matcher = re.compile(_glob_regex(_tostr(pattern)))
+    except re.error:
+        raise _fn_error("fileset", f"failed to glob pattern ({pattern}): syntax error in pattern")
+    return _toset([n[len(prefix):] for n in files if n.startswith(prefix) and matcher.fullmatch(n[len(prefix):])])
+
+
+def _matchkeys(values: Any, keys: Any, search: Any) -> list:
+    if len(values) != len(keys):
+        raise _fn_error("matchkeys", "length of keys and values should be equal")
+    wanted = list(search)
+    return [v for v, k in zip(values, keys) if k in wanted]
+
+
 def _templatefile(path: str, vars_: Any) -> str:
     body = _file(path)
 
@@ -1518,6 +1578,7 @@ FUNCTIONS.update({
     "trimleft": lambda s, cs: s.lstrip(cs), "trimright": lambda s, cs: s.rstrip(cs), "strcontains": lambda s, sub: sub in s,
     "base64decode": _base64decode, "file": _file, "templatefile": _templatefile, "timestamp": lambda: SIM_NOW, "timeadd": _timeadd,
     "formatdate": _formatdate, "coalescelist": _coalescelist, "transpose": _transpose,
+    "filebase64": _filebase64, "fileset": _fileset, "matchkeys": _matchkeys,
     "uuid": lambda: "b5b1c1a0-3d3a-4a5b-9a52-6c1f4e0d7e11", "tolist": _tolist, "lookup": _lookup,
     "length": FUNCTIONS["length"], "regexall_count": None,
 })

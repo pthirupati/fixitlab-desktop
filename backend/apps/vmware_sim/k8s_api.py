@@ -642,8 +642,36 @@ def _commit(state: dict, live: dict, merged: dict, filename: str = "", apply: bo
     if merged.get("spec") != live.get("spec"):
         merged["metadata"]["generation"] = int(live["metadata"].get("generation", 1)) + 1
     merged["status"] = live.get("status", merged.get("status", {}))
+    if live["metadata"].get("deletionTimestamp"):
+        merged["metadata"]["deletionTimestamp"] = live["metadata"]["deletionTimestamp"]
     M.objs(state, kind)[M.key(kind, M.ns_of(live), M.name_of(live))] = merged
+    if merged["metadata"].get("deletionTimestamp") and live["metadata"].get("finalizers") and not held(merged):
+        _finish_delete(state, kind, M.ns_of(live), M.name_of(live))
     return "configured", merged
+
+
+def held(o: dict) -> bool:
+    """Whether a finalizer of its own still holds the object (pvc-protection is released by the controller)."""
+    return any(f != "kubernetes.io/pvc-protection" for f in o.get("metadata", {}).get("finalizers") or [])
+
+
+def _finish_delete(state: dict, kind: str, ns: str, name: str) -> None:
+    """The last finalizer is gone: remove the object, and a Terminating namespace that was waiting for it."""
+    if kind == "Namespace":
+        _finish_namespace(state, name)
+        return
+    delete(state, kind, ns, name)
+    if M.namespaced(kind):
+        space = M.get(state, "Namespace", "", ns)
+        if space is not None and space["metadata"].get("deletionTimestamp"):
+            _finish_namespace(state, ns)
+
+
+def _finish_namespace(state: dict, name: str) -> None:
+    space = M.get(state, "Namespace", "", name)
+    left = any(M.ns_of(o) == name for k in M.KIND_ORDER if M.namespaced(k) for o in M.objs(state, k).values())
+    if space is not None and not left and not held(space):
+        del M.objs(state, "Namespace")[M.key("Namespace", "", name)]
 
 
 def _strip_volatile(o: dict) -> dict:
@@ -705,13 +733,26 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
     if kind == "Namespace":
         if name in ("default", "kube-system", "kube-public", "kube-node-lease"):
             raise K8sError(f'Error from server (Forbidden): namespaces "{name}" is forbidden: this namespace may not be deleted')
+        waiting = held(live)
         for k2 in M.KIND_ORDER:
             if M.namespaced(k2):
                 for key2, o in list(M.objs(state, k2).items()):
-                    if M.ns_of(o) == name:
+                    if M.ns_of(o) != name:
+                        continue
+                    if held(o):
+                        o["metadata"].setdefault("deletionTimestamp", iso(int(state.get("clock", 0))))
+                        waiting = True
+                    else:
                         del M.objs(state, k2)[key2]
-        del M.objs(state, "Namespace")[M.key(kind, "", name)]
+        if waiting:
+            live["metadata"]["deletionTimestamp"] = iso(int(state.get("clock", 0)))
+            live["status"] = {**(live.get("status") or {}), "phase": "Terminating"}
+        else:
+            del M.objs(state, "Namespace")[M.key(kind, "", name)]
         return f'{_resource_ref(kind)}/{name} deleted'
+    if held(live):
+        live["metadata"].setdefault("deletionTimestamp", iso(int(state.get("clock", 0))))
+        return f'{_resource_ref(kind)} "{name}" deleted'
     if kind == "Pod":
         node = M.get(state, "Node", "", (live.get("spec") or {}).get("nodeName") or "")
         if node is not None and node_ready(node) is False and not (force and graceperiod == 0):

@@ -23,7 +23,7 @@ from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
 from . import gcp_actions, gcp_cli_ext, gcp_model
 from .gcp_actions2 import PROBES as _PROBE_ACTIONS
-from . import k8s_managed_console
+from . import gcp_kms, gcp_objects, k8s_managed_console
 from .gcp_v2_facades import apply_v2_action, ensure_v2, seed_v2
 
 SESSION_TTL = 86400
@@ -989,15 +989,28 @@ def apply_action(session_id: str, action: str, payload: dict | None = None) -> d
         _save(session_id, entry)
         return {"ok": True, "message": "Bucket deleted"}
 
-    if action == "delete_object":
+    if action == "kms_cli":
+        res, changed = gcp_kms.run(state, PROJECT_ID, list(payload.get("args") or []), dict(payload.get("opts") or {}))
+        if changed:
+            _save(session_id, entry)
+        return res
+
+    if action in ("delete_object", "copy_object"):
+        res = (gcp_objects.delete if action == "delete_object" else gcp_objects.copy)(state, payload)
+        if res["ok"]:
+            _event(state, res["message"].splitlines()[0], "info")
+        _save(session_id, entry)  # also keeps generations given out while looking
+        return res
+
+    if action == "set_bucket_versioning":
         bucket = next((b for b in state.get("buckets") or [] if b.get("name") == payload.get("bucket")), None)
-        obj = next((o for o in (bucket or {}).get("objects") or [] if o.get("name") == payload.get("name")), None)
-        if not obj:
-            return {"ok": False, "error": "CommandException: No URLs matched"}
-        bucket["objects"].remove(obj)
-        _event(state, f"Deleted object gs://{bucket['name']}/{obj['name']}", "info")
+        if not bucket:
+            return {"ok": False, "error": "HTTPError 404: The specified bucket does not exist."}
+        bucket["versioning"] = bool(payload.get("enabled"))
+        message = f"{'Enabled' if bucket['versioning'] else 'Suspended'} object versioning on gs://{bucket['name']}"
+        _event(state, message, "info")
         _save(session_id, entry)
-        return {"ok": True, "message": f"Removed gs://{bucket['name']}/{obj['name']}"}
+        return {"ok": True, "message": message}
 
     if action == "create_subnet":
         net = next(
@@ -1200,7 +1213,8 @@ _GCLOUD_HELP = """Available command groups:
   gcloud compute disks resize|create --source-snapshot  |  gcloud compute networks peerings list|create|delete
   gcloud compute networks subnets update NAME --enable-private-ip-google-access
   gcloud compute networks vpc-access connectors create  |  gcloud compute security-policies rules list|create|update|delete
-  gcloud storage ls | buckets list|describe|update|get-iam-policy|add-iam-policy-binding|remove-iam-policy-binding
+  gcloud storage ls|cp|rm | buckets list|describe|update|get-iam-policy|add-iam-policy-binding|remove-iam-policy-binding
+  gcloud kms keyrings list|create  |  gcloud kms keys list|create  |  gcloud kms keys versions list|create|enable|disable|destroy|restore
   gcloud secrets list|create|versions list|add|access|enable|disable|destroy | add-iam-policy-binding
   gcloud sql instances list|describe|patch  |  gcloud sql backups create|list  |  gcloud sql connect NAME
   gcloud run services list|describe|update|update-traffic|add-iam-policy-binding  |  gcloud run revisions list --service=NAME
@@ -1444,13 +1458,29 @@ def _gsutil(state: dict, session_id: str, tokens: list[str]) -> dict:
     def _strip(uri: str) -> str:
         return uri[len("gs://"):].rstrip("/") if uri.startswith("gs://") else uri.rstrip("/")
 
+    if verb == "cp":
+        urls = [a for a in rest if not a.startswith("-")]
+        if len(urls) != 2:
+            return _gc_error("CommandException: Wrong number of arguments for \"cp\" command.")
+        return apply_action(session_id, "copy_object", {"source": urls[0], "destination": urls[1]})
+    if verb == "versioning":
+        if len(rest) == 2 and rest[0] == "get":
+            bucket = next((b for b in state.get("buckets") or [] if b.get("name") == _strip(rest[1])), None)
+            if not bucket:
+                return _gc_error(f"BucketNotFoundException: 404 {rest[1]} bucket does not exist.")
+            return _gc_ok(f"gs://{bucket['name']}: {'Enabled' if bucket.get('versioning') else 'Suspended'}")
+        if len(rest) == 3 and rest[0] == "set" and rest[1] in ("on", "off"):
+            return apply_action(session_id, "set_bucket_versioning", {"bucket": _strip(rest[2]), "enabled": rest[1] == "on"})
+        return _gc_error("CommandException: usage: gsutil versioning set (on|off) gs://BUCKET | gsutil versioning get gs://BUCKET")
     if verb == "ls":
+        every = "-a" in rest
+        rest = [a for a in rest if not a.startswith("-")]
         if rest:
             bucket_name = _strip(rest[0])
             bucket = next((b for b in state.get("buckets") or [] if b.get("name") == bucket_name), None)
             if not bucket:
                 return _gc_error(f"BucketNotFoundException: 404 gs://{bucket_name} bucket does not exist.")
-            return _gc_ok("\n".join(f"gs://{bucket_name}/{o['name']}" for o in bucket.get("objects") or []))
+            return _gc_ok(gcp_objects.listing(state, bucket, every))
         return _gc_ok("\n".join(f"gs://{b['name']}/" for b in state.get("buckets") or []))
     if verb == "mb":
         if not rest:
@@ -1471,7 +1501,9 @@ def _gsutil(state: dict, session_id: str, tokens: list[str]) -> dict:
         bucket_name, _, key = _strip(uris[0]).partition("/")
         if recursive and not key:
             return apply_action(session_id, "delete_bucket", {"name": bucket_name})
-        return apply_action(session_id, "delete_object", {"bucket": bucket_name, "name": key})
+        key, _, gen = key.partition("#")
+        return apply_action(session_id, "delete_object", {"bucket": bucket_name, "name": key, "generation": gen,
+                                                          "all_versions": "-a" in rest})
     return _gc_error(f"CommandException: Invalid command '{verb}'.")
 
 

@@ -16,7 +16,7 @@ from apps.labs.provisioner.simulation import sim_store
 
 from .netapp_v2_facades import apply_v2_action, ensure_v2, seed_v2
 from .netapp_compliance import apply_compliance_action, commitment, ensure_compliance, snaplock_delete_blocker
-from . import fabric
+from . import fabric, netapp_nvme_mav
 from .netapp_dr import REMOTE_NAME, apply_dr_action, ensure_dr, find_any_volume, is_remote_svm
 from .netapp_ops import apply_ops_action, authorize, df_rows, ensure_ops, record_denial, refresh_lags
 from .netapp_storage import (
@@ -414,6 +414,17 @@ def _apply_action(session_id: str, action: str, payload: dict | None = None) -> 
         _event(state, f"Denied: {denied}", "warning")
         _save(session_id, entry)
         return {"ok": False, "error": denied}
+
+    held = netapp_nvme_mav.gate(state, action, payload)
+    if held:
+        _save(session_id, entry)  # the approval request
+        return {"ok": False, "error": held}
+    done = netapp_nvme_mav.apply(state, action, payload)
+    if done is not None:
+        if done["ok"]:
+            _event(state, done["message"], "info")
+            _save(session_id, entry)
+        return done
 
     if action == "create_volume":
         name = (payload.get("name") or "new_vol").strip()
@@ -1010,6 +1021,8 @@ def _ontap_table(headers: list[str], rows: list[list[str]]) -> str:
 
 _ONTAP_HELP = """Supported commands:
   volume show | volume create | volume size | volume offline | volume online | volume delete
+  vserver nvme create|show | vserver nvme namespace create|show | vserver nvme subsystem create|show|host add|map add
+  security multi-admin-verify approval-group create|show | modify | rule create|show|delete | request show|approve|veto
   lun show | lun create | lun map
   snapmirror show | snapmirror create | snapmirror break | snapmirror resync
   aggr show | storage aggregate show
@@ -1787,6 +1800,12 @@ def run_command(session_id: str, command: str) -> dict:
 
     obj = positionals[0]
     args = positionals[1:]
+
+    extra = netapp_nvme_mav.cli(state, obj, args, opts)
+    if isinstance(extra, tuple):
+        return _ontap_run(session_id, *extra)
+    if extra is not None:
+        return _ontap_ok(_ontap_table(*extra))
 
     dr_cli = _ontap_dr_cli(state, session_id, obj, args, opts)
     if dr_cli is not None:

@@ -244,9 +244,32 @@ def iam_create_user(c):
 
 def iam_delete_user(c):
     name = c.one("user-name", True)
-    if _find(c, "iamUsers", name, "user").get("accessKeys"):
-        raise _api_error("DeleteConflict", c.operation, "Cannot delete entity, must delete access keys first.")
-    c.act("delete_iam_user", {"name": c.one("user-name", True)}, "NoSuchEntity")
+    _find(c, "iamUsers", name, "user")
+    c.act("delete_iam_user", {"name": name, "api": True}, "NoSuchEntity")
+
+
+def iam_detach_user_policy(c):
+    name, arn = c.one("user-name", True), c.one("policy-arn", True)
+    c.act("detach_user_policy", {"name": name, "policy": arn.rsplit("/", 1)[-1]}, "NoSuchEntity")
+
+
+def iam_delete_user_policy(c):
+    c.act("delete_user_policy", {"name": c.one("user-name", True), "policy_name": c.one("policy-name", True)}, "NoSuchEntity")
+
+
+def iam_add_user_to_group(c):
+    c.act("add_user_to_group", {"name": c.one("user-name", True), "group": c.one("group-name", True)}, "NoSuchEntity")
+
+
+def iam_remove_user_from_group(c):
+    c.act("remove_user_from_group", {"name": c.one("user-name", True), "group": c.one("group-name", True)}, "NoSuchEntity")
+
+
+def iam_list_groups_for_user(c):
+    mine = _find(c, "iamUsers", c.one("user-name", True), "user").get("groups") or []
+    return {"Groups": [{"GroupName": g["name"], "GroupId": g.get("id"), "Path": "/",
+                        "Arn": f"arn:aws:iam::{c.account}:group/{g['name']}"}
+                       for g in c.state.get("iamGroups") or [] if g["name"] in mine]}
 
 
 def iam_attach_user_policy(c):
@@ -949,7 +972,10 @@ OPERATIONS: dict[tuple[str, str], object] = {
                                                             "DefaultVersionId": "v1", "Description": p.get("description", "")}})(_policy_by_arn(c)),
     ("iam", "get-policy-version"): lambda c: {"PolicyVersion": {"Document": _policy_by_arn(c).get("document"), "VersionId": "v1", "IsDefaultVersion": True}},
     ("iam", "create-policy"): iam_create_policy,
-    ("iam", "attach-user-policy"): iam_attach_user_policy,
+    ("iam", "attach-user-policy"): iam_attach_user_policy, ("iam", "detach-user-policy"): iam_detach_user_policy,
+    ("iam", "add-user-to-group"): iam_add_user_to_group, ("iam", "remove-user-from-group"): iam_remove_user_from_group,
+    ("iam", "list-groups-for-user"): iam_list_groups_for_user,
+    ("iam", "delete-user-policy"): iam_delete_user_policy,
     ("iam", "list-attached-user-policies"): lambda c: {"AttachedPolicies": _attached(
         c, _find(c, "iamUsers", c.one("user-name", True), "user").get("policies") or [])},
     ("iam", "list-attached-role-policies"): lambda c: {"AttachedPolicies": _attached(
