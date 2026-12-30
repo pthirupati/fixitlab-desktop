@@ -120,9 +120,10 @@ package reports `UNKNOWN`, check its upstream repository before redistribution.
 
 ## LGPL libraries in the engine
 
-`paramiko` (LGPL-2.1) and `psycopg2-binary` (LGPL-3.0 with exceptions) are bundled with the engine as separate,
-unmodified Python packages. You may replace them in the installed app with your own build of the same library. Their
-source is on PyPI at the versions listed above; the licence texts are in the installed app's `licenses` folder.
+`python-crontab` (LGPL-3.0, used by django-celery-beat) is bundled with the desktop engine as a separate, unmodified
+Python package. You may replace it in the installed app with your own build of the same library. Its source is on PyPI
+at the version listed above; the licence texts are in the installed app's `licenses` folder. `paramiko` and
+`psycopg2-binary`, listed above for the hosted server, are not part of the desktop app.
 
 ## Full license texts
 

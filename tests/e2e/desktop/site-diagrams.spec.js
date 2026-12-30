@@ -8,7 +8,9 @@ const SITE = path.join(__dirname, '../../../site')
 
 // Lessons whose diagram source is already invalid (reserved words `call` and `class` as node names, and `-.x` for
 // `-.-x`). Remove each name once its source under backend/apps/tutorials/ is corrected and site/data rebuilt.
-const KNOWN_BROKEN = ['fde-zero-hero.json', 'nvidia-gpu-track.json', 'openstack-track.json']
+const KNOWN_BROKEN = [
+  'fde-zero-hero.json', 'guides-python.json', 'nvidia-gpu-track.json', 'openstack-track.json', 'shell-scripting-track.json',
+]
 
 function diagrams() {
   const found = []

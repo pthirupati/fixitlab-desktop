@@ -78,6 +78,8 @@ class BundleExclusionTests(SimpleTestCase):
         spec = (backend.parent / "packaging" / "backend.spec").read_text(encoding="utf-8")
         for name in blocked:
             self.assertIn(f'"{name}"', spec)
+        for name in ("readline", "_gdbm", "_dbm", "nis"):  # would pull GPL/LGPL system libraries in
+            self.assertIn(f'"{name}"', spec)
         code = (f"import sys; sys.modules.update(dict.fromkeys({blocked!r}))\n"
                 "import django; django.setup()\n"
                 "from django.urls import get_resolver; get_resolver().url_patterns\n"

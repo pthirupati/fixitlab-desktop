@@ -122,7 +122,10 @@ excludes = ["spacy", "thinc", "sklearn", "scipy", "pandas", "matplotlib", "googl
             "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor",
             # The hosted service's cloud, secrets and error-reporting clients. The app imports them only where a
             # server is configured (desktop/tests/test_app_shell_features.py starts it without them).
-            "boto3", "botocore", "s3transfer", "paramiko", "hvac", "sentry_sdk"]
+            "boto3", "botocore", "s3transfer", "paramiko", "hvac", "sentry_sdk",
+            # Unused, and on Linux each pulls a GPL or LGPL system library into the installer (readline, gdbm,
+            # keyutils through libtirpc).
+            "readline", "_gdbm", "_dbm", "dbm.gnu", "dbm.ndbm", "nis"]
 if not BUNDLE_WASM:
     excludes.append("wasmtime")
 
