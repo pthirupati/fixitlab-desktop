@@ -1,4 +1,5 @@
-title: Connections refused by a server, DNS queries nobody answers and a second DHCP server on the LAN
+title: A receiver sending duplicate acknowledgements, connections refused by a server and a second machine claiming
+  the gateway address
 slug: academy-wireshark-062-build-tcp-7
 technology: wireshark
 category: Fix
@@ -10,23 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A client of app-04 (10.0.4.10)
-  reports ''connection refused''. (2) Workstation 10.0.0.28 takes ages to open file shares by name. (3) Some PCs
-  on 10.0.16.0/24 get addresses and gateways nobody planned. Fix all of them without breaking or loosening anything
-  that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
+  freezes now and then. (2) A client of app-04 (10.0.4.10) reports ''connection refused''. (3) Traffic from the
+  10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: A client of app-04 (10.0.4.10) reports ''connection refused''. Workstation 10.0.0.28 takes ages to open
-  file shares by name. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. A client of app-04 (10.0.4.10) reports ''connection
+  refused''. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the queries
-  that get no answer and record which DNS server they are sent to. Isolate the offer of the unauthorised DHCP server
-  and record its address.
+  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the resets from
+  10.0.4.10 and record the TCP port that refuses connections. Isolate the conflicting ARP replies and record the
+  hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,58 +40,60 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
 - Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
-- Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: A client of app-04 (10.0.4.10) reports 'connection refused'. Workstation 10.0.0.28 takes ages to
-  open file shares by name. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+initial_state: Video served by media-srv (10.0.2.10) freezes now and then. A client of app-04 (10.0.4.10) reports
+  'connection refused'. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) A refused connection is a SYN answered by a reset.
-    Filter on the reset flag. (2) Wireshark marks queries without a response. (3) Two offers answer one discover.
-    The documented server is 10.0.16.1.'
+  content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
+    10.0.2.10 and read the source column. (2) A refused connection is a SYN answered by a reset. Filter on the reset
+    flag. (3) Wireshark detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) connections refused by a server: `tcp.flags.reset == 1`. (2) DNS queries nobody
-    answers: `dns.response_missing`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`.'
+  content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
+    (2) connections refused by a server: `tcp.flags.reset == 1`. (3) a second machine claiming the gateway address:
+    `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: Nothing is listening on the port the client uses. Still to find after that: DNS queries
-    nobody answers, a second DHCP server on the LAN.'
+  content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
+    find after that: connections refused by a server, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) Nothing is listening on the port the client uses. (2) The workstation still uses
-    a resolver that has been decommissioned. (3) 10.0.16.200 offers leases and, answering first, wins.'
+  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) Nothing
+    is listening on the port the client uses. (3) A host answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP
-    port that refuses the connection'' = 8443. (2) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53`
-    and record ''DNS server that never answers'' = 10.0.8.53. (3) Apply the display filter `dhcp.option.dhcp ==
-    2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
-summary: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the queries
-  that get no answer and record which DNS server they are sent to. Isolate the offer of the unauthorised DHCP server
-  and record its address.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
+    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `tcp.flags.reset
+    == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443. (3) Apply the display
+    filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor''
+    = 00:0c:29:de:ad:15.'
+summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the resets from 10.0.4.10
+  and record the TCP port that refuses connections. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
 - build
+- capture
 - dhcp
-- dns
-- latency
-- observability
+- filters
+- retransmits
 - security
 - tcp
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
 - A RST in reply to a SYN proves the host is reachable but the service is not listening.
-- Every lookup waits for the dead resolver to time out before the next one is tried.
-- Clients take the first offer, so a rogue server takes over the network settings.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -103,36 +105,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses
-    the connection' = 8443. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS
-    server that never answers' = 10.0.8.53. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200`
-    and record 'Address of the rogue DHCP server' = 10.0.16.200.
+  summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
+    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `tcp.flags.reset == 1 && ip.src
+    == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
   - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
   - record finding tcp-refused = 8443
-  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
-  - record finding dns-noreply = 10.0.8.53
-  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
-  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. Connections refused by a server: A RST in reply to a SYN proves the host is reachable
-  but the service is not listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
-  ''TCP port that refuses the connection'' = 8443.
+solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
+  is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
+  && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  2. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before the next one is tried.
-  Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS server that never answers''
-  = 10.0.8.53.
+  2. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.
 
-  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
-  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
-  server'' = 10.0.16.200.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
+    next_on: task_check
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
+  - step: 2
     task: tcp-refused
     command: '# task:tcp-refused'
     next_on: task_check
@@ -140,36 +150,29 @@ guided_mode:
     instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
       when you are done; the check reads the live state.
     expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
-  - step: 2
-    task: dns-noreply
-    command: '# task:dns-noreply'
-    next_on: task_check
-    title: Isolate the queries that get no answer and record which DNS server they are sen…
-    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 3
-    task: dhcp-rogue
-    command: '# task:dhcp-rogue'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the offer of the unauthorised DHCP server and record its address
-    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: Connections refused by a server, DNS queries nobody answers and a second DHCP server on the LAN
-  description: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections. Isolate the queries
-    that get no answer and record which DNS server they are sent to. Isolate the offer of the unauthorised DHCP
-    server and record its address.
-  background: 3 problems have been reported. (1) A client of app-04 (10.0.4.10) reports 'connection refused'. (2)
-    Workstation 10.0.0.28 takes ages to open file shares by name. (3) Some PCs on 10.0.16.0/24 get addresses and
-    gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
+  title: A receiver sending duplicate acknowledgements, connections refused by a server and a second machine claiming
+    the gateway address
+  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Isolate the resets
+    from 10.0.4.10 and record the TCP port that refuses connections. Isolate the conflicting ARP replies and record
+    the hardware address of the impostor.
+  background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
+    A client of app-04 (10.0.4.10) reports 'connection refused'. (3) Traffic from the 10.0.15.0/24 segment is being
+    intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: connections refused by a server; DNS queries nobody answers; a second DHCP server
-      on the LAN.'
+    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; connections refused by a server;
+      a second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

@@ -1,5 +1,5 @@
-title: A handshake rejected for an old TLS version, a host calling home on a timer and lookups for a name that does
-  not exist
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a download cut
+  off by a reset
 slug: academy-wireshark-074-troubleshoot-tls-8
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
-  on 10.0.13.10 fails at connect time. (2) Endpoint protection suspects malware on 10.0.0.39. (3) A licensing agent
-  on 10.0.0.27 cannot find its server. Fix all of them without breaking or loosening anything that works today.
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Exports from export-srv (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything
+  that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. Endpoint protection suspects malware
-  on 10.0.0.39. A licensing agent on 10.0.0.27 cannot find its server.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Exports from export-srv (10.0.6.10) end half-finished.
 
 
-  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the repeating connections
-  and record the interval between them in seconds. Isolate the ''no such name'' answers and record the name the
-  client is asking for.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the reset that kills the export and record which host sent it.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,58 +41,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the TLS alert from 10.0.13.10 and record its alert number.
-- Isolate the repeating connections and record the interval between them in seconds.
-- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the reset that kills the export and record which host sent it.
 - Leave everything that already works exactly as it was.
-initial_state: An old integration to billing on 10.0.13.10 fails at connect time. Endpoint protection suspects malware
-  on 10.0.0.39. A licensing agent on 10.0.0.27 cannot find its server.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Exports from export-srv (10.0.6.10) end half-finished.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
-    number says why. (2) Plot the conversations of 10.0.0.39 over time in the I/O graph. (3) DNS response codes
-    are filterable; 3 means the name does not exist.'
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) Follow the export conversation
+    to its last frame.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a host
-    calling home on a timer: `ip.src == 10.0.0.39`. (3) lookups for a name that does not exist: `dns.flags.rcode
-    == 3`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) a download cut off by a reset: `tcp.flags.reset
+    == 1`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    Still to find after that: a host calling home on a timer, lookups for a name that does not exist.'
+    Still to find after that: a client that does not trust a certificate, a download cut off by a reset.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    (2) The host opens the same short connection to 203.0.113.19 at a fixed interval. (3) The client is configured
-    with a misspelled host name.'
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) The server aborted
+    an established connection with a reset in the middle of the transfer.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
-    description number'' = 70. (2) Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between
-    two connections'' = 5. (3) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-    and record ''Name that does not resolve'' = licence.crop.example.'
-summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the repeating connections and
-  record the interval between them in seconds. Isolate the 'no such name' answers and record the name the client
-  is asking for.
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+    and record ''Address of the host that sent the reset'' = 10.0.6.10.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the reset that kills the export and record which host sent it.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
-- dns
-- filters
-- latency
+- capture
+- export
+- production
 - security
+- tcp
 - tls
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
-- Machine-regular timing separates a beacon from human traffic.
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
 environment:
   nodes:
   - role: primary
@@ -105,28 +104,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
-    = 70. Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections' = 5. Apply
-    the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record 'Name that does
-    not resolve' = licence.crop.example.
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10.
   files_changed: []
   commands_run:
   - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
   - record finding tls-version = 70
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
   the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
   == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
-  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
-  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-  and record ''Name that does not resolve'' = licence.crop.example.'
+  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
+  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+  of the host that sent the reset'' = 10.0.6.10.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -141,36 +141,35 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
   - step: 2
-    task: beacon
-    command: '# task:beacon'
+    task: tls-trust
+    command: '# task:tls-trust'
     next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
   - step: 3
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
 tasks:
 - id: task_1
-  title: A handshake rejected for an old TLS version, a host calling home on a timer and lookups for a name that
-    does not exist
-  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the repeating connections
-    and record the interval between them in seconds. Isolate the 'no such name' answers and record the name the
-    client is asking for.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a download
+    cut off by a reset
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the reset that kills the export and record which host sent it.
   background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
-    (2) Endpoint protection suspects malware on 10.0.0.39. (3) A licensing agent on 10.0.0.27 cannot find its server.
-    Fix all of them without breaking or loosening anything that works today.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Exports from export-srv (10.0.6.10)
+    end half-finished. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a host calling home on a timer;
-      lookups for a name that does not exist.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      a download cut off by a reset.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

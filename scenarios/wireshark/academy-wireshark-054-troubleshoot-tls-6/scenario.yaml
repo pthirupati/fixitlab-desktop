@@ -1,5 +1,5 @@
-title: A handshake rejected for an old TLS version, data leaving inside DNS queries and a name the resolver fails
-  on
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and connections refused
+  by a server
 slug: academy-wireshark-054-troubleshoot-tls-6
 technology: wireshark
 category: Fix
@@ -12,8 +12,8 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
-  on 10.0.13.10 fails at connect time. (2) Security flags unusual DNS volume from 10.0.0.30. (3) The partner VPN
-  client on 10.0.0.29 reports a name resolution failure. Fix all of them without breaking or loosening anything
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  A client of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening anything
   that works today.
 
 
@@ -21,13 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. Security flags unusual DNS volume
-  from 10.0.0.30. The partner VPN client on 10.0.0.29 reports a name resolution failure.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. A client of app-04 (10.0.4.10) reports ''connection refused''.
 
 
-  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the suspicious lookups and
-  record the registered domain that receives them. Isolate the failed answers and record the name the resolver cannot
-  resolve.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -42,56 +41,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the TLS alert from 10.0.13.10 and record its alert number.
-- Isolate the suspicious lookups and record the registered domain that receives them.
-- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
 - Leave everything that already works exactly as it was.
-initial_state: An old integration to billing on 10.0.13.10 fails at connect time. Security flags unusual DNS volume
-  from 10.0.0.30. The partner VPN client on 10.0.0.29 reports a name resolution failure.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. A client of app-04 (10.0.4.10) reports 'connection refused'.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
-    number says why. (2) Compare the query names from 10.0.0.30: long random-looking labels under one domain. (3)
-    Response code 2 is ''server failure''.'
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) A refused connection is
+    a SYN answered by a reset. Filter on the reset flag.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) data
-    leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a name the resolver fails on: `dns.flags.rcode
-    == 2`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) connections refused by a server: `tcp.flags.reset
+    == 1`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    Still to find after that: data leaving inside DNS queries, a name the resolver fails on.'
+    Still to find after that: a client that does not trust a certificate, connections refused by a server.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    (2) The host encodes data in subdomain labels of one domain: DNS tunnelling. (3) The resolver itself fails to
-    resolve the partner''s zone, after a long delay.'
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) Nothing is listening
+    on the port the client uses.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
-    description number'' = 70. (2) Apply the display filter `dns.qry.name contains "badcdn.example"` and record
-    ''Domain that receives the encoded queries'' = badcdn.example. (3) Apply the display filter `dns.flags.rcode
-    == 2` and record ''Name that gets a server failure'' = vpn.partner.example.'
-summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the suspicious lookups and record
-  the registered domain that receives them. Isolate the failed answers and record the name the resolver cannot resolve.
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10`
+    and record ''TCP port that refuses the connection'' = 8443.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dns
-- export
+- build
 - production
 - security
+- tcp
 - tls
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
-- DNS is often allowed out unfiltered, so it is abused to carry data.
-- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
 environment:
   nodes:
   - role: primary
@@ -104,29 +103,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
-    = 70. Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that receives the
-    encoded queries' = badcdn.example. Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets
-    a server failure' = vpn.partner.example.
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses
+    the connection' = 8443.
   files_changed: []
   commands_run:
   - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
   - record finding tls-version = 70
-  - 'display filter: dns.qry.name contains "badcdn.example"'
-  - record finding dns-tunnel = badcdn.example
-  - 'display filter: dns.flags.rcode == 2'
-  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
   the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
   == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
-  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
-  = badcdn.example.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
-  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-  = vpn.partner.example.'
+  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -141,36 +140,36 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
   - step: 2
-    task: dns-tunnel
-    command: '# task:dns-tunnel'
+    task: tls-trust
+    command: '# task:tls-trust'
     next_on: task_check
-    title: Isolate the suspicious lookups and record the registered domain that receives t…
-    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
-      this task when you are done; the check reads the live state.'
-    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
   - step: 3
-    task: dns-servfail
-    command: '# task:dns-servfail'
+    task: tcp-refused
+    command: '# task:tcp-refused'
     next_on: task_check
-    title: Isolate the failed answers and record the name the resolver cannot resolve
-    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
 tasks:
 - id: task_1
-  title: A handshake rejected for an old TLS version, data leaving inside DNS queries and a name the resolver fails
-    on
-  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the suspicious lookups
-    and record the registered domain that receives them. Isolate the failed answers and record the name the resolver
-    cannot resolve.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and connections
+    refused by a server
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the resets from 10.0.4.10 and record the TCP port that refuses
+    connections.
   background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
-    (2) Security flags unusual DNS volume from 10.0.0.30. (3) The partner VPN client on 10.0.0.29 reports a name
-    resolution failure. Fix all of them without breaking or loosening anything that works today.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) A client of app-04 (10.0.4.10) reports
+    'connection refused'. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; data leaving inside DNS queries;
-      a name the resolver fails on.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      connections refused by a server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

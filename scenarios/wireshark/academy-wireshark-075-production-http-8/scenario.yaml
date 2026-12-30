@@ -1,5 +1,5 @@
-title: An endpoint returning server errors, a transfer that keeps retransmitting and a second DHCP server on the
-  LAN
+title: An endpoint returning server errors, one page that takes seconds to answer and a second machine claiming
+  the gateway address
 slug: academy-wireshark-075-production-http-8
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Customers cannot pay; the shop
-  API is 10.0.9.10. (2) Downloads from backup-srv (10.0.1.10) stall for seconds. (3) Some PCs on 10.0.16.0/24 get
-  addresses and gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
+  API is 10.0.9.10. (2) Users of 10.0.11.10 say ''the site is slow''. (3) Traffic from the 10.0.15.0/24 segment
+  is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Customers cannot pay; the shop API is 10.0.9.10. Downloads from backup-srv (10.0.1.10) stall for seconds.
-  Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+  SYMPTOM: Customers cannot pay; the shop API is 10.0.9.10. Users of 10.0.11.10 say ''the site is slow''. Traffic
+  from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted
-  segments from 10.0.1.10 and record how many there are. Isolate the offer of the unauthorised DHCP server and record
-  its address.
+  OBJECTIVE: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+  and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,60 +41,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
-- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the slow response and record the request path that is slow.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Customers cannot pay; the shop API is 10.0.9.10. Downloads from backup-srv (10.0.1.10) stall for
-  seconds. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+initial_state: Customers cannot pay; the shop API is 10.0.9.10. Users of 10.0.11.10 say 'the site is slow'. Traffic
+  from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Filter on the HTTP status code range. (2) TCP analysis
-    flags retransmissions. Narrow the view to 10.0.1.10. (3) Two offers answer one discover. The documented server
-    is 10.0.16.1.'
+  content: 'Several separate faults are present. Start here: (1) Filter on the HTTP status code range. (2) Wireshark
+    measures the time from each request to its response (http.time). (3) Wireshark detects two MAC addresses claiming
+    one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an endpoint returning server errors: `http.response.code >= 500`. (2) a transfer
-    that keeps retransmitting: `tcp.analysis.retransmission`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp
-    == 2`.'
+  content: 'What shows each one: (1) an endpoint returning server errors: `http.response.code >= 500`. (2) one page
+    that takes seconds to answer: `http.time > 1`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: One endpoint answers 503 while the rest of the site works. Still to find after that:
-    a transfer that keeps retransmitting, a second DHCP server on the LAN.'
+    one page that takes seconds to answer, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) One endpoint answers 503 while the rest of the site works. (2) The same segment
-    is sent again and again with a doubling delay: the retransmission timer is firing. (3) 10.0.16.200 offers leases
-    and, answering first, wins.'
+  content: 'All the causes: (1) One endpoint answers 503 while the rest of the site works. (2) Only one request
+    is slow; the network and the other pages are fine. (3) A host answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-    ''Request path that fails'' = /api/pay. (2) Apply the display filter `tcp.analysis.retransmission && ip.addr
-    == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3. (3) Apply the display filter
-    `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
-summary: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted
-  segments from 10.0.1.10 and record how many there are. Isolate the offer of the unauthorised DHCP server and record
-  its address.
+    ''Request path that fails'' = /api/pay. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
+    and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+  and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
 - dhcp
 - http
 - latency
+- observability
 - production
-- retransmits
 - security
-- tcp
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
-  to reveal it.
-- Clients take the first offer, so a rogue server takes over the network settings.
+- http.time separates a slow application from a slow network.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -107,29 +104,28 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request path
-    that fails' = /api/pay. Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
-    'Number of retransmitted segments from 10.0.1.10' = 3. Apply the display filter `dhcp.option.dhcp == 2 && ip.src
-    == 10.0.16.200` and record 'Address of the rogue DHCP server' = 10.0.16.200.
+    that fails' = /api/pay. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
+    path with the slow response' = /reports/yearly. Apply the display filter `arp.duplicate-address-detected &&
+    arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
   - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
   - record finding http-5xx = /api/pay
-  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
-  - record finding tcp-rto = 3
-  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
-  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
+  - record finding http-slow = /reports/yearly
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. An endpoint returning server errors: A 5xx status is the server''s own failure; the request
   before it in the stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr ==
   10.0.9.10` and record ''Request path that fails'' = /api/pay.
 
-  2. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps mean segments or their
-  ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission &&
-  ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
+  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
+  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
 
-  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
-  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
-  server'' = 10.0.16.200.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -144,36 +140,36 @@ guided_mode:
       the live state.
     expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
   - step: 2
-    task: tcp-rto
-    command: '# task:tcp-rto'
+    task: http-slow
+    command: '# task:http-slow'
     next_on: task_check
-    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
-    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    title: Isolate the slow response and record the request path that is slow
+    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the slow response and record the request path that is slow
   - step: 3
-    task: dhcp-rogue
-    command: '# task:dhcp-rogue'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the offer of the unauthorised DHCP server and record its address
-    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: An endpoint returning server errors, a transfer that keeps retransmitting and a second DHCP server on the
-    LAN
-  description: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the retransmitted
-    segments from 10.0.1.10 and record how many there are. Isolate the offer of the unauthorised DHCP server and
-    record its address.
-  background: 3 problems have been reported. (1) Customers cannot pay; the shop API is 10.0.9.10. (2) Downloads
-    from backup-srv (10.0.1.10) stall for seconds. (3) Some PCs on 10.0.16.0/24 get addresses and gateways nobody
-    planned. Fix all of them without breaking or loosening anything that works today.
+  title: An endpoint returning server errors, one page that takes seconds to answer and a second machine claiming
+    the gateway address
+  description: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the slow response
+    and record the request path that is slow. Isolate the conflicting ARP replies and record the hardware address
+    of the impostor.
+  background: 3 problems have been reported. (1) Customers cannot pay; the shop API is 10.0.9.10. (2) Users of 10.0.11.10
+    say 'the site is slow'. (3) Traffic from the 10.0.15.0/24 segment is being intercepted. Fix all of them without
+    breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an endpoint returning server errors; a transfer that keeps retransmitting; a
-      second DHCP server on the LAN.'
+    error_message: 'Not fixed yet: an endpoint returning server errors; one page that takes seconds to answer; a
+      second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

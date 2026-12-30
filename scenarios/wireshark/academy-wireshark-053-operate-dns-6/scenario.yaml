@@ -1,4 +1,4 @@
-title: DNS queries nobody answers, a large upload to an unknown internet host and connections refused by a server
+title: A name the resolver fails on, data leaving inside DNS queries and a port scan against a database server
 slug: academy-wireshark-053-operate-dns-6
 technology: wireshark
 category: Fix
@@ -10,23 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
-  ages to open file shares by name. (2) Egress volume jumped and nobody knows which server received it. (3) A client
-  of app-04 (10.0.4.10) reports ''connection refused''. Fix all of them without breaking or loosening anything that
-  works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The partner VPN client on 10.0.0.29
+  reports a name resolution failure. (2) Security flags unusual DNS volume from 10.0.0.30. (3) The IDS raised an
+  alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Egress volume jumped and nobody knows which
-  server received it. A client of app-04 (10.0.4.10) reports ''connection refused''.
+  SYMPTOM: The partner VPN client on 10.0.0.29 reports a name resolution failure. Security flags unusual DNS volume
+  from 10.0.0.30. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Find the external
-  host receiving the bulk upload, isolate that conversation and record its address. Isolate the resets from 10.0.4.10
-  and record the TCP port that refuses connections.
+  OBJECTIVE: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the suspicious
+  lookups and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,58 +39,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the queries that get no answer and record which DNS server they are sent to.
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
-- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the suspicious lookups and record the registered domain that receives them.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Egress volume jumped and nobody knows
-  which server received it. A client of app-04 (10.0.4.10) reports 'connection refused'.
+initial_state: The partner VPN client on 10.0.0.29 reports a name resolution failure. Security flags unusual DNS
+  volume from 10.0.0.30. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
-    Statistics > Conversations sorted by bytes shows the outlier. (3) A refused connection is a SYN answered by
-    a reset. Filter on the reset flag.'
+  content: 'Several separate faults are present. Start here: (1) Response code 2 is ''server failure''. (2) Compare
+    the query names from 10.0.0.30: long random-looking labels under one domain. (3) Many SYNs from one source to
+    many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a large upload to an
-    unknown internet host: `tcp.len > 1000`. (3) connections refused by a server: `tcp.flags.reset == 1`.'
+  content: 'What shows each one: (1) a name the resolver fails on: `dns.flags.rcode == 2`. (2) data leaving inside
+    DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a port scan against a database server: `tcp.flags.syn == 1 &&
+    ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
-    after that: a large upload to an unknown internet host, connections refused by a server.'
+  content: 'Cause of fault 1: The resolver itself fails to resolve the partner''s zone, after a long delay. Still
+    to find after that: data leaving inside DNS queries, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) An internal
-    host pushes a large volume of data to an external address. (3) Nothing is listening on the port the client uses.'
+  content: 'All the causes: (1) The resolver itself fails to resolve the partner''s zone, after a long delay. (2)
+    The host encodes data in subdomain labels of one domain: DNS tunnelling. (3) One host walks the common ports
+    of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-    server that never answers'' = 10.0.8.53. (2) Apply the display filter `ip.addr == 198.51.100.77` and record
-    ''External address receiving the data'' = 198.51.100.77. (3) Apply the display filter `tcp.flags.reset == 1
-    && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection'' = 8443.'
-summary: Isolate the queries that get no answer and record which DNS server they are sent to. Find the external
-  host receiving the bulk upload, isolate that conversation and record its address. Isolate the resets from 10.0.4.10
-  and record the TCP port that refuses connections.
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+    = vpn.partner.example. (2) Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain
+    that receives the encoded queries'' = badcdn.example. (3) Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the suspicious lookups
+  and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record the scanning
+  host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- build
+- capture
 - dns
 - export
-- latency
-- observability
+- filters
+- production
 - security
-- tcp
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Every lookup waits for the dead resolver to time out before the next one is tried.
-- Conversation statistics find volume anomalies that are invisible packet by packet.
-- A RST in reply to a SYN proves the host is reachable but the service is not listening.
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -103,74 +103,72 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `ip.addr == 198.51.100.77` and record 'External address receiving
-    the data' = 198.51.100.77. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record
-    'TCP port that refuses the connection' = 8443.
+  summary: Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure' = vpn.partner.example.
+    Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that receives the encoded
+    queries' = badcdn.example. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record
+    'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
-  - record finding dns-noreply = 10.0.8.53
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
-  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
-  - record finding tcp-refused = 8443
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
-  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-  server that never answers'' = 10.0.8.53.
+solution_explanation: '1. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which
+  is different from the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that
+  gets a server failure'' = vpn.partner.example.
 
-  2. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
-  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-  the data'' = 198.51.100.77.
+  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.
 
-  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
-  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
-  the connection'' = 8443.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-noreply
-    command: '# task:dns-noreply'
+    task: dns-servfail
+    command: '# task:dns-servfail'
     next_on: task_check
-    title: Isolate the queries that get no answer and record which DNS server they are sen…
-    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
   - step: 2
-    task: exfil
-    command: '# task:exfil'
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
   - step: 3
-    task: tcp-refused
-    command: '# task:tcp-refused'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
-    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: DNS queries nobody answers, a large upload to an unknown internet host and connections refused by a server
-  description: Isolate the queries that get no answer and record which DNS server they are sent to. Find the external
-    host receiving the bulk upload, isolate that conversation and record its address. Isolate the resets from 10.0.4.10
-    and record the TCP port that refuses connections.
-  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
-    Egress volume jumped and nobody knows which server received it. (3) A client of app-04 (10.0.4.10) reports 'connection
-    refused'. Fix all of them without breaking or loosening anything that works today.
+  title: A name the resolver fails on, data leaving inside DNS queries and a port scan against a database server
+  description: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the suspicious
+    lookups and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record
+    the scanning host.
+  background: 3 problems have been reported. (1) The partner VPN client on 10.0.0.29 reports a name resolution failure.
+    (2) Security flags unusual DNS volume from 10.0.0.30. (3) The IDS raised an alert about hr-db (10.0.17.10).
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DNS queries nobody answers; a large upload to an unknown internet host; connections
-      refused by a server.'
+    error_message: 'Not fixed yet: a name the resolver fails on; data leaving inside DNS queries; a port scan against
+      a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

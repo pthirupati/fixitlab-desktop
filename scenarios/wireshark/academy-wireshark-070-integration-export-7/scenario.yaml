@@ -1,5 +1,5 @@
-title: A large upload to an unknown internet host, a host calling home on a timer and connection attempts that are
-  never answered
+title: A download cut off by a reset, data leaving inside DNS queries and a second machine claiming the gateway
+  address
 slug: academy-wireshark-070-integration-export-7
 technology: wireshark
 category: Fix
@@ -11,22 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Egress volume jumped and nobody
-  knows which server received it. (2) Endpoint protection suspects malware on 10.0.0.39. (3) The reporting job cannot
-  connect to its database and times out. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Exports from export-srv (10.0.6.10)
+  end half-finished. (2) Security flags unusual DNS volume from 10.0.0.30. (3) Traffic from the 10.0.15.0/24 segment
+  is being intercepted. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Egress volume jumped and nobody knows which server received it. Endpoint protection suspects malware
-  on 10.0.0.39. The reporting job cannot connect to its database and times out.
+  SYMPTOM: Exports from export-srv (10.0.6.10) end half-finished. Security flags unusual DNS volume from 10.0.0.30.
+  Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Find the external host receiving the bulk upload, isolate that conversation and record its address.
-  Isolate the repeating connections and record the interval between them in seconds. Isolate the unanswered connection
-  attempts and record the address of the server that never replies.
+  OBJECTIVE: Isolate the reset that kills the export and record which host sent it. Isolate the suspicious lookups
+  and record the registered domain that receives them. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +40,58 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
-- Isolate the repeating connections and record the interval between them in seconds.
-- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Isolate the reset that kills the export and record which host sent it.
+- Isolate the suspicious lookups and record the registered domain that receives them.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Egress volume jumped and nobody knows which server received it. Endpoint protection suspects malware
-  on 10.0.0.39. The reporting job cannot connect to its database and times out.
+initial_state: Exports from export-srv (10.0.6.10) end half-finished. Security flags unusual DNS volume from 10.0.0.30.
+  Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Statistics > Conversations sorted by bytes shows
-    the outlier. (2) Plot the conversations of 10.0.0.39 over time in the I/O graph. (3) Look for repeated SYN packets
-    with no SYN-ACK. Statistics > Conversations helps.'
+  content: 'Several separate faults are present. Start here: (1) Follow the export conversation to its last frame.
+    (2) Compare the query names from 10.0.0.30: long random-looking labels under one domain. (3) Wireshark detects
+    two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a large upload to an unknown internet host: `tcp.len > 1000`. (2) a host calling
-    home on a timer: `ip.src == 10.0.0.39`. (3) connection attempts that are never answered: `tcp.flags.syn == 1
-    && tcp.flags.ack == 0`.'
+  content: 'What shows each one: (1) a download cut off by a reset: `tcp.flags.reset == 1`. (2) data leaving inside
+    DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: An internal host pushes a large volume of data to an external address. Still to find
-    after that: a host calling home on a timer, connection attempts that are never answered.'
+  content: 'Cause of fault 1: The server aborted an established connection with a reset in the middle of the transfer.
+    Still to find after that: data leaving inside DNS queries, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) An internal host pushes a large volume of data to an external address. (2) The host
-    opens the same short connection to 203.0.113.19 at a fixed interval. (3) The SYNs are silently dropped: a filter
-    or a dead host, not a closed port.'
+  content: 'All the causes: (1) The server aborted an established connection with a reset in the middle of the transfer.
+    (2) The host encodes data in subdomain labels of one domain: DNS tunnelling. (3) A host answers ARP for 10.0.15.1
+    with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-    the data'' = 198.51.100.77. (2) Apply the display filter `ip.addr == 203.0.113.19` and record ''Seconds between
-    two connections'' = 5. (3) Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-    of the server that never answers'' = 10.0.5.10.'
+  content: 'Full fix: (1) Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
+    of the host that sent the reset'' = 10.0.6.10. (2) Apply the display filter `dns.qry.name contains "badcdn.example"`
+    and record ''Domain that receives the encoded queries'' = badcdn.example. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 cross_technology: true
-summary: Find the external host receiving the bulk upload, isolate that conversation and record its address. Isolate
-  the repeating connections and record the interval between them in seconds. Isolate the unanswered connection attempts
-  and record the address of the server that never replies.
+summary: Isolate the reset that kills the export and record which host sent it. Isolate the suspicious lookups and
+  record the registered domain that receives them. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
-- backup
+- capture
+- dhcp
+- dns
 - export
-- latency
-- observability
 - security
 - tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Conversation statistics find volume anomalies that are invisible packet by packet.
-- Machine-regular timing separates a beacon from human traffic.
-- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
+- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -106,75 +103,74 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `ip.addr == 198.51.100.77` and record 'External address receiving the data'
-    = 198.51.100.77. Apply the display filter `ip.addr == 203.0.113.19` and record 'Seconds between two connections'
-    = 5. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record 'Address of the server
-    that never answers' = 10.0.5.10.
+  summary: Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record 'Address of the host
+    that sent the reset' = 10.0.6.10. Apply the display filter `dns.qry.name contains "badcdn.example"` and record
+    'Domain that receives the encoded queries' = badcdn.example. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
-  - record finding tcp-nosyn = 10.0.5.10
+  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
+  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A large upload to an unknown internet host: Conversation statistics find volume anomalies
-  that are invisible packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External
-  address receiving the data'' = 198.51.100.77.
+solution_explanation: '1. A download cut off by a reset: A reset in an established stream is an abort by one end
+  (or a device speaking for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10`
+  and record ''Address of the host that sent the reset'' = 10.0.6.10.
 
-  2. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
-  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.
+  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.
 
-  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
-  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-  of the server that never answers'' = 10.0.5.10.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: exfil
-    command: '# task:exfil'
+    task: tcp-rstmid
+    command: '# task:tcp-rstmid'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the reset that kills the export and record which host sent it
+    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the reset that kills the export and record which host sent it
   - step: 2
-    task: beacon
-    command: '# task:beacon'
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
     next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
   - step: 3
-    task: tcp-nosyn
-    command: '# task:tcp-nosyn'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the unanswered connection attempts and record the address of the server…
-    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
-      replies
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: A large upload to an unknown internet host, a host calling home on a timer and connection attempts that
-    are never answered
-  description: Find the external host receiving the bulk upload, isolate that conversation and record its address.
-    Isolate the repeating connections and record the interval between them in seconds. Isolate the unanswered connection
-    attempts and record the address of the server that never replies.
-  background: 3 problems have been reported. (1) Egress volume jumped and nobody knows which server received it.
-    (2) Endpoint protection suspects malware on 10.0.0.39. (3) The reporting job cannot connect to its database
-    and times out. Fix all of them without breaking or loosening anything that works today.
+  title: A download cut off by a reset, data leaving inside DNS queries and a second machine claiming the gateway
+    address
+  description: Isolate the reset that kills the export and record which host sent it. Isolate the suspicious lookups
+    and record the registered domain that receives them. Isolate the conflicting ARP replies and record the hardware
+    address of the impostor.
+  background: 3 problems have been reported. (1) Exports from export-srv (10.0.6.10) end half-finished. (2) Security
+    flags unusual DNS volume from 10.0.0.30. (3) Traffic from the 10.0.15.0/24 segment is being intercepted. Fix
+    all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a large upload to an unknown internet host; a host calling home on a timer; connection
-      attempts that are never answered.'
+    error_message: 'Not fixed yet: a download cut off by a reset; data leaving inside DNS queries; a second machine
+      claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

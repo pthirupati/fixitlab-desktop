@@ -1,5 +1,4 @@
-title: Lookups for a name that does not exist, one page that takes seconds to answer and an endpoint returning server
-  errors
+title: Lookups for a name that does not exist, a name the resolver fails on and a port scan against a database server
 slug: academy-wireshark-013-operate-dns-2
 technology: wireshark
 category: Fix
@@ -12,21 +11,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
-  cannot find its server. (2) Users of 10.0.11.10 say ''the site is slow''. (3) Customers cannot pay; the shop API
-  is 10.0.9.10. Fix all of them without breaking or loosening anything that works today.
+  cannot find its server. (2) The partner VPN client on 10.0.0.29 reports a name resolution failure. (3) The IDS
+  raised an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Users of 10.0.11.10 say ''the site is slow''.
-  Customers cannot pay; the shop API is 10.0.9.10.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. The partner VPN client on 10.0.0.29 reports a
+  name resolution failure. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the slow
-  response and record the request path that is slow. Isolate the server errors from 10.0.9.10 and record the failing
-  request path.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the failed
+  answers and record the name the resolver cannot resolve. Isolate the probes against 10.0.17.10 and record the
+  scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,58 +40,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the 'no such name' answers and record the name the client is asking for.
-- Isolate the slow response and record the request path that is slow.
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
+- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: A licensing agent on 10.0.0.27 cannot find its server. Users of 10.0.11.10 say 'the site is slow'.
-  Customers cannot pay; the shop API is 10.0.9.10.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. The partner VPN client on 10.0.0.29 reports
+  a name resolution failure. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
-    name does not exist. (2) Wireshark measures the time from each request to its response (http.time). (3) Filter
-    on the HTTP status code range.'
+    name does not exist. (2) Response code 2 is ''server failure''. (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) one page
-    that takes seconds to answer: `http.time > 1`. (3) an endpoint returning server errors: `http.response.code
-    >= 500`.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) a name
+    the resolver fails on: `dns.flags.rcode == 2`. (3) a port scan against a database server: `tcp.flags.syn ==
+    1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: one
-    page that takes seconds to answer, an endpoint returning server errors.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: a
+    name the resolver fails on, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) Only one request is slow;
-    the network and the other pages are fine. (3) One endpoint answers 503 while the rest of the site works.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) The resolver itself fails
+    to resolve the partner''s zone, after a long delay. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `http.time >
-    1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly. (3) Apply
-    the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record ''Request path that fails''
-    = /api/pay.'
-summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the slow response
-  and record the request path that is slow. Isolate the server errors from 10.0.9.10 and record the failing request
-  path.
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `dns.flags.rcode
+    == 2` and record ''Name that gets a server failure'' = vpn.partner.example. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the failed answers
+  and record the name the resolver cannot resolve. Isolate the probes against 10.0.17.10 and record the scanning
+  host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
+- capture
 - dns
 - filters
-- http
-- latency
-- observability
 - production
+- security
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
-- http.time separates a slow application from a slow network.
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
+- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -105,28 +102,28 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
-    'Name that does not resolve' = licence.crop.example. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
-    and record 'Request path with the slow response' = /reports/yearly. Apply the display filter `http.response.code
-    >= 500 && ip.addr == 10.0.9.10` and record 'Request path that fails' = /api/pay.
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `dns.flags.rcode == 2` and record
+    'Name that gets a server failure' = vpn.partner.example. Apply the display filter `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
   - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
   - record finding dns-nxdomain = licence.crop.example
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
+  - 'display filter: dns.flags.rcode == 2'
+  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
   name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
   == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
+  2. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
+  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+  = vpn.partner.example.
 
-  3. An endpoint returning server errors: A 5xx status is the server''s own failure; the request before it in the
-  stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-  ''Request path that fails'' = /api/pay.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -141,36 +138,36 @@ guided_mode:
       you are done; the check reads the live state.
     expected_output: Isolate the 'no such name' answers and record the name the client is asking for
   - step: 2
-    task: http-slow
-    command: '# task:http-slow'
+    task: dns-servfail
+    command: '# task:dns-servfail'
     next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
+    title: Isolate the failed answers and record the name the resolver cannot resolve
+    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
   - step: 3
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: Lookups for a name that does not exist, one page that takes seconds to answer and an endpoint returning
-    server errors
-  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the slow
-    response and record the request path that is slow. Isolate the server errors from 10.0.9.10 and record the failing
-    request path.
-  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Users
-    of 10.0.11.10 say 'the site is slow'. (3) Customers cannot pay; the shop API is 10.0.9.10. Fix all of them without
-    breaking or loosening anything that works today.
+  title: Lookups for a name that does not exist, a name the resolver fails on and a port scan against a database
+    server
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the failed
+    answers and record the name the resolver cannot resolve. Isolate the probes against 10.0.17.10 and record the
+    scanning host.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) The
+    partner VPN client on 10.0.0.29 reports a name resolution failure. (3) The IDS raised an alert about hr-db (10.0.17.10).
+    Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: lookups for a name that does not exist; one page that takes seconds to answer;
-      an endpoint returning server errors.'
+    error_message: 'Not fixed yet: lookups for a name that does not exist; a name the resolver fails on; a port
+      scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

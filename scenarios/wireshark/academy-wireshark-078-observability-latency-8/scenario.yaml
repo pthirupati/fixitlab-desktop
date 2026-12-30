@@ -1,5 +1,4 @@
-title: A receiver that advertises a zero window, a password sent without encryption and a download cut off by a
-  reset
+title: DNS queries nobody answers, one page that takes seconds to answer and a port scan against a database server
 slug: academy-wireshark-078-observability-latency-8
 technology: wireshark
 category: Fix
@@ -11,23 +10,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10)
-  pause for seconds with no packet loss. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins.
-  (3) Exports from export-srv (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything
-  that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
+  ages to open file shares by name. (2) Users of 10.0.11.10 say ''the site is slow''. (3) The IDS raised an alert
+  about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Audit asks whether the timesheet
-  system on 10.0.12.10 protects logins. Exports from export-srv (10.0.6.10) end half-finished.
+  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. Users of 10.0.11.10 say ''the site is slow''.
+  The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-  the login request and record the user name that travelled in clear text. Isolate the reset that kills the export
-  and record which host sent it.
+  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the slow
+  response and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning
+  host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,61 +39,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the zero-window frames of that upload and record which host is not reading its data.
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the reset that kills the export and record which host sent it.
+- Isolate the queries that get no answer and record which DNS server they are sent to.
+- Isolate the slow response and record the request path that is slow.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss. Audit asks whether the timesheet
-  system on 10.0.12.10 protects logins. Exports from export-srv (10.0.6.10) end half-finished.
+initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. Users of 10.0.11.10 say 'the site is
+  slow'. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) A sender must stop when the receive window is zero.
-    Expert analysis flags it. (2) Find the POST to 10.0.12.10 and follow its stream. (3) Follow the export conversation
-    to its last frame.'
+  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
+    Wireshark measures the time from each request to its response (http.time). (3) Many SYNs from one source to
+    many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a receiver that advertises a zero window: `tcp.analysis.zero_window`. (2) a
-    password sent without encryption: `http.request.method == "POST"`. (3) a download cut off by a reset: `tcp.flags.reset
-    == 1`.'
+  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) one page that takes
+    seconds to answer: `http.time > 1`. (3) a port scan against a database server: `tcp.flags.syn == 1 && ip.dst
+    == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The application on the receiving side stopped reading, so its buffer filled up. Still
-    to find after that: a password sent without encryption, a download cut off by a reset.'
+  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
+    after that: one page that takes seconds to answer, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The application on the receiving side stopped reading, so its buffer filled up.
-    (2) The login form is submitted over plain HTTP. (3) The server aborted an established connection with a reset
-    in the middle of the transfer.'
+  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) Only one
+    request is slow; the network and the other pages are fine. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record
-    ''Address of the host advertising the zero window'' = 10.0.3.10. (2) Apply the display filter `http.request.method
-    == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the
-    display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address of the host that sent the
-    reset'' = 10.0.6.10.'
-summary: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate the
-  login request and record the user name that travelled in clear text. Isolate the reset that kills the export and
-  record which host sent it.
+  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+    server that never answers'' = 10.0.8.53. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10`
+    and record ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the slow response
+  and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
 - capture
-- export
-- follow
+- dns
+- filters
 - http
 - latency
 - observability
 - security
-- tcp
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- A zero window is flow control from the receiver, not a network fault.
-- Anyone on the path can read credentials sent over HTTP.
-- A reset in an established stream is an abort by one end (or a device speaking for it), not packet loss.
+- Every lookup waits for the dead resolver to time out before the next one is tried.
+- http.time separates a slow application from a slow network.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -107,74 +101,71 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record 'Address of the
-    host advertising the zero window' = 10.0.3.10. Apply the display filter `http.request.method == "POST" && ip.addr
-    == 10.0.12.10` and record 'User name visible in the capture' = r.sato. Apply the display filter `tcp.flags.reset
-    == 1 && ip.addr == 10.0.6.10` and record 'Address of the host that sent the reset' = 10.0.6.10.
+  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
+    answers' = 10.0.8.53. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request
+    path with the slow response' = /reports/yearly. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`
+    and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
-  - record finding tcp-zerowin = 10.0.3.10
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: tcp.flags.reset == 1 && ip.addr == 10.0.6.10'
-  - record finding tcp-rstmid = 10.0.6.10
+  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
+  - record finding dns-noreply = 10.0.8.53
+  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
+  - record finding http-slow = /reports/yearly
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A receiver that advertises a zero window: A zero window is flow control from the receiver,
-  not a network fault. Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address
-  of the host advertising the zero window'' = 10.0.3.10.
+solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
+  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
+  server that never answers'' = 10.0.8.53.
 
-  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
-  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
-  = r.sato.
+  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
+  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
 
-  3. A download cut off by a reset: A reset in an established stream is an abort by one end (or a device speaking
-  for it), not packet loss. Apply the display filter `tcp.flags.reset == 1 && ip.addr == 10.0.6.10` and record ''Address
-  of the host that sent the reset'' = 10.0.6.10.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: tcp-zerowin
-    command: '# task:tcp-zerowin'
+    task: dns-noreply
+    command: '# task:dns-noreply'
     next_on: task_check
-    title: Isolate the zero-window frames of that upload and record which host is not read…
-    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+    title: Isolate the queries that get no answer and record which DNS server they are sen…
+    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
   - step: 2
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: http-slow
+    command: '# task:http-slow'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the slow response and record the request path that is slow
+    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the slow response and record the request path that is slow
   - step: 3
-    task: tcp-rstmid
-    command: '# task:tcp-rstmid'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the reset that kills the export and record which host sent it
-    instruction: Follow the export conversation to its last frame. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the reset that kills the export and record which host sent it
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: A receiver that advertises a zero window, a password sent without encryption and a download cut off by
-    a reset
-  description: Isolate the zero-window frames of that upload and record which host is not reading its data. Isolate
-    the login request and record the user name that travelled in clear text. Isolate the reset that kills the export
-    and record which host sent it.
-  background: 3 problems have been reported. (1) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet
-    loss. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) Exports from export-srv
-    (10.0.6.10) end half-finished. Fix all of them without breaking or loosening anything that works today.
+  title: DNS queries nobody answers, one page that takes seconds to answer and a port scan against a database server
+  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
+    slow response and record the request path that is slow. Isolate the probes against 10.0.17.10 and record the
+    scanning host.
+  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
+    Users of 10.0.11.10 say 'the site is slow'. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix all of
+    them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a receiver that advertises a zero window; a password sent without encryption;
-      a download cut off by a reset.'
+    error_message: 'Not fixed yet: DNS queries nobody answers; one page that takes seconds to answer; a port scan
+      against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

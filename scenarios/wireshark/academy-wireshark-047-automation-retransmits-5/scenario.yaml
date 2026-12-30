@@ -1,5 +1,5 @@
-title: A receiver sending duplicate acknowledgements, a large upload to an unknown internet host and a port scan
-  against a database server
+title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and connections refused
+  by a server
 slug: academy-wireshark-047-automation-retransmits-5
 technology: wireshark
 category: Fix
@@ -11,22 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Video served by media-srv (10.0.2.10)
-  freezes now and then. (2) Egress volume jumped and nobody knows which server received it. (3) The IDS raised an
-  alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
+  stall for seconds. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) A client of app-04 (10.0.4.10)
+  reports ''connection refused''. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Video served by media-srv (10.0.2.10) freezes now and then. Egress volume jumped and nobody knows which
-  server received it. The IDS raised an alert about hr-db (10.0.17.10).
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. A client of app-04 (10.0.4.10) reports ''connection refused''.
 
 
-  OBJECTIVE: Isolate the duplicate ACKs of that transfer and record which host sends them. Find the external host
-  receiving the bulk upload, isolate that conversation and record its address. Isolate the probes against 10.0.17.10
-  and record the scanning host.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the resets from 10.0.4.10 and record the TCP port
+  that refuses connections.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,58 +40,61 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
 - Isolate the duplicate ACKs of that transfer and record which host sends them.
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
-- Isolate the probes against 10.0.17.10 and record the scanning host.
+- Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections.
 - Leave everything that already works exactly as it was.
-initial_state: Video served by media-srv (10.0.2.10) freezes now and then. Egress volume jumped and nobody knows
-  which server received it. The IDS raised an alert about hr-db (10.0.17.10).
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. A client of app-04 (10.0.4.10) reports 'connection refused'.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Look for duplicate ACKs in the conversation with
-    10.0.2.10 and read the source column. (2) Statistics > Conversations sorted by bytes shows the outlier. (3)
-    Many SYNs from one source to many ports in a fraction of a second.'
+  content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
+    view to 10.0.1.10. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
+    (3) A refused connection is a SYN answered by a reset. Filter on the reset flag.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`.
-    (2) a large upload to an unknown internet host: `tcp.len > 1000`. (3) a port scan against a database server:
-    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10`.'
+  content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
+    receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) connections refused by a server:
+    `tcp.flags.reset == 1`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A segment from the server was lost, so the receiver keeps asking for it. Still to
-    find after that: a large upload to an unknown internet host, a port scan against a database server.'
+  content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. Still to find after that: a receiver sending duplicate acknowledgements, connections refused
+    by a server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A segment from the server was lost, so the receiver keeps asking for it. (2) An
-    internal host pushes a large volume of data to an external address. (3) One host walks the common ports of hr-db.'
+  content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
+    timer is firing. (2) A segment from the server was lost, so the receiver keeps asking for it. (3) Nothing is
+    listening on the port the client uses.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record
-    ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (2) Apply the display filter `ip.addr ==
-    198.51.100.77` and record ''External address receiving the data'' = 198.51.100.77. (3) Apply the display filter
-    `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
-summary: Isolate the duplicate ACKs of that transfer and record which host sends them. Find the external host receiving
-  the bulk upload, isolate that conversation and record its address. Isolate the probes against 10.0.17.10 and record
-  the scanning host.
+  content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.duplicate_ack
+    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
+    the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses the connection''
+    = 8443.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the resets from 10.0.4.10 and record the TCP port
+  that refuses connections.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- capture
-- export
+- build
 - filters
-- observability
+- latency
 - retransmits
-- security
 - tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
+  to reveal it.
 - Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
-- Conversation statistics find volume anomalies that are invisible packet by packet.
-- 'One source, many destination ports, no data: reconnaissance.'
+- A RST in reply to a SYN proves the host is reachable but the service is not listening.
 environment:
   nodes:
   - role: primary
@@ -103,35 +106,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10` and record 'Address of
-    the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display filter `ip.addr == 198.51.100.77` and
-    record 'External address receiving the data' = 198.51.100.77. Apply the display filter `tcp.flags.syn == 1 &&
-    ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
+  summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr
+    == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display
+    filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record 'TCP port that refuses the connection' = 8443.
   files_changed: []
   commands_run:
+  - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
+  - record finding tcp-rto = 3
   - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
   - record finding tcp-dupack = 10.0.0.22
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
-  - record finding port-scan = 10.0.0.99
+  - 'display filter: tcp.flags.reset == 1 && ip.src == 10.0.4.10'
+  - record finding tcp-refused = 8443
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that
-  is missing data; three of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack
-  && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
+solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
+  mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
+  && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
-  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-  the data'' = 198.51.100.77.
+  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
+  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
+  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
-  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
+  3. Connections refused by a server: A RST in reply to a SYN proves the host is reachable but the service is not
+  listening. Apply the display filter `tcp.flags.reset == 1 && ip.src == 10.0.4.10` and record ''TCP port that refuses
+  the connection'' = 8443.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: tcp-rto
+    command: '# task:tcp-rto'
+    next_on: task_check
+    title: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+    instruction: TCP analysis flags retransmissions. Narrow the view to 10.0.1.10. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
+  - step: 2
     task: tcp-dupack
     command: '# task:tcp-dupack'
     next_on: task_check
@@ -139,38 +151,29 @@ guided_mode:
     instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
       this task when you are done; the check reads the live state.
     expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
-  - step: 2
-    task: exfil
-    command: '# task:exfil'
-    next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
   - step: 3
-    task: port-scan
-    command: '# task:port-scan'
+    task: tcp-refused
+    command: '# task:tcp-refused'
     next_on: task_check
-    title: Isolate the probes against 10.0.17.10 and record the scanning host
-    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
+    title: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connecti…
+    instruction: A refused connection is a SYN answered by a reset. Filter on the reset flag. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: Isolate the resets from 10.0.4.10 and record the TCP port that refuses connections
 tasks:
 - id: task_1
-  title: A receiver sending duplicate acknowledgements, a large upload to an unknown internet host and a port scan
-    against a database server
-  description: Isolate the duplicate ACKs of that transfer and record which host sends them. Find the external host
-    receiving the bulk upload, isolate that conversation and record its address. Isolate the probes against 10.0.17.10
-    and record the scanning host.
-  background: 3 problems have been reported. (1) Video served by media-srv (10.0.2.10) freezes now and then. (2)
-    Egress volume jumped and nobody knows which server received it. (3) The IDS raised an alert about hr-db (10.0.17.10).
-    Fix all of them without breaking or loosening anything that works today.
+  title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and connections refused
+    by a server
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+    ACKs of that transfer and record which host sends them. Isolate the resets from 10.0.4.10 and record the TCP
+    port that refuses connections.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Video
+    served by media-srv (10.0.2.10) freezes now and then. (3) A client of app-04 (10.0.4.10) reports 'connection
+    refused'. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a receiver sending duplicate acknowledgements; a large upload to an unknown internet
-      host; a port scan against a database server.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver sending duplicate acknowledgements;
+      connections refused by a server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

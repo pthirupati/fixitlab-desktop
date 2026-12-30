@@ -1,4 +1,5 @@
-title: DNS queries nobody answers, a client that does not trust a certificate and a second DHCP server on the LAN
+title: Lookups for a name that does not exist, data leaving inside DNS queries and a port scan against a database
+  server
 slug: academy-wireshark-083-operate-dns-9
 technology: wireshark
 category: Fix
@@ -10,23 +11,22 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Workstation 10.0.0.28 takes
-  ages to open file shares by name. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
-  Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned. Fix all of them without breaking or loosening
-  anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) Security flags unusual DNS volume from 10.0.0.30. (3) The IDS raised an alert about
+  hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Workstation 10.0.0.28 takes ages to open file shares by name. A script calling the CRM on 10.0.14.10
-  aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. Security flags unusual DNS volume from 10.0.0.30.
+  The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the TLS
-  alert of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record
-  its address.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the suspicious
+  lookups and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,58 +40,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the queries that get no answer and record which DNS server they are sent to.
-- Isolate the TLS alert of that connection and record its alert number.
-- Isolate the offer of the unauthorised DHCP server and record its address.
+- Isolate the 'no such name' answers and record the name the client is asking for.
+- Isolate the suspicious lookups and record the registered domain that receives them.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Workstation 10.0.0.28 takes ages to open file shares by name. A script calling the CRM on 10.0.14.10
-  aborts during the handshake. Some PCs on 10.0.16.0/24 get addresses and gateways nobody planned.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. Security flags unusual DNS volume from 10.0.0.30.
+  The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Wireshark marks queries without a response. (2)
-    Look for the fatal alert right after the handshake starts. (3) Two offers answer one discover. The documented
-    server is 10.0.16.1.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Compare the query names from 10.0.0.30: long random-looking labels under one domain.
+    (3) Many SYNs from one source to many ports in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) DNS queries nobody answers: `dns.response_missing`. (2) a client that does
-    not trust a certificate: `tls.alert_message`. (3) a second DHCP server on the LAN: `dhcp.option.dhcp == 2`.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) data leaving
+    inside DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a port scan against a database server: `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The workstation still uses a resolver that has been decommissioned. Still to find
-    after that: a client that does not trust a certificate, a second DHCP server on the LAN.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: data
+    leaving inside DNS queries, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The workstation still uses a resolver that has been decommissioned. (2) The handshake
-    ends with alert 48: the certificate chain leads to an unknown authority. (3) 10.0.16.200 offers leases and,
-    answering first, wins.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) The host encodes data
+    in subdomain labels of one domain: DNS tunnelling. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-    server that never answers'' = 10.0.8.53. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10`
-    and record ''Alert description number'' = 48. (3) Apply the display filter `dhcp.option.dhcp == 2 && ip.src
-    == 10.0.16.200` and record ''Address of the rogue DHCP server'' = 10.0.16.200.'
-summary: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the TLS alert
-  of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server and record its
-  address.
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `dns.qry.name
+    contains "badcdn.example"` and record ''Domain that receives the encoded queries'' = badcdn.example. (3) Apply
+    the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host''
+    = 10.0.0.99.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the suspicious
+  lookups and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record
+  the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dhcp
+- capture
 - dns
-- latency
-- observability
-- production
+- export
+- filters
 - security
-- tls
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- Every lookup waits for the dead resolver to time out before the next one is tried.
-- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
-- Clients take the first offer, so a rogue server takes over the network settings.
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
+- DNS is often allowed out unfiltered, so it is abused to carry data.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -103,74 +102,73 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record 'DNS server that never
-    answers' = 10.0.8.53. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert
-    description number' = 48. Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record
-    'Address of the rogue DHCP server' = 10.0.16.200.
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `dns.qry.name contains "badcdn.example"`
+    and record 'Domain that receives the encoded queries' = badcdn.example. Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: dns.response_missing && ip.dst == 10.0.8.53'
-  - record finding dns-noreply = 10.0.8.53
-  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
-  - record finding tls-trust = 48
-  - 'display filter: dhcp.option.dhcp == 2 && ip.src == 10.0.16.200'
-  - record finding dhcp-rogue = 10.0.16.200
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
+  - 'display filter: dns.qry.name contains "badcdn.example"'
+  - record finding dns-tunnel = badcdn.example
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. DNS queries nobody answers: Every lookup waits for the dead resolver to time out before
-  the next one is tried. Apply the display filter `dns.response_missing && ip.dst == 10.0.8.53` and record ''DNS
-  server that never answers'' = 10.0.8.53.
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
-  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
-  = 48.
+  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
+  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
+  = badcdn.example.
 
-  3. A second DHCP server on the LAN: Clients take the first offer, so a rogue server takes over the network settings.
-  Apply the display filter `dhcp.option.dhcp == 2 && ip.src == 10.0.16.200` and record ''Address of the rogue DHCP
-  server'' = 10.0.16.200.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-noreply
-    command: '# task:dns-noreply'
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
     next_on: task_check
-    title: Isolate the queries that get no answer and record which DNS server they are sen…
-    instruction: Wireshark marks queries without a response. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Isolate the queries that get no answer and record which DNS server they are sent to
-  - step: 2
-    task: tls-trust
-    command: '# task:tls-trust'
-    next_on: task_check
-    title: Isolate the TLS alert of that connection and record its alert number
-    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
-      the check reads the live state.
-    expected_output: Isolate the TLS alert of that connection and record its alert number
-  - step: 3
-    task: dhcp-rogue
-    command: '# task:dhcp-rogue'
-    next_on: task_check
-    title: Isolate the offer of the unauthorised DHCP server and record its address
-    instruction: Two offers answer one discover. The documented server is 10.0.16.1. Press Check this task when
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
       you are done; the check reads the live state.
-    expected_output: Isolate the offer of the unauthorised DHCP server and record its address
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
+    task: dns-tunnel
+    command: '# task:dns-tunnel'
+    next_on: task_check
+    title: Isolate the suspicious lookups and record the registered domain that receives t…
+    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
+      this task when you are done; the check reads the live state.'
+    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+  - step: 3
+    task: port-scan
+    command: '# task:port-scan'
+    next_on: task_check
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: DNS queries nobody answers, a client that does not trust a certificate and a second DHCP server on the
-    LAN
-  description: Isolate the queries that get no answer and record which DNS server they are sent to. Isolate the
-    TLS alert of that connection and record its alert number. Isolate the offer of the unauthorised DHCP server
-    and record its address.
-  background: 3 problems have been reported. (1) Workstation 10.0.0.28 takes ages to open file shares by name. (2)
-    A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Some PCs on 10.0.16.0/24 get addresses
-    and gateways nobody planned. Fix all of them without breaking or loosening anything that works today.
+  title: Lookups for a name that does not exist, data leaving inside DNS queries and a port scan against a database
+    server
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the suspicious
+    lookups and record the registered domain that receives them. Isolate the probes against 10.0.17.10 and record
+    the scanning host.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) Security
+    flags unusual DNS volume from 10.0.0.30. (3) The IDS raised an alert about hr-db (10.0.17.10). Fix all of them
+    without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: DNS queries nobody answers; a client that does not trust a certificate; a second
-      DHCP server on the LAN.'
+    error_message: 'Not fixed yet: lookups for a name that does not exist; data leaving inside DNS queries; a port
+      scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

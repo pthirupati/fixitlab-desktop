@@ -1,5 +1,5 @@
-title: Data leaving inside DNS queries, lookups for a name that does not exist and connection attempts that are
-  never answered
+title: A password sent without encryption, a large upload to an unknown internet host and a port scan against a
+  database server
 slug: academy-wireshark-060-integration-export-6
 technology: wireshark
 category: Fix
@@ -11,22 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Security flags unusual DNS volume
-  from 10.0.0.30. (2) A licensing agent on 10.0.0.27 cannot find its server. (3) The reporting job cannot connect
-  to its database and times out. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Audit asks whether the timesheet
+  system on 10.0.12.10 protects logins. (2) Egress volume jumped and nobody knows which server received it. (3)
+  The IDS raised an alert about hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Security flags unusual DNS volume from 10.0.0.30. A licensing agent on 10.0.0.27 cannot find its server.
-  The reporting job cannot connect to its database and times out.
+  SYMPTOM: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Egress volume jumped and nobody
+  knows which server received it. The IDS raised an alert about hr-db (10.0.17.10).
 
 
-  OBJECTIVE: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the ''no
-  such name'' answers and record the name the client is asking for. Isolate the unanswered connection attempts and
-  record the address of the server that never replies.
+  OBJECTIVE: Isolate the login request and record the user name that travelled in clear text. Find the external
+  host receiving the bulk upload, isolate that conversation and record its address. Isolate the probes against 10.0.17.10
+  and record the scanning host.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,61 +41,59 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the suspicious lookups and record the registered domain that receives them.
-- Isolate the 'no such name' answers and record the name the client is asking for.
-- Isolate the unanswered connection attempts and record the address of the server that never replies.
+- Isolate the login request and record the user name that travelled in clear text.
+- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Isolate the probes against 10.0.17.10 and record the scanning host.
 - Leave everything that already works exactly as it was.
-initial_state: Security flags unusual DNS volume from 10.0.0.30. A licensing agent on 10.0.0.27 cannot find its
-  server. The reporting job cannot connect to its database and times out.
+initial_state: Audit asks whether the timesheet system on 10.0.12.10 protects logins. Egress volume jumped and nobody
+  knows which server received it. The IDS raised an alert about hr-db (10.0.17.10).
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Compare the query names from 10.0.0.30: long random-looking
-    labels under one domain. (2) DNS response codes are filterable; 3 means the name does not exist. (3) Look for
-    repeated SYN packets with no SYN-ACK. Statistics > Conversations helps.'
+  content: 'Several separate faults are present. Start here: (1) Find the POST to 10.0.12.10 and follow its stream.
+    (2) Statistics > Conversations sorted by bytes shows the outlier. (3) Many SYNs from one source to many ports
+    in a fraction of a second.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) data leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`. (2) lookups
-    for a name that does not exist: `dns.flags.rcode == 3`. (3) connection attempts that are never answered: `tcp.flags.syn
-    == 1 && tcp.flags.ack == 0`.'
+  content: 'What shows each one: (1) a password sent without encryption: `http.request.method == "POST"`. (2) a
+    large upload to an unknown internet host: `tcp.len > 1000`. (3) a port scan against a database server: `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The host encodes data in subdomain labels of one domain: DNS tunnelling. Still to
-    find after that: lookups for a name that does not exist, connection attempts that are never answered.'
+  content: 'Cause of fault 1: The login form is submitted over plain HTTP. Still to find after that: a large upload
+    to an unknown internet host, a port scan against a database server.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The host encodes data in subdomain labels of one domain: DNS tunnelling. (2) The
-    client is configured with a misspelled host name. (3) The SYNs are silently dropped: a filter or a dead host,
-    not a closed port.'
+  content: 'All the causes: (1) The login form is submitted over plain HTTP. (2) An internal host pushes a large
+    volume of data to an external address. (3) One host walks the common ports of hr-db.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain
-    that receives the encoded queries'' = badcdn.example. (2) Apply the display filter `dns.flags.rcode == 3 &&
-    dns.qry.name == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example. (3)
-    Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address of the server that
-    never answers'' = 10.0.5.10.'
+  content: 'Full fix: (1) Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
+    record ''User name visible in the capture'' = r.sato. (2) Apply the display filter `ip.addr == 198.51.100.77`
+    and record ''External address receiving the data'' = 198.51.100.77. (3) Apply the display filter `tcp.flags.syn
+    == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 cross_technology: true
-summary: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the 'no such
-  name' answers and record the name the client is asking for. Isolate the unanswered connection attempts and record
-  the address of the server that never replies.
+summary: Isolate the login request and record the user name that travelled in clear text. Find the external host
+  receiving the bulk upload, isolate that conversation and record its address. Isolate the probes against 10.0.17.10
+  and record the scanning host.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- backup
-- dns
+- capture
 - export
 - filters
+- follow
+- http
+- observability
 - security
-- tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- DNS is often allowed out unfiltered, so it is abused to carry data.
-- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
-- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
+- Anyone on the path can read credentials sent over HTTP.
+- Conversation statistics find volume anomalies that are invisible packet by packet.
+- 'One source, many destination ports, no data: reconnaissance.'
 environment:
   nodes:
   - role: primary
@@ -106,75 +105,74 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain that receives the
-    encoded queries' = badcdn.example. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-    and record 'Name that does not resolve' = licence.crop.example. Apply the display filter `tcp.flags.syn == 1
-    && ip.dst == 10.0.5.10` and record 'Address of the server that never answers' = 10.0.5.10.
+  summary: Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record 'User name
+    visible in the capture' = r.sato. Apply the display filter `ip.addr == 198.51.100.77` and record 'External address
+    receiving the data' = 198.51.100.77. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and
+    record 'Address of the scanning host' = 10.0.0.99.
   files_changed: []
   commands_run:
-  - 'display filter: dns.qry.name contains "badcdn.example"'
-  - record finding dns-tunnel = badcdn.example
-  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
-  - record finding dns-nxdomain = licence.crop.example
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
-  - record finding tcp-nosyn = 10.0.5.10
+  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
+  - record finding http-cleartext = r.sato
+  - 'display filter: ip.addr == 198.51.100.77'
+  - record finding exfil = 198.51.100.77
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.17.10'
+  - record finding port-scan = 10.0.0.99
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused
-  to carry data. Apply the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives
-  the encoded queries'' = badcdn.example.
+solution_explanation: '1. A password sent without encryption: Anyone on the path can read credentials sent over
+  HTTP. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name
+  visible in the capture'' = r.sato.
 
-  2. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such name'', so check the
-  spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
-  and record ''Name that does not resolve'' = licence.crop.example.
+  2. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
+  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
+  the data'' = 198.51.100.77.
 
-  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
-  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-  of the server that never answers'' = 10.0.5.10.'
+  3. A port scan against a database server: One source, many destination ports, no data: reconnaissance. Apply the
+  display filter `tcp.flags.syn == 1 && ip.dst == 10.0.17.10` and record ''Address of the scanning host'' = 10.0.0.99.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: dns-tunnel
-    command: '# task:dns-tunnel'
+    task: http-cleartext
+    command: '# task:http-cleartext'
     next_on: task_check
-    title: Isolate the suspicious lookups and record the registered domain that receives t…
-    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
-      this task when you are done; the check reads the live state.'
-    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+    title: Isolate the login request and record the user name that travelled in clear text
+    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the login request and record the user name that travelled in clear text
   - step: 2
-    task: dns-nxdomain
-    command: '# task:dns-nxdomain'
+    task: exfil
+    command: '# task:exfil'
     next_on: task_check
-    title: Isolate the 'no such name' answers and record the name the client is asking for
-    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
-      you are done; the check reads the live state.
-    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+    title: Find the external host receiving the bulk upload, isolate that conversation and…
+    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
+      done; the check reads the live state.
+    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
+      address
   - step: 3
-    task: tcp-nosyn
-    command: '# task:tcp-nosyn'
+    task: port-scan
+    command: '# task:port-scan'
     next_on: task_check
-    title: Isolate the unanswered connection attempts and record the address of the server…
-    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
-      replies
+    title: Isolate the probes against 10.0.17.10 and record the scanning host
+    instruction: Many SYNs from one source to many ports in a fraction of a second. Press Check this task when you
+      are done; the check reads the live state.
+    expected_output: Isolate the probes against 10.0.17.10 and record the scanning host
 tasks:
 - id: task_1
-  title: Data leaving inside DNS queries, lookups for a name that does not exist and connection attempts that are
-    never answered
-  description: Isolate the suspicious lookups and record the registered domain that receives them. Isolate the 'no
-    such name' answers and record the name the client is asking for. Isolate the unanswered connection attempts
-    and record the address of the server that never replies.
-  background: 3 problems have been reported. (1) Security flags unusual DNS volume from 10.0.0.30. (2) A licensing
-    agent on 10.0.0.27 cannot find its server. (3) The reporting job cannot connect to its database and times out.
-    Fix all of them without breaking or loosening anything that works today.
+  title: A password sent without encryption, a large upload to an unknown internet host and a port scan against
+    a database server
+  description: Isolate the login request and record the user name that travelled in clear text. Find the external
+    host receiving the bulk upload, isolate that conversation and record its address. Isolate the probes against
+    10.0.17.10 and record the scanning host.
+  background: 3 problems have been reported. (1) Audit asks whether the timesheet system on 10.0.12.10 protects
+    logins. (2) Egress volume jumped and nobody knows which server received it. (3) The IDS raised an alert about
+    hr-db (10.0.17.10). Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: data leaving inside DNS queries; lookups for a name that does not exist; connection
-      attempts that are never answered.'
+    error_message: 'Not fixed yet: a password sent without encryption; a large upload to an unknown internet host;
+      a port scan against a database server.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

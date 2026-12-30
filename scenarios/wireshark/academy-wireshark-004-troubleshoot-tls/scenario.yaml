@@ -1,5 +1,5 @@
-title: A handshake rejected for an old TLS version, one page that takes seconds to answer and a name the resolver
-  fails on
+title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a second machine
+  claiming the gateway address
 slug: academy-wireshark-004-troubleshoot-tls
 technology: wireshark
 category: Fix
@@ -12,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An old integration to billing
-  on 10.0.13.10 fails at connect time. (2) Users of 10.0.11.10 say ''the site is slow''. (3) The partner VPN client
-  on 10.0.0.29 reports a name resolution failure. Fix all of them without breaking or loosening anything that works
-  today.
+  on 10.0.13.10 fails at connect time. (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3)
+  Traffic from the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything
+  that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. Users of 10.0.11.10 say ''the site
-  is slow''. The partner VPN client on 10.0.0.29 reports a name resolution failure.
+  SYMPTOM: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the slow response and record
-  the request path that is slow. Isolate the failed answers and record the name the resolver cannot resolve.
+  OBJECTIVE: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the conflicting ARP replies and record the hardware address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,56 +41,56 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the TLS alert from 10.0.13.10 and record its alert number.
-- Isolate the slow response and record the request path that is slow.
-- Isolate the failed answers and record the name the resolver cannot resolve.
+- Isolate the TLS alert of that connection and record its alert number.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: An old integration to billing on 10.0.13.10 fails at connect time. Users of 10.0.11.10 say 'the site
-  is slow'. The partner VPN client on 10.0.0.29 reports a name resolution failure.
+initial_state: An old integration to billing on 10.0.13.10 fails at connect time. A script calling the CRM on 10.0.14.10
+  aborts during the handshake. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) A failed handshake ends in a TLS alert; its description
-    number says why. (2) Wireshark measures the time from each request to its response (http.time). (3) Response
-    code 2 is ''server failure''.'
+    number says why. (2) Look for the fatal alert right after the handshake starts. (3) Wireshark detects two MAC
+    addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) one page
-    that takes seconds to answer: `http.time > 1`. (3) a name the resolver fails on: `dns.flags.rcode == 2`.'
+  content: 'What shows each one: (1) a handshake rejected for an old TLS version: `tls.alert_message`. (2) a client
+    that does not trust a certificate: `tls.alert_message`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    Still to find after that: one page that takes seconds to answer, a name the resolver fails on.'
+    Still to find after that: a client that does not trust a certificate, a second machine claiming the gateway
+    address.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The client offers TLS 1.0 and the server answers with alert 70 (protocol_version).
-    (2) Only one request is slow; the network and the other pages are fine. (3) The resolver itself fails to resolve
-    the partner''s zone, after a long delay.'
+    (2) The handshake ends with alert 48: the certificate chain leads to an unknown authority. (3) A host answers
+    ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record ''Alert
-    description number'' = 70. (2) Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record
-    ''Request path with the slow response'' = /reports/yearly. (3) Apply the display filter `dns.flags.rcode ==
-    2` and record ''Name that gets a server failure'' = vpn.partner.example.'
-summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the slow response and record
-  the request path that is slow. Isolate the failed answers and record the name the resolver cannot resolve.
+    description number'' = 70. (2) Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record
+    ''Alert description number'' = 48. (3) Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4
+    == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that connection
+  and record its alert number. Isolate the conflicting ARP replies and record the hardware address of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dns
-- http
-- latency
-- observability
+- capture
+- dhcp
 - production
+- security
 - tls
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - 'Alert 70 means no protocol version in common: the client has to be upgraded, not the server weakened.'
-- http.time separates a slow application from a slow network.
-- SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
+- Alert 48 (unknown_ca) points at a missing intermediate or an untrusted issuer.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -103,28 +103,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tls.alert_message && ip.addr == 10.0.13.10` and record 'Alert description number'
-    = 70. Apply the display filter `http.time > 1 && ip.addr == 10.0.11.10` and record 'Request path with the slow
-    response' = /reports/yearly. Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server
-    failure' = vpn.partner.example.
+    = 70. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record 'Alert description number'
+    = 48. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and record
+    'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
   - 'display filter: tls.alert_message && ip.addr == 10.0.13.10'
   - record finding tls-version = 70
-  - 'display filter: http.time > 1 && ip.addr == 10.0.11.10'
-  - record finding http-slow = /reports/yearly
-  - 'display filter: dns.flags.rcode == 2'
-  - record finding dns-servfail = vpn.partner.example
+  - 'display filter: tls.alert_message && ip.addr == 10.0.14.10'
+  - record finding tls-trust = 48
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A handshake rejected for an old TLS version: Alert 70 means no protocol version in common:
   the client has to be upgraded, not the server weakened. Apply the display filter `tls.alert_message && ip.addr
   == 10.0.13.10` and record ''Alert description number'' = 70.
 
-  2. One page that takes seconds to answer: http.time separates a slow application from a slow network. Apply the
-  display filter `http.time > 1 && ip.addr == 10.0.11.10` and record ''Request path with the slow response'' = /reports/yearly.
+  2. A client that does not trust a certificate: Alert 48 (unknown_ca) points at a missing intermediate or an untrusted
+  issuer. Apply the display filter `tls.alert_message && ip.addr == 10.0.14.10` and record ''Alert description number''
+  = 48.
 
-  3. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
-  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-  = vpn.partner.example.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -139,35 +140,36 @@ guided_mode:
       when you are done; the check reads the live state.
     expected_output: Isolate the TLS alert from 10.0.13.10 and record its alert number
   - step: 2
-    task: http-slow
-    command: '# task:http-slow'
+    task: tls-trust
+    command: '# task:tls-trust'
     next_on: task_check
-    title: Isolate the slow response and record the request path that is slow
-    instruction: Wireshark measures the time from each request to its response (http.time). Press Check this task
-      when you are done; the check reads the live state.
-    expected_output: Isolate the slow response and record the request path that is slow
+    title: Isolate the TLS alert of that connection and record its alert number
+    instruction: Look for the fatal alert right after the handshake starts. Press Check this task when you are done;
+      the check reads the live state.
+    expected_output: Isolate the TLS alert of that connection and record its alert number
   - step: 3
-    task: dns-servfail
-    command: '# task:dns-servfail'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the failed answers and record the name the resolver cannot resolve
-    instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Isolate the failed answers and record the name the resolver cannot resolve
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: A handshake rejected for an old TLS version, one page that takes seconds to answer and a name the resolver
-    fails on
-  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the slow response and
-    record the request path that is slow. Isolate the failed answers and record the name the resolver cannot resolve.
+  title: A handshake rejected for an old TLS version, a client that does not trust a certificate and a second machine
+    claiming the gateway address
+  description: Isolate the TLS alert from 10.0.13.10 and record its alert number. Isolate the TLS alert of that
+    connection and record its alert number. Isolate the conflicting ARP replies and record the hardware address
+    of the impostor.
   background: 3 problems have been reported. (1) An old integration to billing on 10.0.13.10 fails at connect time.
-    (2) Users of 10.0.11.10 say 'the site is slow'. (3) The partner VPN client on 10.0.0.29 reports a name resolution
-    failure. Fix all of them without breaking or loosening anything that works today.
+    (2) A script calling the CRM on 10.0.14.10 aborts during the handshake. (3) Traffic from the 10.0.15.0/24 segment
+    is being intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; one page that takes seconds to answer;
-      a name the resolver fails on.'
+    error_message: 'Not fixed yet: a handshake rejected for an old TLS version; a client that does not trust a certificate;
+      a second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

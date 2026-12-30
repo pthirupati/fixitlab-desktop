@@ -1,5 +1,5 @@
-title: A name the resolver fails on, connection attempts that are never answered and a large upload to an unknown
-  internet host
+title: Lookups for a name that does not exist, a name the resolver fails on and a second machine claiming the gateway
+  address
 slug: academy-wireshark-073-operate-dns-8
 technology: wireshark
 category: Fix
@@ -11,23 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The partner VPN client on 10.0.0.29
-  reports a name resolution failure. (2) The reporting job cannot connect to its database and times out. (3) Egress
-  volume jumped and nobody knows which server received it. Fix all of them without breaking or loosening anything
-  that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) A licensing agent on 10.0.0.27
+  cannot find its server. (2) The partner VPN client on 10.0.0.29 reports a name resolution failure. (3) Traffic
+  from the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: The partner VPN client on 10.0.0.29 reports a name resolution failure. The reporting job cannot connect
-  to its database and times out. Egress volume jumped and nobody knows which server received it.
+  SYMPTOM: A licensing agent on 10.0.0.27 cannot find its server. The partner VPN client on 10.0.0.29 reports a
+  name resolution failure. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the unanswered
-  connection attempts and record the address of the server that never replies. Find the external host receiving
-  the bulk upload, isolate that conversation and record its address.
+  OBJECTIVE: Isolate the ''no such name'' answers and record the name the client is asking for. Isolate the failed
+  answers and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -41,60 +41,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
+- Isolate the 'no such name' answers and record the name the client is asking for.
 - Isolate the failed answers and record the name the resolver cannot resolve.
-- Isolate the unanswered connection attempts and record the address of the server that never replies.
-- Find the external host receiving the bulk upload, isolate that conversation and record its address.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: The partner VPN client on 10.0.0.29 reports a name resolution failure. The reporting job cannot connect
-  to its database and times out. Egress volume jumped and nobody knows which server received it.
+initial_state: A licensing agent on 10.0.0.27 cannot find its server. The partner VPN client on 10.0.0.29 reports
+  a name resolution failure. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Response code 2 is ''server failure''. (2) Look
-    for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. (3) Statistics > Conversations sorted
-    by bytes shows the outlier.'
+  content: 'Several separate faults are present. Start here: (1) DNS response codes are filterable; 3 means the
+    name does not exist. (2) Response code 2 is ''server failure''. (3) Wireshark detects two MAC addresses claiming
+    one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a name the resolver fails on: `dns.flags.rcode == 2`. (2) connection attempts
-    that are never answered: `tcp.flags.syn == 1 && tcp.flags.ack == 0`. (3) a large upload to an unknown internet
-    host: `tcp.len > 1000`.'
+  content: 'What shows each one: (1) lookups for a name that does not exist: `dns.flags.rcode == 3`. (2) a name
+    the resolver fails on: `dns.flags.rcode == 2`. (3) a second machine claiming the gateway address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The resolver itself fails to resolve the partner''s zone, after a long delay. Still
-    to find after that: connection attempts that are never answered, a large upload to an unknown internet host.'
+  content: 'Cause of fault 1: The client is configured with a misspelled host name. Still to find after that: a
+    name the resolver fails on, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The resolver itself fails to resolve the partner''s zone, after a long delay. (2)
-    The SYNs are silently dropped: a filter or a dead host, not a closed port. (3) An internal host pushes a large
-    volume of data to an external address.'
+  content: 'All the causes: (1) The client is configured with a misspelled host name. (2) The resolver itself fails
+    to resolve the partner''s zone, after a long delay. (3) A host answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
-    = vpn.partner.example. (2) Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-    of the server that never answers'' = 10.0.5.10. (3) Apply the display filter `ip.addr == 198.51.100.77` and
-    record ''External address receiving the data'' = 198.51.100.77.'
-summary: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the unanswered connection
-  attempts and record the address of the server that never replies. Find the external host receiving the bulk upload,
-  isolate that conversation and record its address.
+  content: 'Full fix: (1) Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"`
+    and record ''Name that does not resolve'' = licence.crop.example. (2) Apply the display filter `dns.flags.rcode
+    == 2` and record ''Name that gets a server failure'' = vpn.partner.example. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the failed answers
+  and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- backup
+- capture
+- dhcp
 - dns
-- export
-- observability
+- filters
 - production
 - security
-- tcp
 - troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
+- NXDOMAIN is an authoritative 'there is no such name', so check the spelling the client uses.
 - SERVFAIL means the resolver could not get an answer, which is different from the name not existing.
-- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
-- Conversation statistics find volume anomalies that are invisible packet by packet.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -106,36 +103,44 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `dns.flags.rcode == 2` and record 'Name that gets a server failure' = vpn.partner.example.
-    Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record 'Address of the server that
-    never answers' = 10.0.5.10. Apply the display filter `ip.addr == 198.51.100.77` and record 'External address
-    receiving the data' = 198.51.100.77.
+  summary: Apply the display filter `dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"` and record
+    'Name that does not resolve' = licence.crop.example. Apply the display filter `dns.flags.rcode == 2` and record
+    'Name that gets a server failure' = vpn.partner.example. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
+  - 'display filter: dns.flags.rcode == 3 && dns.qry.name == "licence.crop.example"'
+  - record finding dns-nxdomain = licence.crop.example
   - 'display filter: dns.flags.rcode == 2'
   - record finding dns-servfail = vpn.partner.example
-  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
-  - record finding tcp-nosyn = 10.0.5.10
-  - 'display filter: ip.addr == 198.51.100.77'
-  - record finding exfil = 198.51.100.77
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which
-  is different from the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that
-  gets a server failure'' = vpn.partner.example.
+solution_explanation: '1. Lookups for a name that does not exist: NXDOMAIN is an authoritative ''there is no such
+  name'', so check the spelling the client uses. Apply the display filter `dns.flags.rcode == 3 && dns.qry.name
+  == "licence.crop.example"` and record ''Name that does not resolve'' = licence.crop.example.
 
-  2. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
-  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
-  of the server that never answers'' = 10.0.5.10.
+  2. A name the resolver fails on: SERVFAIL means the resolver could not get an answer, which is different from
+  the name not existing. Apply the display filter `dns.flags.rcode == 2` and record ''Name that gets a server failure''
+  = vpn.partner.example.
 
-  3. A large upload to an unknown internet host: Conversation statistics find volume anomalies that are invisible
-  packet by packet. Apply the display filter `ip.addr == 198.51.100.77` and record ''External address receiving
-  the data'' = 198.51.100.77.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: dns-nxdomain
+    command: '# task:dns-nxdomain'
+    next_on: task_check
+    title: Isolate the 'no such name' answers and record the name the client is asking for
+    instruction: DNS response codes are filterable; 3 means the name does not exist. Press Check this task when
+      you are done; the check reads the live state.
+    expected_output: Isolate the 'no such name' answers and record the name the client is asking for
+  - step: 2
     task: dns-servfail
     command: '# task:dns-servfail'
     next_on: task_check
@@ -143,39 +148,29 @@ guided_mode:
     instruction: Response code 2 is 'server failure'. Press Check this task when you are done; the check reads the
       live state.
     expected_output: Isolate the failed answers and record the name the resolver cannot resolve
-  - step: 2
-    task: tcp-nosyn
-    command: '# task:tcp-nosyn'
-    next_on: task_check
-    title: Isolate the unanswered connection attempts and record the address of the server…
-    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
-      replies
   - step: 3
-    task: exfil
-    command: '# task:exfil'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Find the external host receiving the bulk upload, isolate that conversation and…
-    instruction: Statistics > Conversations sorted by bytes shows the outlier. Press Check this task when you are
-      done; the check reads the live state.
-    expected_output: Find the external host receiving the bulk upload, isolate that conversation and record its
-      address
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: A name the resolver fails on, connection attempts that are never answered and a large upload to an unknown
-    internet host
-  description: Isolate the failed answers and record the name the resolver cannot resolve. Isolate the unanswered
-    connection attempts and record the address of the server that never replies. Find the external host receiving
-    the bulk upload, isolate that conversation and record its address.
-  background: 3 problems have been reported. (1) The partner VPN client on 10.0.0.29 reports a name resolution failure.
-    (2) The reporting job cannot connect to its database and times out. (3) Egress volume jumped and nobody knows
-    which server received it. Fix all of them without breaking or loosening anything that works today.
+  title: Lookups for a name that does not exist, a name the resolver fails on and a second machine claiming the
+    gateway address
+  description: Isolate the 'no such name' answers and record the name the client is asking for. Isolate the failed
+    answers and record the name the resolver cannot resolve. Isolate the conflicting ARP replies and record the
+    hardware address of the impostor.
+  background: 3 problems have been reported. (1) A licensing agent on 10.0.0.27 cannot find its server. (2) The
+    partner VPN client on 10.0.0.29 reports a name resolution failure. (3) Traffic from the 10.0.15.0/24 segment
+    is being intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a name the resolver fails on; connection attempts that are never answered; a
-      large upload to an unknown internet host.'
+    error_message: 'Not fixed yet: lookups for a name that does not exist; a name the resolver fails on; a second
+      machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

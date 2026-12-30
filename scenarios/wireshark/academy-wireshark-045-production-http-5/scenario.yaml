@@ -1,5 +1,5 @@
-title: An endpoint returning server errors, data leaving inside DNS queries and a receiver that advertises a zero
-  window
+title: Someone guessing passwords against a web page, a password sent without encryption and a second machine claiming
+  the gateway address
 slug: academy-wireshark-045-production-http-5
 technology: wireshark
 category: Fix
@@ -11,22 +11,23 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Customers cannot pay; the shop
-  API is 10.0.9.10. (2) Security flags unusual DNS volume from 10.0.0.30. (3) Uploads to nas-03 (10.0.3.10) pause
-  for seconds with no packet loss. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The admin page on 10.0.10.10
+  logs many failed logins. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) Traffic
+  from the 10.0.15.0/24 segment is being intercepted. Fix all of them without breaking or loosening anything that
+  works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Customers cannot pay; the shop API is 10.0.9.10. Security flags unusual DNS volume from 10.0.0.30. Uploads
-  to nas-03 (10.0.3.10) pause for seconds with no packet loss.
+  SYMPTOM: The admin page on 10.0.10.10 logs many failed logins. Audit asks whether the timesheet system on 10.0.12.10
+  protects logins. Traffic from the 10.0.15.0/24 segment is being intercepted.
 
 
-  OBJECTIVE: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the suspicious
-  lookups and record the registered domain that receives them. Isolate the zero-window frames of that upload and
-  record which host is not reading its data.
+  OBJECTIVE: Isolate the rejected requests and record the address that is guessing. Isolate the login request and
+  record the user name that travelled in clear text. Isolate the conflicting ARP replies and record the hardware
+  address of the impostor.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,60 +41,57 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   scaling, keep-alive or window-full detection) and timings are scripted. Statistics (Conversations, I/O graph)
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
-- Isolate the server errors from 10.0.9.10 and record the failing request path.
-- Isolate the suspicious lookups and record the registered domain that receives them.
-- Isolate the zero-window frames of that upload and record which host is not reading its data.
+- Isolate the rejected requests and record the address that is guessing.
+- Isolate the login request and record the user name that travelled in clear text.
+- Isolate the conflicting ARP replies and record the hardware address of the impostor.
 - Leave everything that already works exactly as it was.
-initial_state: Customers cannot pay; the shop API is 10.0.9.10. Security flags unusual DNS volume from 10.0.0.30.
-  Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss.
+initial_state: The admin page on 10.0.10.10 logs many failed logins. Audit asks whether the timesheet system on
+  10.0.12.10 protects logins. Traffic from the 10.0.15.0/24 segment is being intercepted.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Filter on the HTTP status code range. (2) Compare
-    the query names from 10.0.0.30: long random-looking labels under one domain. (3) A sender must stop when the
-    receive window is zero. Expert analysis flags it.'
+  content: 'Several separate faults are present. Start here: (1) Status 401 marks each rejected attempt. (2) Find
+    the POST to 10.0.12.10 and follow its stream. (3) Wireshark detects two MAC addresses claiming one IP.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an endpoint returning server errors: `http.response.code >= 500`. (2) data
-    leaving inside DNS queries: `dns && ip.addr == 10.0.0.30`. (3) a receiver that advertises a zero window: `tcp.analysis.zero_window`.'
+  content: 'What shows each one: (1) someone guessing passwords against a web page: `http.response.code == 401`.
+    (2) a password sent without encryption: `http.request.method == "POST"`. (3) a second machine claiming the gateway
+    address: `arp.duplicate-address-detected`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: One endpoint answers 503 while the rest of the site works. Still to find after that:
-    data leaving inside DNS queries, a receiver that advertises a zero window.'
+  content: 'Cause of fault 1: One client hammers the admin page with rejected logins. Still to find after that:
+    a password sent without encryption, a second machine claiming the gateway address.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) One endpoint answers 503 while the rest of the site works. (2) The host encodes
-    data in subdomain labels of one domain: DNS tunnelling. (3) The application on the receiving side stopped reading,
-    so its buffer filled up.'
+  content: 'All the causes: (1) One client hammers the admin page with rejected logins. (2) The login form is submitted
+    over plain HTTP. (3) A host answers ARP for 10.0.15.1 with its own MAC.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record
-    ''Request path that fails'' = /api/pay. (2) Apply the display filter `dns.qry.name contains "badcdn.example"`
-    and record ''Domain that receives the encoded queries'' = badcdn.example. (3) Apply the display filter `tcp.analysis.zero_window
-    && ip.addr == 10.0.3.10` and record ''Address of the host advertising the zero window'' = 10.0.3.10.'
-summary: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the suspicious lookups
-  and record the registered domain that receives them. Isolate the zero-window frames of that upload and record
-  which host is not reading its data.
+  content: 'Full fix: (1) Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record
+    ''Address guessing passwords'' = 10.0.0.66. (2) Apply the display filter `http.request.method == "POST" && ip.addr
+    == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
+summary: Isolate the rejected requests and record the address that is guessing. Isolate the login request and record
+  the user name that travelled in clear text. Isolate the conflicting ARP replies and record the hardware address
+  of the impostor.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- dns
+- capture
+- dhcp
 - export
+- filters
+- follow
 - http
-- latency
-- observability
-- production
 - security
-- tcp
-- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
-- A 5xx status is the server's own failure; the request before it in the stream names the endpoint.
-- DNS is often allowed out unfiltered, so it is abused to carry data.
-- A zero window is flow control from the receiver, not a network fault.
+- A burst of 401 responses to one client is the signature of password guessing.
+- Anyone on the path can read credentials sent over HTTP.
+- ARP has no authentication, so the last reply wins and traffic is redirected.
 environment:
   nodes:
   - role: primary
@@ -105,74 +103,74 @@ environment:
   - wireshark
   credentials: []
 solution:
-  summary: Apply the display filter `http.response.code >= 500 && ip.addr == 10.0.9.10` and record 'Request path
-    that fails' = /api/pay. Apply the display filter `dns.qry.name contains "badcdn.example"` and record 'Domain
-    that receives the encoded queries' = badcdn.example. Apply the display filter `tcp.analysis.zero_window && ip.addr
-    == 10.0.3.10` and record 'Address of the host advertising the zero window' = 10.0.3.10.
+  summary: Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10` and record 'Address guessing
+    passwords' = 10.0.0.66. Apply the display filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and
+    record 'User name visible in the capture' = r.sato. Apply the display filter `arp.duplicate-address-detected
+    && arp.src.proto_ipv4 == 10.0.15.1` and record 'MAC address of the impostor' = 00:0c:29:de:ad:15.
   files_changed: []
   commands_run:
-  - 'display filter: http.response.code >= 500 && ip.addr == 10.0.9.10'
-  - record finding http-5xx = /api/pay
-  - 'display filter: dns.qry.name contains "badcdn.example"'
-  - record finding dns-tunnel = badcdn.example
-  - 'display filter: tcp.analysis.zero_window && ip.addr == 10.0.3.10'
-  - record finding tcp-zerowin = 10.0.3.10
+  - 'display filter: http.response.code == 401 && ip.addr == 10.0.10.10'
+  - record finding http-brute = 10.0.0.66
+  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
+  - record finding http-cleartext = r.sato
+  - 'display filter: arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1'
+  - record finding arp-spoof = 00:0c:29:de:ad:15
   reference_docs: wireshark-fundamentals
-solution_explanation: '1. An endpoint returning server errors: A 5xx status is the server''s own failure; the request
-  before it in the stream names the endpoint. Apply the display filter `http.response.code >= 500 && ip.addr ==
-  10.0.9.10` and record ''Request path that fails'' = /api/pay.
+solution_explanation: '1. Someone guessing passwords against a web page: A burst of 401 responses to one client
+  is the signature of password guessing. Apply the display filter `http.response.code == 401 && ip.addr == 10.0.10.10`
+  and record ''Address guessing passwords'' = 10.0.0.66.
 
-  2. Data leaving inside DNS queries: DNS is often allowed out unfiltered, so it is abused to carry data. Apply
-  the display filter `dns.qry.name contains "badcdn.example"` and record ''Domain that receives the encoded queries''
-  = badcdn.example.
+  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
+  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
+  = r.sato.
 
-  3. A receiver that advertises a zero window: A zero window is flow control from the receiver, not a network fault.
-  Apply the display filter `tcp.analysis.zero_window && ip.addr == 10.0.3.10` and record ''Address of the host advertising
-  the zero window'' = 10.0.3.10.'
+  3. A second machine claiming the gateway address: ARP has no authentication, so the last reply wins and traffic
+  is redirected. Apply the display filter `arp.duplicate-address-detected && arp.src.proto_ipv4 == 10.0.15.1` and
+  record ''MAC address of the impostor'' = 00:0c:29:de:ad:15.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: http-5xx
-    command: '# task:http-5xx'
+    task: http-brute
+    command: '# task:http-brute'
     next_on: task_check
-    title: Isolate the server errors from 10.0.9.10 and record the failing request path
-    instruction: Filter on the HTTP status code range. Press Check this task when you are done; the check reads
+    title: Isolate the rejected requests and record the address that is guessing
+    instruction: Status 401 marks each rejected attempt. Press Check this task when you are done; the check reads
       the live state.
-    expected_output: Isolate the server errors from 10.0.9.10 and record the failing request path
+    expected_output: Isolate the rejected requests and record the address that is guessing
   - step: 2
-    task: dns-tunnel
-    command: '# task:dns-tunnel'
+    task: http-cleartext
+    command: '# task:http-cleartext'
     next_on: task_check
-    title: Isolate the suspicious lookups and record the registered domain that receives t…
-    instruction: 'Compare the query names from 10.0.0.30: long random-looking labels under one domain. Press Check
-      this task when you are done; the check reads the live state.'
-    expected_output: Isolate the suspicious lookups and record the registered domain that receives them
+    title: Isolate the login request and record the user name that travelled in clear text
+    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the login request and record the user name that travelled in clear text
   - step: 3
-    task: tcp-zerowin
-    command: '# task:tcp-zerowin'
+    task: arp-spoof
+    command: '# task:arp-spoof'
     next_on: task_check
-    title: Isolate the zero-window frames of that upload and record which host is not read…
-    instruction: A sender must stop when the receive window is zero. Expert analysis flags it. Press Check this
-      task when you are done; the check reads the live state.
-    expected_output: Isolate the zero-window frames of that upload and record which host is not reading its data
+    title: Isolate the conflicting ARP replies and record the hardware address of the impo…
+    instruction: Wireshark detects two MAC addresses claiming one IP. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: Isolate the conflicting ARP replies and record the hardware address of the impostor
 tasks:
 - id: task_1
-  title: An endpoint returning server errors, data leaving inside DNS queries and a receiver that advertises a zero
-    window
-  description: Isolate the server errors from 10.0.9.10 and record the failing request path. Isolate the suspicious
-    lookups and record the registered domain that receives them. Isolate the zero-window frames of that upload and
-    record which host is not reading its data.
-  background: 3 problems have been reported. (1) Customers cannot pay; the shop API is 10.0.9.10. (2) Security flags
-    unusual DNS volume from 10.0.0.30. (3) Uploads to nas-03 (10.0.3.10) pause for seconds with no packet loss.
-    Fix all of them without breaking or loosening anything that works today.
+  title: Someone guessing passwords against a web page, a password sent without encryption and a second machine
+    claiming the gateway address
+  description: Isolate the rejected requests and record the address that is guessing. Isolate the login request
+    and record the user name that travelled in clear text. Isolate the conflicting ARP replies and record the hardware
+    address of the impostor.
+  background: 3 problems have been reported. (1) The admin page on 10.0.10.10 logs many failed logins. (2) Audit
+    asks whether the timesheet system on 10.0.12.10 protects logins. (3) Traffic from the 10.0.15.0/24 segment is
+    being intercepted. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an endpoint returning server errors; data leaving inside DNS queries; a receiver
-      that advertises a zero window.'
+    error_message: 'Not fixed yet: someone guessing passwords against a web page; a password sent without encryption;
+      a second machine claiming the gateway address.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names

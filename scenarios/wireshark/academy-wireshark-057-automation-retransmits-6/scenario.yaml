@@ -1,4 +1,5 @@
-title: A transfer that keeps retransmitting, a password sent without encryption and a host calling home on a timer
+title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and connection attempts
+  that are never answered
 slug: academy-wireshark-057-automation-retransmits-6
 technology: wireshark
 category: Fix
@@ -11,21 +12,21 @@ is_free: false
 infrastructure_type: docker
 jira_priority: Medium
 description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10)
-  stall for seconds. (2) Audit asks whether the timesheet system on 10.0.12.10 protects logins. (3) Endpoint protection
-  suspects malware on 10.0.0.39. Fix all of them without breaking or loosening anything that works today.
+  stall for seconds. (2) Video served by media-srv (10.0.2.10) freezes now and then. (3) The reporting job cannot
+  connect to its database and times out. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Wireshark console with a capture taken on a mirror port: apply display filters, follow
   streams, open the Statistics windows and record what you find in the Findings panel.
 
 
-  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Audit asks whether the timesheet system on 10.0.12.10
-  protects logins. Endpoint protection suspects malware on 10.0.0.39.
+  SYMPTOM: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. The reporting job cannot connect to its database and times out.
 
 
-  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login
-  request and record the user name that travelled in clear text. Isolate the repeating connections and record the
-  interval between them in seconds.
+  OBJECTIVE: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the unanswered connection attempts and record
+  the address of the server that never replies.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -40,60 +41,60 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   are computed from the scripted capture; byte counts are scaled down from real incidents.'
 objectives:
 - Isolate the retransmitted segments from 10.0.1.10 and record how many there are.
-- Isolate the login request and record the user name that travelled in clear text.
-- Isolate the repeating connections and record the interval between them in seconds.
+- Isolate the duplicate ACKs of that transfer and record which host sends them.
+- Isolate the unanswered connection attempts and record the address of the server that never replies.
 - Leave everything that already works exactly as it was.
-initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Audit asks whether the timesheet system
-  on 10.0.12.10 protects logins. Endpoint protection suspects malware on 10.0.0.39.
+initial_state: Downloads from backup-srv (10.0.1.10) stall for seconds. Video served by media-srv (10.0.2.10) freezes
+  now and then. The reporting job cannot connect to its database and times out.
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) TCP analysis flags retransmissions. Narrow the
-    view to 10.0.1.10. (2) Find the POST to 10.0.12.10 and follow its stream. (3) Plot the conversations of 10.0.0.39
-    over time in the I/O graph.'
+    view to 10.0.1.10. (2) Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column.
+    (3) Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a transfer that keeps retransmitting: `tcp.analysis.retransmission`. (2) a
-    password sent without encryption: `http.request.method == "POST"`. (3) a host calling home on a timer: `ip.src
-    == 10.0.0.39`.'
+    receiver sending duplicate acknowledgements: `tcp.analysis.duplicate_ack`. (3) connection attempts that are
+    never answered: `tcp.flags.syn == 1 && tcp.flags.ack == 0`.'
 - order: 3
   cost: 25
   content: 'Cause of fault 1: The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. Still to find after that: a password sent without encryption, a host calling home on a timer.'
+    timer is firing. Still to find after that: a receiver sending duplicate acknowledgements, connection attempts
+    that are never answered.'
 - order: 4
   cost: 40
   content: 'All the causes: (1) The same segment is sent again and again with a doubling delay: the retransmission
-    timer is firing. (2) The login form is submitted over plain HTTP. (3) The host opens the same short connection
-    to 203.0.113.19 at a fixed interval.'
+    timer is firing. (2) A segment from the server was lost, so the receiver keeps asking for it. (3) The SYNs are
+    silently dropped: a filter or a dead host, not a closed port.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record
-    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `http.request.method ==
-    "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture'' = r.sato. (3) Apply the display
-    filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.'
-summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login request
-  and record the user name that travelled in clear text. Isolate the repeating connections and record the interval
-  between them in seconds.
+    ''Number of retransmitted segments from 10.0.1.10'' = 3. (2) Apply the display filter `tcp.analysis.duplicate_ack
+    && ip.addr == 10.0.2.10` and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22. (3) Apply
+    the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address of the server that never
+    answers'' = 10.0.5.10.'
+summary: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+  ACKs of that transfer and record which host sends them. Isolate the unanswered connection attempts and record
+  the address of the server that never replies.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic wireshark literacy
 tags:
-- automation
-- export
-- follow
-- http
+- backup
+- filters
 - latency
 - retransmits
-- security
 - tcp
+- troubleshoot
 - wireshark
 linked_tutorial: wireshark-zero-hero
 what_you_will_learn:
 - Timer-driven retransmissions with doubling gaps mean segments or their ACKs are being lost with nothing later
   to reveal it.
-- Anyone on the path can read credentials sent over HTTP.
-- Machine-regular timing separates a beacon from human traffic.
+- Duplicate ACKs come from the side that is missing data; three of them trigger a fast retransmit.
+- Silence (retransmitted SYNs) points at a drop, while a refusal would come back as a reset.
 environment:
   nodes:
   - role: primary
@@ -106,28 +107,29 @@ environment:
   credentials: []
 solution:
   summary: Apply the display filter `tcp.analysis.retransmission && ip.addr == 10.0.1.10` and record 'Number of
-    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `http.request.method == "POST" && ip.addr
-    == 10.0.12.10` and record 'User name visible in the capture' = r.sato. Apply the display filter `ip.addr ==
-    203.0.113.19` and record 'Seconds between two connections' = 5.
+    retransmitted segments from 10.0.1.10' = 3. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr
+    == 10.0.2.10` and record 'Address of the host that sends the duplicate ACKs' = 10.0.0.22. Apply the display
+    filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record 'Address of the server that never answers' = 10.0.5.10.
   files_changed: []
   commands_run:
   - 'display filter: tcp.analysis.retransmission && ip.addr == 10.0.1.10'
   - record finding tcp-rto = 3
-  - 'display filter: http.request.method == "POST" && ip.addr == 10.0.12.10'
-  - record finding http-cleartext = r.sato
-  - 'display filter: ip.addr == 203.0.113.19'
-  - record finding beacon = 5
+  - 'display filter: tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10'
+  - record finding tcp-dupack = 10.0.0.22
+  - 'display filter: tcp.flags.syn == 1 && ip.dst == 10.0.5.10'
+  - record finding tcp-nosyn = 10.0.5.10
   reference_docs: wireshark-fundamentals
 solution_explanation: '1. A transfer that keeps retransmitting: Timer-driven retransmissions with doubling gaps
   mean segments or their ACKs are being lost with nothing later to reveal it. Apply the display filter `tcp.analysis.retransmission
   && ip.addr == 10.0.1.10` and record ''Number of retransmitted segments from 10.0.1.10'' = 3.
 
-  2. A password sent without encryption: Anyone on the path can read credentials sent over HTTP. Apply the display
-  filter `http.request.method == "POST" && ip.addr == 10.0.12.10` and record ''User name visible in the capture''
-  = r.sato.
+  2. A receiver sending duplicate acknowledgements: Duplicate ACKs come from the side that is missing data; three
+  of them trigger a fast retransmit. Apply the display filter `tcp.analysis.duplicate_ack && ip.addr == 10.0.2.10`
+  and record ''Address of the host that sends the duplicate ACKs'' = 10.0.0.22.
 
-  3. A host calling home on a timer: Machine-regular timing separates a beacon from human traffic. Apply the display
-  filter `ip.addr == 203.0.113.19` and record ''Seconds between two connections'' = 5.'
+  3. Connection attempts that are never answered: Silence (retransmitted SYNs) points at a drop, while a refusal
+  would come back as a reset. Apply the display filter `tcp.flags.syn == 1 && ip.dst == 10.0.5.10` and record ''Address
+  of the server that never answers'' = 10.0.5.10.'
 graded_family: wireshark_practice
 guided_mode:
   authored: true
@@ -142,35 +144,37 @@ guided_mode:
       are done; the check reads the live state.
     expected_output: Isolate the retransmitted segments from 10.0.1.10 and record how many there are
   - step: 2
-    task: http-cleartext
-    command: '# task:http-cleartext'
+    task: tcp-dupack
+    command: '# task:tcp-dupack'
     next_on: task_check
-    title: Isolate the login request and record the user name that travelled in clear text
-    instruction: Find the POST to 10.0.12.10 and follow its stream. Press Check this task when you are done; the
-      check reads the live state.
-    expected_output: Isolate the login request and record the user name that travelled in clear text
+    title: Isolate the duplicate ACKs of that transfer and record which host sends them
+    instruction: Look for duplicate ACKs in the conversation with 10.0.2.10 and read the source column. Press Check
+      this task when you are done; the check reads the live state.
+    expected_output: Isolate the duplicate ACKs of that transfer and record which host sends them
   - step: 3
-    task: beacon
-    command: '# task:beacon'
+    task: tcp-nosyn
+    command: '# task:tcp-nosyn'
     next_on: task_check
-    title: Isolate the repeating connections and record the interval between them in secon…
-    instruction: Plot the conversations of 10.0.0.39 over time in the I/O graph. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: Isolate the repeating connections and record the interval between them in seconds
+    title: Isolate the unanswered connection attempts and record the address of the server…
+    instruction: Look for repeated SYN packets with no SYN-ACK. Statistics > Conversations helps. Press Check this
+      task when you are done; the check reads the live state.
+    expected_output: Isolate the unanswered connection attempts and record the address of the server that never
+      replies
 tasks:
 - id: task_1
-  title: A transfer that keeps retransmitting, a password sent without encryption and a host calling home on a timer
-  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the login
-    request and record the user name that travelled in clear text. Isolate the repeating connections and record
-    the interval between them in seconds.
-  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Audit
-    asks whether the timesheet system on 10.0.12.10 protects logins. (3) Endpoint protection suspects malware on
-    10.0.0.39. Fix all of them without breaking or loosening anything that works today.
+  title: A transfer that keeps retransmitting, a receiver sending duplicate acknowledgements and connection attempts
+    that are never answered
+  description: Isolate the retransmitted segments from 10.0.1.10 and record how many there are. Isolate the duplicate
+    ACKs of that transfer and record which host sends them. Isolate the unanswered connection attempts and record
+    the address of the server that never replies.
+  background: 3 problems have been reported. (1) Downloads from backup-srv (10.0.1.10) stall for seconds. (2) Video
+    served by media-srv (10.0.2.10) freezes now and then. (3) The reporting job cannot connect to its database and
+    times out. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a password sent without encryption; a host
-      calling home on a timer.'
+    error_message: 'Not fixed yet: a transfer that keeps retransmitting; a receiver sending duplicate acknowledgements;
+      connection attempts that are never answered.'
 limitations:
 - The capture is a synthetic, deterministic script of frames, not a real pcap; it is the same on every run.
 - Display filters follow Wireshark's grammar (checked against wiki.wireshark.org/DisplayFilters and the field names
