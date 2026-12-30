@@ -5,13 +5,21 @@ All of it runs on simulated products and hardware.
 """
 from __future__ import annotations
 
-from .track_kit import after, lesson, named, see, task, where
+from .track_kit import after, both, content_of, files, has_text, lesson, named, see, task, where
 
 _DC = "DC=corp,DC=fixitlab,DC=local"
 
 
 def _win(key: str) -> tuple:
     return (("infra-windows", key),)
+
+
+def where_file(path: str, test):
+    """`test(file text)` is true."""
+    def check(env):
+        text = content_of(env, path)
+        return (True, "") if text is not None and test(text) else (False, f"{path} does not list exactly what was asked.")
+    return check
 
 
 def _w(test, why: str):
@@ -960,8 +968,631 @@ _OPENSTACK = (OS_BEG_LAUNCH, OS_BEG_VOLUMES, OS_INT_PUBLISH, OS_INT_AUDITOR, OS_
               OS_PROD_BACKUP)
 
 
+# =========================================================================== Datacenter
+_DC_NOTE = "The site, its records and its management controller are simulated."
+
+
+def _ran_on(path: str) -> tuple:
+    return (r"(?:awk|cat|grep)\b.*" + path.replace(".", r"\."), f"a command that reads {path}")
+
+
+_ASSETS = ("serial,hostname,rack,unit,owner\nCN7293672A001B,app-07,r07,12,web\nCN7293672A008A,build-03,r07,18,platform\n"
+           "CN7293672A014C,db-02,r09,4,data\nCN7293672A021D,cache-01,r04,30,web\n")
+_R07 = "unit,device\nU12,app-07\nU13,empty\nU14,empty\nU15,switch-a\nU16,empty\nU18,build-03\nU19,empty\n"
+
+DC_BEG_FIND = lesson(
+    "datacenter-find-the-server", "Datacenter", "beginner", "Find a server and the free space around it",
+    "Read a server's serial number from its management controller, find it in the asset register and list the free rack units.",
+    "Every machine has a serial number. The asset register says where the machine with that number sits.",
+    "A library catalogue: the number on the spine tells you which shelf.",
+    "A technician sent to the wrong rack can pull the wrong server.",
+    ["FRU | replaceable unit data, including the serial", "rack unit (U) | 1.75 inches of rack height",
+     "asset register | the record of what is where", "elevation | a drawing or list of a rack's units"],
+    "flowchart LR\n  bmc[\"BMC: serial\"] --> reg[\"asset register\"] --> loc[\"rack r07, unit 18\"]",
+    ["serial number | identifies the machine | two look-alikes get confused", "asset register | gives the location | a search rack by rack",
+     "elevation | shows free units | hardware is ordered that does not fit"],
+    ["Serial not in register | new or moved machine | confirm on site and record it", "Register disagrees with the rack | stale record | correct it",
+     "No free units | full rack | pick another"],
+    "Quote the serial, rack and unit in every hands-on ticket. " + _DC_NOTE,
+    (see("fru", "Ask the machine who it is", "Read the FRU data.", ["ipmitool fru"], how="Note Board Serial."),
+     see("register", "Read the register", "Look at the asset list.", ["cat /srv/dc/assets.csv"]),
+     task("locate", "Record its location", "Save this server's register line to /root/asset.txt.",
+          after(has_text("/root/asset.txt", r"^CN7293672A008A,build-03,r07,18,"), (r"ipmitool\s+fru", "ipmitool fru"), _ran_on("assets.csv")),
+          ["grep CN7293672A008A /srv/dc/assets.csv > /root/asset.txt", "cat /root/asset.txt"], ["grep the serial number in the register."]),
+     task("free", "List the free units", "Save the empty units of rack r07 to /root/free.txt.",
+          after(has_text("/root/free.txt", r"^U13,empty$", r"^U14,empty$", r"^U16,empty$", r"^U19,empty$"), _ran_on("r07.csv")),
+          ["grep empty /srv/dc/r07.csv > /root/free.txt", "cat /root/free.txt"], ["The elevation file marks free units as empty."]),
+     see("count", "Count them", "How many units are free?", ["grep -c empty /srv/dc/r07.csv"], how="4, but not all next to each other.")),
+    ("A new 2U server must go into r07. Which pair of units can take it?",
+     ["U13 and U14", "U16 and U19", "U12 and U13", "Any two free units"], 0, "It needs two units that are next to each other."),
+    setup=files({"/srv/dc/assets.csv": _ASSETS, "/srv/dc/r07.csv": _R07}), sim_type="baremetal", minutes=15)
+
+
+def _sel_cleared(env):
+    if not env.state.__dict__.get("sel", {}).get("cleared"):
+        return False, "The event log has not been cleared."
+    return has_text("/root/sel.txt", r"System Boot")(env)
+
+
+DC_BEG_BMC = lesson(
+    "datacenter-bmc-event-log", "Datacenter", "beginner", "Read and archive the management controller's log",
+    "Find the BMC's network address, save its event log as evidence and then clear it.",
+    "The BMC keeps a diary of hardware events. Keep a copy before you empty it.",
+    "Photocopying a logbook before starting a new one.",
+    "A full or cleared log with no copy loses the history a vendor will ask for.",
+    ["BMC | management controller with its own network port", "SEL | system event log", "out of band | reached without the operating system",
+     "archive | a saved copy"],
+    "flowchart LR\n  you --> bmc[\"BMC 10.64.90.11\"] --> sel[\"event log\"] --> file[\"saved copy\"] --> clear",
+    ["BMC network | the way in | nothing reachable when the host is down", "SEL | hardware history | faults cannot be dated",
+     "saved copy | evidence | the history is gone after a clear"],
+    ["No BMC reply | wrong address or cable | lan print from the host, check the switch port", "Log full | many old entries | save, then clear",
+     "Odd timestamps | BMC clock wrong | set it before relying on it"],
+    "Attach the saved log to the ticket before clearing. " + _DC_NOTE,
+    (see("net", "Find the BMC address", "Print the BMC's network settings.", ["ipmitool lan print"]),
+     task("address", "Record it", "Save the BMC network settings to /root/bmc-net.txt.",
+          after(has_text("/root/bmc-net.txt", r"IP Address\s+: 10\.64\.90\.11"), (r"ipmitool\s+lan\s+print", "ipmitool lan print")),
+          ["ipmitool lan print > /root/bmc-net.txt"], ["Redirect the output to a file."]),
+     task("archive", "Archive the event log", "Save the event list to /root/sel.txt.",
+          after(has_text("/root/sel.txt", r"System Boot"), (r"ipmitool\s+sel\s+(?:list|elist)", "ipmitool sel list")),
+          ["ipmitool sel list > /root/sel.txt", "cat /root/sel.txt"], ["ipmitool sel list"]),
+     task("clear", "Start a fresh log", "Clear the BMC event log.", _sel_cleared, ["ipmitool sel clear"], ["ipmitool sel clear"]),
+     see("after", "See the new log", "List the events again.", ["ipmitool sel list"], how="Only the entry that records the clearing.")),
+    ("Why save the log before clearing it?",
+     ["Clearing is slow", "The entries cannot be recovered afterwards", "The BMC needs a file", "To free disk space on the host"], 1,
+     "A cleared log is gone."),
+    sim_type="baremetal", minutes=15)
+
+
+_CABLES = ("server,nic,planned,actual\nweb01,eth0,sw-a:1,sw-a:1\nweb01,eth1,sw-b:1,sw-b:1\nweb02,eth0,sw-a:2,sw-a:2\n"
+           "web02,eth1,sw-b:2,sw-a:9\ndb01,eth0,sw-a:3,sw-b:3\ndb01,eth1,sw-b:3,sw-a:3\ndb02,eth0,sw-a:4,sw-a:4\ndb02,eth1,sw-b:4,sw-b:4\n")
+
+DC_INT_CABLING = lesson(
+    "datacenter-cabling-audit", "Datacenter", "intermediate", "Audit the cabling against the plan",
+    "Compare where each network port should be plugged with where it is, and find servers that lost switch redundancy.",
+    "Two network cables only protect a server if they go to two different switches.",
+    "Two spare keys kept on the same ring.",
+    "Miscabling stays invisible until a switch is rebooted and a redundant server drops off the network.",
+    ["patch plan | where each cable should go", "LLDP | how a port learns which switch it is connected to",
+     "redundancy | a second path that still works", "single point of failure | one part whose loss stops the service"],
+    "flowchart LR\n  s[\"server\"] -->|eth0| a[\"switch A\"]\n  s -->|eth1| b[\"switch B\"]",
+    ["plan | the intended wiring | nothing to check against", "LLDP | the actual wiring | cables traced by hand",
+     "comparison | finds differences | surprises during maintenance"],
+    ["Wrong port | cable moved | recable or update the plan", "Both NICs on one switch | redundancy lost | move one cable",
+     "Swapped pair | naming no longer matches | recable in a window"],
+    "Recable one link at a time so the server always keeps a path. " + _DC_NOTE,
+    (see("lldp", "Ask a port who it is connected to", "Run the LLDP client on this machine.", ["lldpctl eth0"]),
+     see("plan", "Read the audit sheet", "Planned and actual ports.", ["cat /srv/dc/cabling.csv"]),
+     task("wrong", "List the wrong cables", "Write server and NIC of every mismatch to /root/wrong.txt.",
+          after(has_text("/root/wrong.txt", r"^web02 eth1$", r"^db01 eth0$", r"^db01 eth1$"), _ran_on("cabling.csv")),
+          ["awk -F, 'NR>1 && $3!=$4 {print $1, $2}' /srv/dc/cabling.csv > /root/wrong.txt", "cat /root/wrong.txt"],
+          ["Print the rows where column 3 differs from column 4."]),
+     task("single", "Find lost redundancy", "Write each server whose two NICs share one switch, as \"server switch\", to /root/single.txt.",
+          after(has_text("/root/single.txt", r"\Aweb02 sw-a\s*\Z"), _ran_on("cabling.csv")),
+          ["awk -F, 'NR>1 {split($4,p,\":\"); c[$1\" \"p[1]]++} END {for (k in c) if (c[k]>1) print k}' /srv/dc/cabling.csv > /root/single.txt",
+           "cat /root/single.txt"],
+          ["Count rows by server and the switch part of the actual port.", "split($4,p,\":\") puts the switch name in p[1]."]),
+     see("count", "Size the work", "How many cables are wrong?", ["wc -l /root/wrong.txt"], how="Three.")),
+    ("db01 has its two cables swapped between the switches. Is it still redundant?",
+     ["No", "Yes, it still reaches two switches, but the records are wrong", "It has no network", "Only at night"], 1,
+     "Redundancy needs two switches; the plan still needs correcting."),
+    setup=files({"/srv/dc/cabling.csv": _CABLES}), minutes=20)
+
+
+_SPACE = "rack,free_u,free_watts,free_ports\nr01,2,3000,8\nr02,6,1200,12\nr03,4,2500,6\nr04,5,3600,1\nr05,8,4200,10\n"
+
+DC_INT_PLACE = lesson(
+    "datacenter-place-a-new-server", "Datacenter", "intermediate", "Choose a rack for new hardware",
+    "A 3U server drawing 1800 W and needing two network ports has arrived. Find where it fits and what heat it adds.",
+    "A rack must have room, power and network ports at the same time.",
+    "A parking space must be long enough, wide enough and not reserved.",
+    "Checking only free units leads to racks that cannot power or connect what is in them.",
+    ["free U | unused height", "power headroom | watts still available", "switch ports | network sockets left",
+     "BTU per hour | a unit of heat; 1 W is about 3.412 BTU/h"],
+    "flowchart LR\n  req[\"3U, 1800 W, 2 ports\"] --> f[\"filter racks\"] --> pick[\"most headroom\"] --> heat[\"cooling check\"]",
+    ["space | physical fit | it cannot be mounted", "power | electrical fit | a breaker trips", "cooling | removes the heat | throttling and alarms"],
+    ["Fits in space only | power full | choose another rack", "No ports | switch full | add a switch or move",
+     "Hot after install | airflow | check blanking panels"],
+    "Reserve the space and power in the records before the hardware is moved. " + _DC_NOTE,
+    (see("read", "Read the capacity sheet", "Free units, watts and ports.", ["cat /srv/dc/space.csv"]),
+     task("fits", "Which racks fit?", "Write every rack with 3U, 1800 W and 2 ports free to /root/fits.txt.",
+          after(has_text("/root/fits.txt", r"\Ar03\s+r05\s*\Z"), _ran_on("space.csv")),
+          ["awk -F, 'NR>1 && $2>=3 && $3>=1800 && $4>=2 {print $1}' /srv/dc/space.csv > /root/fits.txt", "cat /root/fits.txt"],
+          ["All three conditions must be true."]),
+     task("choose", "Choose one", "Of those, write the rack with the most spare power to /root/chosen.txt.",
+          after(has_text("/root/chosen.txt", r"\Ar05\s*\Z"), _ran_on("space.csv")),
+          ["awk -F, 'BEGIN {best=0} NR>1 && $2>=3 && $3>=1800 && $4>=2 && $3+0>best {best=$3+0; r=$1} END {print r}' "
+           "/srv/dc/space.csv > /root/chosen.txt", "cat /root/chosen.txt"], ["Keep the largest watts seen so far."]),
+     task("heat", "Work out the heat", "Write the BTU per hour of 1800 W to /root/btu.txt.",
+          after(has_text("/root/btu.txt", r"^6141\.6"), (r"awk\b.*3\.412", "awk with the factor 3.412")),
+          ["awk 'BEGIN {print 1800*3.412}' > /root/btu.txt", "cat /root/btu.txt"], ["Multiply the watts by 3.412."]),
+     see("verify", "Put it together", "Read your results.", ["cat /root/chosen.txt /root/btu.txt"])),
+    ("r02 has the most free units after r05. Why was it rejected?",
+     ["Too few ports", "Only 1200 W of power remained", "It is too hot", "It is reserved"], 1, "Space alone is not enough."),
+    setup=files({"/srv/dc/space.csv": _SPACE}), minutes=20)
+
+
+_INLET = ("time,rack,inlet_c\n10:00,r01,22\n10:00,r02,23\n10:00,r03,22\n10:15,r01,23\n10:15,r02,28.5\n10:15,r03,24\n"
+          "10:30,r01,24\n10:30,r02,31\n10:30,r03,27.5\n10:45,r01,23\n10:45,r02,29\n10:45,r03,28.5\n")
+
+DC_ADV_TEMP = lesson(
+    "datacenter-inlet-temperature-excursion", "Datacenter", "advanced", "Analyse an inlet temperature excursion",
+    "Find which racks went above 27 C at the server inlet, how high they got and where it started.",
+    "Servers breathe in from the cold aisle. If that air is too warm, everything in the rack is at risk.",
+    "A fever chart: when it started, how high it went and who had it.",
+    "The first rack to warm up usually points at the cause; the peak says how urgent it is.",
+    ["inlet temperature | the air a server takes in", "cold aisle | the supply side of the racks",
+     "recommended limit | 27 C is the upper recommended inlet in ASHRAE guidance", "excursion | time spent outside the limit"],
+    "flowchart LR\n  crac[\"cooling unit\"] --> cold[\"cold aisle\"] --> rack[\"server inlets\"] --> hot[\"hot aisle\"] --> crac",
+    ["sensors | record inlet air | heat is noticed by failures", "time series | shows the order of events | cause and effect are confused",
+     "limit | says when to act | alarms come too late"],
+    ["One rack hot | blocked airflow or missing blanking panels | inspect the rack", "A row hot | a cooling unit | check it",
+     "Hot and then fine | a door left open | find out when"],
+    "Keep the raw readings with the incident record. " + _DC_NOTE,
+    (see("read", "Read the readings", "One line per rack per quarter hour.", ["cat /srv/dc/inlet.csv"]),
+     see("local", "Compare this machine", "Read the local sensors.", ["ipmitool sensor"], how="Inlet Temp of the server you are on."),
+     task("over", "List the excursions", "Write time, rack and temperature of every reading above 27 to /root/over.txt.",
+          after(has_text("/root/over.txt", r"^10:15 r02 28\.5$", r"^10:30 r02 31$", r"^10:30 r03 27\.5$", r"^10:45 r02 29$",
+                         r"^10:45 r03 28\.5$"), _ran_on("inlet.csv")),
+          ["awk -F, 'NR>1 && $3>27 {print $1, $2, $3}' /srv/dc/inlet.csv > /root/over.txt", "cat /root/over.txt"],
+          ["Print the three columns where the third is above 27."]),
+     task("peak", "Find each rack's peak", "Write each rack and its highest reading, sorted by rack, to /root/peak.txt.",
+          after(has_text("/root/peak.txt", r"\Ar01 24\s+r02 31\s+r03 28\.5\s*\Z"), _ran_on("inlet.csv")),
+          ["awk -F, 'NR>1 && $3+0>m[$2]+0 {m[$2]=$3} END {for (r in m) print r, m[r]}' /srv/dc/inlet.csv | sort > /root/peak.txt",
+           "cat /root/peak.txt"], ["Keep the largest value per rack in an array, print it at the end, then sort."]),
+     task("first", "Where did it start?", "Write the first reading above 27 (time and rack) to /root/first.txt.",
+          after(has_text("/root/first.txt", r"\A10:15 r02\s*\Z"), _ran_on("inlet.csv")),
+          ["awk -F, 'NR>1 && $3>27 {print $1, $2; exit}' /srv/dc/inlet.csv > /root/first.txt", "cat /root/first.txt"],
+          ["The file is in time order; stop at the first match."])),
+    ("r02 warmed first and r03 followed. What is a sensible first check?",
+     ["Replace r03's disks", "Airflow and cooling around r02", "Reboot r01", "Raise the limit"], 1, "Start where it started."),
+    setup=files({"/srv/dc/inlet.csv": _INLET}), sim_type="baremetal", minutes=25)
+
+
+_UPS = "ups,battery_wh,load_w\nups-a,2400,9000\nups-b,1200,8000\nups-c,3000,12000\n"
+_UPS_LOADS = ("ups,server,watts,priority\nups-a,web01,900,high\nups-b,db01,2000,high\nups-b,web02,3300,high\n"
+              "ups-b,batch01,1500,low\nups-b,batch02,1200,low\nups-c,build01,2000,low\n")
+
+DC_ADV_UPS = lesson(
+    "datacenter-ups-runtime", "Datacenter", "advanced", "Will the batteries last until the generator takes over?",
+    "Calculate each UPS's runtime, find the one that falls short of ten minutes and plan what to shed.",
+    "A UPS is a battery that carries the load until other power arrives. Less load means more minutes.",
+    "A torch: the brighter it is, the sooner it dies.",
+    "Loads grow over the years while batteries age, and nobody notices until a power cut.",
+    ["UPS | uninterruptible power supply", "runtime | minutes the battery can carry the load", "efficiency | the share of stored energy delivered, here 0.9",
+     "load shedding | switching off less important load"],
+    "flowchart LR\n  mains --> ups[\"UPS battery\"] --> it[\"servers\"]\n  gen[\"generator\"] -.->|after 10 minutes| ups",
+    ["battery capacity | stored energy | no bridge at all", "load | how fast it drains | runtime shrinks unnoticed",
+     "priority list | what may be switched off | everything goes down together"],
+    ["Runtime below target | load grew | move or shed load", "Much less than calculated | old battery | test and replace",
+     "Wrong servers shed | stale priorities | review them"],
+    "Real runtime curves are not linear: confirm with the vendor's chart and a test. " + _DC_NOTE,
+    (see("read", "Read the UPS sheet", "Battery and load per UPS.", ["cat /srv/dc/ups.csv"]),
+     task("runtime", "Calculate runtime", "Write each UPS and its whole minutes (Wh x 0.9 x 60 / W) to /root/runtime.txt.",
+          after(has_text("/root/runtime.txt", r"^ups-a 14$", r"^ups-b 8$", r"^ups-c 13$"), _ran_on("ups.csv")),
+          ["awk -F, 'NR>1 {print $1, int($2*0.9*60/$3)}' /srv/dc/ups.csv > /root/runtime.txt", "cat /root/runtime.txt"],
+          ["int() drops the fraction."]),
+     task("shed", "Find the sheddable load", "For the short UPS, write the total low-priority watts to /root/shed.txt.",
+          after(has_text("/root/shed.txt", r"\A2700\s*\Z"), _ran_on("loads.csv")),
+          ["awk -F, '$1==\"ups-b\" && $4==\"low\" {s+=$3} END {print s}' /srv/dc/loads.csv > /root/shed.txt", "cat /root/shed.txt"],
+          ["ups-b is under ten minutes.", "Add column 3 where the priority is low."]),
+     task("again", "Check the plan works", "Write ups-b's runtime after shedding that load to /root/after.txt.",
+          after(has_text("/root/after.txt", r"\A12\s*\Z"), _ran_on("loads.csv"), (r"awk\b.*8000\s*-\s*2700", "the runtime sum with the reduced load")),
+          ["awk 'BEGIN {print int(1200*0.9*60/(8000-2700))}' > /root/after.txt", "cat /root/after.txt"],
+          ["The load becomes 8000 - 2700."]),
+     see("verify", "Verify", "Read the three results.", ["cat /root/runtime.txt /root/shed.txt /root/after.txt"])),
+    ("The load on a UPS is halved. What happens to the runtime, roughly?",
+     ["It halves", "It stays the same", "It at least doubles", "It drops to zero"], 2, "Less draw means the same energy lasts longer."),
+    setup=files({"/srv/dc/ups.csv": _UPS, "/srv/dc/loads.csv": _UPS_LOADS}), minutes=25)
+
+
+_RACKED = ("server,rack,psus,cluster\napp01,r02,2,web\napp02,r02,1,web\napp03,r03,2,web\ndb01,r02,2,db\ndb02,r03,2,db\n"
+           "db03,r04,2,db\netcd1,r02,2,etcd\netcd2,r02,2,etcd\netcd3,r03,2,etcd\n")
+
+DC_PROD_WINDOW = lesson(
+    "datacenter-rack-maintenance-precheck", "Datacenter", "production", "Pre-check a rack maintenance window",
+    "Before electrical work on rack r02, find what goes dark and which clusters would lose their majority, then decide.",
+    "Know what stops if the rack loses power, before anyone touches it.",
+    "Before closing a road, check who has no other way home.",
+    "Maintenance outages usually come from dependencies nobody listed.",
+    ["single PSU | one power supply, so one feed", "quorum | the majority a cluster needs to keep working",
+     "worst case | the whole rack goes dark", "go/no-go | the recorded decision to proceed or not"],
+    "flowchart TB\n  r2[\"rack r02\"] --> a[\"app01 app02\"]\n  r2 --> d[\"db01\"]\n  r2 --> e[\"etcd1 etcd2\"]",
+    ["inventory | what is in the rack | surprises on the day", "PSU count | who survives one feed | a single-cord server drops",
+     "cluster placement | who survives the rack | a whole service stops"],
+    ["Single PSU | will lose power | move it or plan its downtime", "Majority in one rack | cluster stops | move a member first",
+     "Unlisted server | stale records | verify on site"],
+    "The decision and its reasons belong in the change record. " + _DC_NOTE,
+    (see("read", "Read the inventory", "Servers, racks, supplies and clusters.", ["cat /srv/dc/servers.csv"]),
+     task("single", "Find single-supply servers", "Write the servers in r02 with one PSU to /root/single.txt.",
+          after(has_text("/root/single.txt", r"\Aapp02\s*\Z"), _ran_on("servers.csv")),
+          ["awk -F, '$2==\"r02\" && $3<2 {print $1}' /srv/dc/servers.csv > /root/single.txt", "cat /root/single.txt"],
+          ["Rack r02 and fewer than two supplies."]),
+     task("quorum", "Find clusters at risk", "Write every cluster with more than half its members in r02 to /root/quorum.txt.",
+          after(both(has_text("/root/quorum.txt", r"^web$", r"^etcd$"),
+                     where_file("/root/quorum.txt", lambda text: sorted(text.split()) == ["etcd", "web"])), _ran_on("servers.csv")),
+          ["awk -F, 'NR>1 {t[$4]++; if ($2==\"r02\") h[$4]++} END {for (c in t) if (h[c]*2>t[c]) print c}' "
+           "/srv/dc/servers.csv > /root/quorum.txt", "cat /root/quorum.txt"],
+          ["Count members per cluster, and members in r02.", "Print the cluster when twice the r02 count exceeds the total."]),
+     task("decide", "Decide", "Write decision=go or decision=no-go to /root/change.txt.",
+          after(has_text("/root/change.txt", r"^decision=no-go$"), _ran_on("servers.csv"), (r"cat\b.*quorum\.txt", "cat on your quorum list")),
+          ["echo decision=no-go > /root/change.txt"], ["Two clusters would stop if the rack went dark."]),
+     see("verify", "Verify", "Read the record.", ["cat /root/single.txt /root/quorum.txt /root/change.txt"])),
+    ("Which change makes etcd safe for this window?",
+     ["Add RAM", "Move one of etcd1 or etcd2 to another rack first", "Restart etcd3", "Nothing can"], 1,
+     "With one member in r02, two of three stay up."),
+    setup=files({"/srv/dc/servers.csv": _RACKED}), minutes=25)
+
+
+_BMS = "2026-03-14T02:04:00 BMS CRAC-2 compressor fault\n2026-03-14T02:19:00 BMS cold aisle B above 27C\n"
+_PDU = "2026-03-14T02:25:00 PDU r04 fan load rising\n2026-03-14T02:52:00 PDU r04 outlet 7 powered off\n"
+_SRV = ("2026-03-14T02:31:00 gpu04 THERMAL throttling\n2026-03-14T02:40:00 gpu05 THERMAL throttling\n"
+        "2026-03-14T02:51:00 gpu04 THERMAL shutdown\n")
+
+DC_PROD_TIMELINE = lesson(
+    "datacenter-incident-timeline", "Datacenter", "production", "Build an incident timeline from three logs",
+    "Merge building, power and server logs into one timeline, find what happened first and record the cause.",
+    "Three witnesses, one story: put everything in time order.",
+    "Piecing together a journey from a bus ticket, a receipt and a photo.",
+    "Teams that read only their own log blame the thing that failed last.",
+    ["BMS | building management system: cooling and alarms", "timeline | events in time order", "root cause | what started the chain",
+     "symptom | what followed from it"],
+    "flowchart LR\n  crac[\"cooling fault\"] --> aisle[\"warm aisle\"] --> fans[\"fan load\"] --> throttle --> off[\"shutdown\"]",
+    ["building log | the environment | heat looks like a server fault", "power log | what was drawn and cut | missing steps",
+     "server log | the effect | no idea of the impact"],
+    ["Clocks disagree | no time sync | fix NTP and note the offset", "Gap in the story | a log not collected | ask its owner",
+     "Cause looks late | read the earliest entry | work forwards"],
+    "Write what the evidence shows and mark guesses as guesses. " + _DC_NOTE,
+    (see("read", "Read the three logs", "Building, power and servers.", ["cat /srv/dc/bms.log", "cat /srv/dc/pdu.log", "cat /srv/dc/servers.log"]),
+     task("merge", "Merge them", "Write all three logs, in time order, to /root/timeline.txt.",
+          after(has_text("/root/timeline.txt", r"\A2026-03-14T02:04:00 BMS CRAC-2 compressor fault\n2026-03-14T02:19:00",
+                         r"02:52:00 PDU r04 outlet 7 powered off\s*\Z", r"gpu05 THERMAL"), (r"sort\b", "sort")),
+          ["cat /srv/dc/bms.log /srv/dc/pdu.log /srv/dc/servers.log | sort > /root/timeline.txt", "cat /root/timeline.txt"],
+          ["The timestamps are ISO 8601, so plain sort puts them in time order."]),
+     task("servers", "Who was affected?", "Write the thermal lines of the timeline to /root/impact.txt.",
+          after(has_text("/root/impact.txt", r"gpu04 THERMAL shutdown", r"gpu05 THERMAL"), (r"grep\b.*THERMAL", "grep THERMAL")),
+          ["grep THERMAL /root/timeline.txt > /root/impact.txt", "cat /root/impact.txt"], ["grep THERMAL"]),
+     task("cause", "Record the cause", "Write cause=cooling-unit, cause=power or cause=server to /root/cause.txt.",
+          after(has_text("/root/cause.txt", r"^cause=cooling-unit$"), (r"cat\b.*timeline\.txt", "cat on the timeline")),
+          ["echo cause=cooling-unit > /root/cause.txt"], ["Look at the first line of the timeline."]),
+     see("verify", "Verify", "Read the record.", ["head -n 1 /root/timeline.txt", "cat /root/cause.txt"])),
+    ("The PDU switched an outlet off at 02:52. Was that the cause?",
+     ["Yes", "No, it came after the server had already shut down from heat", "It cannot be known", "Only if it was outlet 1"], 1,
+     "An event after the failure cannot have caused it."),
+    setup=files({"/srv/dc/bms.log": _BMS, "/srv/dc/pdu.log": _PDU, "/srv/dc/servers.log": _SRV}), minutes=25)
+
+
+_DATACENTER = (DC_BEG_FIND, DC_BEG_BMC, DC_INT_CABLING, DC_INT_PLACE, DC_ADV_TEMP, DC_ADV_UPS, DC_PROD_WINDOW, DC_PROD_TIMELINE)
+
+
+# =========================================================================== Bare metal
+_BM_NOTE = "The server, its management controller and its provisioning service are simulated."
+
+
+def _disks(*names: str):
+    """A setup that fits these extra data disks to the server."""
+    def setup(env) -> None:
+        for name in names:
+            env.state.add_block_device(f"/dev/{name}", "960G", "disk")
+    return setup
+
+
+def _tool(env, name: str) -> dict:
+    from apps.labs.provisioner.simulation.lw_core import lx
+
+    return lx(env.state).get("tech_cli", {}).get(name, {})
+
+
+def _array(level: int, active: tuple, spares: tuple = ()):
+    def check(env):
+        array = _tool(env, "raid").get("md0", {})
+        members = array.get("members", {})
+        done = (array.get("level") == level and sorted(d for d, s in members.items() if s == "active") == sorted(active)
+                and sorted(d for d, s in members.items() if s == "spare") == sorted(spares))
+        return done, "/dev/md0 is not the array the task describes."
+    return check
+
+
+def _firmware_updated(env):
+    return bool(_tool(env, "firmware").get("history")), "The system firmware has not been updated."
+
+
+BM_BEG_HEALTH = lesson(
+    "baremetal-first-health-check", "Bare metal", "beginner", "Give a physical server its first health check",
+    "Ask the management controller for power and sensor state, check the system disk and write down what you found.",
+    "Before putting work on a machine, make sure the hardware says it is well.",
+    "Checking tyres and oil before a long drive.",
+    "A fault found before deployment costs minutes; found afterwards it costs an outage.",
+    ["chassis status | power and fault flags", "sensor | a temperature, fan or power reading",
+     "SMART | a disk's report about its own health", "BMC | the management controller"],
+    "flowchart LR\n  you --> bmc[\"BMC: power, sensors\"]\n  you --> disk[\"smartctl: disk\"] --> note[\"health notes\"]",
+    ["power flags | electrical faults | a failing supply goes unnoticed", "sensors | heat and fans | throttling later",
+     "SMART | disk health | data loss"],
+    ["Power fault true | supply or board | stop and escalate", "Sensor not ok | cooling or part | read the event log",
+     "SMART failed | the disk | replace before use"],
+    "Record the readings so a later fault has something to be compared with. " + _BM_NOTE,
+    (see("sensors", "Read the sensors", "Ask the BMC for its readings.", ["ipmitool sensor"], how="Every line should say ok."),
+     task("chassis", "Record the chassis state", "Save the chassis status to /root/chassis.txt.",
+          after(has_text("/root/chassis.txt", r"System Power\s+: on", r"Main Power Fault\s+: false"),
+                (r"ipmitool\s+chassis\s+status", "ipmitool chassis status")),
+          ["ipmitool chassis status > /root/chassis.txt", "cat /root/chassis.txt"], ["ipmitool chassis status > FILE"]),
+     task("disk", "Check the system disk", "Save the SMART health of /dev/sda to /root/disk.txt.",
+          after(has_text("/root/disk.txt", r"self-assessment test result: PASSED"), (r"smartctl\b.*sda", "smartctl on /dev/sda")),
+          ["smartctl -H /dev/sda > /root/disk.txt", "cat /root/disk.txt"], ["smartctl -H DEVICE"]),
+     see("memory", "Check memory and CPU", "Look at what the system sees.", ["free -h", "nproc"])),
+    ("SMART reports PASSED. Does that prove the disk will not fail?",
+     ["Yes", "No, it means no failure is predicted right now", "Only for SSDs", "Only after a reboot"], 1,
+     "Disks can fail without warning; keep redundancy and backups."),
+    sim_type="baremetal", minutes=15)
+
+
+BM_BEG_PORTS = lesson(
+    "baremetal-record-network-and-pci", "Bare metal", "beginner", "Record a server's cards and switch ports",
+    "List the PCI devices, find which switch port the server is on and note its management controller's address.",
+    "Write down what is plugged into the server and where its cables go.",
+    "Labelling both ends of every cable.",
+    "Network changes are made by switch port, so the server's record has to name it.",
+    ["PCI | the bus that network and storage cards sit on", "LLDP | how a host learns its switch and port",
+     "MAC address | the hardware address of a network port", "management network | the separate network for BMCs"],
+    "flowchart LR\n  srv[\"server\"] -->|eth0| sw[\"leaf-sw-01 Ethernet1/7\"]\n  srv -->|BMC port| mgmt[\"management network\"]",
+    ["PCI list | which cards exist | wrong driver or part ordered", "LLDP | where the cable goes | tracing by hand",
+     "BMC address | remote control | nobody can reach it"],
+    ["Card missing | not seated | check the slot", "No LLDP neighbour | switch has it off or link down | ethtool",
+     "BMC unreachable | wrong address | lan print from the host"],
+    "These three facts are what a network or datacenter team asks for first. " + _BM_NOTE,
+    (see("link", "Check the link", "Speed and state of eth0.", ["ethtool eth0"]),
+     task("pci", "List the cards", "Save the PCI device list to /root/pci.txt.",
+          after(has_text("/root/pci.txt", r"Ethernet controller"), (r"lspci\b", "lspci")),
+          ["lspci > /root/pci.txt", "cat /root/pci.txt"], ["lspci > FILE"]),
+     task("port", "Find the switch port", "Save the LLDP neighbour of eth0 to /root/port.txt.",
+          after(has_text("/root/port.txt", r"leaf-sw-01", r"Ethernet1/7"), (r"lldpctl\b", "lldpctl")),
+          ["lldpctl eth0 > /root/port.txt", "cat /root/port.txt"], ["lldpctl INTERFACE > FILE"]),
+     task("bmc", "Record the BMC", "Save the BMC network settings to /root/bmc.txt.",
+          after(has_text("/root/bmc.txt", r"MAC Address\s+: a4:bb:6d:12:34:56"), (r"ipmitool\s+lan\s+print", "ipmitool lan print")),
+          ["ipmitool lan print > /root/bmc.txt", "cat /root/bmc.txt"], ["ipmitool lan print > FILE"])),
+    ("Why record the switch port as well as the server's address?",
+     ["Ports are licensed", "Network work is done on the port, and a mistake hits whatever is plugged into it", "It speeds up the link",
+      "The BMC needs it"], 1, "Changing the wrong port takes the wrong server off the network."),
+    sim_type="baremetal", minutes=15)
+
+
+BM_INT_FIRMWARE = lesson(
+    "baremetal-firmware-update", "Bare metal", "intermediate", "Update system firmware with a record",
+    "Note the current version, check what is available, apply the update and record the result.",
+    "Firmware is the software inside the hardware. Updating it fixes faults, and needs care.",
+    "Updating a car's engine computer at the garage: note the old version, apply, confirm.",
+    "Old firmware causes crashes that look like operating system bugs.",
+    ["firmware | code stored in a device", "LVFS | the service fwupd gets updates from", "urgency | how soon the vendor advises it",
+     "reboot | when new system firmware takes effect"],
+    "flowchart LR\n  a[\"current version\"] --> b[\"check for updates\"] --> c[\"apply\"] --> d[\"record\"] --> e[\"reboot in the window\"]",
+    ["device list | what can be updated | parts are missed", "metadata | what is available | you believe you are current",
+     "history | what was done | no proof for the audit"],
+    ["No updates | metadata stale | fwupdmgr refresh", "Prompt cannot be answered | non-interactive shell | use -y after reading",
+     "Still old version | not rebooted | reboot in the window"],
+    "Drain workloads first and keep power stable: an interrupted flash can leave a machine unbootable. " + _BM_NOTE,
+    (task("before", "Record the starting point", "Save the device list to /root/firmware-before.txt.",
+          after(has_text("/root/firmware-before.txt", r"Current version:\s+2\.14\.1"), (r"fwupdmgr\s+get-devices", "fwupdmgr get-devices")),
+          ["fwupdmgr get-devices > /root/firmware-before.txt", "cat /root/firmware-before.txt"], ["fwupdmgr get-devices > FILE"]),
+     see("check", "See what is offered", "Refresh the metadata and list updates.", ["fwupdmgr refresh", "fwupdmgr get-updates"],
+         how="System Firmware 2.19.0, urgency High."),
+     task("apply", "Apply the update", "Update the system firmware.", _firmware_updated, ["fwupdmgr update -y"],
+          ["The terminal cannot answer a prompt: add -y."]),
+     task("after", "Record the result", "Save the update history to /root/firmware-after.txt.",
+          after(has_text("/root/firmware-after.txt", r"2\.19\.0 \(success\)"), (r"fwupdmgr\s+get-history", "fwupdmgr get-history")),
+          ["fwupdmgr get-history > /root/firmware-after.txt", "cat /root/firmware-after.txt"], ["fwupdmgr get-history > FILE"]),
+     see("again", "Confirm nothing is pending", "Ask for updates again.", ["fwupdmgr get-updates"], how="No updates available.",
+         ok_codes=(2,))),
+    ("The tool says a reboot is required. What is true until then?",
+     ["The new firmware is already running", "The old firmware is still running", "The server has no firmware", "The update was lost"], 1,
+     "System firmware is loaded at start."),
+    sim_type="baremetal")
+
+
+BM_INT_MIRROR = lesson(
+    "baremetal-mirror-data-disks", "Bare metal", "intermediate", "Mirror two new data disks",
+    "Check two new disks, join them into a software mirror and record the array so it comes back after a restart.",
+    "A mirror writes everything to two disks, so one can die without losing data.",
+    "Keeping a second copy of a document as you write it.",
+    "Physical disks fail. On a server without a RAID card, the operating system has to provide the redundancy.",
+    ["RAID 1 | a mirror", "md device | the array the system uses, such as /dev/md0", "member | a disk in the array",
+     "mdadm.conf | the record used to assemble arrays"],
+    "flowchart TB\n  md[\"/dev/md0\"] --> a[\"/dev/sdb\"]\n  md --> b[\"/dev/sdc\"]",
+    ["mdadm | builds and watches arrays | no redundancy", "/proc/mdstat | live state | a failed member goes unnoticed",
+     "mdadm.conf | records the array | it may assemble under another name"],
+    ["Device busy | already in an array or mounted | check mdstat", "[U_] in mdstat | a member is missing | mdadm --detail",
+     "Array renamed after reboot | not recorded | write mdadm.conf"],
+    "Creating an array destroys what is on the disks: check the device names twice. A mirror is not a backup. " + _BM_NOTE,
+    (see("disks", "Find the new disks", "List block devices.", ["lsblk"], how="sdb and sdc are empty."),
+     see("health", "Check them first", "SMART health of both.", ["smartctl -H /dev/sdb", "smartctl -H /dev/sdc"]),
+     task("create", "Build the mirror", "Create /dev/md0 as RAID 1 from /dev/sdb and /dev/sdc.", _array(1, ("sdb", "sdc")),
+          ["mdadm --create /dev/md0 --level=1 --raid-devices=2 /dev/sdb /dev/sdc"],
+          ["mdadm --create /dev/md0 --level=1 --raid-devices=2 DISK DISK"]),
+     see("state", "Read its state", "Live view and detail.", ["cat /proc/mdstat", "mdadm --detail /dev/md0"], how="[UU] and State clean."),
+     task("record", "Record the array", "Write the array definition to /etc/mdadm.conf.",
+          after(has_text("/etc/mdadm.conf", r"^ARRAY /dev/md0 "), (r"mdadm\s+--detail\s+--scan", "mdadm --detail --scan")),
+          ["mdadm --detail --scan > /etc/mdadm.conf", "cat /etc/mdadm.conf"], ["mdadm --detail --scan prints the line to keep."])),
+    ("Why is a mirror not a backup?",
+     ["It is slow", "A deleted or corrupted file is deleted or corrupted on both disks", "It uses one disk", "It needs a card"], 1,
+     "A mirror protects against a disk failing, not against mistakes."),
+    setup=_disks("sdb", "sdc"), sim_type="baremetal")
+
+
+BM_ADV_ARRAY = lesson(
+    "baremetal-striped-mirror-with-spare", "Bare metal", "advanced", "Build a RAID 10 set with a hot spare",
+    "Build a four-disk striped mirror with a fifth disk standing by, then verify and record it.",
+    "Stripes of mirrors give speed and redundancy; a spare starts rebuilding without waiting for anyone.",
+    "Two pairs of twins, with a substitute on the bench.",
+    "Databases on local disks need both throughput and a short exposure after a failure.",
+    ["RAID 10 | mirrored pairs, striped", "hot spare | an idle disk that joins automatically", "usable capacity | half of the active disks",
+     "rebuild window | time without full redundancy"],
+    "flowchart TB\n  md[\"/dev/md0 RAID 10\"] --> m1[\"sdb + sdc\"]\n  md --> m2[\"sdd + sde\"]\n  md -.-> s[\"sdf spare\"]",
+    ["mirrors | survive a disk | data loss on one failure", "stripe | spreads the load | one pair does all the work",
+     "spare | shortens the exposure | a weekend spent degraded"],
+    ["Not enough devices | counts do not add up | raid-devices plus spare-devices", "Both disks of a pair fail | data lost | backups",
+     "Spare already used | replace the dead disk | add the new one as spare"],
+    "Size the set from usable capacity, not the sum of the disks, and monitor it. " + _BM_NOTE,
+    (see("disks", "Find the disks", "Five empty disks should be there.", ["lsblk"], how="sdb to sdf."),
+     task("create", "Build the set", "Create /dev/md0: RAID 10 over sdb, sdc, sdd, sde with sdf as spare.",
+          _array(10, ("sdb", "sdc", "sdd", "sde"), ("sdf",)),
+          ["mdadm --create /dev/md0 --level=10 --raid-devices=4 --spare-devices=1 /dev/sdb /dev/sdc /dev/sdd /dev/sde /dev/sdf"],
+          ["--raid-devices counts the active disks and --spare-devices the spare; list all five."]),
+     task("verify", "Save the proof", "Write the array detail to /root/array.txt.",
+          after(has_text("/root/array.txt", r"Raid Level : raid10", r"spare\s+/dev/sdf"), (r"mdadm\s+--detail\s+/dev/md0", "mdadm --detail /dev/md0")),
+          ["mdadm --detail /dev/md0 > /root/array.txt", "cat /root/array.txt"], ["mdadm --detail DEVICE > FILE"]),
+     task("record", "Record the array", "Write the array definition to /etc/mdadm.conf.",
+          after(has_text("/etc/mdadm.conf", r"^ARRAY /dev/md0 "), (r"mdadm\s+--detail\s+--scan", "mdadm --detail --scan")),
+          ["mdadm --detail --scan > /etc/mdadm.conf", "cat /etc/mdadm.conf"], ["mdadm --detail --scan"]),
+     see("live", "Read the live state", "Look at mdstat.", ["cat /proc/mdstat"], how="Four members up and one marked (S).")),
+    ("Five 960 GB disks: four in RAID 10 and one spare. Roughly how much is usable?",
+     ["4.8 TB", "3.8 TB", "1.9 TB", "960 GB"], 2, "Half of the four active disks."),
+    setup=_disks("sdb", "sdc", "sdd", "sde", "sdf"), sim_type="baremetal", minutes=25)
+
+
+_BUNDLE = "/root/bundle.txt"
+
+BM_ADV_BUNDLE = lesson(
+    "baremetal-vendor-support-bundle", "Bare metal", "advanced", "Collect evidence for a hardware vendor",
+    "Gather identity, events, sensors, storage and firmware into one file before opening a support case.",
+    "A vendor will ask the same questions every time. Answer them all in one attachment.",
+    "Taking photos, the receipt and the model number to a warranty desk.",
+    "A complete first report saves days of back and forth.",
+    ["support bundle | the evidence collected for a case", "baseboard | the main circuit board", "SEL | hardware event log",
+     "append (>>) | add to a file without replacing it"],
+    "flowchart LR\n  id[\"identity\"] --> f[\"bundle.txt\"]\n  ev[\"events and sensors\"] --> f\n  st[\"storage\"] --> f\n  fw[\"firmware\"] --> f",
+    ["identity | ties the case to a warranty | the case cannot be opened", "events | when it happened | guesswork",
+     "firmware | known issues depend on it | asked to update and call back"],
+    ["File shrank | > used instead of >> | append", "Missing section | command not run | run it again",
+     "Private data in the bundle | review before sending | remove it"],
+    "Read a bundle before sending it outside the company. " + _BM_NOTE,
+    (task("identity", "Identity", "Start /root/bundle.txt with the FRU data, then append the baseboard information.",
+          after(has_text(_BUNDLE, r"Board Serial", r"Base Board Information"), (r"ipmitool\s+fru", "ipmitool fru"),
+                (r"dmidecode\b", "dmidecode")),
+          [f"ipmitool fru > {_BUNDLE}", f"dmidecode -t baseboard >> {_BUNDLE}"], ["> starts the file, >> adds to it."]),
+     task("events", "Events and sensors", "Append the event list and the sensor readings.",
+          after(has_text(_BUNDLE, r"Board Serial", r"System Boot", r"Inlet Temp"), (r"ipmitool\s+sel\s+(?:list|elist)", "ipmitool sel list"),
+                (r"ipmitool\s+sensor", "ipmitool sensor")),
+          [f"ipmitool sel list >> {_BUNDLE}", f"ipmitool sensor >> {_BUNDLE}"], ["Use >> for both."]),
+     task("storage", "Storage", "Append the block device list and the full SMART report of /dev/sda.",
+          after(has_text(_BUNDLE, r"Board Serial", r"\bsda\b", r"self-assessment test result"), (r"lsblk\b", "lsblk"),
+                (r"smartctl\b.*sda", "smartctl on /dev/sda")),
+          [f"lsblk >> {_BUNDLE}", f"smartctl -a /dev/sda >> {_BUNDLE}"], ["lsblk, then smartctl -a."]),
+     task("firmware", "Firmware", "Append the firmware device list.",
+          after(has_text(_BUNDLE, r"Board Serial", r"System Firmware"), (r"fwupdmgr\s+get-devices", "fwupdmgr get-devices")),
+          [f"fwupdmgr get-devices >> {_BUNDLE}"], ["fwupdmgr get-devices >> FILE"]),
+     see("review", "Review before sending", "Read the whole file.", [f"cat {_BUNDLE}"])),
+    ("Why include the firmware version in a hardware case?",
+     ["It is required by law", "Many faults are fixed in a later firmware, so the vendor must know yours", "It names the owner", "It sets the SLA"], 1,
+     "Known issues are tied to versions."),
+    sim_type="baremetal", minutes=25)
+
+
+def _machine(name: str, status: str):
+    def check(env):
+        row = next((m for m in getattr(env.engine, "_maas_machines", []) if m["name"] == name), {})
+        return row.get("status") == status, f"{name} is not {status}."
+    return check
+
+
+BM_PROD_RECYCLE = lesson(
+    "baremetal-maas-recycle-node", "Bare metal", "production", "Take a node back into the pool",
+    "A project has finished with a deployed node. Release it, test it again and record that it is ready for the next user.",
+    "A returned machine is wiped of its role and checked before anyone else gets it.",
+    "A hire car is returned, inspected and only then rented again.",
+    "Handing on an untested machine passes the last user's faults and settings to the next.",
+    ["release | give a deployed machine back to the pool", "commissioning | hardware inventory and tests",
+     "Ready | tested and available", "boot resources | the operating system images MAAS can install"],
+    "stateDiagram-v2\n  Deployed --> Ready: release\n  Ready --> Commissioning: commission\n  Commissioning --> Ready: tests pass",
+    ["release | ends the deployment | capacity stays locked up", "commissioning | proves the hardware | faults reach the next user",
+     "record | says who may take it | two teams claim it"],
+    ["Release refused | not Deployed | read its state", "Commissioning fails | hardware or BMC | quarantine and repair",
+     "Data still on disk | no erase step | enable disk erasing on release"],
+    "In a real MAAS, choose a disk erase option on release when the node held sensitive data. " + _BM_NOTE,
+    (see("fleet", "Read the fleet", "Machines and images.", ["maas admin machines read", "maas admin boot-resources read"],
+         how="gpu-node-02 is Deployed."),
+     task("release", "Release the node", "Release gpu-node-02.", _machine("gpu-node-02", "Ready"),
+          ["maas admin machine release gpu-node-02"], ["maas admin machine release NAME"]),
+     task("test", "Commission it again", "Run commissioning on gpu-node-02 before it is reused.",
+          after(_machine("gpu-node-02", "Ready"), (r"maas\s+admin\s+machine\s+commission\s+gpu-node-02", "commissioning of gpu-node-02")),
+          ["maas admin machine commission gpu-node-02"], ["maas admin machine commission NAME"]),
+     task("record", "Record the state", "Save gpu-node-02's record to /root/node.txt.",
+          after(has_text("/root/node.txt", r"hostname: gpu-node-02", r"status_name: Ready"),
+                (r"maas\s+admin\s+machine\s+read\s+gpu-node-02", "maas admin machine read gpu-node-02")),
+          ["maas admin machine read gpu-node-02 > /root/node.txt", "cat /root/node.txt"], ["maas admin machine read NAME > FILE"])),
+    ("Why commission a machine that was working yesterday?",
+     ["MAAS charges for it", "To catch faults and changes made during the last use before someone relies on it",
+      "To keep the old data", "To change its name"], 1, "Test on the way back in."),
+    sim_type="baremetal")
+
+
+def _left_on_pxe(env) -> None:
+    env.state.bmc_boot_device = "pxe"
+
+
+def _boots_disk(env):
+    return getattr(env.state, "bmc_boot_device", "") == "disk", "The next boot is still not set to the disk."
+
+
+_HANDOVER = "/root/handover.txt"
+
+BM_PROD_HANDOVER = lesson(
+    "baremetal-handover-acceptance", "Bare metal", "production", "Accept a server before handing it to a team",
+    "Find what the build left unfinished, put it right and write the handover record.",
+    "A server is finished when it boots what it should, runs current firmware and has a record.",
+    "A snag list before the keys of a new house are handed over.",
+    "A machine left set to network boot can reinstall itself on the next restart and wipe the team's work.",
+    ["boot override | what the BMC tells the firmware to start next", "PXE | network boot, used for installation",
+     "acceptance | the checks a server must pass", "handover record | evidence given to the new owner"],
+    "flowchart LR\n  build[\"installed\"] --> boot[\"boot from disk\"] --> fw[\"firmware current\"] --> rec[\"record\"] --> team",
+    ["boot setting | protects the installed system | accidental reinstall", "firmware | known fixes | early failures",
+     "record | the baseline | nobody knows what was accepted"],
+    ["Still set to PXE | installer left it | set bootdev disk", "Old firmware | not part of the build | update",
+     "Record incomplete | step skipped | append it"],
+    "Keep the record with the asset entry; it is the baseline for later faults. " + _BM_NOTE,
+    (see("find", "Find the snags", "Check the boot setting and pending updates.",
+         ["ipmitool chassis bootparam get 5", "fwupdmgr get-updates"], how="Force PXE, and an update is waiting."),
+     task("boot", "Boot from disk", "Set the boot device to disk.", _boots_disk, ["ipmitool chassis bootdev disk"],
+          ["ipmitool chassis bootdev disk"]),
+     task("firmware", "Bring firmware up to date", "Apply the waiting update.", _firmware_updated, ["fwupdmgr update -y"],
+          ["fwupdmgr update -y"]),
+     task("record", "Write the handover record", "Put the FRU data, firmware history and boot setting in /root/handover.txt.",
+          after(has_text(_HANDOVER, r"Board Serial", r"2\.19\.0 \(success\)", r"default Hard-Drive"), (r"ipmitool\s+fru", "ipmitool fru"),
+                (r"fwupdmgr\s+get-history", "fwupdmgr get-history"), (r"ipmitool\s+chassis\s+bootparam", "ipmitool chassis bootparam get 5")),
+          [f"ipmitool fru > {_HANDOVER}", f"fwupdmgr get-history >> {_HANDOVER}", f"ipmitool chassis bootparam get 5 >> {_HANDOVER}"],
+          ["Start the file with >, then append with >>."]),
+     see("verify", "Read it through", "Show the record.", [f"cat {_HANDOVER}"])),
+    ("What could happen if the server stayed set to network boot?",
+     ["Nothing", "A restart could start the installer and overwrite the system", "It would run faster", "The BMC would stop"], 1,
+     "PXE leads to the provisioning service."),
+    setup=_left_on_pxe, sim_type="baremetal", minutes=25)
+
+
+_BAREMETAL = (BM_BEG_HEALTH, BM_BEG_PORTS, BM_INT_FIRMWARE, BM_INT_MIRROR, BM_ADV_ARRAY, BM_ADV_BUNDLE, BM_PROD_RECYCLE,
+              BM_PROD_HANDOVER)
+
+
 # tracks this module completes: the depth test asks for three lessons at every level of each
-DEEPENED: tuple = ("Windows", "VMware", "OpenStack")
+DEEPENED: tuple = ("Windows", "VMware", "OpenStack", "Datacenter", "Bare metal")
 # (lesson, task, commands that write the expected answer without looking at anything)
-ANSWER_ONLY: tuple = ()
-LESSONS: tuple = (*_WINDOWS, *_VMWARE, *_OPENSTACK)
+ANSWER_ONLY: tuple = (
+    ("datacenter-find-the-server", "locate", ["echo CN7293672A008A,build-03,r07,18,platform > /root/asset.txt"]),
+    ("datacenter-find-the-server", "free", ["echo U13,empty > /root/free.txt", "echo U14,empty >> /root/free.txt",
+                                            "echo U16,empty >> /root/free.txt", "echo U19,empty >> /root/free.txt"]),
+    ("datacenter-bmc-event-log", "address", ["echo 'IP Address : 10.64.90.11' > /root/bmc-net.txt"]),
+    ("datacenter-bmc-event-log", "archive", ["echo System Boot > /root/sel.txt"]),
+    ("datacenter-cabling-audit", "single", ["echo web02 sw-a > /root/single.txt"]),
+    ("datacenter-place-a-new-server", "choose", ["echo r05 > /root/chosen.txt"]),
+    ("datacenter-place-a-new-server", "heat", ["echo 6141.6 > /root/btu.txt"]),
+    ("datacenter-inlet-temperature-excursion", "first", ["echo 10:15 r02 > /root/first.txt"]),
+    ("datacenter-ups-runtime", "shed", ["echo 2700 > /root/shed.txt"]),
+    ("datacenter-rack-maintenance-precheck", "decide", ["echo decision=no-go > /root/change.txt"]),
+    ("datacenter-incident-timeline", "cause", ["echo cause=cooling-unit > /root/cause.txt"]),
+    ("baremetal-first-health-check", "disk", ["echo 'self-assessment test result: PASSED' > /root/disk.txt"]),
+    ("baremetal-record-network-and-pci", "pci", ["echo Ethernet controller > /root/pci.txt"]),
+    ("baremetal-record-network-and-pci", "port", ["echo leaf-sw-01 Ethernet1/7 > /root/port.txt"]),
+    ("baremetal-firmware-update", "after", ["echo '2.19.0 (success)' > /root/firmware-after.txt"]),
+    ("baremetal-mirror-data-disks", "record", ["echo 'ARRAY /dev/md0 metadata=1.2' > /etc/mdadm.conf"]),
+    ("baremetal-vendor-support-bundle", "identity", ["echo Board Serial > /root/bundle.txt",
+                                                     "echo Base Board Information >> /root/bundle.txt"]),
+    ("baremetal-maas-recycle-node", "record", ["echo 'hostname: gpu-node-02' > /root/node.txt",
+                                               "echo 'status_name: Ready' >> /root/node.txt"]),
+)
+LESSONS: tuple = (*_WINDOWS, *_VMWARE, *_OPENSTACK, *_DATACENTER, *_BAREMETAL)
