@@ -109,7 +109,7 @@ LESSONS = (
         "train ∩ test > remove from test > rescore",
         ["comparison | finds shared rows | inflated score", "removal | cleans the test | rows counted twice", "split by group | keeps related rows together | near duplicates"],
         ["Score drops for new customers | overlap | split by customer", "Exact matches found | copied rows | remove them", "Clean but still optimistic | near duplicates | normalise first"],
-        "Split before augmentation, not after.",
+        "Split the data before augmentation, not after, or copies leak across.",
         [sh("find", "Find shared lines", "Print test rows that also appear in training.", "grep -F -x -f train.csv test.csv", "Two rows."),
          _number("overlap.txt", "2", (r"grep\s+-F\s+-x\s+-f", "grep -F -x -f train.csv test.csv"), "Count the rows that appear in both."),
          edit("clean", "Build a clean test set", "Write the test rows not in training to test_clean.csv.",

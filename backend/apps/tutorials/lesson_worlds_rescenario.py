@@ -536,6 +536,7 @@ spec:
                   container="        volumeMounts: [{name: pages, mountPath: /srv/pages}]\n",
                   pod_extra="      volumes: [{name: pages, persistentVolumeClaim: {claimName: wiki-pages}}]\n")
                  + _service("wiki", "wiki", 80, 8800))
+    lab.obj(state, "PersistentVolume", "", "wiki-2025-backup")["status"] = {"phase": "Released"}
 
 
 @check("resc-kube-storage")
@@ -867,6 +868,7 @@ def _unit_world(env) -> None:
     lab, _, _ = _linux()
     state = env.state
     lab.mkdir(state, "/opt/thumbgen/bin", "755", "root")
+    lab.mkfile(state, "/usr/bin/memcached", "ELF memcached 1.6\n", "755", "root")
     lab.mkfile(state, "/opt/thumbgen/bin/thumbgen", "#!/bin/bash\nexec sleep infinity\n", "755", "root")
     lab.add_unit(state, "memcached-thumbs", "[Unit]\nDescription=Thumbnail cache\n\n[Service]\nType=simple\nExecStart=/usr/bin/memcached -p 11311\n\n"
                                             "[Install]\nWantedBy=multi-user.target\n", masked=True)

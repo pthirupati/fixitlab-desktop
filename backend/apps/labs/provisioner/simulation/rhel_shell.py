@@ -2048,7 +2048,7 @@ class RHELShell:
             # rather than the hard "could not be found" error mutating verbs use.
             if action == "is-active":
                 self.state.last_exit_code = 3
-                return "inactive"
+                return "" if {"--quiet", "-q"} & set(opts) else "inactive"
             if action == "is-enabled":
                 self.state.last_exit_code = 1
                 return f"Failed to get unit file state for {unit}.service: No such file or directory"
@@ -2202,7 +2202,7 @@ class RHELShell:
             return f"Removed \"/etc/systemd/system/{unit}.service\"."
         if action == "is-active":
             self.state.last_exit_code = 0 if svc.active == "active" else 3
-            return svc.active
+            return "" if {"--quiet", "-q"} & set(opts) else svc.active
         if action == "is-enabled":
             self.state.last_exit_code = 0 if svc.enabled == "enabled" else 1
             return svc.enabled

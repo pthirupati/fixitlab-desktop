@@ -228,7 +228,7 @@ Disabled means not linked to start at boot, but it can still be started or pulle
 #### Accounts
 
 `User=` must resolve before the process runs (`status=217/USER`). Packages can declare accounts with `sysusers.d`, and `DynamicUser=yes` allocates a temporary one.""",
-        diagram="""batchd.service
+        diagram="""thumbgen.service
   Requires=redis-batch   -> pull in       (masked -> start fails)
   After=redis-batch      -> order         (without it: parallel start)
   User=svc-batch         -> NSS lookup    (missing -> 217/USER)
@@ -247,12 +247,12 @@ srv-reports.mount
 ```
 
 Also add `_netdev` to the NFS line in `/etc/fstab` so it is ordered after the network. Recover the misplaced files by stopping the worker, unmounting the share and looking in the now visible local directory. A monitoring check that the path is a mount point (`findmnt /srv/reports`) catches a recurrence that a disk usage graph would not.""",
-        commands="""systemctl list-dependencies batchd                 # what it pulls in
+        commands="""systemctl list-dependencies thumbgen                 # what it pulls in
 systemctl list-dependencies --reverse redis-batch  # who depends on this
-systemctl show batchd -p Requires -p Wants -p After -p User
+systemctl show thumbgen -p Requires -p Wants -p After -p User
 systemctl is-enabled redis-batch                   # masked, disabled, enabled or static
-systemd-analyze critical-chain batchd              # what delayed it at boot
-systemd-analyze verify /etc/systemd/system/batchd.service
+systemd-analyze critical-chain thumbgen              # what delayed it at boot
+systemd-analyze verify /etc/systemd/system/thumbgen.service
 systemctl list-jobs                                # jobs waiting during a slow boot""",
         failures=(
             ("Failed to start: Unit redis-batch.service is masked", "systemctl is-enabled shows masked", "Unmask the unit after confirming why it was masked"),
@@ -267,7 +267,7 @@ systemctl list-jobs                                # jobs waiting during a slow 
             ("Why is After= not proof that a database accepts connections?", "A simple service counts as started as soon as it forks", ("After= is ignored for databases", "systemd waits only five milliseconds", "After= only applies to timers"), "Readiness needs notify support or retries."),
         ),
         machine="linux-unit-dependencies",
-        run=("journalctl -u batchd",),
+        run=("journalctl -u thumbgen",),
     ),
     "track-linux-cpu-limits": Entry(
         explain="""The lesson caps one service. Deciding **which** limit, and telling whether it helps, is the production skill.
@@ -352,20 +352,20 @@ Newer OpenSSH releases disable the SHA-1 `ssh-rsa` signature by default. An RSA 
 Illustrative output (not captured from a live system):
 
 ```bash
-$ ssh -v -o IdentitiesOnly=yes -i ci_key deploy@app01 true 2>&1 | grep -E 'Offering|denied'
+$ ssh -v -o IdentitiesOnly=yes -i ci_key release@app01 true 2>&1 | grep -E 'Offering|denied'
 debug1: Offering public key: ci_key ED25519 SHA256:Qm3x... explicit
-deploy@app01: Permission denied (publickey).
+release@app01: Permission denied (publickey).
 $ sudo grep sshd /var/log/secure | tail -1
-Mar 03 09:12:01 app01 sshd[5120]: Authentication refused: bad ownership or modes for directory /home/deploy
-$ stat -c '%a %U %n' /home/deploy
-775 deploy /home/deploy
-$ sudo chmod 755 /home/deploy
+Mar 03 09:12:01 app01 sshd[5120]: Authentication refused: bad ownership or modes for directory /home/release
+$ stat -c '%a %U %n' /home/release
+775 deploy /home/release
+$ sudo chmod 755 /home/release
 ```
 
 The key was never the problem: the rebuild script created the home directory group-writable. Fix the script too, or the next rebuild brings it back. Compare fingerprints with `ssh-keygen -lf` when you suspect the wrong key.""",
         commands="""ssh -vvv user@host                      # which keys are offered and which methods remain
 ssh-keygen -lf ~/.ssh/id_ed25519.pub     # fingerprint to compare with the server
-ssh-keygen -lf /home/deploy/.ssh/authorized_keys   # a broken line is not listed
+ssh-keygen -lf /home/release/.ssh/authorized_keys   # a broken line is not listed
 sudo sshd -T -C user=deploy,host=app01,addr=10.0.0.5 | grep -Ei 'authorizedkeys|allow|pubkey'
 sudo journalctl -u sshd --since "10 min ago"
 ssh-add -l                               # keys the agent will offer
@@ -383,7 +383,7 @@ ssh-keygen -R app01                      # remove an old host key after verifyin
             ("What leaves the client during public key authentication?", "A signature, never the private key", ("The private key, encrypted", "The passphrase", "The known_hosts file"), "The server verifies with the public key."),
         ),
         machine="linux-ssh-key-troubleshooting",
-        run=("ls -ld /home/deploy /home/deploy/.ssh", "ls -lZ /home/deploy/.ssh/authorized_keys"),
+        run=("ls -ld /home/release /home/release/.ssh", "ls -lZ /home/release/.ssh/authorized_keys"),
     ),
     "track-linux-sshd-hardening": Entry(
         explain="""The lesson applies a baseline to one broken server. Rolling it across a fleet raises different questions: who still depends on the old settings, and how to change without losing access.
@@ -576,7 +576,7 @@ rpm -Va 2>/dev/null | grep -v ' c '                   # changed non-config packa
             ("After a root-level compromise the sound recovery is to", "rebuild from a trusted image and rotate secrets", ("delete the suspicious file and monitor", "change the root password only", "reinstall one package"), "Unknown footholds may remain."),
         ),
         machine="linux-incident-response-host",
-        run=("cat /etc/cron.d/sysupdate", "cat /root/.ssh/authorized_keys"),
+        run=("cat /etc/cron.d/logsync", "cat /root/.ssh/authorized_keys"),
     ),
     "track-linux-internal-ca-trust": Entry(
         explain="""Installing a root certificate solves the common case. The rest of the problem is understanding the chain and which trust store each program reads.
@@ -609,7 +609,7 @@ Verify return code: 21 (unable to verify the first certificate)
 Only one certificate arrived, and it was issued by an intermediate the client does not have. The fix is on the **server**: configure the full chain (leaf followed by intermediate), for nginx in the file named by `ssl_certificate`, and reload. Adding the intermediate to every client would work for your hosts and leave every other client broken. Rerun the command and expect two certificates and `Verify return code: 0 (ok)`. Browsers sometimes hide this fault because they cache or fetch intermediates.""",
         commands="""openssl s_client -connect host:443 -servername host -showcerts </dev/null   # what is sent
 openssl x509 -in cert.pem -noout -subject -issuer -enddate -ext subjectAltName
-openssl x509 -in corp-root-ca.pem -noout -fingerprint -sha256   # verify before trusting
+openssl x509 -in northwind-root-ca.crt -noout -fingerprint -sha256   # verify before trusting
 openssl verify -CAfile root.pem -untrusted intermediate.pem leaf.pem
 sudo update-ca-trust extract                    # RHEL: rebuild bundles
 trust list | grep -i -B2 -A2 'corp'             # confirm the anchor is present
@@ -627,6 +627,6 @@ REQUESTS_CA_BUNDLE=/etc/pki/tls/certs/ca-bundle.crt python3 app.py   # Python re
             ("Why might an application ignore the system trust store?", "Its runtime ships a separate bundle", ("Applications never use certificates", "update-ca-trust only affects browsers", "The root must be in /root"), "Java, Python and Node may differ."),
         ),
         machine="linux-internal-ca-trust",
-        run=("ls /root/corp-root-ca.pem",),
+        run=("ls /root/northwind-root-ca.crt",),
     ),
 }

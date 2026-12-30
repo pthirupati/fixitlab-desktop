@@ -42,7 +42,7 @@ LESSONS = (
           "img with alt > link with meaning > everyone can use it",
           ["alt | describes images | the file name is read out", "link text | states the destination | 'click here' repeated", "href | where to go | dead link"],
           ["Screen reader reads a file name | missing alt | add one", "Many 'click here' links | vague text | name the target", "Decoration announced | alt missing | alt empty"],
-          "Purely decorative images take alt=\"\".",
+          "Purely decorative images take alt=\"\", so screen readers skip them.",
           "<body>\n  <img src=\"rack.png\">\n  <p>For the on-call rota <a href=\"/rota\">click here</a>.</p>\n</body>\n", "What would be read aloud?", "A file name, then 'click here'.",
           ("Describe the picture", "Add alt=\"Rack of servers\".", (r'<img src="rack\.png" alt="Rack of servers">',), "Add the alt attribute to the image.", (),
            "sed -i 's/<img src=\"rack.png\">/<img src=\"rack.png\" alt=\"Rack of servers\">/' index.html", "alt is an attribute of img."),

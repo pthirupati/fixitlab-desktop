@@ -288,7 +288,7 @@ LESSONS = (
         "usage log > needed scopes > narrow token > expiry",
         ["usage log | what is really used | guessing", "scopes | limit the damage | full access", "expiry | ends old tokens | lives for ever"],
         ["Job fails after narrowing | scope missing | add that one", "Nobody knows who uses it | shared token | one per job", "Old token still works | no expiry | set one"],
-        "Review tokens on a schedule.",
+        "Review access tokens on a schedule and remove unused ones.",
         [sh("used", "See what it uses", "Which actions appear in the log?", "awk '{print $2}' usage.log | sort | uniq -c", "Only repo:read."),
          edit("scope", "Narrow it", "Set scopes: repo:read in token.yaml.",
               finding("token.yaml", r"^scopes: repo:read$", need=(r"awk\s", "the usage summary"), why="Grant only what the log shows."),
