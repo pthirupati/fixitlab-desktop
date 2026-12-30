@@ -751,7 +751,7 @@ def cmd_repo(ctx: Any, a: HArgs) -> None:
     if sub == "add":
         if len(a.pos) < 3:
             raise K8sError('Error: "helm repo add" requires 2 arguments')
-        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO, k8s_gpu.AMD_REPO, k8s_hami.HAMI_REPO.rstrip("/")):
+        if a.pos[2].rstrip("/") not in (REPO_URL, k8s_gpu.NVIDIA_REPO, k8s_gpu.AMD_REPO, k8s_hami.HAMI_REPO.rstrip("/"), k8s_ray.REPO.rstrip("/")):
             raise K8sError(f'Error: looks like "{a.pos[2]}" is not a valid chart repository or cannot be reached: Get "{a.pos[2].rstrip("/")}/index.yaml": dial tcp: lookup {(a.pos[2].split("/") + ["", "", a.pos[2]])[2]} on 10.96.0.10:53: no such host (this lab terminal has no internet; the lab repository is {REPO_URL})')
         h.setdefault("repos", {})[a.pos[1]] = a.pos[2]
         ctx.out.say(f'"{a.pos[1]}" has been added to your repositories')

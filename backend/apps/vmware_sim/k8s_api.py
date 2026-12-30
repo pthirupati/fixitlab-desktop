@@ -739,8 +739,9 @@ def _finish_delete(state: dict, kind: str, ns: str, name: str) -> None:
     if kind == "Namespace":
         _finish_namespace(state, name)
         return
+    inside = M.namespaced(kind)  # read first: the last resource of a terminating definition takes the kind with it
     delete(state, kind, ns, name)
-    if M.namespaced(kind):
+    if inside:
         space = M.get(state, "Namespace", "", ns)
         if space is not None and space["metadata"].get("deletionTimestamp"):
             _finish_namespace(state, ns)

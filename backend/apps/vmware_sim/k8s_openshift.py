@@ -32,6 +32,10 @@ def enabled(state: dict) -> bool:
 def install(state: dict) -> None:
     """Turn a new cluster into the OpenShift profile."""
     state["openshift"] = True
+    M.scoped(_built_ins)(state)
+
+
+def _built_ins(state: dict) -> None:
     for name, (privileged, strategy, priority) in SCCS.items():
         M.objs(state, "SecurityContextConstraints")[M.key("SecurityContextConstraints", "", name)] = {
             "apiVersion": "security.openshift.io/v1", "kind": "SecurityContextConstraints",
