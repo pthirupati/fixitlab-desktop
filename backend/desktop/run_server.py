@@ -61,6 +61,19 @@ def serve(listener: socket.socket) -> None:
     CommandLineInterface().run(["-b", "127.0.0.1", "-p", str(port), "config.asgi:application"])
 
 
+def exit_soon(delay: float = 0.3) -> None:
+    """Stop the web server in a moment, which ends the program in the ordinary way."""
+    from twisted.internet import reactor
+
+    def stop():
+        if reactor.running:
+            reactor.stop()
+
+    timer = threading.Timer(delay, reactor.callFromThread, [stop])
+    timer.daemon = True
+    timer.start()
+
+
 def limit_native_memory_and_threads() -> None:
     """Keep the maths libraries and the C allocator sized for one learner. Must run before they are first used."""
     # numpy would start a thread, with its own buffer, on every core; idle OpenMP threads would spin.
