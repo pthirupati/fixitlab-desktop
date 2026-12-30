@@ -22,20 +22,15 @@ LIVE = ("PROVISIONING", "RUNNING")
 
 
 def refuse_newer_database() -> None:
-    """Stop before this version writes to data a newer one has changed in ways it does not know.
+    """Stop before this build writes to a database whose schema has moved past what it knows.
 
-    Call before anything touches the database. Both signs are required, so that a database put back
-    from a copy (after a failed update) still opens: a newer app ran here, and the database records
-    schema changes this build does not have."""
+    Call before anything touches the database. The sign is the migration state, which only
+    increases: version numbers are not compared, so a release may be numbered lower than one
+    before it. A database put back from a copy (after a failed update) has the older schema
+    again and opens."""
     from django.db import connection
     from django.db.migrations.loader import MigrationLoader
 
-    from .updater import is_newer
-
-    version = str(getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0"))
-    previous = config_store.load()["app_version"]
-    if not previous or not is_newer(previous, version):
-        return
     loader = MigrationLoader(connection, ignore_no_migrations=True)
     replaced = {tuple(old) for m in loader.disk_migrations.values() for old in m.replaces}
     unknown = [key for key in loader.applied_migrations
@@ -43,9 +38,12 @@ def refuse_newer_database() -> None:
     if not unknown:
         return
     connection.close()
-    logger.error("The database has changes from FixItLab %s that %s does not know: %s", previous, version, unknown[:5])
-    raise SystemExit(f"This is FixItLab {version}, but your data was last used with FixItLab {previous}, which is newer. "
-                     f"Nothing was changed. Install FixItLab {previous} or later to carry on.")
+    version = str(getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0"))
+    previous = config_store.load()["app_version"]
+    logger.error("The database has changes that %s does not know (last used with %s): %s", version, previous, unknown[:5])
+    last = f" (version {previous})" if previous and previous != version else ""
+    raise SystemExit(f"Your data was last used with a later build of FixItLab{last}, and this one, {version}, "
+                     "cannot read all of it. Nothing was changed. Install the FixItLab you used last to carry on.")
 
 
 def backup_before_upgrade() -> Path | None:
@@ -55,6 +53,8 @@ def backup_before_upgrade() -> Path | None:
     previous = config_store.load()["app_version"]
     if previous == version:
         return None
+    if previous:
+        _forget_other_builds_cache(previous)
     database = Path(str(settings.DATABASES["default"]["NAME"]))
     copy = None
     if database.is_file() and database.stat().st_size:
@@ -75,6 +75,20 @@ def backup_before_upgrade() -> Path | None:
         logger.info("Saved a copy of the database before upgrading from %s to %s", previous or "an older version", version)
     config_store.save({"app_version": version})
     return copy
+
+
+def _forget_other_builds_cache(previous: str) -> None:
+    """Drop what another build remembered about updates. Its installer and update list may
+    carry a higher version number than this build although they are older."""
+    from django.core.cache import cache
+
+    from . import self_update, updater
+
+    cache.clear()  # keys carry the version number, which a later build may reuse
+    if previous == self_update.failed_marker():
+        return  # the update to `previous` was just rolled back: keep what stops it being retried
+    for stale in (updater.downloads_dir() / "last.json", Path(settings.DATA_DIR) / "update_state.json"):
+        stale.unlink(missing_ok=True)
 
 
 def _docker_client():

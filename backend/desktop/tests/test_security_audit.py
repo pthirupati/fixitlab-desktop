@@ -38,22 +38,34 @@ class OlderAppNewerDataTests(_Data, TestCase):  # REL-002
         recorder = MigrationRecorder(connection)
         recorder.record_applied("labs", "9999_from_the_future")
 
-    def test_an_older_app_stops_without_changing_anything(self):
-        config_store.save({"app_version": "3.0.0"})
-        self._future_change()
-        config = (self.dir / "config.json").read_bytes()
-        with mock.patch.object(connection, "close"), self.assertRaisesRegex(SystemExit, "3.0.0"):
-            lifecycle.refuse_newer_database()
-        self.assertEqual((self.dir / "config.json").read_bytes(), config)
+    def test_a_build_that_does_not_know_the_schema_stops_without_changing_anything(self):
+        for previous in ("3.0.0", "1.1.0"):  # higher or lower number than this build's: the schema decides
+            config_store.save({"app_version": previous})
+            self._future_change()
+            config = (self.dir / "config.json").read_bytes()
+            with mock.patch.object(connection, "close"), self.assertRaisesRegex(SystemExit, previous):
+                lifecycle.refuse_newer_database()
+            self.assertEqual((self.dir / "config.json").read_bytes(), config)
 
-    def test_a_copy_put_back_after_a_failed_update_still_opens(self):
-        config_store.save({"app_version": "3.0.0"})
+    @override_settings(FIXITLAB_APP_VERSION="1.0.0")
+    def test_data_from_1_4_0_opens_in_1_0_0(self):
+        config_store.save({"app_version": "1.4.0"})
+        downloaded = updater.downloads_dir() / "last.json"
+        downloaded.write_text('{"version": "1.4.0", "file": "FixItLab-1.4.0-linux-x64.AppImage"}')
+        (self.dir / "update_state.json").write_text("{}")
         lifecycle.refuse_newer_database()
+        lifecycle.backup_before_upgrade()
+        self.assertEqual(config_store.load()["app_version"], "1.0.0")
+        # An installer or list left by 1.4.0 must not be offered as an update to 1.0.0.
+        self.assertFalse(downloaded.exists() or (self.dir / "update_state.json").exists())
 
-    def test_an_upgrade_is_not_refused(self):
-        config_store.save({"app_version": "1.0.0"})
-        self._future_change()
-        lifecycle.refuse_newer_database()
+    def test_a_rolled_back_update_keeps_its_cache(self):
+        config_store.save({"app_version": "3.0.0"})
+        (self.dir / "update_failed").write_text("3.0.0")
+        downloaded = updater.downloads_dir() / "last.json"
+        downloaded.write_text("{}")
+        lifecycle.backup_before_upgrade()
+        self.assertTrue(downloaded.exists())
 
 
 @override_settings(ROOT_URLCONF="config.urls_desktop")

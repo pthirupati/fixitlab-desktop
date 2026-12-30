@@ -546,6 +546,14 @@ def auto_fetch(res: dict) -> None:
             break  # one at a time; the next check takes the next pack
 
 
+def failed_marker() -> str:
+    """The version an update was rolled back from, as recorded, whatever its number."""
+    try:
+        return _paths()["failed"].read_text().strip()
+    except OSError:
+        return ""
+
+
 def failed_version() -> str:
     """The version whose installation was rolled back, until a later update succeeds."""
     try:
