@@ -1,5 +1,6 @@
 """Additions to tutorials, labelled sample output and the gap measurement."""
 import importlib.util
+import json
 from pathlib import Path
 
 from django.core.management import call_command
@@ -47,6 +48,17 @@ class DepthNoteFormatTests(SimpleTestCase):
                 for line in body.splitlines():
                     if len(line) > 110 and not line.startswith(("#", "|", " ", "$")):
                         self.assertEqual(seen.setdefault(line, slug), slug, line)
+
+
+class SeedDataTests(SimpleTestCase):
+    def test_headings_and_captions_fit_their_columns(self):
+        """PostgreSQL refuses longer ones; SQLite, which the desktop uses, would not say."""
+        for path in (ROOT / "backend/apps/tutorials/management/commands/data").glob("*.json"):
+            for tutorial in json.loads(path.read_text(encoding="utf-8")):
+                for section in tutorial.get("sections", []):
+                    if isinstance(section, list):
+                        for value in section[:1] + section[4:5]:
+                            self.assertLessEqual(len(value), 200, f"{path.name}: {tutorial['slug']}")
 
 
 class SampleOutputTests(SimpleTestCase):
