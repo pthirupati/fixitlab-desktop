@@ -273,3 +273,28 @@ class HiddenInputTests(SimpleTestCase):
         drain(holder)
         holder.send(b"redhat")
         self.assertEqual(drain(holder), "")
+
+
+class TabTests(SimpleTestCase):
+    def test_a_second_tab_is_its_own_login_on_the_same_host(self):
+        e = engine()
+        first, send1 = typed(e)
+        second = e.create_stream()
+        second.open_tab()
+        drain(second)
+
+        def send2(text):
+            second.send(text.encode())
+            return drain(second)
+
+        send1("cd /etc\r")
+        send2("cd /tmp\r")
+        self.assertIn("/etc", send1("pwd\r"))
+        self.assertIn("/tmp", send2("pwd\r"))
+        send1("useradd deploy\r")
+        send2("su - deploy\r")
+        self.assertIn("root", send1("whoami\r"))
+        self.assertIn("deploy", send2("whoami\r"))
+        send2("exit\r")
+        send2("echo shared > /tmp/both\r")
+        self.assertIn("shared", send1("cat /tmp/both\r"))

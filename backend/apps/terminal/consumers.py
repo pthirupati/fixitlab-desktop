@@ -324,6 +324,8 @@ class TerminalConsumer(AsyncWebsocketConsumer):
         from urllib.parse import parse_qs
         qs = parse_qs((self.scope.get("query_string") or b"").decode())
         self._terminal_host = qs.get("host", ["primary"])[0]
+        tab = qs.get("tab", ["1"])[0]
+        self._terminal_tab = int(tab) if tab.isdigit() else 1
 
         # Determine provider and resource ID
         self.provider_type = self.lab_session.provider or "docker"
@@ -551,6 +553,7 @@ class TerminalConsumer(AsyncWebsocketConsumer):
                 resource_id,
                 str(self.lab_session.id),
                 host_key,
+                **({"tab": self._terminal_tab} if getattr(self, "_terminal_tab", 1) > 1 else {}),
             )
         if self.provider_type in ("docker",):
             return provisioner.create_exec_stream(

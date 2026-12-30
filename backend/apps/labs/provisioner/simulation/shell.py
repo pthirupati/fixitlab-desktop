@@ -10,6 +10,7 @@ import threading
 import time
 
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable
 from .terminal_input import TerminalLineEditor
@@ -150,6 +151,8 @@ class SimulationStreamHolder:
         self._repl = None              # programs.PythonRepl while `python3` has the prompt
         self._shell_history = None     # the line history of the shell prompt, kept aside meanwhile
         self._cols, self._rows = 80, 24
+        self._tab = None               # tabs.TabSession for a second terminal on the same host
+        self._banner = banner
         self._vi_cmd_buf = ""
         self._continuation: list[str] = []   # lines typed so far of an unfinished command (PS2 "> ")
         self._out_q: queue.Queue[bytes] = queue.Queue()
@@ -161,6 +164,34 @@ class SimulationStreamHolder:
         # Learner-facing banner — never expose the word "Simulation".
         self._emit(f"\r\n\x1b[1;36m[{banner}]\x1b[0m\r\n")
         self._emit_prompt()
+
+    def open_tab(self) -> None:
+        """Make this stream its own login session: same host, its own directory, user and variables."""
+        if self._shell is None:
+            return
+        from .tabs import TabSession
+        self._tab = TabSession(self._shell)
+        while not self._out_q.empty():  # the greeting was written for the first session
+            self._out_q.get_nowait()
+        self._at_line_start = True
+        with self._turn():
+            self._emit(f"\r\n\x1b[1;36m[{self._banner}]\x1b[0m\r\n")
+            self._emit_prompt()
+
+    @contextmanager
+    def _turn(self):
+        """Hold this stream (and, with other tabs open, the shell) while it reads or writes session state."""
+        with self._lock:
+            if self._shell is None:
+                yield
+                return
+            from .tabs import shell_lock
+            with shell_lock(self._shell):
+                if self._tab is None:
+                    yield
+                else:
+                    with self._tab:
+                        yield
 
     @property
     def prompt(self) -> str:
@@ -205,22 +236,22 @@ class SimulationStreamHolder:
             t.start()
 
     def _fg_finished(self, fg) -> None:
-        with self._lock:
+        with self._turn():
             if self._fg is not fg or self._closed:
                 return
             self._fg = None
             self._fg_timer = None
-        try:
-            from . import shell_term
-            if fg.job_id and self._shell is not None:
-                j = next((x for x in shell_term.jobs(self._shell) if x["id"] == fg.job_id), None)
-                if j is not None:
-                    shell_term._kill_proc(self._shell, j["pid"])  # noqa: SLF001
-                    self._shell.state.__dict__["jobs"] = [x for x in shell_term.jobs(self._shell) if x is not j]
-        except Exception:  # noqa: BLE001
-            pass
-        self._emit_prompt()
-        self._replay_typeahead()
+            try:
+                from . import shell_term
+                if fg.job_id and self._shell is not None:
+                    j = next((x for x in shell_term.jobs(self._shell) if x["id"] == fg.job_id), None)
+                    if j is not None:
+                        shell_term._kill_proc(self._shell, j["pid"])  # noqa: SLF001
+                        self._shell.state.__dict__["jobs"] = [x for x in shell_term.jobs(self._shell) if x is not j]
+            except Exception:  # noqa: BLE001
+                pass
+            self._emit_prompt()
+            self._replay_typeahead()
 
     def _replay_typeahead(self) -> None:
         keys, self._typeahead = self._typeahead, ""
@@ -270,7 +301,7 @@ class SimulationStreamHolder:
             self._prog_timer.start()
 
     def _tick_program(self, program) -> None:
-        with self._lock:
+        with self._turn():
             if self._prog is not program or self._closed:
                 return
             self._prog_timer = None
@@ -526,7 +557,7 @@ class SimulationStreamHolder:
             self._emit_prompt()
 
     def send(self, data: bytes) -> None:
-        with self._lock:
+        with self._turn():
             self._send(data)
 
     def _send(self, data: bytes) -> None:

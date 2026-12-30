@@ -936,7 +936,7 @@ class SimulationProvisioner:
         entry.setdefault("state", {})["ssh_client_shell"] = shell
         return shell
 
-    def create_exec_stream(self, resource_id, session_key: str = "", host_key: str = "primary"):
+    def create_exec_stream(self, resource_id, session_key: str = "", host_key: str = "primary", tab: int = 1):
         from apps.labs.models import LabSession
 
         entry = get_sim_session(session_key)
@@ -952,6 +952,7 @@ class SimulationProvisioner:
         engine = entry["state"]["engine"]
         hk = host_key or "primary"
         stream_key = f"{session_key}:{hk}:{uuid.uuid4().hex[:8]}"
+        first_stream = getattr(engine, "_stream_holder", None)
 
         if hk == "ssh_client":
             cached = entry.get("state", {}).get("ssh_client_shell")
@@ -969,22 +970,28 @@ class SimulationProvisioner:
             )
             entry.setdefault("streams", {})[stream_key] = holder
             holder._stream_key = stream_key
+            if tab > 1:
+                holder.open_tab()
             return holder.exec_id, holder
 
         if hk not in ("primary", "") and hk != "primary":
             hostname = hk
-            host_meta = entry["state"].get("hosts", {}).get(hk, {})
-            companion_state = engine.state.clone_for_host(hostname)
-            shell = RHELShell(
-                state=companion_state,
-                scenario_slug=entry["state"].get("scenario_slug", ""),
-                hostname=hostname,
-            )
-            shell._host_ips = entry["state"].get("host_ips", {})
-            shell._host_names = entry["state"].get("hosts", {})
-            shell._engine = engine
-            _apply_companion_host_state(shell, hk, host_meta, entry["state"].get("scenario_slug", ""))
-            register_modules(engine, shell)
+            # One shell per companion host, so a second tab (or a reconnect) sees the same machine.
+            shells = entry["state"].setdefault("companion_shells", {})
+            shell = shells.get(hk)
+            if shell is None:
+                host_meta = entry["state"].get("hosts", {}).get(hk, {})
+                companion_state = engine.state.clone_for_host(hostname)
+                shell = shells[hk] = RHELShell(
+                    state=companion_state,
+                    scenario_slug=entry["state"].get("scenario_slug", ""),
+                    hostname=hostname,
+                )
+                shell._host_ips = entry["state"].get("host_ips", {})
+                shell._host_names = entry["state"].get("hosts", {})
+                shell._engine = engine
+                _apply_companion_host_state(shell, hk, host_meta, entry["state"].get("scenario_slug", ""))
+                register_modules(engine, shell)
 
             def get_ed():
                 return shell.state.editor
@@ -1015,6 +1022,10 @@ class SimulationProvisioner:
 
         entry.setdefault("streams", {})[stream_key] = holder
         holder._stream_key = stream_key
+        if tab > 1:
+            holder.open_tab()
+            if first_stream is not None:
+                engine._stream_holder = first_stream  # engine notices (boot countdown, teams) stay with the first tab
         return holder.exec_id, holder
 
     def execute_command(self, resource_id, command):
