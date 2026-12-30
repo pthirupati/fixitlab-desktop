@@ -8,7 +8,7 @@ from __future__ import annotations
 from .lesson_consoles import ONTAP_PROGRAMS, NetAppConsole
 from .lesson_consoles_depth import WORLDS, _World, _build
 from .lesson_consoles_more import NmapConsole, WiresharkConsole, _answer, _rows, _words
-from .lesson_consoles_tracks import PowerMaxAdminConsole
+from .lesson_consoles_tracks import CommvaultAdminConsole, PowerMaxAdminConsole
 
 
 class NmapWorld(NmapConsole):
@@ -173,4 +173,23 @@ class PowerMaxWorld(_World, PowerMaxAdminConsole):
         return []
 
 
-CONSOLES: dict = {"storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
+class CommvaultWorld(_World, CommvaultAdminConsole):
+    """`cv` on a CommCell the lesson wrote."""
+
+    ACTIONS = (*CommvaultAdminConsole.ACTIONS, "expand_library", "run_restore", "ma_services", "library_failover")
+
+    def open(self):
+        _build(self, "commvault_engine")
+        self.act("login")
+
+    def run(self, command):
+        out = super().run(command)
+        if _words(command)[1:2] in (["run_restore"], ["run_aux_copy"]):
+            self._wait()
+        return out
+
+    def tasks(self):
+        return []
+
+
+CONSOLES: dict = {"storage-commvault": CommvaultWorld, "storage-powermax": PowerMaxWorld, "storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
