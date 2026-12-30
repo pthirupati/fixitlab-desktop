@@ -125,8 +125,10 @@ class WindowsUpdateTests(_Scratch, SimpleTestCase):
                 mock.patch.object(self_update, "_copy_database") as copy, \
                 mock.patch.object(self_update.subprocess, "Popen") as popen, \
                 mock.patch.object(self_update.threading, "Timer"), \
+                mock.patch.object(self_update.time, "monotonic", side_effect=[0.0] + [100.0] * 9), \
                 mock.patch.object(self_update, "_applying", threading.Lock()):
             self.assertEqual(self_update.apply_update(), {"restarting": True, "version": "9.0.0"})
+        # The helper never said it was ready here, so the installer is started directly.
         self.assertEqual(popen.call_args.args[0], [str(installer), "/S", "--updated", "--force-run"])
         copy.assert_called_once()
 

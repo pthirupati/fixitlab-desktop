@@ -236,7 +236,8 @@ class ConnectivityAndAppDownloadTests(Base):
         job = self._download(manifest, url)
         self.assertEqual(job.state, "done")
         self.assertTrue((updater.downloads_dir() / "FixItLab-9.9.9-test.dmg").is_file())
-        with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}):
+        with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}), \
+                mock.patch.object(updater, "fetch_manifest", return_value=manifest):
             self.assertTrue(updater.open_installer().endswith("FixItLab-9.9.9-test.dmg"))
 
     def test_checksum_must_be_in_the_signed_list_not_just_beside_the_installer(self):
@@ -463,7 +464,8 @@ class OllamaTests(Base):
                 mock.patch("subprocess.run", side_effect=fake_run):
             ollama.install_ollama(job, url=srv.url + "/Ollama-darwin.zip")
         # signed with a certificate Apple issued, not merely signed
-        self.assertTrue(any("-R=anchor apple generic" in argv for argv in ran))
+        self.assertTrue(any(ollama._MAC_REQUIREMENT in argv for argv in ran))
+        self.assertIn(ollama.MAC_TEAM_ID, ollama._MAC_REQUIREMENT)
         self.assertEqual(job.state, "done")
         self.assertTrue((home / "Applications" / "Ollama.app" / "Contents" / "Resources" / "ollama").is_file())
 

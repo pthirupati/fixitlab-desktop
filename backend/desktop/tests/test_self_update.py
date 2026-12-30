@@ -140,7 +140,7 @@ class HelperTests(Base):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("echo 2.0.0", target.read_text())
         self.assertEqual(db.read_text(), "migrated by the new version")
-        self.assertFalse(Path(str(target) + ".previous").exists())
+        self.assertIn("echo 1.0.0", Path(str(target) + ".previous").read_text())  # until the next start
 
     def test_a_hung_version_is_stopped_even_in_a_folder_with_brackets(self):
         # pgrep treated the path as a pattern, so "(x86)" never matched and the hung app stayed.

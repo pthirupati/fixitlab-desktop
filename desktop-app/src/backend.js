@@ -88,11 +88,15 @@ class Backend {
       const done = (fn, v) => { if (!settled) { settled = true; clearTimeout(timer); fn(v) } }
       const timer = setTimeout(() => done(reject, new Error('The engine did not start in time')), timeoutMs)
 
+      let partial = ''
       const onData = (chunk) => {
         const text = chunk.toString()
         this.logTail.push(...text.split('\n').filter(Boolean))
         if (this.logTail.length > 80) this.logTail.splice(0, this.logTail.length - 80)
-        if (QUIT_FOR_UPDATE_RE.test(text)) this.onQuitForUpdate?.()
+        // Output arrives in arbitrary pieces: look for the line only once it is complete.
+        const lines = partial + text
+        partial = lines.slice(lines.lastIndexOf('\n') + 1)
+        if (QUIT_FOR_UPDATE_RE.test(lines.slice(0, lines.length - partial.length))) this.onQuitForUpdate?.()
         const m = READY_RE.exec(text)
         if (m && !this.port) {
           this.port = Number(m[1])

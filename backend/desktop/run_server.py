@@ -109,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 1. First run: unpack the pre-seeded catalog instead of running seeders for minutes.
     seed.install_bundled_catalog()
+    lifecycle.refuse_newer_database()  # before anything writes to it
     lifecycle.backup_before_upgrade()
     # 2. Schema (no-op on a fresh catalog; applies deltas after an app update).
     migrate_if_needed()

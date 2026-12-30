@@ -50,16 +50,7 @@ class _LoopbackOnly(APIView):
 class DesktopStatusView(_LoopbackOnly):
     """GET /api/desktop/status/: cheap, no probing. Used by the shell's splash screen."""
 
-    started_marked = False
-
     def get(self, request):
-        if not DesktopStatusView.started_marked:  # answering this is what "the new version works" means
-            try:
-                self_update.mark_started()
-                DesktopStatusView.started_marked = True
-                threading.Thread(target=self_update.auto_update_on_start, daemon=True, name="fxl-auto-update").start()
-            except OSError:
-                pass
         cfg = config_store.load()
         return Response({
             "app": "fixitlab-desktop",
@@ -69,6 +60,24 @@ class DesktopStatusView(_LoopbackOnly):
             "lab_runtime": resolve_lab_runtime(),
             "data_dir": str(settings.DATA_DIR),
         })
+
+
+class StartedView(_LoopbackOnly):
+    """POST: the window has drawn the app. Only this, with a database read, means "the new version works":
+    an update helper is waiting for it, and puts the old version back if it never comes."""
+
+    started_marked = False
+
+    def post(self, request):
+        ensure_local_user()
+        if not StartedView.started_marked:
+            try:
+                self_update.mark_started()
+                StartedView.started_marked = True
+                threading.Thread(target=self_update.auto_update_on_start, daemon=True, name="fxl-auto-update").start()
+            except OSError:
+                pass
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class DesktopProbeView(_LoopbackOnly):

@@ -7,6 +7,18 @@ import { Spinner } from './ui'
 const MAX_WAIT_MS = 90_000
 
 /**
+ * Tells the engine the app really is on screen, which is what an update waits for before it
+ * trusts the new version. Drawn beside the app, so a UI that crashes on start never sends it.
+ */
+export function StartedPing() {
+  useEffect(() => {
+    const timer = setTimeout(() => { Promise.resolve(desktopApi.started?.()).catch(() => {}) }, 2000)
+    return () => clearTimeout(timer)
+  }, [])
+  return null
+}
+
+/**
  * Gate in front of the whole app: waits for the local backend (it may still be
  * starting), runs the first-run wizard once, then renders the app.
  */
@@ -57,6 +69,6 @@ export default function DesktopBoot({ children }) {
       </div>
     )
   }
-  if (phase === 'wizard') return <SetupWizard onDone={() => setPhase('ready')} />
-  return children
+  if (phase === 'wizard') return <><SetupWizard onDone={() => setPhase('ready')} /><StartedPing /></>
+  return <>{children}</>
 }

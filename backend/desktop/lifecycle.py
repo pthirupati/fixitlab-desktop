@@ -21,6 +21,33 @@ KEPT_COPIES = 2
 LIVE = ("PROVISIONING", "RUNNING")
 
 
+def refuse_newer_database() -> None:
+    """Stop before this version writes to data a newer one has changed in ways it does not know.
+
+    Call before anything touches the database. Both signs are required, so that a database put back
+    from a copy (after a failed update) still opens: a newer app ran here, and the database records
+    schema changes this build does not have."""
+    from django.db import connection
+    from django.db.migrations.loader import MigrationLoader
+
+    from .updater import is_newer
+
+    version = str(getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0"))
+    previous = config_store.load()["app_version"]
+    if not previous or not is_newer(previous, version):
+        return
+    loader = MigrationLoader(connection, ignore_no_migrations=True)
+    replaced = {tuple(old) for m in loader.disk_migrations.values() for old in m.replaces}
+    unknown = [key for key in loader.applied_migrations
+               if key[0] in loader.migrated_apps and key not in loader.disk_migrations and key not in replaced]
+    if not unknown:
+        return
+    connection.close()
+    logger.error("The database has changes from FixItLab %s that %s does not know: %s", previous, version, unknown[:5])
+    raise SystemExit(f"This is FixItLab {version}, but your data was last used with FixItLab {previous}, which is newer. "
+                     f"Nothing was changed. Install FixItLab {previous} or later to carry on.")
+
+
 def backup_before_upgrade() -> Path | None:
     """Copy the database before a new version migrates it. Covers every way of updating,
     including a Windows installer or an app replaced by hand."""

@@ -444,15 +444,23 @@ def install_pack(job: Job, pack_id: str, *, manifest: dict | None = None, seed: 
 
         final = packs_root / pack_id / version
         final.parent.mkdir(parents=True, exist_ok=True)
+        replaced = tmpdir / "replaced"  # this version, if it was installed before: kept until the new one is in
         if final.exists():
-            shutil.rmtree(final)
-        shutil.move(str(staging), str(final))
+            os.replace(final, replaced)
+        try:
+            os.replace(staging, final)
+            if seed:
+                job.update(78, "Applying new content…")
+                from django.core.management import call_command
+                from django.db import transaction
 
-    if seed:
-        job.update(78, "Applying new content…")
-        from django.core.management import call_command
-
-        call_command("seed_scenarios", dir=str(final), verbosity=0)
+                with transaction.atomic():  # all of the pack's content, or none of it
+                    call_command("seed_scenarios", dir=str(final), verbosity=0)
+        except BaseException:
+            shutil.rmtree(final, ignore_errors=True)
+            if replaced.exists():
+                os.replace(replaced, final)
+            raise
 
     packs = dict(config_store.load()["packs"])
     previous = packs.get(pack_id)
@@ -670,31 +678,11 @@ def pinned_download() -> str:
 
 def open_installer() -> str:
     """Open the verified installer with the OS (Windows runs it, macOS mounts the .dmg)."""
-    import subprocess
+    from .self_update import open_external, verified_download
 
-    try:
-        info = json.loads((downloads_dir() / "last.json").read_text())
-    except (OSError, ValueError) as exc:
-        raise UpdateError("No downloaded update found") from exc
-    path = (downloads_dir() / str(info.get("file", ""))).resolve()
-    if downloads_dir().resolve() not in path.parents or not path.is_file() or not _INSTALLER_NAME.match(path.name):
-        raise UpdateError("The downloaded installer is missing")
-    current = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
-    if info.get("version") and not is_newer(str(info["version"]), current):
-        raise UpdateError("The downloaded installer is not newer than this version, so it was not opened.")
-    digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 512), b""):
-            digest.update(chunk)
-    if digest.hexdigest() != info.get("sha256"):  # changed on disk since it was verified
-        path.unlink(missing_ok=True)
-        raise UpdateError("The installer changed after it was downloaded and was deleted. Download it again.")
+    path, _version = verified_download()  # against the signed list, not only the note beside the file
     if os.environ.get("FIXITLAB_NO_OPEN") == "1":  # tests
         return str(path)
-    if sys.platform == "darwin":
-        subprocess.Popen(["open", str(path)])  # noqa: S603 S607 fixed argv, validated path
-    elif sys.platform == "win32":
-        os.startfile(str(path))  # type: ignore[attr-defined]  # noqa: S606
-    else:
-        subprocess.Popen(["xdg-open", str(path)])  # noqa: S603 S607
+    open_external(path)
     return str(path)
+

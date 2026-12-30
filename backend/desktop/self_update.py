@@ -13,8 +13,9 @@ replace itself (run from the disk image, a folder without write access, a
 developer checkout) the installer is opened instead.
 
 On Windows a copy set up by our installer runs the new installer silently, which
-replaces the app and starts it again. There is no helper and so no roll back, and
-this has not been proven on a real machine.
+replaces the app and starts it again. A helper restarts the app and reports the
+failure if that does not happen, but there is no copy of the old program to roll
+back to, and this has not been proven on a real machine.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from django.conf import settings
@@ -117,7 +119,7 @@ def verified_download() -> tuple[Path, str]:
 # --------------------------------------------------------------------------- #
 def _run(*argv: str) -> None:
     try:
-        subprocess.run(list(argv), check=True, capture_output=True, timeout=600)  # noqa: S603 fixed programs
+        subprocess.run(list(argv), check=True, capture_output=True, timeout=600, env=_clean_env())  # noqa: S603 fixed programs
     except (OSError, subprocess.SubprocessError) as exc:
         raise updater.UpdateError(f"Could not prepare the update ({Path(argv[0]).name} failed)") from exc
 
@@ -127,8 +129,21 @@ def _plist(bundle: Path) -> dict:
         return plistlib.load(f)
 
 
+def _staged_path(kind: str, target: Path, version: str) -> Path:
+    """Beside the installed copy, so that the swap is a rename."""
+    name = f".{target.stem}-update-{version}.app" if kind == "mac" else f".{target.name}.update-{version}"
+    return target.parent / name
+
+
+def _discard(staged: Path) -> None:
+    if staged.is_dir():
+        shutil.rmtree(staged, ignore_errors=True)
+    else:
+        staged.unlink(missing_ok=True)
+
+
 def _stage_mac(dmg: Path, target: Path, version: str) -> Path:
-    staged = target.parent / f".{target.stem}-update-{version}.app"
+    staged = _staged_path("mac", target, version)
     mount = updater.downloads_dir() / "mount"
     shutil.rmtree(staged, ignore_errors=True)
     mount.mkdir(exist_ok=True)
@@ -139,7 +154,7 @@ def _stage_mac(dmg: Path, target: Path, version: str) -> Path:
             raise updater.UpdateError("The update does not contain the app")
         _run("/usr/bin/ditto", str(source), str(staged))
     finally:
-        subprocess.run(["/usr/bin/hdiutil", "detach", "-force", str(mount)], capture_output=True, timeout=120)  # noqa: S603
+        subprocess.run(["/usr/bin/hdiutil", "detach", "-force", str(mount)], capture_output=True, timeout=120, env=_clean_env())  # noqa: S603
     try:
         _run("/usr/bin/codesign", "--verify", "--deep", "--strict", str(staged))
         new, old = _plist(staged), _plist(target)
@@ -149,7 +164,7 @@ def _stage_mac(dmg: Path, target: Path, version: str) -> Path:
         # Verified against the signed list above, so it may start without a second
         # "downloaded from the internet" prompt (as Sparkle and other updaters do).
         subprocess.run(["/usr/bin/xattr", "-dr", "com.apple.quarantine", str(staged)],  # noqa: S603
-                       capture_output=True, timeout=120)
+                       capture_output=True, timeout=120, env=_clean_env())
     except Exception:
         shutil.rmtree(staged, ignore_errors=True)
         raise
@@ -157,7 +172,7 @@ def _stage_mac(dmg: Path, target: Path, version: str) -> Path:
 
 
 def _stage_linux(image: Path, target: Path, version: str) -> Path:
-    staged = target.parent / f".{target.name}.update-{version}"
+    staged = _staged_path("linux", target, version)
     shutil.copyfile(image, staged)
     staged.chmod(0o755)
     return staged
@@ -222,14 +237,20 @@ while kill -0 "$pid" 2>/dev/null; do
 done
 sleep 2
 rm -rf "$old"
-if ! mv "$target" "$old"; then say "cannot move the old app"; rm -rf "$staged"; launch "$@"; exit 1; fi
-if ! mv "$staged" "$target"; then say "cannot move the new app"; mv "$old" "$target"; launch "$@"; exit 1; fi
+if [ "$kind" = linux ]; then
+  # Copy the old file aside and rename over it: there is never a moment without an app at its path.
+  if ! cp -p "$target" "$old"; then say "cannot copy the old app"; rm -rf "$staged" "$old"; launch "$@"; exit 1; fi
+  if ! mv -f "$staged" "$target"; then say "cannot move the new app"; rm -rf "$staged" "$old"; launch "$@"; exit 1; fi
+else
+  if ! mv "$target" "$old"; then say "cannot move the old app"; rm -rf "$staged"; launch "$@"; exit 1; fi
+  if ! mv "$staged" "$target"; then say "cannot move the new app"; mv "$old" "$target"; launch "$@"; exit 1; fi
+fi
 rm -f "$marker" "$failed"
 say "starting $version"
 launch "$@"
 n=0
 while [ $n -lt "$wait_health" ]; do
-  if [ "$(cat "$marker" 2>/dev/null)" = "$version" ]; then say "updated to $version"; rm -rf "$old"; exit 0; fi
+  if [ "$(cat "$marker" 2>/dev/null)" = "$version" ]; then say "updated to $version"; exit 0; fi
   if [ $n -ge 30 ] && [ -z "$(app_pids)" ]; then break; fi
   n=$((n+1))
   sleep 1
@@ -294,6 +315,15 @@ def _clean_env() -> dict:
     return env
 
 
+def open_external(path: Path) -> None:
+    """Open a file or folder with the system's handler, which must not inherit this engine's secrets."""
+    if sys.platform == "win32":
+        argv = ["explorer", str(path)]  # os.startfile cannot be given another environment
+    else:
+        argv = ["open" if sys.platform == "darwin" else "xdg-open", str(path)]
+    subprocess.Popen(argv, env=_clean_env())  # noqa: S603 fixed programs, validated path
+
+
 def _app_args() -> list[str]:
     try:
         args = json.loads(os.environ.get("FIXITLAB_APP_ARGS", "[]"))
@@ -316,12 +346,83 @@ def _start_helper(kind: str, target: Path, staged: Path, version: str) -> None:
                          stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd="/")
 
 
-def _start_windows_installer(installer: Path) -> None:
-    """The NSIS installer replaces the app silently and starts it again (--force-run).
+_WINDOWS_HELPER = r"""# FixItLab self-update helper for Windows.
+param([string]$Installer, [int]$AppPid, [string]$App, [string]$Marker, [string]$Version,
+      [string]$Failed, [string]$Ready, [int]$WaitSeconds)
+function Say($message) { Write-Output ("{0} {1}" -f (Get-Date -Format HH:mm:ss), $message) }
+function AppRunning { @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $App }).Count -gt 0 }
+function CameUp { (Test-Path -LiteralPath $Marker) -and ((Get-Content -LiteralPath $Marker -Raw).Trim() -eq $Version) }
+
+Set-Content -LiteralPath $Ready -Value 'ready'
+$n = 0
+while (Get-Process -Id $AppPid -ErrorAction SilentlyContinue) {
+  if (++$n -gt 120) { Say 'the app did not close; update abandoned'; exit 1 }
+  Start-Sleep -Seconds 1
+}
+Remove-Item -LiteralPath $Marker, $Failed -Force -ErrorAction SilentlyContinue
+$code = -1
+try {
+  $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '--updated', '--force-run' -PassThru
+  $null = $setup.Handle   # without this the exit code is not kept
+  $setup.WaitForExit()    # not -Wait, which would also wait for the app the installer starts
+  $code = $setup.ExitCode
+} catch { Say "the installer could not be run: $_" }
+if ($code -eq 0) {
+  for ($n = 0; $n -lt $WaitSeconds; $n++) {
+    if (CameUp) { Say "updated to $Version"; exit 0 }
+    if ($n -ge 60 -and -not (AppRunning)) { break }
+    Start-Sleep -Seconds 1
+  }
+}
+if (CameUp) { exit 0 }
+Say "$Version did not start (installer exit code $code)"
+Set-Content -LiteralPath $Failed -Value $Version   # the update screen reports it
+if (-not (AppRunning) -and (Test-Path -LiteralPath $App)) { Start-Process -FilePath $App }
+exit 1
+"""
+
+
+def _powershell() -> str:
+    return str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "WindowsPowerShell" / "v1.0"
+               / "powershell.exe")
+
+
+def _start_windows_installer(installer: Path, app: Path, version: str, wait: float = 20.0) -> None:
+    """A helper waits for the app to close, runs the NSIS installer silently, and starts the app again
+    if the new version does not come up. There is no copy of the old program to go back to. Where
+    scripts may not run, the installer is started directly, as before.
     The shell must quit without killing this engine's process tree (see backend.js)."""
-    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    env = _clean_env()
+    if os.environ.get("FIXITLAB_APP_DATA_OVERRIDE"):
+        env["FIXITLAB_DATA_DIR"] = os.environ["FIXITLAB_APP_DATA_OVERRIDE"]
+    paths = _paths()
+    paths["log"].parent.mkdir(parents=True, exist_ok=True)
+    script = updater.downloads_dir() / "apply-update.ps1"
+    script.write_text(_WINDOWS_HELPER, encoding="utf-8")
+    ready = updater.downloads_dir() / "apply-update.ready"
+    ready.unlink(missing_ok=True)
+    flags = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+    argv = [_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(script),
+            "-Installer", str(installer), "-AppPid", os.environ["FIXITLAB_APP_PID"], "-App", str(app),
+            "-Marker", str(paths["marker"]), "-Version", version, "-Failed", str(paths["failed"]),
+            "-Ready", str(ready), "-WaitSeconds", str(HEALTH_WAIT_SECONDS)]
+    helper = None
+    try:
+        with open(paths["log"], "ab") as log:
+            helper = subprocess.Popen(argv, env=env, creationflags=flags, close_fds=True,  # noqa: S603
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+    except OSError:
+        logger.warning("the update helper could not be started", exc_info=True)
+    deadline = time.monotonic() + wait
+    while helper is not None and not ready.exists() and helper.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.2)
+    if helper is not None and ready.exists():
+        return
+    logger.warning("the update helper did not run; starting the installer directly")
+    if helper is not None and helper.poll() is None:
+        helper.kill()
     subprocess.Popen([str(installer), "/S", "--updated", "--force-run"],  # noqa: S603 verified file
-                     env=_clean_env(), creationflags=flags, close_fds=True)
+                     env=env, creationflags=flags, close_fds=True)
 
 
 def _ask_shell_to_quit() -> None:
@@ -329,6 +430,14 @@ def _ask_shell_to_quit() -> None:
 
 
 _applying = threading.Lock()
+# The helper gives the app 120 seconds to close. After that the update is off and may be tried again.
+CLOSE_WAIT_SECONDS = 150
+
+
+def _release_if_still_running() -> None:
+    if _applying.locked():
+        logger.warning("the app did not close for the update")
+        _applying.release()
 
 
 def apply_update() -> dict | None:
@@ -339,16 +448,21 @@ def apply_update() -> dict | None:
     kind, target = found
     if not _applying.acquire(blocking=False):
         raise updater.UpdateError("The update is already being installed")
+    staged = None
     try:
         installer, version = verified_download()
         paths = _paths()
         if kind == "nsis":
             _copy_database(paths["db"], paths["dbcopy"])
-            _start_windows_installer(installer)
+            _start_windows_installer(installer, target, version)
         else:
-            staged = (_stage_mac if kind == "mac" else _stage_linux)(installer, target, version)
-            _copy_database(paths["db"], paths["dbcopy"])
-            _start_helper(kind, target, staged, version)
+            try:
+                staged = (_stage_mac if kind == "mac" else _stage_linux)(installer, target, version)
+                _copy_database(paths["db"], paths["dbcopy"])
+                _start_helper(kind, target, staged, version)
+            except BaseException:
+                _discard(staged or _staged_path(kind, target, version))
+                raise
     except (OSError, sqlite3.Error) as exc:
         _applying.release()
         raise updater.UpdateError(f"Could not install the update ({exc.__class__.__name__})") from exc
@@ -357,6 +471,9 @@ def apply_update() -> dict | None:
         raise
     # A moment for this request's answer to reach the window.
     threading.Timer(1.5, _ask_shell_to_quit).start()
+    release = threading.Timer(CLOSE_WAIT_SECONDS, _release_if_still_running)
+    release.daemon = True
+    release.start()
     return {"restarting": True, "version": version}
 
 
@@ -367,6 +484,15 @@ def mark_started() -> None:
     """Tell a waiting update helper that this version came up, and tidy up after it."""
     version = getattr(settings, "FIXITLAB_APP_VERSION", "0.0.0")
     paths = _paths()
+    try:
+        second_start = paths["marker"].read_text().strip() == version
+    except OSError:
+        second_start = False
+    if second_start:  # this version has started before: what was kept to go back to is no longer needed
+        paths["dbcopy"].unlink(missing_ok=True)
+        found = install_target()
+        if found and found[0] != "nsis":
+            _discard(Path(str(found[1]) + ".previous"))
     paths["marker"].write_text(version)
     for old in updater.downloads_dir().glob("FixItLab-*"):
         if f"-{version}-" in old.name:  # the installer of the version now running

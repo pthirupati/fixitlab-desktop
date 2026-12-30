@@ -81,10 +81,12 @@ class UpdatePathTests(SimpleTestCase):
         path = updater.downloads_dir() / "FixItLab-9.9.9-test.dmg"
         path.write_bytes(b"verified")
         (updater.downloads_dir() / "last.json").write_text(json.dumps(
-            {"file": path.name, "sha256": hashlib.sha256(b"verified").hexdigest()}))
-        path.write_bytes(b"swapped")
-        with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}):
-            with self.assertRaisesRegex(updater.UpdateError, "changed"):
+            {"file": path.name, "version": "9.9.9", "sha256": hashlib.sha256(b"swapped").hexdigest()}))
+        path.write_bytes(b"swapped")  # the note beside the file agrees with it; the signed list does not
+        signed = {"app": {"version": "9.9.9", "sha256": {updater.platform_key(): hashlib.sha256(b"verified").hexdigest()}}}
+        with mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}), \
+                mock.patch.object(updater, "_read_state", return_value={"manifest": signed}):
+            with self.assertRaisesRegex(updater.UpdateError, "signed checksum"):
                 updater.open_installer()
         self.assertFalse(path.exists())
 

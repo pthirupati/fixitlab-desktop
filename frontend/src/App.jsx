@@ -11,7 +11,7 @@ import { useAuthStore } from './store/authStore'
 import { authApi } from './api/auth'
 import { rehydrateAwsSimForUser, waitAwsPersistHydrated } from './utils/awsSimLifecycle'
 import { IS_DESKTOP } from './desktop/env'
-import DesktopBoot from './desktop/DesktopBoot'
+import DesktopBoot, { StartedPing } from './desktop/DesktopBoot'
 import OnboardingGate from './desktop/OnboardingGate'
 import UpdateBanner from './desktop/UpdateBanner'
 import ContentRefreshNotice from './desktop/ContentRefreshNotice'
@@ -87,6 +87,7 @@ function AppShell() {
       <SidePanel />
       {IS_DESKTOP && <UpdateBanner />}
       {IS_DESKTOP && <ContentRefreshNotice />}
+      {IS_DESKTOP && <StartedPing />}
     </AuthBootValidator>
   )
   return (

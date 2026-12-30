@@ -27,6 +27,7 @@ from django.conf import settings
 
 from . import config_store, system_probe
 from .jobs import Job
+from .self_update import _clean_env
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +37,11 @@ INSTALL_URLS = {
 }
 # Hosts a download (and each redirect hop) may touch. HTTPS only.
 _ALLOWED_HOST_SUFFIXES = ("ollama.com", "github.com", "githubusercontent.com")
+MAX_INSTALLER_BYTES = 2 * 1024 * 1024 * 1024
+# Who must have signed what we install: Ollama's Apple Developer team, and the Windows certificate's organisation.
+MAC_TEAM_ID = "3MU9H2V9Y9"
+WINDOWS_PUBLISHER = "Ollama Inc."
+_MAC_REQUIREMENT = f'-R=anchor apple generic and certificate leaf[subject.OU] = "{MAC_TEAM_ID}"'
 _started_proc: subprocess.Popen | None = None  # only an Ollama WE launched is ours to stop
 _start_lock = threading.Lock()
 # The models the app offers, and other tags Ollama uses for the same weights and size.
@@ -188,7 +194,7 @@ def _start_server(wait: float) -> bool:
         kwargs["creationflags"] = 0x08000000  # CREATE_NO_WINDOW
     else:
         kwargs["start_new_session"] = True
-    env = {**os.environ, "OLLAMA_HOST": urllib.parse.urlparse(base_url()).netloc}
+    env = {**_clean_env(), "OLLAMA_HOST": urllib.parse.urlparse(base_url()).netloc}
     try:
         _started_proc = subprocess.Popen([binary, "serve"], env=env, **kwargs)  # noqa: S603
     except OSError as exc:
@@ -372,6 +378,9 @@ def download(url: str, dest: Path, job: Job, label: str) -> None:
         total = int(resp.headers.get("Content-Length") or 0)
         got = 0
         while True:
+            job.checkpoint()  # Cancel stops here; the partial file goes with the temporary folder
+            if got > MAX_INSTALLER_BYTES:
+                raise RuntimeError("The download is larger than expected; not installing")
             chunk = resp.read(1024 * 256)
             if not chunk:
                 break
@@ -379,6 +388,8 @@ def download(url: str, dest: Path, job: Job, label: str) -> None:
             got += len(chunk)
             if total:
                 job.update(got * 100 / total * 0.9, f"{label} {got // (1024 * 1024)} / {total // (1024 * 1024)} MB")
+    if total and got < total:  # read() ends quietly when a connection drops
+        raise RuntimeError("The download was interrupted. Check your connection and retry.")
 
 
 def install_ollama(job: Job, url: str | None = None) -> None:
@@ -404,14 +415,14 @@ def install_ollama(job: Job, url: str | None = None) -> None:
                         raise RuntimeError("Unsafe archive")
             # ditto, not zipfile: an app bundle needs its execute bits and symlinks, or it will not run.
             subprocess.run(["/usr/bin/ditto", "-x", "-k", str(archive), str(extract_dir)],
-                           check=True, capture_output=True, timeout=600)  # noqa: S603
+                           check=True, capture_output=True, timeout=600, env=_clean_env())  # noqa: S603
             app = next(extract_dir.glob("*.app"), None)
             if app is None:
                 raise RuntimeError("Archive did not contain the Ollama app")
             # Integrity + signature check before anything is moved into place or run.
-            # "anchor apple generic": signed with a certificate Apple issued, not merely self-signed.
-            check = subprocess.run(["codesign", "--verify", "--deep", "--strict", "-R=anchor apple generic", str(app)],
-                                   capture_output=True, text=True, timeout=120)  # noqa: S603,S607
+            # Signed with a certificate Apple issued to Ollama's own team, not by just any developer.
+            check = subprocess.run(["codesign", "--verify", "--deep", "--strict", _MAC_REQUIREMENT, str(app)],
+                                   capture_output=True, text=True, timeout=120, env=_clean_env())  # noqa: S603,S607
             if check.returncode != 0 and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
                 raise RuntimeError("Ollama app signature check failed; not installing")
             dest = target / "Ollama.app"
@@ -419,6 +430,7 @@ def install_ollama(job: Job, url: str | None = None) -> None:
                 if installed_by_us() != dest:  # a broken or half-copied app the learner put there stays theirs
                     raise RuntimeError(f"{dest} already exists and does not work. Move it away, then install again.")
                 shutil.rmtree(dest)
+            job.checkpoint()
             shutil.move(str(app), str(dest))
             _remember_install(dest)
         elif plat == "win32":
@@ -427,17 +439,27 @@ def install_ollama(job: Job, url: str | None = None) -> None:
             job.update(92, "Installing…")
             sig = subprocess.run(
                 ["powershell", "-NoProfile", "-Command",
-                 f"(Get-AuthenticodeSignature -LiteralPath '{_ps_quote(exe)}').Status"],
-                capture_output=True, text=True, timeout=120)  # noqa: S603,S607
-            if sig.stdout.strip() != "Valid" and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
-                raise RuntimeError("Installer signature is not valid; not running it")
-            subprocess.run([str(exe), "/SILENT", "/NORESTART"], check=True, timeout=900)  # per-user, no admin
+                 f"$s = Get-AuthenticodeSignature -LiteralPath '{_ps_quote(exe)}'; $s.Status; $s.SignerCertificate.Subject"],
+                capture_output=True, text=True, timeout=120, env=_clean_env())  # noqa: S603,S607
+            if not _signed_by_ollama(sig.stdout) and not os.environ.get("FIXITLAB_ALLOW_INSECURE_TEST_URLS"):
+                raise RuntimeError("The installer is not signed by Ollama; not running it")
+            job.checkpoint()
+            subprocess.run([str(exe), "/SILENT", "/NORESTART"], check=True, timeout=900, env=_clean_env())  # per-user
             _remember_install(_windows_dir())
         else:
             raise RuntimeError("Automatic install is not available on this OS")
     if not find_binary():
         raise RuntimeError("Install finished but Ollama was not found")
     job.finish("Ollama installed")
+
+
+def _signed_by_ollama(output: str) -> bool:
+    """``output``: the signature status, then the signing certificate's subject."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if len(lines) < 2 or lines[0] != "Valid":
+        return False
+    subject = lines[1]
+    return any(f"O={name}" in subject for name in (WINDOWS_PUBLISHER, f'"{WINDOWS_PUBLISHER}"'))
 
 
 def _windows_dir() -> Path:
@@ -482,7 +504,7 @@ def uninstall() -> None:
         uninstaller = folder / "unins000.exe"
         if not uninstaller.is_file():
             raise ValueError("Ollama's uninstaller was not found. Remove it from Windows Settings, Apps.")
-        subprocess.run([str(uninstaller), "/SILENT", "/NORESTART"], check=True, timeout=900)  # noqa: S603
+        subprocess.run([str(uninstaller), "/SILENT", "/NORESTART"], check=True, timeout=900, env=_clean_env())  # noqa: S603
     else:
         shutil.rmtree(folder)
     config_store.save({"installed_tools": {}, "interview_llm": "auto", "ollama_model": ""})

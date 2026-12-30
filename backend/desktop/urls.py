@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path("status/", views.DesktopStatusView.as_view(), name="desktop-status"),
+    path("started/", views.StartedView.as_view(), name="desktop-started"),
     path("probe/", views.DesktopProbeView.as_view(), name="desktop-probe"),
     path("setup/", views.DesktopSetupView.as_view(), name="desktop-setup"),
     path("session/", views.DesktopSessionView.as_view(), name="desktop-session"),

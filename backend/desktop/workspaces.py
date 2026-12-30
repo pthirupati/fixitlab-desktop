@@ -10,13 +10,13 @@ import os
 import posixpath
 import re
 import shutil
-import subprocess
-import sys
 import uuid
 from pathlib import Path
 
 from django.conf import settings
 from django.utils import timezone
+
+from .self_update import open_external
 
 META = "workspace.json"
 MAX_NAME = 80
@@ -133,10 +133,7 @@ def open_folder(ws_id: str) -> str:
     folder = _folder(ws_id)
     if os.environ.get("FIXITLAB_NO_OPEN") == "1":  # tests
         return str(folder)
-    if sys.platform == "win32":
-        os.startfile(str(folder))  # type: ignore[attr-defined]  # noqa: S606
-    else:
-        subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(folder)])  # noqa: S603 S607
+    open_external(folder)
     return str(folder)
 
 

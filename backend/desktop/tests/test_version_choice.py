@@ -147,7 +147,7 @@ class DownloadTests(Base):
     def test_a_download_older_than_the_running_version_is_never_opened(self):
         self.download("1.1.0")
         with override_settings(FIXITLAB_APP_VERSION="1.2.0"), mock.patch.dict(os.environ, {"FIXITLAB_NO_OPEN": "1"}):
-            with self.assertRaisesRegex(updater.UpdateError, "not newer"):
+            with self.assertRaisesRegex(updater.UpdateError, "out of date"):
                 updater.open_installer()
 
     def test_the_api_refuses_a_downgrade_and_a_second_version_at_once(self):
