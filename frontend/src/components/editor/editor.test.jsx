@@ -7,6 +7,10 @@ import { parseExArgs } from './vimCommands'
 
 afterEach(cleanup)
 
+// jsdom has no layout: CodeMirror only needs these to answer, not to be right.
+Range.prototype.getClientRects = () => []
+Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 })
+
 const session = (extra = {}) => ({ id: 's1', tool: 'vim', path: '/etc/app.conf', content: 'hello\nworld\n', ...extra })
 
 function open(extra) {

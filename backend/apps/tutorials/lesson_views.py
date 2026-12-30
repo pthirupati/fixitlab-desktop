@@ -115,7 +115,7 @@ class LessonRunView(_LessonView):
         if frame is not None:
             return self._edit(request, lesson, frame)
         command = request.data.get("command")
-        if not isinstance(command, str) or len(command) > runtime.MAX_COMMAND_LEN or command.startswith("\x00"):
+        if not isinstance(command, str) or len(command) > runtime.MAX_COMMAND_LEN or command.startswith(("\x00", "\x01")):
             return Response({"error": f"command must be text of at most {runtime.MAX_COMMAND_LEN} characters"}, status=400)
         command = command.strip()
         slot, row = self._machine(request, lesson)

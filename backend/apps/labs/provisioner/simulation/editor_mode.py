@@ -20,6 +20,20 @@ def _parent(path: str) -> str:
     return path.rsplit("/", 1)[0] or "/"
 
 
+# Scratch directories every machine has, even where the lab's file table does not list them.
+_SCRATCH = ("/tmp", "/var/tmp", "/dev/shm")
+
+
+def _dir(state, path: str) -> bool:
+    return state.is_dir(path) or (path in _SCRATCH and path not in state.vfs)
+
+
+def _can_create(state, user: str, directory: str) -> bool:
+    if directory in _SCRATCH and directory not in state.vfs:
+        return True
+    return _may(state, user, directory, "w") and _may(state, user, directory, "x")
+
+
 def _may(state, user: str, path: str, want: str) -> bool:
     return user == "root" or lw_fs.can(state, user, path, want)
 
@@ -51,9 +65,9 @@ def write_as(shell, user: str, path: str, content: str, force: bool) -> str:
         owner = node.get("owner", "root")
         if not (_may(state, user, p, "w") or (force and user == owner)):
             return "E45: 'readonly' option is set (add ! to override)" if not force else f"E212: Can't open file for writing: {path}"
-    elif not state.is_dir(_parent(p)):
+    elif not _dir(state, _parent(p)):
         return f"E212: Can't open file for writing: {path}"
-    elif not (_may(state, user, _parent(p), "w") and _may(state, user, _parent(p), "x")):
+    elif not _can_create(state, user, _parent(p)):
         return f"E212: Can't open file for writing: {path}"
     keep = {k: node[k] for k in ("mode", "owner", "group") if k in node} if exists else {}
     previous = state.current_user
@@ -85,8 +99,7 @@ def _read(state, user: str, path: str) -> tuple[str, str, bool, bool]:
     p = state.resolve_path(path)
     content = state.read_file(p)
     if content is None:
-        writable = state.is_dir(_parent(p)) and _may(state, user, _parent(p), "w")
-        return "", "" if writable else f'"{path}" [New DIRECTORY]' if not state.is_dir(_parent(p)) else "", False, True
+        return "", "" if _dir(state, _parent(p)) else f'"{path}" [New DIRECTORY]', False, True
     if not _may(state, user, p, "r"):
         return "", f'"{path}" [Permission Denied]', True, False
     mode = str((state.vfs.get(p) or {}).get("mode", "644"))[-3:]
@@ -125,7 +138,7 @@ def open_editor(shell, argv: list[str]) -> str:
         if state.read_file(sp) is not None:
             swap = {"name": sp, "user": (state.vfs.get(sp) or {}).get("owner", "root")}
             own_swap = sp
-        elif not readonly and state.is_dir(_parent(path)) and _may(state, user, _parent(path), "w"):
+        elif not readonly and _dir(state, _parent(path)) and _can_create(state, user, _parent(path)):
             state.write_file(sp, "b0VIM 8.2\n")
             state.vfs[sp].update({"mode": "600", "owner": user, "group": user})
             own_swap = sp

@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 
 _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # A save or a quit made in the editor is kept in the command list like a command, so a replay writes the same file.
-EDITOR_PREFIX = "\x00editor "
+EDITOR_PREFIX = "\x01editor "
 MAX_EDIT = 20_000
 _POWER = {"reboot", "poweroff", "halt", "shutdown", "init"}
 _NO_POWER = "Rebooting or powering off is not part of this lesson; use Reset lesson to start the machine again."

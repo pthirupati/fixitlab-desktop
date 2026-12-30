@@ -17,7 +17,7 @@ MAX_CONTENT = 1_000_000
 def parse_argv(argv: list[str]) -> dict:
     """``vi [-R] [+N] file...`` -> tool, files, readonly and the starting line."""
     name = argv[0].rsplit("/", 1)[-1]
-    tool = "nano" if name == "nano" else "vimdiff" if name == "vimdiff" else "vim"
+    tool = name if name in ("nano", "vimdiff", "view") else "vim"
     readonly, line, files, options = name == "view", 0, [], True
     for arg in argv[1:]:
         if options and arg == "--":

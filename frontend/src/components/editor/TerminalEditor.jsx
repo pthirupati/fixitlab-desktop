@@ -354,6 +354,8 @@ export default function TerminalEditor({ session, write, finish, onClose, fontSi
     const warn = (e) => { if (isModified()) { e.preventDefault(); e.returnValue = '' } }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
+    // reads refs only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const chooseSwap = (key) => {
@@ -393,7 +395,6 @@ export default function TerminalEditor({ session, write, finish, onClose, fontSi
   const stop = (e) => e.stopPropagation()
 
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <div
       ref={rootRef}
       className="fx-term-editor"

@@ -27,7 +27,6 @@ function Editor({ file, save, onClose }) {
   }
   // Escape and typed letters stay in the editor: they must not close the workstation or move the walker.
   return (
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions
     <div className="aih-editor" onKeyDown={(e) => e.stopPropagation()}>
       <LazyTerminalEditor session={session} write={write} finish={async () => ({ done: '' })} onClose={onClose} />
     </div>
