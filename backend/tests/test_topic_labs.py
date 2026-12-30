@@ -51,3 +51,12 @@ class TopicLabsTest(SimpleTestCase):
                     with self.subTest(slug=slug):
                         wanted = module.TOPICS[topic]
                         self.assertGreaterEqual(len([k for k in keys if k in wanted]), min(2, len(wanted)))
+
+    def test_workbench_labs_plant_their_named_topic(self):
+        from apps.vmware_sim import practice_dso_labs as pl
+        for slug, (tech, keys) in pl.MAP.items():
+            topic = practice_kit.series(slug)
+            if topic in pl.TOPICS[tech]:
+                with self.subTest(slug=slug):
+                    wanted = pl.TOPICS[tech][topic]
+                    self.assertGreaterEqual(len([k for k in keys if k in wanted]), min(2, len(wanted)))

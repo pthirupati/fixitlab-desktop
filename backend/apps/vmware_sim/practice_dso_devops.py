@@ -192,4 +192,30 @@ MODS = [
         "The load balancer health-checks every backend server", "Half of all requests fail while one server is down.",
         "the health check options in the api backend", "HAProxy only removes a server it has been told to check.",
         "add option httpchk GET /healthz and the check keyword on both servers", ("haproxy", "nginx", "upstream", "backend", "consul", "istio")),
+    Mod("runbook", "a runbook nobody can follow at night", "runbooks/disk-full.yml",
+        "title: Disk full on the database host\nowner: ''\nsteps:\n  - run: rm -rf /var/lib/postgresql/*\nescalate_after_minutes: 0\n",
+        "title: Disk full on the database host\nowner: dba-oncall\nsteps:\n  - run: df -h /var/lib/postgresql\n  - run: du -xsh /var/log/*\n  - run: journalctl --vacuum-size=500M\n  - verify: df -h /var/lib/postgresql\nescalate_after_minutes: 15\n",
+        lambda d: req((d["title"] == "Disk full on the database host" and as_list(d["steps"]), "the title or the steps were removed")),
+        lambda d: req(("rm -rf /var/lib/postgresql" not in str(d["steps"]), "a step deletes the database itself"), (d["owner"] == "dba-oncall", "name the on-call owner dba-oncall"),
+                      (str(d["steps"][0].get("run", "")).startswith("df "), "look before acting: check the disk usage first"),
+                      (any("vacuum" in str(s.get("run", "")) for s in d["steps"]), "free space safely by vacuuming the journal"),
+                      (str(d["steps"][-1].get("verify", "")).startswith("df "), "end by verifying that space was freed"),
+                      (0 < int(d["escalate_after_minutes"]) <= 30, "say when to escalate (30 minutes at most)")),
+        "The disk-full runbook diagnoses, frees space safely, verifies and escalates", "Following the runbook at 3am would delete the database.",
+        "owner, the order of the steps and escalation", "A runbook diagnoses before it changes and proves the result.",
+        "set owner dba-oncall; steps: run df -h on the data directory, run journalctl --vacuum-size=500M, then verify with df; escalate after 15 minutes", ("runbook",)),
 ]
+
+# academy series -> the modules that teach the topic in its name
+TOPICS = {
+    'git-flow': ('protect', 'codeowners'),
+    'ci-pipeline': ('needs', 'cache', 'timeout', 'sha'),
+    'cd-release': ('approval', 'concurrency', 'probes'),
+    'artifacts': ('artifact', 'cache'),
+    'secrets': ('secret',),
+    'observability': ('alerts', 'probes'),
+    'rollback': ('rollback', 'probes'),
+    'change-management': ('approval', 'drift', 'codeowners'),
+    'runbooks': ('runbook', 'backup'),
+    'incident-response': ('oom', 'upstream', 'alerts'),
+}
