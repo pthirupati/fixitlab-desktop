@@ -1264,8 +1264,313 @@ DC_PROD_TIMELINE = lesson(
 _DATACENTER = (DC_BEG_FIND, DC_BEG_BMC, DC_INT_CABLING, DC_INT_PLACE, DC_ADV_TEMP, DC_ADV_UPS, DC_PROD_WINDOW, DC_PROD_TIMELINE)
 
 
+# =========================================================================== Bare metal
+_BM_NOTE = "The server, its management controller and its provisioning service are simulated."
+
+
+def _disks(*names: str):
+    """A setup that fits these extra data disks to the server."""
+    def setup(env) -> None:
+        for name in names:
+            env.state.add_block_device(f"/dev/{name}", "960G", "disk")
+    return setup
+
+
+def _tool(env, name: str) -> dict:
+    from apps.labs.provisioner.simulation.lw_core import lx
+
+    return lx(env.state).get("tech_cli", {}).get(name, {})
+
+
+def _array(level: int, active: tuple, spares: tuple = ()):
+    def check(env):
+        array = _tool(env, "raid").get("md0", {})
+        members = array.get("members", {})
+        done = (array.get("level") == level and sorted(d for d, s in members.items() if s == "active") == sorted(active)
+                and sorted(d for d, s in members.items() if s == "spare") == sorted(spares))
+        return done, "/dev/md0 is not the array the task describes."
+    return check
+
+
+def _firmware_updated(env):
+    return bool(_tool(env, "firmware").get("history")), "The system firmware has not been updated."
+
+
+BM_BEG_HEALTH = lesson(
+    "baremetal-first-health-check", "Bare metal", "beginner", "Give a physical server its first health check",
+    "Ask the management controller for power and sensor state, check the system disk and write down what you found.",
+    "Before putting work on a machine, make sure the hardware says it is well.",
+    "Checking tyres and oil before a long drive.",
+    "A fault found before deployment costs minutes; found afterwards it costs an outage.",
+    ["chassis status | power and fault flags", "sensor | a temperature, fan or power reading",
+     "SMART | a disk's report about its own health", "BMC | the management controller"],
+    "flowchart LR\n  you --> bmc[\"BMC: power, sensors\"]\n  you --> disk[\"smartctl: disk\"] --> note[\"health notes\"]",
+    ["power flags | electrical faults | a failing supply goes unnoticed", "sensors | heat and fans | throttling later",
+     "SMART | disk health | data loss"],
+    ["Power fault true | supply or board | stop and escalate", "Sensor not ok | cooling or part | read the event log",
+     "SMART failed | the disk | replace before use"],
+    "Record the readings so a later fault has something to be compared with. " + _BM_NOTE,
+    (see("sensors", "Read the sensors", "Ask the BMC for its readings.", ["ipmitool sensor"], how="Every line should say ok."),
+     task("chassis", "Record the chassis state", "Save the chassis status to /root/chassis.txt.",
+          after(has_text("/root/chassis.txt", r"System Power\s+: on", r"Main Power Fault\s+: false"),
+                (r"ipmitool\s+chassis\s+status", "ipmitool chassis status")),
+          ["ipmitool chassis status > /root/chassis.txt", "cat /root/chassis.txt"], ["ipmitool chassis status > FILE"]),
+     task("disk", "Check the system disk", "Save the SMART health of /dev/sda to /root/disk.txt.",
+          after(has_text("/root/disk.txt", r"self-assessment test result: PASSED"), (r"smartctl\b.*sda", "smartctl on /dev/sda")),
+          ["smartctl -H /dev/sda > /root/disk.txt", "cat /root/disk.txt"], ["smartctl -H DEVICE"]),
+     see("memory", "Check memory and CPU", "Look at what the system sees.", ["free -h", "nproc"])),
+    ("SMART reports PASSED. Does that prove the disk will not fail?",
+     ["Yes", "No, it means no failure is predicted right now", "Only for SSDs", "Only after a reboot"], 1,
+     "Disks can fail without warning; keep redundancy and backups."),
+    sim_type="baremetal", minutes=15)
+
+
+BM_BEG_PORTS = lesson(
+    "baremetal-record-network-and-pci", "Bare metal", "beginner", "Record a server's cards and switch ports",
+    "List the PCI devices, find which switch port the server is on and note its management controller's address.",
+    "Write down what is plugged into the server and where its cables go.",
+    "Labelling both ends of every cable.",
+    "Network changes are made by switch port, so the server's record has to name it.",
+    ["PCI | the bus that network and storage cards sit on", "LLDP | how a host learns its switch and port",
+     "MAC address | the hardware address of a network port", "management network | the separate network for BMCs"],
+    "flowchart LR\n  srv[\"server\"] -->|eth0| sw[\"leaf-sw-01 Ethernet1/7\"]\n  srv -->|BMC port| mgmt[\"management network\"]",
+    ["PCI list | which cards exist | wrong driver or part ordered", "LLDP | where the cable goes | tracing by hand",
+     "BMC address | remote control | nobody can reach it"],
+    ["Card missing | not seated | check the slot", "No LLDP neighbour | switch has it off or link down | ethtool",
+     "BMC unreachable | wrong address | lan print from the host"],
+    "These three facts are what a network or datacenter team asks for first. " + _BM_NOTE,
+    (see("link", "Check the link", "Speed and state of eth0.", ["ethtool eth0"]),
+     task("pci", "List the cards", "Save the PCI device list to /root/pci.txt.",
+          after(has_text("/root/pci.txt", r"Ethernet controller"), (r"lspci\b", "lspci")),
+          ["lspci > /root/pci.txt", "cat /root/pci.txt"], ["lspci > FILE"]),
+     task("port", "Find the switch port", "Save the LLDP neighbour of eth0 to /root/port.txt.",
+          after(has_text("/root/port.txt", r"leaf-sw-01", r"Ethernet1/7"), (r"lldpctl\b", "lldpctl")),
+          ["lldpctl eth0 > /root/port.txt", "cat /root/port.txt"], ["lldpctl INTERFACE > FILE"]),
+     task("bmc", "Record the BMC", "Save the BMC network settings to /root/bmc.txt.",
+          after(has_text("/root/bmc.txt", r"MAC Address\s+: a4:bb:6d:12:34:56"), (r"ipmitool\s+lan\s+print", "ipmitool lan print")),
+          ["ipmitool lan print > /root/bmc.txt", "cat /root/bmc.txt"], ["ipmitool lan print > FILE"])),
+    ("Why record the switch port as well as the server's address?",
+     ["Ports are licensed", "Network work is done on the port, and a mistake hits whatever is plugged into it", "It speeds up the link",
+      "The BMC needs it"], 1, "Changing the wrong port takes the wrong server off the network."),
+    sim_type="baremetal", minutes=15)
+
+
+BM_INT_FIRMWARE = lesson(
+    "baremetal-firmware-update", "Bare metal", "intermediate", "Update system firmware with a record",
+    "Note the current version, check what is available, apply the update and record the result.",
+    "Firmware is the software inside the hardware. Updating it fixes faults, and needs care.",
+    "Updating a car's engine computer at the garage: note the old version, apply, confirm.",
+    "Old firmware causes crashes that look like operating system bugs.",
+    ["firmware | code stored in a device", "LVFS | the service fwupd gets updates from", "urgency | how soon the vendor advises it",
+     "reboot | when new system firmware takes effect"],
+    "flowchart LR\n  a[\"current version\"] --> b[\"check for updates\"] --> c[\"apply\"] --> d[\"record\"] --> e[\"reboot in the window\"]",
+    ["device list | what can be updated | parts are missed", "metadata | what is available | you believe you are current",
+     "history | what was done | no proof for the audit"],
+    ["No updates | metadata stale | fwupdmgr refresh", "Prompt cannot be answered | non-interactive shell | use -y after reading",
+     "Still old version | not rebooted | reboot in the window"],
+    "Drain workloads first and keep power stable: an interrupted flash can leave a machine unbootable. " + _BM_NOTE,
+    (task("before", "Record the starting point", "Save the device list to /root/firmware-before.txt.",
+          after(has_text("/root/firmware-before.txt", r"Current version:\s+2\.14\.1"), (r"fwupdmgr\s+get-devices", "fwupdmgr get-devices")),
+          ["fwupdmgr get-devices > /root/firmware-before.txt", "cat /root/firmware-before.txt"], ["fwupdmgr get-devices > FILE"]),
+     see("check", "See what is offered", "Refresh the metadata and list updates.", ["fwupdmgr refresh", "fwupdmgr get-updates"],
+         how="System Firmware 2.19.0, urgency High."),
+     task("apply", "Apply the update", "Update the system firmware.", _firmware_updated, ["fwupdmgr update -y"],
+          ["The terminal cannot answer a prompt: add -y."]),
+     task("after", "Record the result", "Save the update history to /root/firmware-after.txt.",
+          after(has_text("/root/firmware-after.txt", r"2\.19\.0 \(success\)"), (r"fwupdmgr\s+get-history", "fwupdmgr get-history")),
+          ["fwupdmgr get-history > /root/firmware-after.txt", "cat /root/firmware-after.txt"], ["fwupdmgr get-history > FILE"]),
+     see("again", "Confirm nothing is pending", "Ask for updates again.", ["fwupdmgr get-updates"], how="No updates available.",
+         ok_codes=(2,))),
+    ("The tool says a reboot is required. What is true until then?",
+     ["The new firmware is already running", "The old firmware is still running", "The server has no firmware", "The update was lost"], 1,
+     "System firmware is loaded at start."),
+    sim_type="baremetal")
+
+
+BM_INT_MIRROR = lesson(
+    "baremetal-mirror-data-disks", "Bare metal", "intermediate", "Mirror two new data disks",
+    "Check two new disks, join them into a software mirror and record the array so it comes back after a restart.",
+    "A mirror writes everything to two disks, so one can die without losing data.",
+    "Keeping a second copy of a document as you write it.",
+    "Physical disks fail. On a server without a RAID card, the operating system has to provide the redundancy.",
+    ["RAID 1 | a mirror", "md device | the array the system uses, such as /dev/md0", "member | a disk in the array",
+     "mdadm.conf | the record used to assemble arrays"],
+    "flowchart TB\n  md[\"/dev/md0\"] --> a[\"/dev/sdb\"]\n  md --> b[\"/dev/sdc\"]",
+    ["mdadm | builds and watches arrays | no redundancy", "/proc/mdstat | live state | a failed member goes unnoticed",
+     "mdadm.conf | records the array | it may assemble under another name"],
+    ["Device busy | already in an array or mounted | check mdstat", "[U_] in mdstat | a member is missing | mdadm --detail",
+     "Array renamed after reboot | not recorded | write mdadm.conf"],
+    "Creating an array destroys what is on the disks: check the device names twice. A mirror is not a backup. " + _BM_NOTE,
+    (see("disks", "Find the new disks", "List block devices.", ["lsblk"], how="sdb and sdc are empty."),
+     see("health", "Check them first", "SMART health of both.", ["smartctl -H /dev/sdb", "smartctl -H /dev/sdc"]),
+     task("create", "Build the mirror", "Create /dev/md0 as RAID 1 from /dev/sdb and /dev/sdc.", _array(1, ("sdb", "sdc")),
+          ["mdadm --create /dev/md0 --level=1 --raid-devices=2 /dev/sdb /dev/sdc"],
+          ["mdadm --create /dev/md0 --level=1 --raid-devices=2 DISK DISK"]),
+     see("state", "Read its state", "Live view and detail.", ["cat /proc/mdstat", "mdadm --detail /dev/md0"], how="[UU] and State clean."),
+     task("record", "Record the array", "Write the array definition to /etc/mdadm.conf.",
+          after(has_text("/etc/mdadm.conf", r"^ARRAY /dev/md0 "), (r"mdadm\s+--detail\s+--scan", "mdadm --detail --scan")),
+          ["mdadm --detail --scan > /etc/mdadm.conf", "cat /etc/mdadm.conf"], ["mdadm --detail --scan prints the line to keep."])),
+    ("Why is a mirror not a backup?",
+     ["It is slow", "A deleted or corrupted file is deleted or corrupted on both disks", "It uses one disk", "It needs a card"], 1,
+     "A mirror protects against a disk failing, not against mistakes."),
+    setup=_disks("sdb", "sdc"), sim_type="baremetal")
+
+
+BM_ADV_ARRAY = lesson(
+    "baremetal-striped-mirror-with-spare", "Bare metal", "advanced", "Build a RAID 10 set with a hot spare",
+    "Build a four-disk striped mirror with a fifth disk standing by, then verify and record it.",
+    "Stripes of mirrors give speed and redundancy; a spare starts rebuilding without waiting for anyone.",
+    "Two pairs of twins, with a substitute on the bench.",
+    "Databases on local disks need both throughput and a short exposure after a failure.",
+    ["RAID 10 | mirrored pairs, striped", "hot spare | an idle disk that joins automatically", "usable capacity | half of the active disks",
+     "rebuild window | time without full redundancy"],
+    "flowchart TB\n  md[\"/dev/md0 RAID 10\"] --> m1[\"sdb + sdc\"]\n  md --> m2[\"sdd + sde\"]\n  md -.-> s[\"sdf spare\"]",
+    ["mirrors | survive a disk | data loss on one failure", "stripe | spreads the load | one pair does all the work",
+     "spare | shortens the exposure | a weekend spent degraded"],
+    ["Not enough devices | counts do not add up | raid-devices plus spare-devices", "Both disks of a pair fail | data lost | backups",
+     "Spare already used | replace the dead disk | add the new one as spare"],
+    "Size the set from usable capacity, not the sum of the disks, and monitor it. " + _BM_NOTE,
+    (see("disks", "Find the disks", "Five empty disks should be there.", ["lsblk"], how="sdb to sdf."),
+     task("create", "Build the set", "Create /dev/md0: RAID 10 over sdb, sdc, sdd, sde with sdf as spare.",
+          _array(10, ("sdb", "sdc", "sdd", "sde"), ("sdf",)),
+          ["mdadm --create /dev/md0 --level=10 --raid-devices=4 --spare-devices=1 /dev/sdb /dev/sdc /dev/sdd /dev/sde /dev/sdf"],
+          ["--raid-devices counts the active disks and --spare-devices the spare; list all five."]),
+     task("verify", "Save the proof", "Write the array detail to /root/array.txt.",
+          after(has_text("/root/array.txt", r"Raid Level : raid10", r"spare\s+/dev/sdf"), (r"mdadm\s+--detail\s+/dev/md0", "mdadm --detail /dev/md0")),
+          ["mdadm --detail /dev/md0 > /root/array.txt", "cat /root/array.txt"], ["mdadm --detail DEVICE > FILE"]),
+     task("record", "Record the array", "Write the array definition to /etc/mdadm.conf.",
+          after(has_text("/etc/mdadm.conf", r"^ARRAY /dev/md0 "), (r"mdadm\s+--detail\s+--scan", "mdadm --detail --scan")),
+          ["mdadm --detail --scan > /etc/mdadm.conf", "cat /etc/mdadm.conf"], ["mdadm --detail --scan"]),
+     see("live", "Read the live state", "Look at mdstat.", ["cat /proc/mdstat"], how="Four members up and one marked (S).")),
+    ("Five 960 GB disks: four in RAID 10 and one spare. Roughly how much is usable?",
+     ["4.8 TB", "3.8 TB", "1.9 TB", "960 GB"], 2, "Half of the four active disks."),
+    setup=_disks("sdb", "sdc", "sdd", "sde", "sdf"), sim_type="baremetal", minutes=25)
+
+
+_BUNDLE = "/root/bundle.txt"
+
+BM_ADV_BUNDLE = lesson(
+    "baremetal-vendor-support-bundle", "Bare metal", "advanced", "Collect evidence for a hardware vendor",
+    "Gather identity, events, sensors, storage and firmware into one file before opening a support case.",
+    "A vendor will ask the same questions every time. Answer them all in one attachment.",
+    "Taking photos, the receipt and the model number to a warranty desk.",
+    "A complete first report saves days of back and forth.",
+    ["support bundle | the evidence collected for a case", "baseboard | the main circuit board", "SEL | hardware event log",
+     "append (>>) | add to a file without replacing it"],
+    "flowchart LR\n  id[\"identity\"] --> f[\"bundle.txt\"]\n  ev[\"events and sensors\"] --> f\n  st[\"storage\"] --> f\n  fw[\"firmware\"] --> f",
+    ["identity | ties the case to a warranty | the case cannot be opened", "events | when it happened | guesswork",
+     "firmware | known issues depend on it | asked to update and call back"],
+    ["File shrank | > used instead of >> | append", "Missing section | command not run | run it again",
+     "Private data in the bundle | review before sending | remove it"],
+    "Read a bundle before sending it outside the company. " + _BM_NOTE,
+    (task("identity", "Identity", "Start /root/bundle.txt with the FRU data, then append the baseboard information.",
+          after(has_text(_BUNDLE, r"Board Serial", r"Base Board Information"), (r"ipmitool\s+fru", "ipmitool fru"),
+                (r"dmidecode\b", "dmidecode")),
+          [f"ipmitool fru > {_BUNDLE}", f"dmidecode -t baseboard >> {_BUNDLE}"], ["> starts the file, >> adds to it."]),
+     task("events", "Events and sensors", "Append the event list and the sensor readings.",
+          after(has_text(_BUNDLE, r"Board Serial", r"System Boot", r"Inlet Temp"), (r"ipmitool\s+sel\s+(?:list|elist)", "ipmitool sel list"),
+                (r"ipmitool\s+sensor", "ipmitool sensor")),
+          [f"ipmitool sel list >> {_BUNDLE}", f"ipmitool sensor >> {_BUNDLE}"], ["Use >> for both."]),
+     task("storage", "Storage", "Append the block device list and the full SMART report of /dev/sda.",
+          after(has_text(_BUNDLE, r"Board Serial", r"\bsda\b", r"self-assessment test result"), (r"lsblk\b", "lsblk"),
+                (r"smartctl\b.*sda", "smartctl on /dev/sda")),
+          [f"lsblk >> {_BUNDLE}", f"smartctl -a /dev/sda >> {_BUNDLE}"], ["lsblk, then smartctl -a."]),
+     task("firmware", "Firmware", "Append the firmware device list.",
+          after(has_text(_BUNDLE, r"Board Serial", r"System Firmware"), (r"fwupdmgr\s+get-devices", "fwupdmgr get-devices")),
+          [f"fwupdmgr get-devices >> {_BUNDLE}"], ["fwupdmgr get-devices >> FILE"]),
+     see("review", "Review before sending", "Read the whole file.", [f"cat {_BUNDLE}"])),
+    ("Why include the firmware version in a hardware case?",
+     ["It is required by law", "Many faults are fixed in a later firmware, so the vendor must know yours", "It names the owner", "It sets the SLA"], 1,
+     "Known issues are tied to versions."),
+    sim_type="baremetal", minutes=25)
+
+
+def _machine(name: str, status: str):
+    def check(env):
+        row = next((m for m in getattr(env.engine, "_maas_machines", []) if m["name"] == name), {})
+        return row.get("status") == status, f"{name} is not {status}."
+    return check
+
+
+BM_PROD_RECYCLE = lesson(
+    "baremetal-maas-recycle-node", "Bare metal", "production", "Take a node back into the pool",
+    "A project has finished with a deployed node. Release it, test it again and record that it is ready for the next user.",
+    "A returned machine is wiped of its role and checked before anyone else gets it.",
+    "A hire car is returned, inspected and only then rented again.",
+    "Handing on an untested machine passes the last user's faults and settings to the next.",
+    ["release | give a deployed machine back to the pool", "commissioning | hardware inventory and tests",
+     "Ready | tested and available", "boot resources | the operating system images MAAS can install"],
+    "stateDiagram-v2\n  Deployed --> Ready: release\n  Ready --> Commissioning: commission\n  Commissioning --> Ready: tests pass",
+    ["release | ends the deployment | capacity stays locked up", "commissioning | proves the hardware | faults reach the next user",
+     "record | says who may take it | two teams claim it"],
+    ["Release refused | not Deployed | read its state", "Commissioning fails | hardware or BMC | quarantine and repair",
+     "Data still on disk | no erase step | enable disk erasing on release"],
+    "In a real MAAS, choose a disk erase option on release when the node held sensitive data. " + _BM_NOTE,
+    (see("fleet", "Read the fleet", "Machines and images.", ["maas admin machines read", "maas admin boot-resources read"],
+         how="gpu-node-02 is Deployed."),
+     task("release", "Release the node", "Release gpu-node-02.", _machine("gpu-node-02", "Ready"),
+          ["maas admin machine release gpu-node-02"], ["maas admin machine release NAME"]),
+     task("test", "Commission it again", "Run commissioning on gpu-node-02 before it is reused.",
+          after(_machine("gpu-node-02", "Ready"), (r"maas\s+admin\s+machine\s+commission\s+gpu-node-02", "commissioning of gpu-node-02")),
+          ["maas admin machine commission gpu-node-02"], ["maas admin machine commission NAME"]),
+     task("record", "Record the state", "Save gpu-node-02's record to /root/node.txt.",
+          after(has_text("/root/node.txt", r"hostname: gpu-node-02", r"status_name: Ready"),
+                (r"maas\s+admin\s+machine\s+read\s+gpu-node-02", "maas admin machine read gpu-node-02")),
+          ["maas admin machine read gpu-node-02 > /root/node.txt", "cat /root/node.txt"], ["maas admin machine read NAME > FILE"])),
+    ("Why commission a machine that was working yesterday?",
+     ["MAAS charges for it", "To catch faults and changes made during the last use before someone relies on it",
+      "To keep the old data", "To change its name"], 1, "Test on the way back in."),
+    sim_type="baremetal")
+
+
+def _left_on_pxe(env) -> None:
+    env.state.bmc_boot_device = "pxe"
+
+
+def _boots_disk(env):
+    return getattr(env.state, "bmc_boot_device", "") == "disk", "The next boot is still not set to the disk."
+
+
+_HANDOVER = "/root/handover.txt"
+
+BM_PROD_HANDOVER = lesson(
+    "baremetal-handover-acceptance", "Bare metal", "production", "Accept a server before handing it to a team",
+    "Find what the build left unfinished, put it right and write the handover record.",
+    "A server is finished when it boots what it should, runs current firmware and has a record.",
+    "A snag list before the keys of a new house are handed over.",
+    "A machine left set to network boot can reinstall itself on the next restart and wipe the team's work.",
+    ["boot override | what the BMC tells the firmware to start next", "PXE | network boot, used for installation",
+     "acceptance | the checks a server must pass", "handover record | evidence given to the new owner"],
+    "flowchart LR\n  build[\"installed\"] --> boot[\"boot from disk\"] --> fw[\"firmware current\"] --> rec[\"record\"] --> team",
+    ["boot setting | protects the installed system | accidental reinstall", "firmware | known fixes | early failures",
+     "record | the baseline | nobody knows what was accepted"],
+    ["Still set to PXE | installer left it | set bootdev disk", "Old firmware | not part of the build | update",
+     "Record incomplete | step skipped | append it"],
+    "Keep the record with the asset entry; it is the baseline for later faults. " + _BM_NOTE,
+    (see("find", "Find the snags", "Check the boot setting and pending updates.",
+         ["ipmitool chassis bootparam get 5", "fwupdmgr get-updates"], how="Force PXE, and an update is waiting."),
+     task("boot", "Boot from disk", "Set the boot device to disk.", _boots_disk, ["ipmitool chassis bootdev disk"],
+          ["ipmitool chassis bootdev disk"]),
+     task("firmware", "Bring firmware up to date", "Apply the waiting update.", _firmware_updated, ["fwupdmgr update -y"],
+          ["fwupdmgr update -y"]),
+     task("record", "Write the handover record", "Put the FRU data, firmware history and boot setting in /root/handover.txt.",
+          after(has_text(_HANDOVER, r"Board Serial", r"2\.19\.0 \(success\)", r"default Hard-Drive"), (r"ipmitool\s+fru", "ipmitool fru"),
+                (r"fwupdmgr\s+get-history", "fwupdmgr get-history"), (r"ipmitool\s+chassis\s+bootparam", "ipmitool chassis bootparam get 5")),
+          [f"ipmitool fru > {_HANDOVER}", f"fwupdmgr get-history >> {_HANDOVER}", f"ipmitool chassis bootparam get 5 >> {_HANDOVER}"],
+          ["Start the file with >, then append with >>."]),
+     see("verify", "Read it through", "Show the record.", [f"cat {_HANDOVER}"])),
+    ("What could happen if the server stayed set to network boot?",
+     ["Nothing", "A restart could start the installer and overwrite the system", "It would run faster", "The BMC would stop"], 1,
+     "PXE leads to the provisioning service."),
+    setup=_left_on_pxe, sim_type="baremetal", minutes=25)
+
+
+_BAREMETAL = (BM_BEG_HEALTH, BM_BEG_PORTS, BM_INT_FIRMWARE, BM_INT_MIRROR, BM_ADV_ARRAY, BM_ADV_BUNDLE, BM_PROD_RECYCLE,
+              BM_PROD_HANDOVER)
+
+
 # tracks this module completes: the depth test asks for three lessons at every level of each
-DEEPENED: tuple = ("Windows", "VMware", "OpenStack", "Datacenter")
+DEEPENED: tuple = ("Windows", "VMware", "OpenStack", "Datacenter", "Bare metal")
 # (lesson, task, commands that write the expected answer without looking at anything)
 ANSWER_ONLY: tuple = (
     ("datacenter-find-the-server", "locate", ["echo CN7293672A008A,build-03,r07,18,platform > /root/asset.txt"]),
@@ -1280,5 +1585,14 @@ ANSWER_ONLY: tuple = (
     ("datacenter-ups-runtime", "shed", ["echo 2700 > /root/shed.txt"]),
     ("datacenter-rack-maintenance-precheck", "decide", ["echo decision=no-go > /root/change.txt"]),
     ("datacenter-incident-timeline", "cause", ["echo cause=cooling-unit > /root/cause.txt"]),
+    ("baremetal-first-health-check", "disk", ["echo 'self-assessment test result: PASSED' > /root/disk.txt"]),
+    ("baremetal-record-network-and-pci", "pci", ["echo Ethernet controller > /root/pci.txt"]),
+    ("baremetal-record-network-and-pci", "port", ["echo leaf-sw-01 Ethernet1/7 > /root/port.txt"]),
+    ("baremetal-firmware-update", "after", ["echo '2.19.0 (success)' > /root/firmware-after.txt"]),
+    ("baremetal-mirror-data-disks", "record", ["echo 'ARRAY /dev/md0 metadata=1.2' > /etc/mdadm.conf"]),
+    ("baremetal-vendor-support-bundle", "identity", ["echo Board Serial > /root/bundle.txt",
+                                                     "echo Base Board Information >> /root/bundle.txt"]),
+    ("baremetal-maas-recycle-node", "record", ["echo 'hostname: gpu-node-02' > /root/node.txt",
+                                               "echo 'status_name: Ready' >> /root/node.txt"]),
 )
-LESSONS: tuple = (*_WINDOWS, *_VMWARE, *_OPENSTACK, *_DATACENTER)
+LESSONS: tuple = (*_WINDOWS, *_VMWARE, *_OPENSTACK, *_DATACENTER, *_BAREMETAL)
