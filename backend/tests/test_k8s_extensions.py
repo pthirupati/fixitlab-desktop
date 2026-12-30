@@ -253,7 +253,7 @@ class GpuFaultTests(GpuCase):
     profile = "nvidia-gpu"
 
     def allocatable(self):
-        return self.ok("kubectl get node gpu-worker-1 -o jsonpath={.status.allocatable.nvidia\\.com/gpu}").strip()
+        return self.ok("kubectl get node gpu-worker-1 -o jsonpath='{.status.allocatable.nvidia\\.com/gpu}'").strip()
 
     def test_an_xid_takes_a_gpu_out_until_the_plugin_restarts(self):
         self.ok(INSTALL)

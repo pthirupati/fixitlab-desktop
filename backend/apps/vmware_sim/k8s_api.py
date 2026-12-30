@@ -812,6 +812,7 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
     qual = f"{plural}{'.' + group if group else ''}"
     if live is None:
         raise K8sError(f'Error from server (NotFound): {qual} "{name}" not found')
+    ref = _resource_ref(kind)  # the last resource of a terminating definition takes the kind with it
     if kind == "CustomResourceDefinition":
         _delete_definition(state, live)
         return f'{_resource_ref(kind)} "{name}" deleted'
@@ -876,7 +877,7 @@ def delete(state: dict, kind: str, ns: str, name: str, *, force: bool = False, g
             pv["status"] = {"phase": "Released"} if (pv["spec"].get("persistentVolumeReclaimPolicy") == "Retain") else pv.get("status")
             if pv["spec"].get("persistentVolumeReclaimPolicy") != "Retain":
                 del M.objs(state, "PersistentVolume")[M.key("PersistentVolume", "", vol)]
-    return f"{_resource_ref(kind)} \"{name}\" deleted"
+    return f"{ref} \"{name}\" deleted"
 
 
 def _delete_definition(state: dict, crd: dict) -> None:
