@@ -316,8 +316,10 @@ class App:
 
     def watch(self) -> None:
         page = self.page
-        for domain in ("Runtime", "Log", "Network", "Page"):
+        for domain in ("Runtime", "Log", "Page"):
             page.call(f"{domain}.enable")
+        # Without these the debugger keeps a copy of every answer inside the page's process, which reads as a leak.
+        page.call("Network.enable", {"maxTotalBufferSize": 0, "maxResourceBufferSize": 0, "maxPostDataSize": 0})
         page.call("Page.addScriptToEvaluateOnNewDocument", {"source": PROBE})
         page.call("Page.reload")
         page.pump(1.5)
