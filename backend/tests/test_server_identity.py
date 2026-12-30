@@ -86,8 +86,8 @@ class ServerIdentityTests(SimpleTestCase):
             sid, sim_type="datacenter", slug="dc-failed-nic-reseat",
         )
         self.addCleanup(si.drop_session, sid)
-        # The rebuilt NIC lab faults web-prod-01 (R01, U12); the old preset used db-prod-01.
-        self.assertEqual(primary["hostname"], "web-prod-01")
+        # The rebuilt NIC lab faults esxi-01 (R01, U12); the old preset used db-prod-01.
+        self.assertEqual(primary["hostname"], "esxi-01")
         self.assertEqual(primary["physical_location"]["rack"], "R01")
         self.assertEqual(primary["physical_location"]["u_position"], 12)
 

@@ -91,6 +91,32 @@ from apps.labs import crosstech_combos  # noqa: E402
 FIX.update({slug: crosstech_combos.fixes(slug) for slug in crosstech_combos.COMBOS})
 
 
+HOST1 = "esxi-01.fixitlab.local"
+
+
+def _node_fix(change: str, host_part: str, gpu_reset: str):
+    """Drain, repair on the floor under change control, reset, return the node. The floor refuses any other order."""
+    return {"k8s": ["kubectl drain gpu-worker-1 --ignore-daemonsets --delete-emptydir-data -n ml"],
+            "datacenter": [("__change__", {"title": change}), (host_part, {"asset_id": "srv-r03-u08"})],
+            "k8s:2": [gpu_reset, "kubectl uncordon gpu-worker-1"]}
+
+
+# Hardware incidents: the sides have an order, so a key "side:2" is that tool's second visit.
+HW_FIX = {
+    "xt-hw-gpu-xid79-node": _node_fix("Replace the GPU in gpu-node-01", "replace_gpu",
+                                      "ssh gpu-worker-1 nvidia-smi --gpu-reset -i 3"),
+    "xt-hw-amd-gpu-overheat": _node_fix("Replace the fan in gpu-node-01", "replace_fan",
+                                        "ssh gpu-worker-1 amd-smi reset --gpureset -g 2"),
+    "xt-hw-esxi-dimm": {
+        "vmware": [("__empty_host__", {"host": "host-01", "target": "esxi-02.fixitlab.local"}),
+                   vm("enter_maintenance", host_name=HOST1)],
+        "datacenter": [("__change__", {"title": "Replace the DIMM in esxi-01"}), ("replace_dimm", {"asset_id": "srv-r01-u12"}),
+                       ("bmc_power", {"asset_id": "srv-r01-u12", "mode": "cycle"})],
+        "vmware:2": [vm("exit_maintenance", host_name=HOST1)],
+    },
+}
+
+
 class CrossDriver:
     """Plays one side of a lab against its engine (or the terminal host)."""
 
@@ -109,6 +135,7 @@ class CrossDriver:
         return crosstech.validate(self.sid, self.slug, self.state)
 
     def side(self, kind, steps):
+        kind = kind.split(":")[0]
         for step in steps:
             if kind == "linux":
                 self.host.shell.run(step)
@@ -135,6 +162,20 @@ class CrossDriver:
             entry = baremetal_engine._load(self.sid)
             baremetal_engine._tick(entry["state"], now=baremetal_engine._now() + 10_000, session_id=self.sid)
             baremetal_engine._save(self.sid, entry)
+            return
+        if action == "__change__":
+            def change(**kw):
+                res = datacenter_engine.apply_action(self.sid, "change_ops", kw)
+                assert res.get("ok"), (kw, res)
+                return res
+            cid = change(op="create", title=payload["title"])["change_calendar"]["changes"][0]["id"]
+            for op in ("submit_cab", "cab_approve", "implement"):
+                change(op=op, change_id=cid)
+            return
+        if action == "__empty_host__":
+            for v in list(engine._load_session(self.sid)["state"]["vms"]):
+                if v.get("host_id") == payload["host"]:
+                    self.act(kind, "migrate_vm", {"vm_name": v["name"], "target_host": payload["target"]})
             return
         if action == "__edit_nic__":
             state = engine._load_session(self.sid)["state"]
@@ -171,14 +212,16 @@ class CrossTechLabTests(SimpleTestCase):
         self.addCleanup(cache.clear)
 
     def test_every_lab_has_a_two_sided_fix(self):
-        self.assertEqual(set(FIX), set(crosstech.LABS))
+        self.assertEqual(set(FIX) | set(HW_FIX), set(crosstech.LABS))
+        for slug, sides in HW_FIX.items():
+            self.assertEqual({k.split(":")[0] for k in sides}, set(crosstech.LABS[slug].consoles), slug)
         self.assertGreaterEqual(len(FIX), 12)
         for slug, sides in FIX.items():
             lab = crosstech.LABS[slug]
             self.assertEqual(set(sides), set(lab.consoles) | ({"linux"} if lab.host else set()), slug)
 
     def test_untouched_fails(self):
-        for slug in FIX:
+        for slug in [*FIX, *HW_FIX]:
             with self.subTest(slug):
                 d = CrossDriver(slug)
                 ok, why = d.passed()
@@ -200,6 +243,18 @@ class CrossTechLabTests(SimpleTestCase):
                             d.side(other, sides[other])
                     ok, why = d.passed()
                     self.assertTrue(ok, why)
+
+    def test_hardware_incidents_need_every_step_in_order(self):
+        for slug, sides in HW_FIX.items():
+            with self.subTest(slug):
+                d = CrossDriver(slug)
+                names = list(sides)
+                for name in names:
+                    ok, why = d.passed()
+                    self.assertFalse(ok, f"passed before {name}")
+                    d.side(name, sides[name])
+                ok, why = d.passed()
+                self.assertTrue(ok, why)
 
     def test_host_commands_survive_a_worker_restore(self):
         from apps.labs.provisioner.simulation.sim_persistence import restore_engine, snapshot_engine
@@ -256,7 +311,7 @@ class CrossTechConsolePathTests(SimpleTestCase):
                 self.assertTrue(view["graded"])
                 self.assertTrue(view["limitations"])
                 ns = view["cluster"]["lab_ns"]
-                steps = " ".join(FIX[slug]["k8s"])
+                steps = " ".join((FIX.get(slug) or HW_FIX[slug])["k8s"])
                 self.assertIn(f"-n {ns}", steps)
                 # A file saved in the editor is the file the terminal applies, on the cluster the console shows.
                 saved = k8s_engine.apply_action(sid, "save_manifest", {"name": "note.yaml", "text": manifest})

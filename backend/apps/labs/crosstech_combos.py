@@ -180,14 +180,14 @@ _c("xt-mon-linux-silent-rule", "A Failed Metrics Gateway and an Alert With the W
    host="node-1")
 _c("xt-mon-datacenter-cable", "Unseated Cable on a Server and a Wrong Scrape Port in Prometheus", "prometheus", "medium",
    "Two Targets-page problems were reported as one.",
-   b(B.m_target, "node-3", 9101), b(B.d_part, "cable", W2, "web-prod-02"))
+   b(B.m_target, "node-3", 9101), b(B.d_part, "cable", W2, "esxi-02"))
 _c("xt-mon-tf-routing-retention", "Pages Are Lost and Alert Logs Are Kept for One Day", "prometheus", "medium",
    "The incident review could not reconstruct what was alerted or who was told.",
    b(B.m_route, "critical", "team-pager"), b(B.t_log, "alerts", "/acme/alerting", 90))
 
 # ── Linux + networking ──────────────────────────────────────────────────────
 _c("xt-net-vlan-and-stale-hosts", "Switch Port in the Wrong VLAN and a Stale Hosts Entry", "networking", "medium",
-   "web-prod-02 dropped off the network, and even after that its application would not find the database.",
+   "web-prod-02, a virtual machine on host esxi-02, dropped off the network, and even after that its application would not find the database.",
    b(B.d_vlan, 2, 10), b(B.l_hosts, "db.internal", "10.20.0.31", "10.20.0.77", "webapp"), host="web-prod-02")
 _c("xt-net-aws-edge-and-resolver", "Cloud Security Group and the On-Host Name Entry", "networking", "medium",
    "The hybrid link between the branch server and the cloud edge is broken at both ends.",

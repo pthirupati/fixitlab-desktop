@@ -35,11 +35,11 @@ class ServiceImpactTests(SimpleTestCase):
         from apps.vmware_sim import datacenter_labs
         state = dc._base_state()
         datacenter_labs.clean_floor(state)
-        web2 = next(s for s in state["servers"] if s["hostname"] == "web-prod-02")
+        web2 = next(s for s in state["servers"] if s["hostname"] == "esxi-02")
         web2["power_state"] = "off"
         svc = _by_id(si.view(state))["storefront"]
         self.assertEqual(svc["status"], "degraded")
-        self.assertIn("web-prod-02: powered off", svc["reasons"])
+        self.assertIn("esxi-02: powered off", svc["reasons"])
 
     def test_a_single_instance_service_goes_down_with_its_server(self):
         state = dc._base_state()

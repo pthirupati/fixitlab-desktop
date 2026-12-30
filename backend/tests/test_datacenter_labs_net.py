@@ -47,7 +47,7 @@ FIXES = {
         cli(CORE, "switchport access vlan 10"),
         cli(TOR, "interface Ethernet2"),
         cli(TOR, "switchport access vlan 20"),
-        ("net_ping", {"host": "web-prod-01"}),
+        ("net_ping", {"host": "esxi-01"}),
         ("net_ping", {"host": "db-prod-01"}),
     ],
     "dc-net-bgp-transit-down": [

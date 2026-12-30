@@ -34,7 +34,7 @@ exit 0
 LIM = ["A training model of a data-centre floor, not measurements from real hardware: it was never compared with a real facility, "
        "and timings are seconds, not minutes."]
 FAMILIES = ("hw", "facility", "net")
-ENV = ("FixitLab's DCIM floor console: Data Hall A with racks R01 to R03 (web-prod-01/02 in R01, db-prod-01 in R02, gpu-node-01 in R03), "
+ENV = ("FixitLab's DCIM floor console: Data Hall A with racks R01 to R03 (esxi-01/02 in R01, db-prod-01 in R02, gpu-node-01 in R03), "
        "rack PDUs on two feeds, CRAC cooling units, the MDF with core switches, and the BMC of every server.")
 
 

@@ -17,7 +17,7 @@ from . import dc_support_model as m
 
 WEB1, WEB2, DB, GPU, STORE, APP, EDGE = ("srv-r01-u12", "srv-r01-u14", "srv-r02-u10", "srv-r03-u08",
                                           "srv-r04-u06", "srv-r05-u10", "srv-r06-u08")
-HOSTS = {WEB1: "web-prod-01", WEB2: "web-prod-02", DB: "db-prod-01", GPU: "gpu-node-01", STORE: "storage-01",
+HOSTS = {WEB1: "esxi-01", WEB2: "esxi-02", DB: "db-prod-01", GPU: "gpu-node-01", STORE: "storage-01",
          APP: "app-prod-01", EDGE: "edge-cache-01"}
 _ORDER = (WEB1, WEB2, DB, GPU, STORE, APP, EDGE)
 
@@ -209,8 +209,8 @@ def _psu_setup(state: dict) -> None:
 
 dl.register(
     "dc2-support-psu-case",
-    title="web-prod-02: Lost Power-Supply Redundancy, Run the Support Case",
-    ticket="web-prod-02 (R01-U14) is up on a single power supply: PSU2 failed. Run the support case end to end: open it with the service tag, "
+    title="esxi-02: Lost Power-Supply Redundancy, Run the Support Case",
+    ticket="esxi-02 (R01-U14) is up on a single power supply: PSU2 failed. Run the support case end to end: open it with the service tag, "
            "attach diagnostics, get the part dispatched, replace it hot, pass the post-checks and close with the CMDB updated.",
     setup=_psu_setup,
     tasks=_case_tasks(WEB2, "psu_failure", "PSU2", "psu", "Hot-swap PSU2 under the case (the server stays up)"),
@@ -452,7 +452,7 @@ def _nicfw_setup(state: dict) -> None:
 def _nicfw_diag(state: dict) -> tuple[bool, str]:
     runs = m.srv_support(dl.server(state, WEB1))["epsa_runs"]
     if not any(f["code"] == "SIM-NIC-FW" for r in runs for f in r["findings"]):
-        return False, "run the Network ePSA suite on web-prod-01 and read the finding on NIC1"
+        return False, "run the Network ePSA suite on esxi-01 and read the finding on NIC1"
     return True, ""
 
 
@@ -495,19 +495,19 @@ def _nicfw_clean(state: dict) -> tuple[bool, str]:
 
 dl.register(
     "dc2-fw-nic-after-swap",
-    title="web-prod-01: Link Flaps After a NIC Swap, the New Adapter Ships Old Firmware",
-    ticket="The previous shift replaced the NIC in web-prod-01 (R01-U12) and the port still flaps. The CMDB was updated for the swap. Find out why with diagnostics, "
+    title="esxi-01: Link Flaps After a NIC Swap, the New Adapter Ships Old Firmware",
+    ticket="The previous shift replaced the NIC in esxi-01 (R01-U12) and the port still flaps. The CMDB was updated for the swap. Find out why with diagnostics, "
            "update the adapter firmware through iDRAC, prove the diagnostics now pass and leave the CMDB matching the inventory.",
     setup=_nicfw_setup,
     tasks=[
         ("diag", "Run the Network ePSA suite and read the finding on NIC1",
-         "BMC diagnostics: run the Network suite on web-prod-01. The finding names the firmware level.", _nicfw_diag),
+         "BMC diagnostics: run the Network suite on esxi-01. The finding names the firmware level.", _nicfw_diag),
         ("update", "Update the NIC firmware to the supported baseline or newer",
          "Sign in to the iDRAC (root / calvin) and run support_update_firmware for NIC with method idrac. Some versions have a prerequisite: read any refusal.", _nicfw_update),
         ("epsa", "Re-run the Network ePSA suite after the update: PASS",
          "Run Network diagnostics again; an old report does not count.", _nicfw_epsa),
         ("cmdb", "Leave the CMDB matching the iDRAC inventory",
-         "The CMDB still records the old firmware level for NIC1: run the CMDB sync for web-prod-01.", _nicfw_cmdb),
+         "The CMDB still records the old firmware level for NIC1: run the CMDB sync for esxi-01.", _nicfw_cmdb),
     ],
     constraints=[_nicfw_clean, _others_up(WEB1)],
     limitations=LIMITS_COMMON + ["Link flapping is inferred from the firmware level in the model; optics, cabling and switch-side counters are not part of this lab."],
@@ -561,11 +561,11 @@ def _triage_nothing_replaced(state: dict) -> tuple[bool, str]:
 dl.register(
     "dc2-epsa-triage",
     title="Three Servers Alert 'Degraded': Only One Has a Failed Part",
-    ticket="Monitoring flagged web-prod-01, app-prod-01 and edge-cache-01 as degraded with the same generic alert. Run diagnostics on all three, "
+    ticket="Monitoring flagged esxi-01, app-prod-01 and edge-cache-01 as degraded with the same generic alert. Run diagnostics on all three, "
            "open a support case only for the server whose diagnostics show a failed part, and have the right module dispatched.",
     setup=_triage_setup,
     tasks=[
-        ("diagnose", "Run the Quick ePSA suite on web-prod-01, app-prod-01 and edge-cache-01",
+        ("diagnose", "Run the Quick ePSA suite on esxi-01, app-prod-01 and edge-cache-01",
          "From each server's BMC diagnostics panel run the Quick suite (the host must be on). Read FAIL versus WARN.", _triage_all),
         ("case", "Open a memory case on the server with a failing DIMM and attach its report",
          "Only one report shows a FAIL. Open the case with that server's service tag and symptom memory_ecc, then attach the Quick report.", _triage_case),
@@ -668,7 +668,7 @@ def _audit_setup(state: dict) -> None:
 def _audit_vlan(state: dict) -> tuple[bool, str]:
     n = dl.server(state, WEB1)["bmc"]["network"]
     if str(n.get("vlan")) != "90" or n.get("ipv4") != "10.90.0.31":
-        return False, f"web-prod-01's iDRAC tags VLAN {n.get('vlan')} (the switch port carries 90): set it to VLAN 90, IP 10.90.0.31"
+        return False, f"esxi-01's iDRAC tags VLAN {n.get('vlan')} (the switch port carries 90): set it to VLAN 90, IP 10.90.0.31"
     return True, ""
 
 
@@ -706,12 +706,12 @@ def _audit_clean(state: dict) -> tuple[bool, str]:
 dl.register(
     "dc2-idrac-mgmt-audit",
     title="Four iDRACs Silent on the Management Network: VLAN, Duplicate IP, Hung Controller",
-    ticket="The NOC lost four iDRACs (web-prod-01, app-prod-01, edge-cache-01, db-prod-01). IPAM: web-prod-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, "
+    ticket="The NOC lost four iDRACs (esxi-01, app-prod-01, edge-cache-01, db-prod-01). IPAM: esxi-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, "
            "edge-cache-01 10.90.0.41, db-prod-01 10.90.0.35. Use the reachability probe to find each cause, fix them at the crash cart and prove all four answer.",
     setup=_audit_setup,
     tasks=[
-        ("vlan", "Put web-prod-01's iDRAC on VLAN 90 at 10.90.0.31",
-         "Probe it: the VLAN check names the mismatch. Connect the crash cart to web-prod-01 and correct the VLAN.", _audit_vlan),
+        ("vlan", "Put esxi-01's iDRAC on VLAN 90 at 10.90.0.31",
+         "Probe it: the VLAN check names the mismatch. Connect the crash cart to esxi-01 and correct the VLAN.", _audit_vlan),
         ("duplicate", "Give app-prod-01's iDRAC its own address, 10.90.0.42",
          "Two iDRACs claim 10.90.0.41. IPAM says which one owns it: move the other one, at the crash cart.", _audit_dup),
         ("hung", "Recover db-prod-01's hung iDRAC without stopping the host",
@@ -804,7 +804,7 @@ dl.register(
         ("sync", "Reconcile the CMDB with every server's inventory",
          "Sync each drifted server. A record for a part the iDRAC does not see is retired only with confirm_removed.", _cm_sync),
         ("history", "Confirm each swapped part has a replacement-history entry with its new serial",
-         "web-prod-02 PSU1, app-prod-01 DIMM A2 and edge-cache-01 PSU2: the sync records any swap that nobody logged.", _cm_history),
+         "esxi-02 PSU1, app-prod-01 DIMM A2 and edge-cache-01 PSU2: the sync records any swap that nobody logged.", _cm_history),
     ],
     constraints=[_cm_clean, _others_up()],
     limitations=LIMITS_COMMON + ["Inventory collection is modelled as reading the twin's part registry through a reachable iDRAC; discovery agents and CMDB integrations are not simulated."],

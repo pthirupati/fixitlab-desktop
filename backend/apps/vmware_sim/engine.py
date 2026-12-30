@@ -17,6 +17,8 @@ import django
 
 from apps.itsm.gate import gated
 from apps.labs.provisioner.simulation import sim_adapters, sim_store
+from apps.labs.provisioner.simulation import hw_faults
+from apps.vmware_sim import hw_follow
 
 from . import fabric, fabric_dell, vmware_labs, vmware_lifecycle, vmware_ops, vmware_perf
 from .vsphere_v2_facades import apply_v2_action, ensure_v2, seed_v2
@@ -956,6 +958,7 @@ def _consume_guest_power(session_id: str, state: dict) -> bool:
 @sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
+    hw_faults.ensure_seed(key, scenario_slug)
     entry = _load_session(key)
     if entry is None:
         state = _base_inventory()
@@ -963,6 +966,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
         _enrich_inventory(state)
         vmware_perf.calibrate(state)
         entry = {"session_id": key, "scenario_slug": scenario_slug, "state": state, "created_at": _now_iso()}
+        hw_follow.vcenter(key, state)
         _save_session(key, entry)
     else:
         # Refresh slug when the lab opens VMware with ?scenario=… — otherwise
@@ -972,6 +976,7 @@ def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
             entry["scenario_slug"] = scenario_slug
         _enrich_inventory(entry["state"])
         _consume_guest_power(key, entry["state"])
+        hw_follow.vcenter(key, entry["state"])
         _save_session(key, entry)
     return entry
 

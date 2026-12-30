@@ -17,9 +17,9 @@ def build_hypervisor_platform(servers: list[dict]) -> dict:
     hosts = []
     for s in servers:
         role = s.get("role")
-        if role not in ("esxi_host", "gpu_node") and s.get("hostname") not in ("web-prod-01", "web-prod-02", "gpu-node-01"):
+        if role not in ("esxi_host", "gpu_node") and s.get("hostname") not in ("esxi-01", "esxi-02", "gpu-node-01"):
             continue
-        hv = "ESXi" if role == "esxi_host" or "web-prod" in (s.get("hostname") or "") else "KVM"
+        hv = "ESXi" if role == "esxi_host" or (s.get("hostname") or "").startswith("esxi-") else "KVM"
         if role == "gpu_node":
             hv = "KVM"
         hosts.append({

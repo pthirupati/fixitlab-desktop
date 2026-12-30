@@ -23,8 +23,8 @@ def S(*servers):
     return list(servers)
 
 
-WEB1 = _server("srv-r01-u12", "web-prod-01", "R01", 12)
-WEB2 = _server("srv-r01-u14", "web-prod-02", "R01", 14)
+WEB1 = _server("srv-r01-u12", "esxi-01", "R01", 12)
+WEB2 = _server("srv-r01-u14", "esxi-02", "R01", 14)
 DB = _server("srv-r02-u10", "db-prod-01", "R02", 10)
 STORE = _server("srv-r04-u06", "storage-01", "R04", 6)
 APP = _server("srv-r05-u10", "app-prod-01", "R05", 10)
@@ -33,10 +33,10 @@ EDGE = _server("srv-r06-u08", "edge-cache-01", "R06", 8)
 SPECS = {
     "dc2-support-psu-case": {
         "lab_servers": S(WEB2), "environment": ENV, "limits": LIM, "tags": _TAGS + ["psu", "power"],
-        "title": "web-prod-02: Lost Power-Supply Redundancy, Run the Support Case",
+        "title": "esxi-02: Lost Power-Supply Redundancy, Run the Support Case",
         "difficulty": "medium", "minutes": 20, "xp": 160, "priority": "High",
         "summary": "Run a support case end to end for a failed power supply: open it with the service tag, attach diagnostics, get the part dispatched, hot-swap it, pass the post-checks and close with the CMDB updated.",
-        "symptom": "web-prod-02 (R01-U14) is still serving but runs on one power supply: its iDRAC logged PSU2 input lost. Support will only dispatch a part that diagnostics condemn, and the case must be closed with the new serial in the CMDB.",
+        "symptom": "esxi-02 (R01-U14) is still serving but runs on one power supply: its iDRAC logged PSU2 input lost. Support will only dispatch a part that diagnostics condemn, and the case must be closed with the new serial in the CMDB.",
         "objectives": [
             "Read the chassis service tag and open a case with the right symptom",
             "Run the matching ePSA suite and attach the report that condemns PSU2",
@@ -51,7 +51,7 @@ SPECS = {
             (40, "The prechecks read the live server: they want the tag you read off the chassis and a healthy second supply carrying the load. Replace PSU2 and record the serial listed for the part you pulled."),
             (60, "After the swap the post-checks list what is left: run the diagnostics again, sign in to the iDRAC (root / calvin) and clear the System Event Log, then run the post-checks. Sync the CMDB before you close, or the close is refused."),
         ],
-        "solution": "ePSA Power on web-prod-02, open case psu_failure with its service tag, attach, dispatch PSU2, receive with the slip serial, prechecks, replace PSU2 with the pulled serial, ePSA Power again, iDRAC login + clear SEL, post-checks, CMDB sync, close.",
+        "solution": "ePSA Power on esxi-02, open case psu_failure with its service tag, attach, dispatch PSU2, receive with the slip serial, prechecks, replace PSU2 with the pulled serial, ePSA Power again, iDRAC login + clear SEL, post-checks, CMDB sync, close.",
         "fail": "The case is not closed, PSU2 still carries its old serial, the server was disturbed, or another part was touched.",
         "learn": ["The support-case order: diagnostics, dispatch, receive, prechecks, replace, post-checks, close",
                   "Why a part is only dispatched on a FAIL finding and identified by serial",
@@ -158,10 +158,10 @@ SPECS = {
     },
     "dc2-fw-nic-after-swap": {
         "lab_servers": S(WEB1), "environment": ENV, "limits": LIM, "tags": _TAGS + ["firmware", "nic", "cmdb"],
-        "title": "web-prod-01: Link Flaps After a NIC Swap, the New Adapter Ships Old Firmware",
+        "title": "esxi-01: Link Flaps After a NIC Swap, the New Adapter Ships Old Firmware",
         "difficulty": "medium", "minutes": 20, "xp": 160, "priority": "Medium",
         "summary": "Find why a freshly replaced NIC still flaps, update its firmware through the iDRAC, prove the diagnostics now pass and leave the CMDB matching the inventory.",
-        "symptom": "The previous shift replaced the NIC in web-prod-01 (R01-U12) and the port still flaps. The swap was recorded in the CMDB. The diagnostics, not the cable, hold the answer.",
+        "symptom": "The previous shift replaced the NIC in esxi-01 (R01-U12) and the port still flaps. The swap was recorded in the CMDB. The diagnostics, not the cable, hold the answer.",
         "objectives": [
             "Run the Network diagnostics and read the finding on NIC1",
             "Update the NIC firmware to the supported baseline or newer through the iDRAC",
@@ -171,11 +171,11 @@ SPECS = {
         "hints": [
             (0, "A new part is not automatically a current part. Look at what the Network diagnostics say about the adapter, not about the cable."),
             (10, "The finding names the firmware level the adapter ships with and the level the fleet needs."),
-            (25, "Sign in to the iDRAC of web-prod-01 (root / calvin) and use the firmware update with component NIC and method idrac."),
+            (25, "Sign in to the iDRAC of esxi-01 (root / calvin) and use the firmware update with component NIC and method idrac."),
             (40, "The newest NIC image has a BIOS prerequisite and will be refused; the baseline version (22.31.6) does not. Either order works, but only one needs no other change."),
-            (60, "An old diagnostic report does not count: run the Network suite again after the update. Then sync the CMDB for web-prod-01, which still records the old firmware."),
+            (60, "An old diagnostic report does not count: run the Network suite again after the update. Then sync the CMDB for esxi-01, which still records the old firmware."),
         ],
-        "solution": "ePSA Network on web-prod-01, iDRAC login, update NIC to 22.31.6 (method idrac), ePSA Network again (PASS), CMDB sync.",
+        "solution": "ePSA Network on esxi-01, iDRAC login, update NIC to 22.31.6 (method idrac), ePSA Network again (PASS), CMDB sync.",
         "fail": "The NIC firmware is below baseline, there is no passing diagnostic after the update, or the CMDB still differs from the inventory.",
         "learn": ["Replacement parts and firmware baselines", "Update prerequisites between components", "Reconciling firmware records in the CMDB"],
     },
@@ -184,7 +184,7 @@ SPECS = {
         "title": "Three Servers Alert 'Degraded': Only One Has a Failed Part",
         "difficulty": "medium", "minutes": 20, "xp": 150, "priority": "Medium",
         "summary": "Run diagnostics on three servers raising the same generic alert, open a case only for the one whose report shows a failed part, and have the right module dispatched.",
-        "symptom": "Monitoring flagged web-prod-01, app-prod-01 and edge-cache-01 as degraded with the same alert text. One has a failing DIMM, one has a slow fan that is only a warning, and one is healthy.",
+        "symptom": "Monitoring flagged esxi-01, app-prod-01 and edge-cache-01 as degraded with the same alert text. One has a failing DIMM, one has a slow fan that is only a warning, and one is healthy.",
         "objectives": [
             "Run the Quick suite on all three servers",
             "Read each report and decide which server has a FAIL finding",
@@ -198,7 +198,7 @@ SPECS = {
             (40, "Open a memory_ecc case with the failing server's service tag and attach its Quick report."),
             (60, "Dispatch the part named in the FAIL finding; support refuses a part the report does not condemn. Do not replace anything: this lab ends at the dispatch."),
         ],
-        "solution": "ePSA Quick on web-prod-01, app-prod-01 and edge-cache-01; open a memory_ecc case on app-prod-01, attach the Quick report, dispatch DIMM A1.",
+        "solution": "ePSA Quick on esxi-01, app-prod-01 and edge-cache-01; open a memory_ecc case on app-prod-01, attach the Quick report, dispatch DIMM A1.",
         "fail": "A server was not diagnosed, a case was opened for the wrong server, the wrong part was dispatched, or a part was replaced.",
         "learn": ["Triage from diagnostics instead of alert text", "FAIL versus WARN versus PASS", "Not opening cases for healthy hardware"],
     },
@@ -230,7 +230,7 @@ SPECS = {
         "title": "Four iDRACs Silent on the Management Network: VLAN, Duplicate IP, Hung Controller",
         "difficulty": "hard", "minutes": 30, "xp": 220, "priority": "High",
         "summary": "Use the reachability probe to find three different causes across four iDRACs, fix each at the crash cart and prove all four answer.",
-        "symptom": "The NOC lost four iDRACs. IPAM: web-prod-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, edge-cache-01 10.90.0.41, db-prod-01 10.90.0.35. The failing checks differ per server.",
+        "symptom": "The NOC lost four iDRACs. IPAM: esxi-01 10.90.0.31 VLAN 90, app-prod-01 10.90.0.42, edge-cache-01 10.90.0.41, db-prod-01 10.90.0.35. The failing checks differ per server.",
         "objectives": [
             "Probe all four iDRACs and note which check fails on each",
             "Correct the VLAN on the server that tags the wrong one",
@@ -242,9 +242,9 @@ SPECS = {
             (10, "One crash cart serves one server at a time. Work through the servers one after another."),
             (25, "Two iDRACs claim the same address; only one of them is the rightful owner according to IPAM. Move the other one."),
             (40, "A hung controller answers nothing, so its VLAN and address do not matter yet. Reset the iDRAC from the cart; the host keeps running."),
-            (60, "After the fixes probe all four again (web-prod-01, app-prod-01, db-prod-01 and the fourth host): the server whose address you left alone recovers by itself once the duplicate is gone."),
+            (60, "After the fixes probe all four again (esxi-01, app-prod-01, db-prod-01 and the fourth host): the server whose address you left alone recovers by itself once the duplicate is gone."),
         ],
-        "solution": "Crash cart: web-prod-01 VLAN 90; app-prod-01 IP 10.90.0.42; db-prod-01 iDRAC reset; probe all four.",
+        "solution": "Crash cart: esxi-01 VLAN 90; app-prod-01 IP 10.90.0.42; db-prod-01 iDRAC reset; probe all four.",
         "fail": "One of the three faults is still present, an iDRAC was not probed after its fix, the rightful owner of an address was moved, or a host was stopped.",
         "learn": ["Diagnosing management-network faults from per-check results", "Resolving duplicate IPs against an IPAM record", "Resetting a hung BMC without an outage"],
     },
@@ -265,9 +265,9 @@ SPECS = {
             (10, "An inventory collection from an unreachable iDRAC is refused. Probe the server that refuses and read the failing check."),
             (25, "That iDRAC needs a physical fix. Connect the crash cart and correct the VLAN to the one the switch port carries."),
             (40, "Sync per server. A record for a part the iDRAC does not see is only retired when you explicitly confirm the removal."),
-            (60, "Two swaps were already logged by the field tech; one was not. The sync records the missing one as reconciled. Servers to sync are web-prod-02, app-prod-01 and edge-cache-01 (edge-cache-01 also needs its VLAN fixed from the crash cart first). Run the audit again to confirm nothing is left."),
+            (60, "Two swaps were already logged by the field tech; one was not. The sync records the missing one as reconciled. Servers to sync are esxi-02, app-prod-01 and edge-cache-01 (edge-cache-01 also needs its VLAN fixed from the crash cart first). Run the audit again to confirm nothing is left."),
         ],
-        "solution": "CMDB audit; crash cart on edge-cache-01 and set VLAN 90; sync web-prod-02, app-prod-01, edge-cache-01; sync web-prod-01 with confirm_removed.",
+        "solution": "CMDB audit; crash cart on edge-cache-01 and set VLAN 90; sync esxi-02, app-prod-01, edge-cache-01; sync esxi-01 with confirm_removed.",
         "fail": "The CMDB still differs from an iDRAC inventory, a swapped part lacks a history entry, or a part was physically replaced instead.",
         "learn": ["CMDB drift: serial mismatches versus stale records", "Why inventory collection depends on out-of-band reachability", "Recording undocumented swaps"],
     },

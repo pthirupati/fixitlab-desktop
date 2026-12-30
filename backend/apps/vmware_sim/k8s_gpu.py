@@ -350,6 +350,11 @@ def exec_tool(state: dict, pod: dict, container: dict, cmd: list[str]) -> tuple[
     gpu = (node or {}).get("_host", {}).get("gpu")
     defn = M.lookup_image(state, container["image"])[2] or {}
     devices = list(pod["metadata"].get("_devices") or [])
+    if gpu and devices and prog in ("nvidia-smi", "amd-smi", "rocm-smi"):
+        from . import hw_follow
+        answer = hw_follow.node_command(state, M.name_of(node), cmd)
+        if answer is not None:
+            return answer
     if gpu and prog == "nvidia-smi" and gpu["vendor"] == "nvidia":
         if _DRIVER in _images(pod):
             devices = list(range(len(gpu["record"]["gpus"])))

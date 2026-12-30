@@ -15,7 +15,9 @@ from typing import Any
 
 
 from apps.labs.provisioner.simulation import company_env, sim_adapters, sim_store
+from apps.labs.provisioner.simulation import hw_faults
 
+from . import hw_follow
 from . import k8s_hostboot
 
 from . import k8s_files, k8s_kubeadm, k8s_labs, k8s_multi, k8s_world
@@ -694,6 +696,7 @@ def _apply_scenario_preset(state: dict, scenario_slug: str) -> None:
 @sim_store.locked
 def _ensure_session(session_id: str, scenario_slug: str = "") -> dict:
     key = str(session_id)
+    hw_faults.ensure_seed(key, scenario_slug)
     entry = _load_session(key)
     if entry is None:
         if k8s_labs.LABS.has_lab(scenario_slug):
@@ -779,6 +782,7 @@ def _follow_outages(session_id: str, state: dict) -> bool:
 def _refresh_hardware(session_id: str, entry: dict) -> None:
     changed = bool(entry["state"].get("graded")) and _sync_vm_nodes(session_id, entry["state"])
     changed = k8s_hostboot.follow(session_id, entry["state"]) or changed
+    changed = hw_follow.cluster(session_id, entry["state"]) or changed
     if _follow_outages(session_id, entry["state"]) or changed:
         _save_session(str(session_id), entry)
 
