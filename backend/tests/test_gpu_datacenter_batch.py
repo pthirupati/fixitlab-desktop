@@ -211,3 +211,23 @@ class FloorGpuEventTests(SimStoreTestCase):
         self.assertEqual(node_gpus(), [8])
         sel = next(s for s in dc.get_state(sid)["state"]["servers"] if s["id"] == "srv-r03-u08")["bmc"]["sel"]
         self.assertEqual(sel[0]["message"], "GPU2: device present and healthy")
+
+
+@override_settings(CACHES=LOCMEM)
+class RedfishTaskTests(SimpleTestCase):
+    def test_a_firmware_update_leaves_a_task_that_can_be_read_back(self):
+        from apps.vmware_sim.datacenter_ai_shell import _redfish
+
+        hall = hall_mod.ensure({})
+        dev = next(d for d in hall["devices"] if d.get("bmc_ip") and d["vendor"] == "Dell" and hall_mod.bmc_up(hall, d) and hall_mod.mgmt_ok(hall))
+        base = f"https://{dev['bmc_ip']}/redfish/v1"
+        auth = f"{hall_mod.BMC_USER}:{hall_mod.BMC_PASSWORD}"
+
+        def get(path, *extra):
+            return json.loads(_redfish(hall, ["-k", "-u", auth, *extra, base + path]))
+
+        self.assertEqual(get("/TaskService/Tasks")["Members@odata.count"], 0)
+        update = get("/UpdateService/Actions/UpdateService.SimpleUpdate", "-d", '{"ImageURI": "http://repo/bmc-7.20.bin"}')
+        task = get(update["@odata.id"][len("/redfish/v1"):])
+        self.assertEqual((task["TaskState"], task["PercentComplete"]), ("Completed", 100))
+        self.assertIn("404", get("/TaskService/Tasks/99")["error"]["message"])

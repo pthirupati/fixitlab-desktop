@@ -249,9 +249,12 @@ def _redfish(hall: dict, args: list[str]) -> str:
     if not path:
         return json.dumps({"RedfishVersion": "1.17.0", "Product": hw.BMC_NAMES[dev["vendor"]],
                            "Systems": {"@odata.id": "/redfish/v1/Systems"}, "Chassis": {"@odata.id": "/redfish/v1/Chassis"},
-                           "Managers": {"@odata.id": "/redfish/v1/Managers"}}, indent=2)
+                           "Managers": {"@odata.id": "/redfish/v1/Managers"}, "Tasks": {"@odata.id": "/redfish/v1/TaskService"}},
+                          indent=2)
     if user != f"{hw.BMC_USER}:{hw.BMC_PASSWORD}":
         return json.dumps({"error": {"code": "Base.1.12.InsufficientPrivilege", "message": "401 Unauthorized"}}, indent=2)
+    if path == "/TaskService" or path.startswith("/TaskService/"):
+        return _task_service(dev, path, method)
     if path in ("/Systems", "/Chassis", "/Managers"):
         return json.dumps({"Members": [{"@odata.id": f"/redfish/v1{path}/{name}"}], "Members@odata.count": 1}, indent=2)
     health = "OK" if not any(x["device"] == dev["id"] for x in hw.issues(hall)) else "Critical"
@@ -297,8 +300,37 @@ def _redfish(hall: dict, args: list[str]) -> str:
             return json.dumps({"error": {"message": "ImageURI must name a versioned image"}}, indent=2)
         dev["bmc_fw"] = image.group(1)
         hw.log(dev, "info", f"BMC firmware updated to {image.group(1)}; management controller restarted")
-        return json.dumps({"TaskState": "Completed", "Messages": [f"BMC now {image.group(1)}; the host was not rebooted"]}, indent=2)
+        message = f"BMC now {image.group(1)}; the host was not rebooted"
+        task = _add_task(dev, "Firmware update", message)
+        return json.dumps({"@odata.id": f"/redfish/v1/TaskService/Tasks/{task['Id']}", "TaskState": "Completed",
+                           "Messages": [message]}, indent=2)
     return json.dumps({"error": {"code": "Base.1.12.ResourceMissingAtURI", "message": "404 Not Found"}}, indent=2)
+
+
+def _add_task(dev: dict, name: str, message: str) -> dict:
+    """The record a BMC keeps of a job. Jobs here finish at once, so a task is complete as soon as it exists."""
+    tasks = dev.setdefault("redfish_tasks", [])
+    task = {"Id": str(int(tasks[-1]["Id"]) + 1 if tasks else 1), "Name": name, "TaskState": "Completed", "TaskStatus": "OK",
+            "PercentComplete": 100, "Messages": [{"Message": message}]}
+    tasks.append(task)
+    del tasks[:-20]
+    return task
+
+
+def _task_service(dev: dict, path: str, method: str) -> str:
+    if method != "GET":
+        return _redfish_error("Tasks are read only", "Base.1.12.ActionNotSupported")
+    tasks = dev.get("redfish_tasks") or []
+    base = "/redfish/v1/TaskService/Tasks"
+    if path == "/TaskService":
+        return json.dumps({"Id": "TaskService", "ServiceEnabled": True, "Tasks": {"@odata.id": base}}, indent=2)
+    if path == "/TaskService/Tasks":
+        return json.dumps({"Members": [{"@odata.id": f"{base}/{t['Id']}"} for t in tasks], "Members@odata.count": len(tasks)},
+                          indent=2)
+    task = next((t for t in tasks if path == f"/TaskService/Tasks/{t['Id']}"), None)
+    if task is None:
+        return _redfish_error("404 Not Found", "Base.1.12.ResourceMissingAtURI")
+    return json.dumps(task, indent=2)
 
 
 _RESET_TYPES = {"On": "on", "ForceOff": "off", "GracefulShutdown": "off", "GracefulRestart": "reset", "ForceRestart": "reset", "PowerCycle": "cycle"}
