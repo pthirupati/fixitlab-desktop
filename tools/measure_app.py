@@ -659,12 +659,13 @@ def over_budget(report: dict, budgets: dict) -> list[str]:
         for key in path.split("/"):
             if isinstance(value, list):
                 value = value[-1] if key == "last" else value[int(key)]
-            elif key == "largest_installer":
+            elif value and key == "largest_installer":
                 value = max(value["installers_mb"].values(), default=None)
             else:
                 value = (value or {}).get(key)
         if value is None:
-            out.append(f"{path}: not measured")
+            if path.split("/")[0] in report:  # a smoke run has no idle or soak figures to hold
+                out.append(f"{path}: not measured")
         elif value > limit:
             out.append(f"{path}: {value} is over the budget of {limit}")
         else:
@@ -693,7 +694,7 @@ def main() -> int:
     app = App(find_executable(app_path), work)
     report: dict = {"platform": f"{platform.system()} {platform.machine()}", "cpu_count": os.cpu_count(),
                     "ram_gb": round(psutil.virtual_memory().total / MB / 1024, 1)}
-    if not args.smoke:
+    if not args.smoke or args.budgets:
         report["size"] = sizes(app_path, args.installer)
         print("size", json.dumps(report["size"]), flush=True)
     crashed = None
