@@ -1,4 +1,5 @@
-title: An expired password, an inactive DHCP scope and a missing DNS alias
+title: A contractor holding server administrator rights, a service account in Domain Admins and a temporary firewall
+  block that was left behind
 slug: academy-windows-092-build-users-groups-10
 technology: windows
 category: Fix
@@ -10,9 +11,9 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Will Brown (wbrown) cannot reach
-  any file share: his password is past its age limit. (2) New devices on the lab network 10.0.7.0 get no address.
-  (3) The application is configured to use the name `files`, which does not resolve. Fix all of them without breaking
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An audit found the contractor
+  account vendor01 in Server-Admins. (2) The service account svc-legacy is a member of Domain Admins without any
+  need. (3) Users cannot reach the application on tcp/8443 since a test last week. Fix all of them without breaking
   or loosening anything that works today.
 
 
@@ -21,12 +22,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Will Brown (wbrown) cannot reach any file share: his password is past its age limit. New devices on the
-  lab network 10.0.7.0 get no address. The application is configured to use the name `files`, which does not resolve.
+  SYMPTOM: An audit found the contractor account vendor01 in Server-Admins. The service account svc-legacy is a
+  member of Domain Admins without any need. Users cannot reach the application on tcp/8443 since a test last week.
 
 
-  OBJECTIVE: wbrown has a new password that satisfies policy, and password expiry still applies to him. The DHCP
-  scope 10.0.7.0 is active. files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+  OBJECTIVE: vendor01 is no longer a member of Server-Admins and the account still exists. svc-legacy is removed
+  from Domain Admins and stays enabled. The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,124 +38,121 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- wbrown has a new password that satisfies policy, and password expiry still applies to him.
-- The DHCP scope 10.0.7.0 is active.
-- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- vendor01 is no longer a member of Server-Admins and the account still exists.
+- svc-legacy is removed from Domain Admins and stays enabled.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 - Leave everything that already works exactly as it was.
-initial_state: 'Will Brown (wbrown) cannot reach any file share: his password is past its age limit. New devices
-  on the lab network 10.0.7.0 get no address. The application is configured to use the name `files`, which does
-  not resolve.'
+initial_state: An audit found the contractor account vendor01 in Server-Admins. The service account svc-legacy is
+  a member of Domain Admins without any need. Users cannot reach the application on tcp/8443 since a test last week.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Compare PasswordLastSet with the domain''s maximum
-    password age. (2) List the scopes and their state. (3) Look for a record called files in the zone.'
+  content: 'Several separate faults are present. Start here: (1) List the members of Server-Admins. (2) List the
+    members of Domain Admins. (3) Look for Block rules: a block always beats an allow.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an expired password: `Get-ADUser -Identity wbrown -Properties PasswordExpired,PasswordLastSet`.
-    (2) an inactive DHCP scope: `Get-DhcpServerv4Scope`. (3) a missing DNS alias: `Resolve-DnsName files.corp.fixitlab.local`.'
+  content: 'What shows each one: (1) a contractor holding server administrator rights: `Get-ADGroupMember -Identity
+    Server-Admins`. (2) a service account in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`. (3)
+    a temporary firewall block that was left behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The password is older than the 60-day maximum. Still to find after that: an inactive
-    DHCP scope, a missing DNS alias.'
+  content: 'Cause of fault 1: A temporary grant was never revoked. Still to find after that: a service account in
+    Domain Admins, a temporary firewall block that was left behind.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The password is older than the 60-day maximum. (2) The scope exists but is InActive.
-    (3) No CNAME called files exists.'
+  content: 'All the causes: (1) A temporary grant was never revoked. (2) A service account was given domain-wide
+    administrator rights. (3) A rule called ''TEMP block 8443'' is still active.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword
-    (ConvertTo-SecureString ''Winter#Harbor-2027q'' -AsPlainText -Force)` (2) In PowerShell on DC01 run: `Set-DhcpServerv4Scope
-    -ScopeId 10.0.7.0 -State Active` (3) In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName
-    corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
-summary: wbrown has a new password that satisfies policy, and password expiry still applies to him. The DHCP scope
-  10.0.7.0 is active. files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01
+    -Confirm:$false` (2) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy
+    -Confirm:$false` (3) In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
+summary: vendor01 is no longer a member of Server-Admins and the account still exists. svc-legacy is removed from
+  Domain Admins and stays enabled. The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
 - active
-- build
-- dhcp
-- directory
-- dns
-- file
+- groups
+- harden
+- integration
+- powershell
 - security
-- shares
-- users
+- troubleshoot
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- Reset the password rather than switching expiry off for one user.
-- An inactive scope hands out nothing even though the server is healthy.
-- An alias lets the server behind a name change without reconfiguring clients.
+- Temporary privileged access has to be removed, not forgotten.
+- A compromised service in Domain Admins means a compromised domain.
+- Block rules take precedence over allow rules in Windows Firewall.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
-    ''Winter#Harbor-2027q'' -AsPlainText -Force)` In PowerShell on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0
-    -State Active` In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name
-    files -HostNameAlias fs01.corp.fixitlab.local`'
+  summary: 'In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false`
+    In PowerShell on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
+    In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
   files_changed: []
   commands_run:
-  - Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString 'Winter#Harbor-2027q' -AsPlainText
-    -Force)
-  - Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active
-  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
+  - Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false
+  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
   reference_docs: windows-fundamentals
-solution_explanation: '1. An expired password: Reset the password rather than switching expiry off for one user.
-  In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
-  ''Winter#Harbor-2027q'' -AsPlainText -Force)`
+solution_explanation: '1. A contractor holding server administrator rights: Temporary privileged access has to be
+  removed, not forgotten. In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01
+  -Confirm:$false`
 
-  2. An inactive DHCP scope: An inactive scope hands out nothing even though the server is healthy. In PowerShell
-  on DC01 run: `Set-DhcpServerv4Scope -ScopeId 10.0.7.0 -State Active`
+  2. A service account in Domain Admins: A compromised service in Domain Admins means a compromised domain. In PowerShell
+  on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
 
-  3. A missing DNS alias: An alias lets the server behind a name change without reconfiguring clients. In PowerShell
-  on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+  3. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: pwd-expired
-    command: '# task:pwd-expired'
+    task: group-excess
+    command: '# task:group-excess'
     next_on: task_check
-    title: wbrown has a new password that satisfies policy, and password expiry still appl…
-    instruction: Compare PasswordLastSet with the domain's maximum password age. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: wbrown has a new password that satisfies policy, and password expiry still applies to him
+    title: vendor01 is no longer a member of Server-Admins and the account still exists
+    instruction: List the members of Server-Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: vendor01 is no longer a member of Server-Admins and the account still exists
   - step: 2
-    task: dhcp-inactive
-    command: '# task:dhcp-inactive'
+    task: admin-excess
+    command: '# task:admin-excess'
     next_on: task_check
-    title: The DHCP scope 10.0.7.0 is active
-    instruction: List the scopes and their state. Press Check this task when you are done; the check reads the live
-      state.
-    expected_output: The DHCP scope 10.0.7.0 is active
+    title: svc-legacy is removed from Domain Admins and stays enabled
+    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: svc-legacy is removed from Domain Admins and stays enabled
   - step: 3
-    task: dns-cname
-    command: '# task:dns-cname'
+    task: fw-block
+    command: '# task:fw-block'
     next_on: task_check
-    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
-    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
 tasks:
 - id: task_1
-  title: An expired password, an inactive DHCP scope and a missing DNS alias
-  description: wbrown has a new password that satisfies policy, and password expiry still applies to him. The DHCP
-    scope 10.0.7.0 is active. files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
-  background: '3 problems have been reported. (1) Will Brown (wbrown) cannot reach any file share: his password
-    is past its age limit. (2) New devices on the lab network 10.0.7.0 get no address. (3) The application is configured
-    to use the name `files`, which does not resolve. Fix all of them without breaking or loosening anything that
-    works today.'
+  title: A contractor holding server administrator rights, a service account in Domain Admins and a temporary firewall
+    block that was left behind
+  description: vendor01 is no longer a member of Server-Admins and the account still exists. svc-legacy is removed
+    from Domain Admins and stays enabled. The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+  background: 3 problems have been reported. (1) An audit found the contractor account vendor01 in Server-Admins.
+    (2) The service account svc-legacy is a member of Domain Admins without any need. (3) Users cannot reach the
+    application on tcp/8443 since a test last week. Fix all of them without breaking or loosening anything that
+    works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an expired password; an inactive DHCP scope; a missing DNS alias.'
+    error_message: 'Not fixed yet: a contractor holding server administrator rights; a service account in Domain
+      Admins; a temporary firewall block that was left behind.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

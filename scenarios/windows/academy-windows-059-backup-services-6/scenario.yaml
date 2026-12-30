@@ -1,4 +1,5 @@
-title: A disabled inbound firewall rule, a locked-out user and a missing DNS alias
+title: Antivirus real-time protection switched off, the Public firewall profile switched off and an antivirus exclusion
+  for a whole drive
 slug: academy-windows-059-backup-services-6
 technology: windows
 category: Fix
@@ -10,10 +11,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Monitoring can no longer reach
-  the agent on tcp/9182. (2) Dana Chen (dchen) typed an old password too many times and cannot sign in. (3) The
-  application is configured to use the name `files`, which does not resolve. Fix all of them without breaking or
-  loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security console reports
+  WIN-SRV-APP01 with real-time protection off. (2) A scan shows the Windows firewall disabled for the Public profile
+  on DC01. (3) Malware ran from D: on FS01 without any alert; scanning excludes too much there. Fix all of them
+  without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +22,13 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Monitoring can no longer reach the agent on tcp/9182. Dana Chen (dchen) typed an old password too many
-  times and cannot sign in. The application is configured to use the name `files`, which does not resolve.
+  SYMPTOM: The security console reports WIN-SRV-APP01 with real-time protection off. A scan shows the Windows firewall
+  disabled for the Public profile on DC01. Malware ran from D: on FS01 without any alert; scanning excludes too
+  much there.
 
 
-  OBJECTIVE: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
-  is an alias (CNAME) of fs01.corp.fixitlab.local.
+  OBJECTIVE: Defender real-time protection is on again on WIN-SRV-APP01. All three firewall profiles are enabled.
+  The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,122 +39,126 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- The inbound allow rule for the monitoring agent is enabled.
-- dchen is unlocked and can sign in.
-- files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local.
+- Defender real-time protection is on again on WIN-SRV-APP01.
+- All three firewall profiles are enabled.
+- The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 - Leave everything that already works exactly as it was.
-initial_state: Monitoring can no longer reach the agent on tcp/9182. Dana Chen (dchen) typed an old password too
-  many times and cannot sign in. The application is configured to use the name `files`, which does not resolve.
+initial_state: 'The security console reports WIN-SRV-APP01 with real-time protection off. A scan shows the Windows
+  firewall disabled for the Public profile on DC01. Malware ran from D: on FS01 without any alert; scanning excludes
+  too much there.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Find the rule for the agent and check Enabled.
-    (2) Look at the LockedOut property of the account. (3) Look for a record called files in the zone.'
+  content: 'Several separate faults are present. Start here: (1) Read the Defender preference on WIN-SRV-APP01.
+    (2) Get-NetFirewallProfile lists Enabled per profile. (3) List the Defender exclusions on FS01.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a disabled inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring
-    Agent (TCP-In)''`. (2) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (3) a missing
-    DNS alias: `Resolve-DnsName files.corp.fixitlab.local`.'
+  content: 'What shows each one: (1) antivirus real-time protection switched off: `Invoke-Command -ComputerName
+    WIN-SRV-APP01 -ScriptBlock { Get-MpComputerStatus }`. (2) the Public firewall profile switched off: `Get-NetFirewallProfile`.
+    (3) an antivirus exclusion for a whole drive: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-MpPreference
+    }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: ''Monitoring Agent (TCP-In)'' is disabled. Still to find after that: a locked-out
-    user, a missing DNS alias.'
+  content: 'Cause of fault 1: Real-time monitoring was disabled during troubleshooting and left that way. Still
+    to find after that: the Public firewall profile switched off, an antivirus exclusion for a whole drive.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) ''Monitoring Agent (TCP-In)'' is disabled. (2) The account hit the lockout threshold
-    and is still locked. (3) No CNAME called files exists.'
+  content: 'All the causes: (1) Real-time monitoring was disabled during troubleshooting and left that way. (2)
+    The Public profile is disabled. (3) The whole D:\ drive is excluded from scanning.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
-    (2) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (3) In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName
-    -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
-summary: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
-  is an alias (CNAME) of fs01.corp.fixitlab.local.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock {
+    Set-MpPreference -DisableRealtimeMonitoring $false }` (2) In PowerShell on DC01 run: `Set-NetFirewallProfile
+    -Profile Public -Enabled True` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock
+    { Remove-MpPreference -ExclusionPath ''D:\'' }`'
+summary: Defender real-time protection is on again on WIN-SRV-APP01. All three firewall profiles are enabled. The
+  exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
-- build
-- directory
-- dns
+- backup
 - file
-- integration
-- observability
-- services
-- shares
-- troubleshoot
-- users
+- harden
+- patching
+- production
+- security
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- Inbound traffic with no matching allow rule is dropped.
-- Lockout protects against guessing; unlocking clears it without changing the password.
-- An alias lets the server behind a name change without reconfiguring clients.
+- Without real-time scanning, files are only checked at the next scheduled scan.
+- A disabled profile removes all filtering whenever the network is classified that way.
+- An exclusion should be as narrow as the software that needs it.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''` In PowerShell
-    on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Add-DnsServerResourceRecordCName
-    -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+  summary: 'In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-MpPreference
+    -DisableRealtimeMonitoring $false }` In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled
+    True` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath
+    ''D:\'' }`'
   files_changed: []
   commands_run:
-  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
-  - Unlock-ADAccount -Identity dchen
-  - Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-MpPreference -DisableRealtimeMonitoring $false
+    }
+  - Set-NetFirewallProfile -Profile Public -Enabled True
+  - Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath 'D:\' }
   reference_docs: windows-fundamentals
-solution_explanation: '1. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped.
-  In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`
+solution_explanation: '1. Antivirus real-time protection switched off: Without real-time scanning, files are only
+  checked at the next scheduled scan. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+  { Set-MpPreference -DisableRealtimeMonitoring $false }`
 
-  2. A locked-out user: Lockout protects against guessing; unlocking clears it without changing the password. In
-  PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
+  2. The Public firewall profile switched off: A disabled profile removes all filtering whenever the network is
+  classified that way. In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`
 
-  3. A missing DNS alias: An alias lets the server behind a name change without reconfiguring clients. In PowerShell
-  on DC01 run: `Add-DnsServerResourceRecordCName -ZoneName corp.fixitlab.local -Name files -HostNameAlias fs01.corp.fixitlab.local`'
+  3. An antivirus exclusion for a whole drive: An exclusion should be as narrow as the software that needs it. In
+  PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath ''D:\''
+  }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: fw-allow
-    command: '# task:fw-allow'
+    task: av-realtime
+    command: '# task:av-realtime'
     next_on: task_check
-    title: The inbound allow rule for the monitoring agent is enabled
-    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+    title: Defender real-time protection is on again on WIN-SRV-APP01
+    instruction: Read the Defender preference on WIN-SRV-APP01. Press Check this task when you are done; the check
       reads the live state.
-    expected_output: The inbound allow rule for the monitoring agent is enabled
+    expected_output: Defender real-time protection is on again on WIN-SRV-APP01
   - step: 2
-    task: acct-locked
-    command: '# task:acct-locked'
+    task: fw-profile
+    command: '# task:fw-profile'
     next_on: task_check
-    title: dchen is unlocked and can sign in
-    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: dchen is unlocked and can sign in
+    title: All three firewall profiles are enabled
+    instruction: Get-NetFirewallProfile lists Enabled per profile. Press Check this task when you are done; the
+      check reads the live state.
+    expected_output: All three firewall profiles are enabled
   - step: 3
-    task: dns-cname
-    command: '# task:dns-cname'
+    task: av-exclusion
+    command: '# task:av-exclusion'
     next_on: task_check
-    title: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
-    instruction: Look for a record called files in the zone. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: files.corp.fixitlab.local is an alias (CNAME) of fs01.corp.fixitlab.local
+    title: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
+    instruction: List the Defender exclusions on FS01. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
 tasks:
 - id: task_1
-  title: A disabled inbound firewall rule, a locked-out user and a missing DNS alias
-  description: The inbound allow rule for the monitoring agent is enabled. dchen is unlocked and can sign in. files.corp.fixitlab.local
-    is an alias (CNAME) of fs01.corp.fixitlab.local.
-  background: 3 problems have been reported. (1) Monitoring can no longer reach the agent on tcp/9182. (2) Dana
-    Chen (dchen) typed an old password too many times and cannot sign in. (3) The application is configured to use
-    the name `files`, which does not resolve. Fix all of them without breaking or loosening anything that works
-    today.
+  title: Antivirus real-time protection switched off, the Public firewall profile switched off and an antivirus
+    exclusion for a whole drive
+  description: Defender real-time protection is on again on WIN-SRV-APP01. All three firewall profiles are enabled.
+    The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
+  background: '3 problems have been reported. (1) The security console reports WIN-SRV-APP01 with real-time protection
+    off. (2) A scan shows the Windows firewall disabled for the Public profile on DC01. (3) Malware ran from D:
+    on FS01 without any alert; scanning excludes too much there. Fix all of them without breaking or loosening anything
+    that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a disabled inbound firewall rule; a locked-out user; a missing DNS alias.'
+    error_message: 'Not fixed yet: antivirus real-time protection switched off; the Public firewall profile switched
+      off; an antivirus exclusion for a whole drive.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

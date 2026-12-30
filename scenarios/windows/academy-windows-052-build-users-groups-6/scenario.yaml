@@ -1,4 +1,4 @@
-title: An expired password, a contractor holding server administrator rights and a disabled inbound firewall rule
+title: A locked-out user, a contractor holding server administrator rights and a disabled inbound firewall rule
 slug: academy-windows-052-build-users-groups-6
 technology: windows
 category: Fix
@@ -10,8 +10,8 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Will Brown (wbrown) cannot reach
-  any file share: his password is past its age limit. (2) An audit found the contractor account vendor01 in Server-Admins.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Dana Chen (dchen) typed an old
+  password too many times and cannot sign in. (2) An audit found the contractor account vendor01 in Server-Admins.
   (3) Monitoring can no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything
   that works today.
 
@@ -21,13 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Will Brown (wbrown) cannot reach any file share: his password is past its age limit. An audit found the
-  contractor account vendor01 in Server-Admins. Monitoring can no longer reach the agent on tcp/9182.
+  SYMPTOM: Dana Chen (dchen) typed an old password too many times and cannot sign in. An audit found the contractor
+  account vendor01 in Server-Admins. Monitoring can no longer reach the agent on tcp/9182.
 
 
-  OBJECTIVE: wbrown has a new password that satisfies policy, and password expiry still applies to him. vendor01
-  is no longer a member of Server-Admins and the account still exists. The inbound allow rule for the monitoring
-  agent is enabled.
+  OBJECTIVE: dchen is unlocked and can sign in. vendor01 is no longer a member of Server-Admins and the account
+  still exists. The inbound allow rule for the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,39 +37,37 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- wbrown has a new password that satisfies policy, and password expiry still applies to him.
+- dchen is unlocked and can sign in.
 - vendor01 is no longer a member of Server-Admins and the account still exists.
 - The inbound allow rule for the monitoring agent is enabled.
 - Leave everything that already works exactly as it was.
-initial_state: 'Will Brown (wbrown) cannot reach any file share: his password is past its age limit. An audit found
-  the contractor account vendor01 in Server-Admins. Monitoring can no longer reach the agent on tcp/9182.'
+initial_state: Dana Chen (dchen) typed an old password too many times and cannot sign in. An audit found the contractor
+  account vendor01 in Server-Admins. Monitoring can no longer reach the agent on tcp/9182.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Compare PasswordLastSet with the domain''s maximum
-    password age. (2) List the members of Server-Admins. (3) Find the rule for the agent and check Enabled.'
+  content: 'Several separate faults are present. Start here: (1) Look at the LockedOut property of the account.
+    (2) List the members of Server-Admins. (3) Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) an expired password: `Get-ADUser -Identity wbrown -Properties PasswordExpired,PasswordLastSet`.
-    (2) a contractor holding server administrator rights: `Get-ADGroupMember -Identity Server-Admins`. (3) a disabled
+  content: 'What shows each one: (1) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (2)
+    a contractor holding server administrator rights: `Get-ADGroupMember -Identity Server-Admins`. (3) a disabled
     inbound firewall rule: `Get-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: The password is older than the 60-day maximum. Still to find after that: a contractor
-    holding server administrator rights, a disabled inbound firewall rule.'
+  content: 'Cause of fault 1: The account hit the lockout threshold and is still locked. Still to find after that:
+    a contractor holding server administrator rights, a disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) The password is older than the 60-day maximum. (2) A temporary grant was never revoked.
-    (3) ''Monitoring Agent (TCP-In)'' is disabled.'
+  content: 'All the causes: (1) The account hit the lockout threshold and is still locked. (2) A temporary grant
+    was never revoked. (3) ''Monitoring Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword
-    (ConvertTo-SecureString ''Winter#Harbor-2027q'' -AsPlainText -Force)` (2) In PowerShell on DC01 run: `Remove-ADGroupMember
-    -Identity Server-Admins -Members vendor01 -Confirm:$false` (3) In PowerShell on DC01 run: `Enable-NetFirewallRule
-    -DisplayName ''Monitoring Agent (TCP-In)''`'
-summary: wbrown has a new password that satisfies policy, and password expiry still applies to him. vendor01 is
-  no longer a member of Server-Admins and the account still exists. The inbound allow rule for the monitoring agent
-  is enabled.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (2) In PowerShell on DC01
+    run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false` (3) In PowerShell on DC01
+    run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
+summary: dchen is unlocked and can sign in. vendor01 is no longer a member of Server-Admins and the account still
+  exists. The inbound allow rule for the monitoring agent is enabled.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
@@ -84,31 +81,29 @@ tags:
 - observability
 - security
 - services
+- troubleshoot
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- Reset the password rather than switching expiry off for one user.
+- Lockout protects against guessing; unlocking clears it without changing the password.
 - Temporary privileged access has to be removed, not forgotten.
 - Inbound traffic with no matching allow rule is dropped.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
-    ''Winter#Harbor-2027q'' -AsPlainText -Force)` In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins
-    -Members vendor01 -Confirm:$false` In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring
-    Agent (TCP-In)''`'
+  summary: 'In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Remove-ADGroupMember
+    -Identity Server-Admins -Members vendor01 -Confirm:$false` In PowerShell on DC01 run: `Enable-NetFirewallRule
+    -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
-  - Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString 'Winter#Harbor-2027q' -AsPlainText
-    -Force)
+  - Unlock-ADAccount -Identity dchen
   - Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false
   - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
   reference_docs: windows-fundamentals
-solution_explanation: '1. An expired password: Reset the password rather than switching expiry off for one user.
-  In PowerShell on DC01 run: `Set-ADAccountPassword -Identity wbrown -Reset -NewPassword (ConvertTo-SecureString
-  ''Winter#Harbor-2027q'' -AsPlainText -Force)`
+solution_explanation: '1. A locked-out user: Lockout protects against guessing; unlocking clears it without changing
+  the password. In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
   2. A contractor holding server administrator rights: Temporary privileged access has to be removed, not forgotten.
   In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false`
@@ -121,13 +116,13 @@ guided_mode:
   enabled: true
   steps:
   - step: 1
-    task: pwd-expired
-    command: '# task:pwd-expired'
+    task: acct-locked
+    command: '# task:acct-locked'
     next_on: task_check
-    title: wbrown has a new password that satisfies policy, and password expiry still appl…
-    instruction: Compare PasswordLastSet with the domain's maximum password age. Press Check this task when you
-      are done; the check reads the live state.
-    expected_output: wbrown has a new password that satisfies policy, and password expiry still applies to him
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
   - step: 2
     task: group-excess
     command: '# task:group-excess'
@@ -146,17 +141,16 @@ guided_mode:
     expected_output: The inbound allow rule for the monitoring agent is enabled
 tasks:
 - id: task_1
-  title: An expired password, a contractor holding server administrator rights and a disabled inbound firewall rule
-  description: wbrown has a new password that satisfies policy, and password expiry still applies to him. vendor01
-    is no longer a member of Server-Admins and the account still exists. The inbound allow rule for the monitoring
-    agent is enabled.
-  background: '3 problems have been reported. (1) Will Brown (wbrown) cannot reach any file share: his password
-    is past its age limit. (2) An audit found the contractor account vendor01 in Server-Admins. (3) Monitoring can
-    no longer reach the agent on tcp/9182. Fix all of them without breaking or loosening anything that works today.'
+  title: A locked-out user, a contractor holding server administrator rights and a disabled inbound firewall rule
+  description: dchen is unlocked and can sign in. vendor01 is no longer a member of Server-Admins and the account
+    still exists. The inbound allow rule for the monitoring agent is enabled.
+  background: 3 problems have been reported. (1) Dana Chen (dchen) typed an old password too many times and cannot
+    sign in. (2) An audit found the contractor account vendor01 in Server-Admins. (3) Monitoring can no longer reach
+    the agent on tcp/9182. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: an expired password; a contractor holding server administrator rights; a disabled
+    error_message: 'Not fixed yet: a locked-out user; a contractor holding server administrator rights; a disabled
       inbound firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset

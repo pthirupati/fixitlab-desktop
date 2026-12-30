@@ -1,19 +1,21 @@
-title: Account lockout switched off, an antivirus exclusion for a whole drive and an expired account
+title: A domain password policy that allows short passwords, account lockout switched off, an antivirus exclusion
+  for a whole drive and a disabled reporting service
 slug: academy-windows-063-operate-gpo-7
 technology: windows
 category: Fix
 difficulty: medium
 scenario_type: do
 simulation_type: windows
-time_limit: 1440
+time_limit: 1920
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Password guessing is unlimited:
-  the domain has no lockout threshold. (2) Malware ran from D: on FS01 without any alert; scanning excludes too
-  much there. (3) Priya Nair (pnair) had a contract extension but sign-in says the account has expired. Fix all
-  of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 4 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Malware ran from D: on FS01 without any alert; scanning excludes too much there. (4) Nightly reports stopped:
+  the reporting service on WIN-SRV-APP01 is down. Fix all of them without breaking or loosening anything that works
+  today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,13 +23,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: Password guessing is unlimited: the domain has no lockout threshold. Malware ran from D: on FS01 without
-  any alert; scanning excludes too much there. Priya Nair (pnair) had a contract extension but sign-in says the
-  account has expired.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Malware ran from D: on FS01 without any alert; scanning excludes too much there.
+  Nightly reports stopped: the reporting service on WIN-SRV-APP01 is down.
 
 
-  OBJECTIVE: Accounts lock after 3 to 10 bad attempts. The exclusion of D:\ is removed on FS01 and the backup folder
-  exclusion stays. pnair''s account no longer expires in the past and can sign in.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays. FixitReportSvc on WIN-SRV-APP01
+  runs and starts automatically.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -38,86 +41,114 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
+- The default domain password policy requires at least 14 characters.
 - Accounts lock after 3 to 10 bad attempts.
 - The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays.
-- pnair's account no longer expires in the past and can sign in.
+- FixitReportSvc on WIN-SRV-APP01 runs and starts automatically.
 - Leave everything that already works exactly as it was.
-initial_state: 'Password guessing is unlimited: the domain has no lockout threshold. Malware ran from D: on FS01
-  without any alert; scanning excludes too much there. Priya Nair (pnair) had a contract extension but sign-in says
-  the account has expired.'
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Malware ran from D: on FS01 without any alert; scanning excludes too much
+  there. Nightly reports stopped: the reporting service on WIN-SRV-APP01 is down.'
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) Read LockoutThreshold in the domain password policy.
-    (2) List the Defender exclusions on FS01. (3) Read AccountExpirationDate.'
+  content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
+    LockoutThreshold in the domain password policy. (3) List the Defender exclusions on FS01. (4) Query the service
+    on WIN-SRV-APP01 with Get-Service and its startup type.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (2) an antivirus
-    exclusion for a whole drive: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-MpPreference }`. (3) an expired
-    account: `Get-ADUser -Identity pnair -Properties AccountExpirationDate`.'
+  content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) an antivirus exclusion for a whole
+    drive: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-MpPreference }`. (4) a disabled reporting service:
+    `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Get-Service FixitReportSvc }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: LockoutThreshold is 0 (never lock). Still to find after that: an antivirus exclusion
-    for a whole drive, an expired account.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, an
+    antivirus exclusion for a whole drive, a disabled reporting service.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) LockoutThreshold is 0 (never lock). (2) The whole D:\ drive is excluded from scanning.
-    (3) The account expiry date has passed.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) The whole D:\
+    drive is excluded from scanning. (4) FixitReportSvc is stopped and its startup type is Disabled.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -LockoutThreshold 5` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference
-    -ExclusionPath ''D:\'' }` (3) In PowerShell on DC01 run: `Clear-ADAccountExpiration -Identity pnair`'
-summary: Accounts lock after 3 to 10 bad attempts. The exclusion of D:\ is removed on FS01 and the backup folder
-  exclusion stays. pnair's account no longer expires in the past and can sign in.
-estimated_minutes: 24
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference
+    -ExclusionPath ''D:\'' }` (4) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Set-Service -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName WIN-SRV-APP01
+    -ScriptBlock { Start-Service -Name FixitReportSvc }`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays. FixitReportSvc on WIN-SRV-APP01
+  runs and starts automatically.
+estimated_minutes: 32
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
-- active
 - backup
-- directory
 - file
 - gpo
 - harden
+- iis
 - security
+- services
 - users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
+- Length is the cheapest strength a password policy can buy.
 - A threshold stops online password guessing without locking people out for one typo.
 - An exclusion should be as narrow as the software that needs it.
-- Account expiry is separate from password expiry and blocks sign-in outright.
+- A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
     5` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath
-    ''D:\'' }` In PowerShell on DC01 run: `Clear-ADAccountExpiration -Identity pnair`'
+    ''D:\'' }` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-Service
+    -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+    { Start-Service -Name FixitReportSvc }`'
   files_changed: []
   commands_run:
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
   - Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath 'D:\' }
-  - Clear-ADAccountExpiration -Identity pnair
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-Service -Name FixitReportSvc -StartupType Automatic
+    }
+  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Start-Service -Name FixitReportSvc }
   reference_docs: windows-fundamentals
-solution_explanation: '1. Account lockout switched off: A threshold stops online password guessing without locking
-  people out for one typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-  -LockoutThreshold 5`
+solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
+  a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+  -MinPasswordLength 14`
 
-  2. An antivirus exclusion for a whole drive: An exclusion should be as narrow as the software that needs it. In
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
+
+  3. An antivirus exclusion for a whole drive: An exclusion should be as narrow as the software that needs it. In
   PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Remove-MpPreference -ExclusionPath ''D:\''
   }`
 
-  3. An expired account: Account expiry is separate from password expiry and blocks sign-in outright. In PowerShell
-  on DC01 run: `Clear-ADAccountExpiration -Identity pnair`'
+  4. A disabled reporting service: A disabled service cannot be started until its startup type is changed, and would
+  not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
+  { Set-Service -Name FixitReportSvc -StartupType Automatic }`  then  `Invoke-Command -ComputerName WIN-SRV-APP01
+  -ScriptBlock { Start-Service -Name FixitReportSvc }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
+    task: pw-length
+    command: '# task:pw-length'
+    next_on: task_check
+    title: The default domain password policy requires at least 14 characters
+    instruction: Read the default domain password policy. Press Check this task when you are done; the check reads
+      the live state.
+    expected_output: The default domain password policy requires at least 14 characters
+  - step: 2
     task: pw-lockout
     command: '# task:pw-lockout'
     next_on: task_check
@@ -125,7 +156,7 @@ guided_mode:
     instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
       check reads the live state.
     expected_output: Accounts lock after 3 to 10 bad attempts
-  - step: 2
+  - step: 3
     task: av-exclusion
     command: '# task:av-exclusion'
     next_on: task_check
@@ -133,27 +164,30 @@ guided_mode:
     instruction: List the Defender exclusions on FS01. Press Check this task when you are done; the check reads
       the live state.
     expected_output: The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays
-  - step: 3
-    task: acct-expired
-    command: '# task:acct-expired'
+  - step: 4
+    task: svc-report
+    command: '# task:svc-report'
     next_on: task_check
-    title: pnair's account no longer expires in the past and can sign in
-    instruction: Read AccountExpirationDate. Press Check this task when you are done; the check reads the live state.
-    expected_output: pnair's account no longer expires in the past and can sign in
+    title: FixitReportSvc on WIN-SRV-APP01 runs and starts automatically
+    instruction: Query the service on WIN-SRV-APP01 with Get-Service and its startup type. Press Check this task
+      when you are done; the check reads the live state.
+    expected_output: FixitReportSvc on WIN-SRV-APP01 runs and starts automatically
 tasks:
 - id: task_1
-  title: Account lockout switched off, an antivirus exclusion for a whole drive and an expired account
-  description: Accounts lock after 3 to 10 bad attempts. The exclusion of D:\ is removed on FS01 and the backup
-    folder exclusion stays. pnair's account no longer expires in the past and can sign in.
-  background: '3 problems have been reported. (1) Password guessing is unlimited: the domain has no lockout threshold.
-    (2) Malware ran from D: on FS01 without any alert; scanning excludes too much there. (3) Priya Nair (pnair)
-    had a contract extension but sign-in says the account has expired. Fix all of them without breaking or loosening
-    anything that works today.'
+  title: A domain password policy that allows short passwords, account lockout switched off, an antivirus exclusion
+    for a whole drive and a disabled reporting service
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. The exclusion of D:\ is removed on FS01 and the backup folder exclusion stays. FixitReportSvc on WIN-SRV-APP01
+    runs and starts automatically.
+  background: '4 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Malware ran from D: on FS01
+    without any alert; scanning excludes too much there. (4) Nightly reports stopped: the reporting service on WIN-SRV-APP01
+    is down. Fix all of them without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: account lockout switched off; an antivirus exclusion for a whole drive; an expired
-      account.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; an antivirus exclusion for a whole drive; a disabled reporting service.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

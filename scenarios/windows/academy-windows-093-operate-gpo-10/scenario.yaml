@@ -1,20 +1,20 @@
-title: A domain password policy that allows short passwords, antivirus real-time protection switched off and the
-  Public firewall profile switched off
+title: A domain password policy that allows short passwords, account lockout switched off, a temporary firewall
+  block that was left behind and a disabled inbound firewall rule
 slug: academy-windows-093-operate-gpo-10
 technology: windows
 category: Fix
 difficulty: medium
 scenario_type: do
 simulation_type: windows
-time_limit: 1440
+time_limit: 1920
 max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Medium
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) The security baseline requires
-  14 characters; the domain allows 7. (2) The security console reports WIN-SRV-APP01 with real-time protection off.
-  (3) A scan shows the Windows firewall disabled for the Public profile on DC01. Fix all of them without breaking
-  or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 4 problems have been reported. (1) The security baseline requires
+  14 characters; the domain allows 7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3)
+  Users cannot reach the application on tcp/8443 since a test last week. (4) Monitoring can no longer reach the
+  agent on tcp/9182. Fix all of them without breaking or loosening anything that works today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -22,12 +22,14 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. The security console reports WIN-SRV-APP01
-  with real-time protection off. A scan shows the Windows firewall disabled for the Public profile on DC01.
+  SYMPTOM: The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited: the
+  domain has no lockout threshold. Users cannot reach the application on tcp/8443 since a test last week. Monitoring
+  can no longer reach the agent on tcp/9182.
 
 
-  OBJECTIVE: The default domain password policy requires at least 14 characters. Defender real-time protection is
-  on again on WIN-SRV-APP01. All three firewall profiles are enabled.
+  OBJECTIVE: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+  attempts. The rule blocking tcp/8443 is gone or disabled and the allow rule stays. The inbound allow rule for
+  the monitoring agent is enabled.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -39,77 +41,90 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
 - The default domain password policy requires at least 14 characters.
-- Defender real-time protection is on again on WIN-SRV-APP01.
-- All three firewall profiles are enabled.
+- Accounts lock after 3 to 10 bad attempts.
+- The rule blocking tcp/8443 is gone or disabled and the allow rule stays.
+- The inbound allow rule for the monitoring agent is enabled.
 - Leave everything that already works exactly as it was.
-initial_state: The security baseline requires 14 characters; the domain allows 7. The security console reports WIN-SRV-APP01
-  with real-time protection off. A scan shows the Windows firewall disabled for the Public profile on DC01.
+initial_state: 'The security baseline requires 14 characters; the domain allows 7. Password guessing is unlimited:
+  the domain has no lockout threshold. Users cannot reach the application on tcp/8443 since a test last week. Monitoring
+  can no longer reach the agent on tcp/9182.'
 hints:
 - order: 1
   cost: 0
   content: 'Several separate faults are present. Start here: (1) Read the default domain password policy. (2) Read
-    the Defender preference on WIN-SRV-APP01. (3) Get-NetFirewallProfile lists Enabled per profile.'
+    LockoutThreshold in the domain password policy. (3) Look for Block rules: a block always beats an allow. (4)
+    Find the rule for the agent and check Enabled.'
 - order: 2
   cost: 10
   content: 'What shows each one: (1) a domain password policy that allows short passwords: `Get-ADDefaultDomainPasswordPolicy`.
-    (2) antivirus real-time protection switched off: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock {
-    Get-MpComputerStatus }`. (3) the Public firewall profile switched off: `Get-NetFirewallProfile`.'
+    (2) account lockout switched off: `Get-ADDefaultDomainPasswordPolicy`. (3) a temporary firewall block that was
+    left behind: `Get-NetFirewallRule -DisplayName ''TEMP block 8443''`. (4) a disabled inbound firewall rule: `Get-NetFirewallRule
+    -DisplayName ''Monitoring Agent (TCP-In)''`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: antivirus real-time protection switched
-    off, the Public firewall profile switched off.'
+  content: 'Cause of fault 1: MinPasswordLength is 7. Still to find after that: account lockout switched off, a
+    temporary firewall block that was left behind, a disabled inbound firewall rule.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) MinPasswordLength is 7. (2) Real-time monitoring was disabled during troubleshooting
-    and left that way. (3) The Public profile is disabled.'
+  content: 'All the causes: (1) MinPasswordLength is 7. (2) LockoutThreshold is 0 (never lock). (3) A rule called
+    ''TEMP block 8443'' is still active. (4) ''Monitoring Agent (TCP-In)'' is disabled.'
 - order: 5
   cost: 60
   content: 'Full fix: (1) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
-    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock
-    { Set-MpPreference -DisableRealtimeMonitoring $false }` (3) In PowerShell on DC01 run: `Set-NetFirewallProfile
-    -Profile Public -Enabled True`'
-summary: The default domain password policy requires at least 14 characters. Defender real-time protection is on
-  again on WIN-SRV-APP01. All three firewall profiles are enabled.
-estimated_minutes: 24
+    -MinPasswordLength 14` (2) In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
+    -LockoutThreshold 5` (3) In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`
+    (4) In PowerShell on DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
+summary: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad attempts.
+  The rule blocking tcp/8443 is gone or disabled and the allow rule stays. The inbound allow rule for the monitoring
+  agent is enabled.
+estimated_minutes: 32
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
 - gpo
 - harden
-- patching
-- production
+- integration
+- observability
 - security
+- services
+- troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
 - Length is the cheapest strength a password policy can buy.
-- Without real-time scanning, files are only checked at the next scheduled scan.
-- A disabled profile removes all filtering whenever the network is classified that way.
+- A threshold stops online password guessing without locking people out for one typo.
+- Block rules take precedence over allow rules in Windows Firewall.
+- Inbound traffic with no matching allow rule is dropped.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
   summary: 'In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength
-    14` In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-MpPreference -DisableRealtimeMonitoring
-    $false }` In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`'
+    14` In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+    5` In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''` In PowerShell on DC01
+    run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
   files_changed: []
   commands_run:
   - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -MinPasswordLength 14
-  - Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-MpPreference -DisableRealtimeMonitoring $false
-    }
-  - Set-NetFirewallProfile -Profile Public -Enabled True
+  - Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold 5
+  - Remove-NetFirewallRule -DisplayName 'TEMP block 8443'
+  - Enable-NetFirewallRule -DisplayName 'Monitoring Agent (TCP-In)'
   reference_docs: windows-fundamentals
 solution_explanation: '1. A domain password policy that allows short passwords: Length is the cheapest strength
   a password policy can buy. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local
   -MinPasswordLength 14`
 
-  2. Antivirus real-time protection switched off: Without real-time scanning, files are only checked at the next
-  scheduled scan. In PowerShell on DC01 run: `Invoke-Command -ComputerName WIN-SRV-APP01 -ScriptBlock { Set-MpPreference
-  -DisableRealtimeMonitoring $false }`
+  2. Account lockout switched off: A threshold stops online password guessing without locking people out for one
+  typo. In PowerShell on DC01 run: `Set-ADDefaultDomainPasswordPolicy -Identity corp.fixitlab.local -LockoutThreshold
+  5`
 
-  3. The Public firewall profile switched off: A disabled profile removes all filtering whenever the network is
-  classified that way. In PowerShell on DC01 run: `Set-NetFirewallProfile -Profile Public -Enabled True`'
+  3. A temporary firewall block that was left behind: Block rules take precedence over allow rules in Windows Firewall.
+  In PowerShell on DC01 run: `Remove-NetFirewallRule -DisplayName ''TEMP block 8443''`
+
+  4. A disabled inbound firewall rule: Inbound traffic with no matching allow rule is dropped. In PowerShell on
+  DC01 run: `Enable-NetFirewallRule -DisplayName ''Monitoring Agent (TCP-In)''`'
 graded_family: windows_practice
 guided_mode:
   authored: true
@@ -124,36 +139,45 @@ guided_mode:
       the live state.
     expected_output: The default domain password policy requires at least 14 characters
   - step: 2
-    task: av-realtime
-    command: '# task:av-realtime'
+    task: pw-lockout
+    command: '# task:pw-lockout'
     next_on: task_check
-    title: Defender real-time protection is on again on WIN-SRV-APP01
-    instruction: Read the Defender preference on WIN-SRV-APP01. Press Check this task when you are done; the check
-      reads the live state.
-    expected_output: Defender real-time protection is on again on WIN-SRV-APP01
-  - step: 3
-    task: fw-profile
-    command: '# task:fw-profile'
-    next_on: task_check
-    title: All three firewall profiles are enabled
-    instruction: Get-NetFirewallProfile lists Enabled per profile. Press Check this task when you are done; the
+    title: Accounts lock after 3 to 10 bad attempts
+    instruction: Read LockoutThreshold in the domain password policy. Press Check this task when you are done; the
       check reads the live state.
-    expected_output: All three firewall profiles are enabled
+    expected_output: Accounts lock after 3 to 10 bad attempts
+  - step: 3
+    task: fw-block
+    command: '# task:fw-block'
+    next_on: task_check
+    title: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+    instruction: 'Look for Block rules: a block always beats an allow. Press Check this task when you are done;
+      the check reads the live state.'
+    expected_output: The rule blocking tcp/8443 is gone or disabled and the allow rule stays
+  - step: 4
+    task: fw-allow
+    command: '# task:fw-allow'
+    next_on: task_check
+    title: The inbound allow rule for the monitoring agent is enabled
+    instruction: Find the rule for the agent and check Enabled. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: The inbound allow rule for the monitoring agent is enabled
 tasks:
 - id: task_1
-  title: A domain password policy that allows short passwords, antivirus real-time protection switched off and the
-    Public firewall profile switched off
-  description: The default domain password policy requires at least 14 characters. Defender real-time protection
-    is on again on WIN-SRV-APP01. All three firewall profiles are enabled.
-  background: 3 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
-    7. (2) The security console reports WIN-SRV-APP01 with real-time protection off. (3) A scan shows the Windows
-    firewall disabled for the Public profile on DC01. Fix all of them without breaking or loosening anything that
-    works today.
+  title: A domain password policy that allows short passwords, account lockout switched off, a temporary firewall
+    block that was left behind and a disabled inbound firewall rule
+  description: The default domain password policy requires at least 14 characters. Accounts lock after 3 to 10 bad
+    attempts. The rule blocking tcp/8443 is gone or disabled and the allow rule stays. The inbound allow rule for
+    the monitoring agent is enabled.
+  background: '4 problems have been reported. (1) The security baseline requires 14 characters; the domain allows
+    7. (2) Password guessing is unlimited: the domain has no lockout threshold. (3) Users cannot reach the application
+    on tcp/8443 since a test last week. (4) Monitoring can no longer reach the agent on tcp/9182. Fix all of them
+    without breaking or loosening anything that works today.'
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a domain password policy that allows short passwords; antivirus real-time protection
-      switched off; the Public firewall profile switched off.'
+    error_message: 'Not fixed yet: a domain password policy that allows short passwords; account lockout switched
+      off; a temporary firewall block that was left behind; a disabled inbound firewall rule.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;

@@ -1,5 +1,4 @@
-title: A contractor holding server administrator rights, a disabled print spooler and a share that gives Everyone
-  full control
+title: A locked-out user, a service account in Domain Admins and a disabled print spooler
 slug: academy-windows-062-build-users-groups-7
 technology: windows
 category: Fix
@@ -11,9 +10,10 @@ max_score: 100
 is_free: false
 infrastructure_type: docker
 jira_priority: Low
-description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) An audit found the contractor
-  account vendor01 in Server-Admins. (2) Nobody can print through FS01. (3) Audit: the share Projects on FS01 lets
-  Everyone do anything. Fix all of them without breaking or loosening anything that works today.
+description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. (1) Dana Chen (dchen) typed an old
+  password too many times and cannot sign in. (2) The service account svc-legacy is a member of Domain Admins without
+  any need. (3) Nobody can print through FS01. Fix all of them without breaking or loosening anything that works
+  today.
 
 
   ENVIRONMENT: FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02,
@@ -21,12 +21,12 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   reach another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.
 
 
-  SYMPTOM: An audit found the contractor account vendor01 in Server-Admins. Nobody can print through FS01. Audit:
-  the share Projects on FS01 lets Everyone do anything.
+  SYMPTOM: Dana Chen (dchen) typed an old password too many times and cannot sign in. The service account svc-legacy
+  is a member of Domain Admins without any need. Nobody can print through FS01.
 
 
-  OBJECTIVE: vendor01 is no longer a member of Server-Admins and the account still exists. FixitPrintQueue on FS01
-  runs and starts automatically. Everyone no longer has access to Projects, and Eng-Staff keeps Change.
+  OBJECTIVE: dchen is unlocked and can sign in. svc-legacy is removed from Domain Admins and stays enabled. FixitPrintQueue
+  on FS01 runs and starts automatically.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live state of the environment and nothing that
@@ -37,101 +37,105 @@ description: 'CONTEXT: A ticket has been raised. 3 problems have been reported. 
   subset of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
   time moves a little with each command; nothing was measured on real hardware.'
 objectives:
-- vendor01 is no longer a member of Server-Admins and the account still exists.
+- dchen is unlocked and can sign in.
+- svc-legacy is removed from Domain Admins and stays enabled.
 - FixitPrintQueue on FS01 runs and starts automatically.
-- Everyone no longer has access to Projects, and Eng-Staff keeps Change.
 - Leave everything that already works exactly as it was.
-initial_state: 'An audit found the contractor account vendor01 in Server-Admins. Nobody can print through FS01.
-  Audit: the share Projects on FS01 lets Everyone do anything.'
+initial_state: Dana Chen (dchen) typed an old password too many times and cannot sign in. The service account svc-legacy
+  is a member of Domain Admins without any need. Nobody can print through FS01.
 hints:
 - order: 1
   cost: 0
-  content: 'Several separate faults are present. Start here: (1) List the members of Server-Admins. (2) Query the
-    service on FS01 with Get-Service and its startup type. (3) Read the share permissions.'
+  content: 'Several separate faults are present. Start here: (1) Look at the LockedOut property of the account.
+    (2) List the members of Domain Admins. (3) Query the service on FS01 with Get-Service and its startup type.'
 - order: 2
   cost: 10
-  content: 'What shows each one: (1) a contractor holding server administrator rights: `Get-ADGroupMember -Identity
-    Server-Admins`. (2) a disabled print spooler: `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-Service
-    FixitPrintQueue }`. (3) a share that gives Everyone full control: `Invoke-Command -ComputerName FS01 -ScriptBlock
-    { Get-SmbShareAccess -Name Projects }`.'
+  content: 'What shows each one: (1) a locked-out user: `Get-ADUser -Identity dchen -Properties LockedOut`. (2)
+    a service account in Domain Admins: `Get-ADGroupMember -Identity ''Domain Admins''`. (3) a disabled print spooler:
+    `Invoke-Command -ComputerName FS01 -ScriptBlock { Get-Service FixitPrintQueue }`.'
 - order: 3
   cost: 25
-  content: 'Cause of fault 1: A temporary grant was never revoked. Still to find after that: a disabled print spooler,
-    a share that gives Everyone full control.'
+  content: 'Cause of fault 1: The account hit the lockout threshold and is still locked. Still to find after that:
+    a service account in Domain Admins, a disabled print spooler.'
 - order: 4
   cost: 40
-  content: 'All the causes: (1) A temporary grant was never revoked. (2) FixitPrintQueue is stopped and its startup
-    type is Disabled. (3) Everyone holds Full on the share.'
+  content: 'All the causes: (1) The account hit the lockout threshold and is still locked. (2) A service account
+    was given domain-wide administrator rights. (3) FixitPrintQueue is stopped and its startup type is Disabled.'
 - order: 5
   cost: 60
-  content: 'Full fix: (1) In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01
-    -Confirm:$false` (2) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
-    -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
-    -Name FixitPrintQueue }` (3) In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess
-    -Name Projects -AccountName Everyone -Force }`'
-summary: vendor01 is no longer a member of Server-Admins and the account still exists. FixitPrintQueue on FS01 runs
-  and starts automatically. Everyone no longer has access to Projects, and Eng-Staff keeps Change.
+  content: 'Full fix: (1) In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` (2) In PowerShell on DC01
+    run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false` (3) In PowerShell
+    on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType
+    Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }`'
+summary: dchen is unlocked and can sign in. svc-legacy is removed from Domain Admins and stays enabled. FixitPrintQueue
+  on FS01 runs and starts automatically.
 estimated_minutes: 24
 xp_reward: 100
 prerequisites:
 - Basic windows literacy
 tags:
+- active
+- directory
 - file
-- groups
 - harden
+- powershell
 - security
 - services
-- shares
 - troubleshoot
+- users
 - windows
 linked_tutorial: windows-server-zero-hero
 what_you_will_learn:
-- Temporary privileged access has to be removed, not forgotten.
+- Lockout protects against guessing; unlocking clears it without changing the password.
+- A compromised service in Domain Admins means a compromised domain.
 - A disabled service cannot be started until its startup type is changed, and would not survive a reboot otherwise.
-- Share permissions should name the groups that need access.
 environment: 'FixitLab''s Windows Server estate for corp.fixitlab.local: DC01 (PDC emulator, DNS, DHCP), DC02, the
   file server FS01, the application server WIN-SRV-APP01 and workstations. Your PowerShell console is on DC01; reach
   another server with Invoke-Command -ComputerName <server> -ScriptBlock { ... }.'
 solution:
-  summary: 'In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false`
-    In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue
-    -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue
-    }` In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name
-    Projects -AccountName Everyone -Force }`'
+  summary: 'In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen` In PowerShell on DC01 run: `Remove-ADGroupMember
+    -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false` In PowerShell on DC01 run: `Invoke-Command
+    -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command
+    -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }`'
   files_changed: []
   commands_run:
-  - Remove-ADGroupMember -Identity Server-Admins -Members vendor01 -Confirm:$false
+  - Unlock-ADAccount -Identity dchen
+  - Remove-ADGroupMember -Identity 'Domain Admins' -Members svc-legacy -Confirm:$false
   - Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service -Name FixitPrintQueue -StartupType Automatic }
   - Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service -Name FixitPrintQueue }
-  - Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects -AccountName Everyone
-    -Force }
   reference_docs: windows-fundamentals
-solution_explanation: '1. A contractor holding server administrator rights: Temporary privileged access has to be
-  removed, not forgotten. In PowerShell on DC01 run: `Remove-ADGroupMember -Identity Server-Admins -Members vendor01
-  -Confirm:$false`
+solution_explanation: '1. A locked-out user: Lockout protects against guessing; unlocking clears it without changing
+  the password. In PowerShell on DC01 run: `Unlock-ADAccount -Identity dchen`
 
-  2. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
+  2. A service account in Domain Admins: A compromised service in Domain Admins means a compromised domain. In PowerShell
+  on DC01 run: `Remove-ADGroupMember -Identity ''Domain Admins'' -Members svc-legacy -Confirm:$false`
+
+  3. A disabled print spooler: A disabled service cannot be started until its startup type is changed, and would
   not survive a reboot otherwise. In PowerShell on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Set-Service
   -Name FixitPrintQueue -StartupType Automatic }`  then  `Invoke-Command -ComputerName FS01 -ScriptBlock { Start-Service
-  -Name FixitPrintQueue }`
-
-  3. A share that gives Everyone full control: Share permissions should name the groups that need access. In PowerShell
-  on DC01 run: `Invoke-Command -ComputerName FS01 -ScriptBlock { Revoke-SmbShareAccess -Name Projects -AccountName
-  Everyone -Force }`'
+  -Name FixitPrintQueue }`'
 graded_family: windows_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: group-excess
-    command: '# task:group-excess'
+    task: acct-locked
+    command: '# task:acct-locked'
     next_on: task_check
-    title: vendor01 is no longer a member of Server-Admins and the account still exists
-    instruction: List the members of Server-Admins. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: vendor01 is no longer a member of Server-Admins and the account still exists
+    title: dchen is unlocked and can sign in
+    instruction: Look at the LockedOut property of the account. Press Check this task when you are done; the check
+      reads the live state.
+    expected_output: dchen is unlocked and can sign in
   - step: 2
+    task: admin-excess
+    command: '# task:admin-excess'
+    next_on: task_check
+    title: svc-legacy is removed from Domain Admins and stays enabled
+    instruction: List the members of Domain Admins. Press Check this task when you are done; the check reads the
+      live state.
+    expected_output: svc-legacy is removed from Domain Admins and stays enabled
+  - step: 3
     task: svc-spool
     command: '# task:svc-spool'
     next_on: task_check
@@ -139,27 +143,18 @@ guided_mode:
     instruction: Query the service on FS01 with Get-Service and its startup type. Press Check this task when you
       are done; the check reads the live state.
     expected_output: FixitPrintQueue on FS01 runs and starts automatically
-  - step: 3
-    task: share-everyone
-    command: '# task:share-everyone'
-    next_on: task_check
-    title: Everyone no longer has access to Projects, and Eng-Staff keeps Change
-    instruction: Read the share permissions. Press Check this task when you are done; the check reads the live state.
-    expected_output: Everyone no longer has access to Projects, and Eng-Staff keeps Change
 tasks:
 - id: task_1
-  title: A contractor holding server administrator rights, a disabled print spooler and a share that gives Everyone
-    full control
-  description: vendor01 is no longer a member of Server-Admins and the account still exists. FixitPrintQueue on
-    FS01 runs and starts automatically. Everyone no longer has access to Projects, and Eng-Staff keeps Change.
-  background: '3 problems have been reported. (1) An audit found the contractor account vendor01 in Server-Admins.
-    (2) Nobody can print through FS01. (3) Audit: the share Projects on FS01 lets Everyone do anything. Fix all
-    of them without breaking or loosening anything that works today.'
+  title: A locked-out user, a service account in Domain Admins and a disabled print spooler
+  description: dchen is unlocked and can sign in. svc-legacy is removed from Domain Admins and stays enabled. FixitPrintQueue
+    on FS01 runs and starts automatically.
+  background: 3 problems have been reported. (1) Dana Chen (dchen) typed an old password too many times and cannot
+    sign in. (2) The service account svc-legacy is a member of Domain Admins without any need. (3) Nobody can print
+    through FS01. Fix all of them without breaking or loosening anything that works today.
   validation:
     type: custom_script
     script: check.sh
-    error_message: 'Not fixed yet: a contractor holding server administrator rights; a disabled print spooler; a
-      share that gives Everyone full control.'
+    error_message: 'Not fixed yet: a locked-out user; a service account in Domain Admins; a disabled print spooler.'
 limitations:
 - 'A training model of a Windows Server estate, not a real one: the PowerShell console supports a documented subset
   of cmdlets and tells you plainly when a command or parameter is not available; output layouts are simplified;
