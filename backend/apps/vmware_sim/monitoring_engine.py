@@ -1185,6 +1185,17 @@ def _discover(state: dict, session_id: str) -> bool:
     return True
 
 
+def _switched_off_on_the_floor(session_id: str, rows: list) -> list[str]:
+    """Floor servers that are off because their BMC was told to, as the server's own event log records. State saved by
+    an earlier release has that log but no outage record."""
+    if not any(r["engine"] == "datacenter" and r["status"] == "down" for r in rows):
+        return []
+    floor = (sim_store.load(str(session_id), "datacenter") or {}).get("state") or {}
+    return [s["hostname"] for s in floor.get("servers") or []
+            if s.get("hostname") and s.get("power_state") == "off"
+            and any(str(e.get("message", "")).startswith("Power off issued") for e in (s.get("bmc") or {}).get("sel") or [])]
+
+
 def _follow_dependencies(state: dict, session_id: str) -> bool:
     """Scrape targets on a machine that *went* down in this environment go DOWN, and come back when it does.
 
@@ -1209,6 +1220,8 @@ def _follow_dependencies(state: dict, session_id: str) -> bool:
                          for c in effective[r["id"]]["impacted_by"]})
         why = f"context deadline exceeded: {entry['engine']} reports {entry['name']} {what}"
         mark(why + (f" (caused by {', '.join(causes)})" if causes else ""), entry["name"], entry.get("ip"))
+    for name in _switched_off_on_the_floor(session_id, rows):
+        mark(f"context deadline exceeded: datacenter reports {name} down", name)
     for row in rows:
         if row["kind"] != "k8s_node":
             continue
