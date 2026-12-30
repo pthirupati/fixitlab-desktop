@@ -1,4 +1,5 @@
-title: 'Kubernetes: invoicer scaled to zero, cruncher cannot use its dedicated node and the doorman rollout is paused'
+title: 'Kubernetes: edge has no autoscaler, relay is restarted by its liveness probe and loader asks for more CPU
+  than any node has'
 slug: academy-kubernetes-090-integration-autoscaling-9
 technology: kubernetes
 category: Project
@@ -20,15 +21,17 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
+  1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas, targeting 70%
+  CPU.
 
-  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.
+  3. `loader` pods in namespace `etl` stay Pending.
 
 
-  OBJECTIVE: Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; cruncher
-  runs on the dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all replicas.
+  OBJECTIVE: Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; relay runs 2 ready replicas and keeps a liveness probe; loader runs 2 ready replicas with a CPU request
+  of 1 core or less.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,49 +41,49 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Restore the replica count of a Deployment
-- Tolerate a taint instead of removing it
-- Resume a paused rollout
-initial_state: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
-  2 replicas.
+- Add horizontal autoscaling
+- Repair a liveness probe
+- Make a workload schedulable
+initial_state: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+  targeting 70% CPU.
 
-  2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+  2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-  3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+  3. `loader` pods in namespace `etl` stay Pending.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get deploy,pods -n billing
-    (2) kubectl describe node batch-1; kubectl describe pod -n batch (3) kubectl rollout status deployment/doorman
-    -n gate
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get hpa -n front (2)
+    kubectl describe pod -n stream (3) kubectl describe pod -n etl
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The invoicer Deployment was scaled to 0 and never scaled back. (2) The
-    node is tainted dedicated=batch and the pods do not tolerate it. (3) The Deployment rollout is paused.'
+  content: 'What is wrong underneath: (1) No HorizontalPodAutoscaler was created. (2) The liveness probe checks
+    port 9999, where nothing listens. (3) Each pod requests 16 CPUs; the nodes have 4.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) kubectl scale deployment invoicer -n billing --replicas=2 (2) Add a
-    toleration for dedicated=batch:NoSchedule to the pod template. (3) kubectl rollout resume deployment/doorman
-    -n gate'
+  content: 'How to approach each repair: (1) kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+    (2) The application listens on 8080: point the liveness probe there. (3) kubectl set resources deployment loader
+    -n etl --requests=cpu=200m,memory=64Mi'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Deployment invoicer in namespace billing runs 2 ready replicas.
-    (2) cruncher runs on the dedicated node batch-1, which keeps its taint. (3) doorman has rolled out release 1.1
-    on all replicas.'
+  content: 'What has to be true when you finish: (1) A HorizontalPodAutoscaler scales deployment edge between 2
+    and 6 replicas at 70% CPU. (2) relay runs 2 ready replicas and keeps a liveness probe. (3) loader runs 2 ready
+    replicas with a CPU request of 1 core or less.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl scale deployment invoicer -n billing --replicas=2
+    kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
-    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
 
-    kubectl rollout resume deployment/doorman -n gate'
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
 cross_technology: true
 vmware_link: true
-summary: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas; cruncher
-  runs on the dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all replicas.'
+summary: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas
+  at 70% CPU; relay runs 2 ready replicas and keeps a liveness probe; loader runs 2 ready replicas with a CPU request
+  of 1 core or less.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,9 +94,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- Desired state and replicas
-- Taints and tolerations
-- rollout pause and resume
+- HorizontalPodAutoscaler
+- Liveness failures restart containers
+- Requests drive scheduling
 environment:
   nodes:
   - role: primary
@@ -111,50 +114,51 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl scale deployment invoicer -n billing --replicas=2
+  summary: 'kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
-    kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+    kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]''
 
-    kubectl rollout resume deployment/doorman -n gate'
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
   files_changed: []
   commands_run:
-  - kubectl scale deployment invoicer -n billing --replicas=2
-  - 'kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-    "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]'''
-  - kubectl rollout resume deployment/doorman -n gate
+  - kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
+  - 'kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+    "value": 8080}]'''
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
   reference_docs: kubernetes-platform-zero-hero
 hosted_as: vmware
-solution_explanation: '1. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment
-  was scaled to 0 and never scaled back.
+solution_explanation: '1. A HorizontalPodAutoscaler scales deployment edge between 2 and 6 replicas at 70% CPU.
+  Cause: No HorizontalPodAutoscaler was created.
 
-  kubectl scale deployment invoicer -n billing --replicas=2
-
-
-  2. cruncher runs on the dedicated node batch-1, which keeps its taint. Cause: The node is tainted dedicated=batch
-  and the pods do not tolerate it.
-
-  kubectl patch deployment cruncher -n batch --type=json -p=''[{"op": "add", "path": "/spec/template/spec/tolerations",
-  "value": [{"key": "dedicated", "operator": "Equal", "value": "batch", "effect": "NoSchedule"}]}]''
+  kubectl autoscale deployment edge -n front --min=2 --max=6 --cpu-percent=70
 
 
-  3. doorman has rolled out release 1.1 on all replicas. Cause: The Deployment rollout is paused.
+  2. relay runs 2 ready replicas and keeps a liveness probe. Cause: The liveness probe checks port 9999, where nothing
+  listens.
 
-  kubectl rollout resume deployment/doorman -n gate'
+  kubectl patch deployment relay -n stream --type=json -p=''[{"op": "replace", "path": "/spec/template/spec/containers/0/livenessProbe/httpGet/port",
+  "value": 8080}]''
+
+
+  3. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
+
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: invoicer scaled to zero, cruncher cannot use its dedicated node and the doorman rollout is
-    paused'
-  description: 'Resolve every reported problem: Deployment invoicer in namespace billing runs 2 ready replicas;
-    cruncher runs on the dedicated node batch-1, which keeps its taint; doorman has rolled out release 1.1 on all
-    replicas.'
-  background: '1. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run
-    2 replicas.
+  title: 'Kubernetes: edge has no autoscaler, relay is restarted by its liveness probe and loader asks for more
+    CPU than any node has'
+  description: 'Resolve every reported problem: A HorizontalPodAutoscaler scales deployment edge between 2 and 6
+    replicas at 70% CPU; relay runs 2 ready replicas and keeps a liveness probe; loader runs 2 ready replicas with
+    a CPU request of 1 core or less.'
+  background: '1. `edge` in namespace `front` falls over at peak. It should autoscale between 2 and 6 replicas,
+    targeting 70% CPU.
 
-    2. `cruncher` in namespace `batch` must run on the reserved node batch-1 but its pods are Pending.
+    2. `relay` in namespace `stream` is restarted again and again although it logs a normal start.
 
-    3. Release 1.1 of `doorman` (namespace `gate`) was applied but the pods still run 1.0.'
+    3. `loader` pods in namespace `etl` stay Pending.'
   validation:
     type: custom_script
     script: check.sh

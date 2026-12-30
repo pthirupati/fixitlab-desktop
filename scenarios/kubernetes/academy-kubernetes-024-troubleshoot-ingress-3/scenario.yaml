@@ -1,4 +1,5 @@
-title: 'Kubernetes: the query Service has no endpoints, products cannot pull its image and a quota blocks the workers'
+title: 'Kubernetes: the basket Service forwards to the wrong port, the portal Ingress points nowhere and loader
+  asks for more CPU than any node has'
 slug: academy-kubernetes-024-troubleshoot-ingress-3
 technology: kubernetes
 category: Fix
@@ -20,16 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+  1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
-  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.
+  3. `loader` pods in namespace `etl` stay Pending.
 
 
-  OBJECTIVE: Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
-  products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
-  and team-quota still limits pods (4 to 10).
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Ingress web
+  routes portal.example.com to Service web on port 8080; loader runs 2 ready replicas with a CPU request of 1 core
+  or less.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,48 +40,48 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Match a Service selector to pod labels
-- Diagnose an image pull failure
-- Adjust a namespace quota
-initial_state: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+- Correct a Service target port
+- Repair an Ingress backend
+- Make a workload schedulable
+initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
-  3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10 pods.'
+  3. `loader` pods in namespace `etl` stay Pending.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get endpoints query
-    -n search; kubectl get pods -n search --show-labels (2) kubectl describe pod -n catalog (Events section) (3)
-    kubectl describe quota -n team; kubectl get events -n team
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
+    -n cart (2) kubectl describe ingress web -n portal; kubectl get service -n portal (3) kubectl describe pod -n
+    etl
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Service selects app=querry, a label no pod carries. (2) The Deployment
-    names tag 1.9, which was never pushed. (3) ResourceQuota team-quota allows only 2 pods.'
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The backend
+    names Service web-svc on port 80; the Service is web on 8080. (3) Each pod requests 16 CPUs; the nodes have
+    4.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Make the Service selector match the pod label app=query. (2) The released
-    tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog (3)
-    Raise the pods quota to 6, then restart the rollout so the missing pods are created.'
+  content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
+    (2) Point the backend at service web, port 8080. (3) kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) http://query.search:8080/ answers from inside the cluster.
-    (2) Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. (3) workers
-    runs 4 ready replicas and team-quota still limits pods (4 to 10).'
+  content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
+    Ingress web routes portal.example.com to Service web on port 8080. (3) loader runs 2 ready replicas with a CPU
+    request of 1 core or less.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
-
-    kubectl rollout restart deployment/workers -n team'
-summary: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
-  products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
-  and team-quota still limits pods (4 to 10).'
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Ingress web
+  routes portal.example.com to Service web on port 8080; loader runs 2 ready replicas with a CPU request of 1 core
+  or less.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -91,9 +92,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- How Services find pods
-- ImagePullBackOff and set image
-- ResourceQuota
+- port versus targetPort
+- Ingress rules and Service ports
+- Requests drive scheduling
 environment:
   nodes:
   - role: primary
@@ -111,52 +112,52 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
+  summary: 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port":
+    8080, "targetPort": 8080}]}}''
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]''
 
-    kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
-
-    kubectl rollout restart deployment/workers -n team'
+    kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
   files_changed: []
   commands_run:
-  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
-  - 'kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}'''
-  - kubectl rollout restart deployment/workers -n team
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+    "value": {"name": "web", "port": {"number": 8080}}}]'''
+  - kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects
-  app=querry, a label no pod carries.
+solution_explanation: '1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while
+  the application listens on 8080.
 
-  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
-
-
-  2. Deployment products in namespace catalog runs 2 ready replicas from an image tag that exists. Cause: The Deployment
-  names tag 1.9, which was never pushed.
-
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}''
 
 
-  3. workers runs 4 ready replicas and team-quota still limits pods (4 to 10). Cause: ResourceQuota team-quota allows
-  only 2 pods.
+  2. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend names Service web-svc
+  on port 80; the Service is web on 8080.
 
-  kubectl patch resourcequota team-quota -n team --type=merge -p ''{"spec": {"hard": {"pods": "6"}}}''
+  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
+  "value": {"name": "web", "port": {"number": 8080}}}]''
 
-  kubectl rollout restart deployment/workers -n team'
+
+  3. loader runs 2 ready replicas with a CPU request of 1 core or less. Cause: Each pod requests 16 CPUs; the nodes
+  have 4.
+
+  kubectl set resources deployment loader -n etl --requests=cpu=200m,memory=64Mi'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: the query Service has no endpoints, products cannot pull its image and a quota blocks the
-    workers'
-  description: 'Resolve every reported problem: http://query.search:8080/ answers from inside the cluster; Deployment
-    products in namespace catalog runs 2 ready replicas from an image tag that exists; workers runs 4 ready replicas
-    and team-quota still limits pods (4 to 10).'
-  background: '1. Calls to the Service `query` in namespace `search` fail although its pods are Running.
+  title: 'Kubernetes: the basket Service forwards to the wrong port, the portal Ingress points nowhere and loader
+    asks for more CPU than any node has'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; Ingress
+    web routes portal.example.com to Service web on port 8080; loader runs 2 ready replicas with a CPU request of
+    1 core or less.'
+  background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-    2. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+    2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
 
-    3. `workers` in namespace `team` should have 4 replicas but only 2 exist. The team is entitled to at most 10
-    pods.'
+    3. `loader` pods in namespace `etl` stay Pending.'
   validation:
     type: custom_script
     script: check.sh

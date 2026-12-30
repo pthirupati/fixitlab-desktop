@@ -1,5 +1,5 @@
-title: 'Kubernetes: products cannot pull its image, the portal Ingress points nowhere and the watcher ServiceAccount
-  is forbidden to list pods'
+title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and invoicer
+  scaled to zero'
 slug: academy-kubernetes-084-troubleshoot-ingress-9
 technology: kubernetes
 category: Fix
@@ -21,16 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version is 1.1.
+  1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.
+  3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.
 
 
-  OBJECTIVE: Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
-  an image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount ops/watcher
-  can get, list and watch pods in ops, and nothing more.
+  OBJECTIVE: Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; Deployment invoicer in namespace billing runs 2 ready replicas.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,50 +39,46 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A training model of Kubernetes v1.30 semantics, not a real cluster: container behaviour comes from
   a small contract per image and timings are instant.'
 objectives:
-- Diagnose an image pull failure
-- Repair an Ingress backend
-- Grant least-privilege RBAC
-initial_state: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
-  is 1.1.
+- Correct a Service target port
+- Match a Service selector to pod labels
+- Restore the replica count of a Deployment
+initial_state: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-  2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+  2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-  3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
+  3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe pod -n catalog
-    (Events section) (2) kubectl describe ingress web -n portal; kubectl get service -n portal (3) kubectl auth
-    can-i list pods -n ops --as=system:serviceaccount:ops:watcher
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl describe service basket
+    -n cart (2) kubectl get endpoints query -n search; kubectl get pods -n search --show-labels (3) kubectl get
+    deploy,pods -n billing
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The Deployment names tag 1.9, which was never pushed. (2) The backend
-    names Service web-svc on port 80; the Service is web on 8080. (3) No Role or binding grants the ServiceAccount
-    anything.'
+  content: 'What is wrong underneath: (1) targetPort is 9090 while the application listens on 8080. (2) The Service
+    selects app=querry, a label no pod carries. (3) The invoicer Deployment was scaled to 0 and never scaled back.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) The released tag is 1.1: kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1
-    -n catalog (2) Point the backend at service web, port 8080. (3) Create a Role on pods and a RoleBinding to ops:watcher.'
+  content: 'How to approach each repair: (1) The container listens on 8080: set the Service targetPort to 8080.
+    (2) Make the Service selector match the pod label app=query. (3) kubectl scale deployment invoicer -n billing
+    --replicas=2'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Deployment products in namespace catalog runs 2 ready replicas
-    from an image tag that exists. (2) Ingress web routes portal.example.com to Service web on port 8080. (3) ServiceAccount
-    ops/watcher can get, list and watch pods in ops, and nothing more.'
+  content: 'What has to be true when you finish: (1) http://basket.cart:8080/ answers from inside the cluster. (2)
+    http://query.search:8080/ answers from inside the cluster. (3) Deployment invoicer in namespace billing runs
+    2 ready replicas.'
 - order: 5
   cost: 60
   content: 'Full solution:
 
-    kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+    kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}''
 
-    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
-    "value": {"name": "web", "port": {"number": 8080}}}]''
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
-summary: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from an
-  image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount ops/watcher
-  can get, list and watch pods in ops, and nothing more.'
+    kubectl scale deployment invoicer -n billing --replicas=2'
+summary: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+  answers from inside the cluster; Deployment invoicer in namespace billing runs 2 ready replicas.'
 estimated_minutes: 20
 xp_reward: 100
 prerequisites:
@@ -94,9 +89,9 @@ tags:
 - kubernetes
 linked_tutorial: kubernetes-platform-zero-hero
 what_you_will_learn:
-- ImagePullBackOff and set image
-- Ingress rules and Service ports
-- Role and RoleBinding
+- port versus targetPort
+- How Services find pods
+- Desired state and replicas
 environment:
   nodes:
   - role: primary
@@ -114,55 +109,48 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
+  summary: 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port":
+    8080, "targetPort": 8080}]}}''
 
-    kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
-    "value": {"name": "web", "port": {"number": 8080}}}]''
+    kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-    kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-
-    kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+    kubectl scale deployment invoicer -n billing --replicas=2'
   files_changed: []
   commands_run:
-  - kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
-  - 'kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
-    "value": {"name": "web", "port": {"number": 8080}}}]'''
-  - kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
-  - kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher
+  - 'kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+    8080}]}}'''
+  - 'kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}'''
+  - kubectl scale deployment invoicer -n billing --replicas=2
   reference_docs: kubernetes-platform-zero-hero
-solution_explanation: '1. Deployment products in namespace catalog runs 2 ready replicas from an image tag that
-  exists. Cause: The Deployment names tag 1.9, which was never pushed.
+solution_explanation: '1. http://basket.cart:8080/ answers from inside the cluster. Cause: targetPort is 9090 while
+  the application listens on 8080.
 
-  kubectl set image deployment/products app=registry.fixitlab.local/app/catalog:1.1 -n catalog
-
-
-  2. Ingress web routes portal.example.com to Service web on port 8080. Cause: The backend names Service web-svc
-  on port 80; the Service is web on 8080.
-
-  kubectl patch ingress web -n portal --type=json -p=''[{"op": "replace", "path": "/spec/rules/0/http/paths/0/backend/service",
-  "value": {"name": "web", "port": {"number": 8080}}}]''
+  kubectl patch service basket -n cart --type=merge -p ''{"spec": {"ports": [{"name": "http", "port": 8080, "targetPort":
+  8080}]}}''
 
 
-  3. ServiceAccount ops/watcher can get, list and watch pods in ops, and nothing more. Cause: No Role or binding
-  grants the ServiceAccount anything.
+  2. http://query.search:8080/ answers from inside the cluster. Cause: The Service selects app=querry, a label no
+  pod carries.
 
-  kubectl create role pod-reader -n ops --verb=get,list,watch --resource=pods
+  kubectl patch service query -n search --type=merge -p ''{"spec": {"selector": {"app": "query"}}}''
 
-  kubectl create rolebinding watcher-pods -n ops --role=pod-reader --serviceaccount=ops:watcher'
+
+  3. Deployment invoicer in namespace billing runs 2 ready replicas. Cause: The invoicer Deployment was scaled to
+  0 and never scaled back.
+
+  kubectl scale deployment invoicer -n billing --replicas=2'
 graded_family: kubernetes-practice
 tasks:
 - id: task_1
-  title: 'Kubernetes: products cannot pull its image, the portal Ingress points nowhere and the watcher ServiceAccount
-    is forbidden to list pods'
-  description: 'Resolve every reported problem: Deployment products in namespace catalog runs 2 ready replicas from
-    an image tag that exists; Ingress web routes portal.example.com to Service web on port 8080; ServiceAccount
-    ops/watcher can get, list and watch pods in ops, and nothing more.'
-  background: '1. Pods of `products` in namespace `catalog` are stuck in ImagePullBackOff. The released version
-    is 1.1.
+  title: 'Kubernetes: the basket Service forwards to the wrong port, the query Service has no endpoints and invoicer
+    scaled to zero'
+  description: 'Resolve every reported problem: http://basket.cart:8080/ answers from inside the cluster; http://query.search:8080/
+    answers from inside the cluster; Deployment invoicer in namespace billing runs 2 ready replicas.'
+  background: '1. The Service `basket` in namespace `cart` refuses connections; the pods behind it are healthy.
 
-    2. http://portal.example.com returns 503. The Ingress `web` is in namespace `portal`.
+    2. Calls to the Service `query` in namespace `search` fail although its pods are Running.
 
-    3. The `watcher` app in namespace `ops` logs ''pods is forbidden''. It only needs to read pods in its own namespace.'
+    3. No invoices have been produced today: namespace `billing` has no invoicer pods. It should run 2 replicas.'
   validation:
     type: custom_script
     script: check.sh
