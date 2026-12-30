@@ -51,7 +51,10 @@ class ConsoleCoverageTests(SimStoreTestCase):
                     missing.append(f"{console.__name__.rsplit('.', 1)[-1]} {where}: {name}")
         rows = [r for r in sim_store.resources(sid) if r["kind"] in ("server", "vm", "hypervisor", "k8s_node", "backup_client")]
         self.assertTrue(rows)
-        missing += [f"{r['engine']} {r['kind']}: {r['name']}" for r in rows if str(r["name"]).lower() not in known]
+        # Rows may carry the full name of a machine; the record may hold the short one.
+        missing += [f"{r['engine']} {r['kind']}: {r['name']}" for r in rows
+                    if not {str(r["name"]).lower(), str(r["name"]).lower().split(".")[0]} & known]
+        self.maxDiff = None
         self.assertEqual(sorted(set(missing)), [])
 
     def test_opening_the_consoles_adds_no_record_the_seeds_did_not(self):
@@ -72,9 +75,8 @@ class InventoryShapeTests(SimStoreTestCase):
             counts = Counter((i["network"] if field == "ip" else "", i[field]) for i in items if i[field])
             self.assertEqual([v for v, n in counts.items() if n > 1], [], field)
 
-    def test_the_only_shared_addresses_are_the_ones_two_consoles_already_give(self):
-        # The floor's switches and the MAAS records reuse an address; the CMDB keeps it on the first and says so.
-        self.assertEqual({(c["kept"], c["also"]) for c in inventory.conflicts()}, {("region-1", "mgmt-switch-01")})
+    def test_no_two_consoles_give_one_address_to_two_machines(self):
+        self.assertEqual(inventory.conflicts(), [])
 
     def test_terminals_and_the_cmdb_give_company_machines_the_same_address(self):
         by_name = {i["name"]: i for i in inventory.records()}
