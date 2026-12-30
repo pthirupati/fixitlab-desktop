@@ -2,9 +2,9 @@
 actions that show in the consoles, deployments that reach the Kubernetes console, and the platform cells not yet
 asserted. Each test changes one technology and observes another."""
 
+from django.core.cache import cache
 from django.test import SimpleTestCase, override_settings
 
-from apps.itsm import gate
 from apps.itsm.engine import run_team_action
 from apps.labs.provisioner.simulation import company_env, company_machines, sim_store
 from apps.labs.provisioner.simulation.rhel_shell import RHELShell
@@ -206,12 +206,20 @@ class RemainingAdapterCellTests(Case):
                                  {"name": name})
 
 
-class ModelLimitTests(SimpleTestCase):
-    def test_the_floor_bmc_power_control_is_change_controlled(self):
-        self.assertEqual(gate.change_word("datacenter", "bmc_power", {"mode": "off"}), "poweroff")
-        self.assertEqual(gate.change_word("datacenter", "bmc_power", {"mode": "cycle"}), "reboot")
-        self.assertIsNone(gate.change_word("datacenter", "bmc_power", {"mode": "on"}))
+@override_settings(CACHES=LOCMEM)
+class BmcChangeControlTests(Case):
+    def test_the_floor_bmc_power_control_is_change_controlled_in_the_console(self):
+        self.open("datacenter")
+        cache.set(f"change_gate:{self.sid}", {"required": ["poweroff"], "approved": [], "number": "INC1"}, 60)
+        payload = {"asset_id": "srv-r05-u10", "mode": "off"}
+        response = self.client.post(self.url("datacenter") + "action/", {"action": "bmc_power", "payload": payload},
+                                    format="json")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn("Change control", response.json()["error"])
+        self.floor_power("srv-r05-u10", "on")  # powering on changes nothing that needs approval
 
+
+class ModelLimitTests(SimpleTestCase):
     def test_a_pipeline_step_that_would_run_python_says_it_cannot(self):
         said = []
 

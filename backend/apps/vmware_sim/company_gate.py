@@ -26,6 +26,9 @@ LOGINS = "console_logins"
 HOSTED = {app: host for app, (host, _, _) in company_net.APPS.items() if app != "prompt"}
 # Consoles that manage a daemon on a company machine: only that machine being down stops them (no name or HTTP service).
 DAEMONS = {"docker": "app-prod-01"}
+# The data center's BMC power control: what each mode does to the server. Gated at the console's route only: a lesson
+# that fails a floor server calls the engine, and a hardware failure is not a change anyone approves.
+BMC_CHANGES = {"off": "poweroff", "reset": "reboot", "cycle": "reboot"}
 _READS = re.compile(r"^(login|logout|sign_?in|sign_?out|select|view|list|get|show|describe|refresh|search|filter|inspect)")
 
 sim_store.register(LOGINS, prefix=LOGINS, ttl=4 * 3600)
@@ -86,6 +89,13 @@ def guard(view, console: str):
         refusal = account_refusal(env_id, user, action, console, payload) if user else ""
         if refusal:
             return _refuse(refusal)
+        word = BMC_CHANGES.get(str(payload.get("mode") or "").lower()) if (console, action) == ("datacenter", "bmc_power") else None
+        if word:
+            from apps.itsm.change import blocked
+
+            held = blocked(env_id, word)
+            if held:
+                return _refuse(held, 400)
         host = HOSTED.get(console)
         if host:
             company_net.note_use(env_id, console)

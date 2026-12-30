@@ -15,14 +15,8 @@ _EXACT = {"vmware": {"delete_vm": "delete", "remove_datastore": "delete"},
 _CLOUD = ("aws", "azure", "gcp", "openstack")
 
 
-# The data center's BMC power control: what each mode does to the server.
-_BMC_MODES = {"off": "poweroff", "reset": "reboot", "cycle": "reboot"}
-
-
-def change_word(engine: str, action: str, payload: dict | None = None) -> str | None:
+def change_word(engine: str, action: str) -> str | None:
     """Which change-controlled word this engine action falls under, or None."""
-    if engine == "datacenter" and action == "bmc_power":
-        return _BMC_MODES.get(str((payload or {}).get("mode") or "on").lower())
     if engine in _EXACT:
         return _EXACT[engine].get(action)
     if engine not in _CLOUD:
@@ -40,8 +34,7 @@ def gated(engine: str):
     def decorate(function):
         @wraps(function)
         def wrapper(session_id, action, *args, **kwargs):
-            payload = args[0] if args else kwargs.get("payload")
-            word = change_word(engine, str(action or ""), payload)
+            word = change_word(engine, str(action or ""))
             if word:
                 from .change import blocked
 
