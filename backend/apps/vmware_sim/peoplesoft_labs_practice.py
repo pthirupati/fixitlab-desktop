@@ -290,7 +290,7 @@ F("gateway", "a wrong Integration Gateway URL", "Node pings fail: the gateway UR
 
 F("profile-empty", "a user with no process profile", "The new AP clerk APCLERK7 cannot run any process.",
   "APCLERK7 has the process profile FNPRCS1", "Compare APCLERK7's user profile with a working AP clerk.",
-  "No process profile permission list is assigned.", "PeopleTools > Security > User Profiles",
+  "No process profile permission list is assigned.", "PeopleTools > Security > User Profiles, the process_profile field",
   [("set_user_permlist", {"oprid": "APCLERK7", "field": "process_profile", "permlist": "FNPRCS1"})],
   "Set APCLERK7's process profile to FNPRCS1.", "The process profile decides which process groups a user may run.",
   ("security", "permission", "role", "process"),

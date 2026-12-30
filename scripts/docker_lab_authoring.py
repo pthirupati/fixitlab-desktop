@@ -62,6 +62,8 @@ def build(slug: str, spec: dict, old: dict, tasks: list[dict], limitations: list
              summary=spec["summary"], tags=spec["tags"], what_you_will_learn=spec["learn"])
     d["is_free"] = old.get("is_free", False)
     d["simulation_type"] = "docker"
+    if d.get("category") == "Build":   # these labs repair a fault; "Build" mislabelled them
+        d["category"] = "Fix"
     d["consoles"] = ["docker"]
     d["description"] = (
         f"CONTEXT: The platform team has raised a ticket: {spec['title']}.\n\n"

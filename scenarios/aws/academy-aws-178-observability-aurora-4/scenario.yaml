@@ -1,9 +1,9 @@
-title: 'Aurora: ledger database accepts the whole internet, signed contracts can be overwritten and uploads fail
-  with AccessDenied'
+title: 'Aurora: the catalogue has no Aurora database, the ledger Aurora database has no standby and signed contracts
+  can be overwritten'
 slug: academy-aws-178-observability-aurora-4
 technology: aws
 category: Optimize
-difficulty: hard
+difficulty: easy
 scenario_type: do
 lab_mode: simulation
 simulation_type: aws
@@ -19,12 +19,13 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   the lab terminal. No real AWS API is called.
 
 
-  SYMPTOM: Audit finding: the ledger database port is reachable from any address. A contract was overwritten and
-  the previous copy was gone. The media service gets AccessDenied when it uploads a photo.
+  SYMPTOM: The new catalogue service has no database; the design calls for Aurora PostgreSQL. A zone failure would
+  take the ledger offline: its Aurora database runs in one zone. A contract was overwritten and the previous copy
+  was gone.
 
 
-  OBJECTIVE: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg. Enable versioning on fixitlab-contract-store.
-  Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
+  OBJECTIVE: Create the Aurora PostgreSQL database catalog-aurora on db.r5.large. Make ledger-aurora a Multi-AZ
+  deployment. Enable versioning on fixitlab-contract-store.
 
 
   HOW IT IS GRADED: every task in the lab''s checklist must be true on the simulated environment and nothing else
@@ -34,40 +35,40 @@ description: 'CONTEXT: The cloud operations team has raised a ticket with 3 sepa
   LIMITATIONS: A training model of an AWS account, not the real service: it was never compared with live AWS, state
   changes complete in seconds, and only the behaviours this lab needs are modelled.'
 objectives:
-- Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+- Create the Aurora PostgreSQL database catalog-aurora on db.r5.large.
+- Make ledger-aurora a Multi-AZ deployment.
 - Enable versioning on fixitlab-contract-store.
-- Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
-initial_state: 'Audit finding: the ledger database port is reachable from any address. A contract was overwritten
-  and the previous copy was gone. The media service gets AccessDenied when it uploads a photo.'
+initial_state: 'The new catalogue service has no database; the design calls for Aurora PostgreSQL. A zone failure
+  would take the ledger offline: its Aurora database runs in one zone. A contract was overwritten and the previous
+  copy was gone.'
 hints:
 - order: 1
   cost: 0
-  content: Where to look. (1) EC2 > Security Groups > ledger-db-sg, Inbound rules. (2) S3 > fixitlab-contract-store
-    > Properties. (3) IAM > Roles > media-upload-role > Permissions.
+  content: Where to look. (1) RDS > Databases. (2) RDS > Databases > ledger-aurora, Configuration. (3) S3 > fixitlab-contract-store
+    > Properties.
 - order: 2
   cost: 10
-  content: What is wrong. (1) ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. (2) Versioning
-    is off on fixitlab-contract-store. (3) media-upload-role has no policy that allows s3:PutObject.
+  content: What is wrong. (1) There is no database named catalog-aurora. (2) ledger-aurora is Single-AZ. (3) Versioning
+    is off on fixitlab-contract-store.
 - order: 3
   cost: 25
-  content: Which control changes it. (1) Replace the rule on ledger-db-sg. (2) Edit Bucket Versioning. (3) Add an
-    inline policy to media-upload-role.
+  content: Which control changes it. (1) Create database. (2) Modify ledger-aurora. (3) Edit Bucket Versioning.
 - order: 4
   cost: 40
-  content: 'Target state. (1) 5432 is allowed from the security group ledger-api-sg and from no CIDR. (2) Versioning:
-    Enabled. (3) Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
+  content: 'Target state. (1) catalog-aurora, engine Aurora PostgreSQL, class db.r5.large. (2) Multi-AZ enabled;
+    the engine stays Aurora MySQL. (3) Versioning: Enabled.'
 - order: 5
   cost: 60
   content: 'Full walkthrough:
 
-    1. ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the security
-    group ledger-api-sg and from no CIDR.
+    1. the catalogue has no Aurora database: Create database. catalog-aurora, engine Aurora PostgreSQL, class db.r5.large.
 
-    2. signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.
+    2. the ledger Aurora database has no standby: Modify ledger-aurora. Multi-AZ enabled; the engine stays Aurora
+    MySQL.
 
-    3. uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
-summary: 'Fix 3 problems: ledger database accepts the whole internet; signed contracts can be overwritten; uploads
-  fail with AccessDenied.'
+    3. signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.'
+summary: 'Fix 3 problems: the catalogue has no Aurora database; the ledger Aurora database has no standby; signed
+  contracts can be overwritten.'
 estimated_minutes: 36
 xp_reward: 100
 prerequisites:
@@ -78,9 +79,9 @@ tags:
 - hands-on
 linked_tutorial: aws-cloud-zero-hero
 what_you_will_learn:
-- ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier.
+- There is no database named catalog-aurora.
+- ledger-aurora is Single-AZ.
 - Versioning is off on fixitlab-contract-store.
-- media-upload-role has no policy that allows s3:PutObject.
 environment:
   nodes:
   - role: primary
@@ -98,62 +99,56 @@ environment:
   - user: root
     password: lab123
 solution:
-  summary: 'Ledger database accepts the whole internet: Replace the rule on ledger-db-sg. 5432 is allowed from the
-    security group ledger-api-sg and from no CIDR. Signed contracts can be overwritten: Edit Bucket Versioning.
-    Versioning: Enabled. Uploads fail with AccessDenied: Add an inline policy to media-upload-role. Allow s3:PutObject
-    on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
+  summary: 'The catalogue has no Aurora database: Create database. catalog-aurora, engine Aurora PostgreSQL, class
+    db.r5.large. The ledger Aurora database has no standby: Modify ledger-aurora. Multi-AZ enabled; the engine stays
+    Aurora MySQL. Signed contracts can be overwritten: Edit Bucket Versioning. Versioning: Enabled.'
   files_changed: []
   commands_run:
-  - remove_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', port=5432, source='0.0.0.0/0')
-  - add_sg_rule(group_id='sg-0a11ledgerdb00003', direction='inbound', type='Custom TCP', protocol='TCP', from_port=5432,
-    to_port=5432, source='sg-0a11ledgerapi0004')
+  - create_rds(name='catalog-aurora', engine='Aurora PostgreSQL', class='db.r5.large')
+  - 'modify_rds(id=''db-ledger-aurora'', name=''ledger-aurora'', patch={''multiAz'': True})'
   - 'update_bucket(name=''fixitlab-contract-store'', patch={''versioning'': True})'
-  - 'put_role_policy(role=''media-upload-role'', name=''put-incoming'', document={''Version'': ''2012-10-17'', ''Statement'':
-    [{''Effect'': ''Allow'', ''Action'': ''s3:PutObject'', ''Resource'': ''arn:aws:s3:::fixitlab-media-uploads/incoming/*''}]})'
   reference_docs: aws-fundamentals
-solution_explanation: '1. ledger-db-sg allows 5432 from 0.0.0.0/0 instead of from the API tier. Replace the rule
-  on ledger-db-sg. 5432 is allowed from the security group ledger-api-sg and from no CIDR.
+solution_explanation: '1. There is no database named catalog-aurora. Create database. catalog-aurora, engine Aurora
+  PostgreSQL, class db.r5.large.
 
-  2. Versioning is off on fixitlab-contract-store. Edit Bucket Versioning. Versioning: Enabled.
+  2. ledger-aurora is Single-AZ. Modify ledger-aurora. Multi-AZ enabled; the engine stays Aurora MySQL.
 
-  3. media-upload-role has no policy that allows s3:PutObject. Add an inline policy to media-upload-role. Allow
-  s3:PutObject on arn:aws:s3:::fixitlab-media-uploads/incoming/*.'
+  3. Versioning is off on fixitlab-contract-store. Edit Bucket Versioning. Versioning: Enabled.'
 graded_family: aws_practice
 guided_mode:
   authored: true
   enabled: true
   steps:
   - step: 1
-    task: db_open
-    command: '# task:db_open'
+    task: aurora_create
+    command: '# task:aurora_create'
     next_on: task_check
-    title: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
-    instruction: Replace the rule on ledger-db-sg. Press Check this task when you are done; the check reads the
-      live state.
-    expected_output: Let only ledger-api-sg reach PostgreSQL (5432) on ledger-db-sg.
+    title: Create the Aurora PostgreSQL database catalog-aurora on db.r5.large.
+    instruction: Create database. Press Check this task when you are done; the check reads the live state.
+    expected_output: Create the Aurora PostgreSQL database catalog-aurora on db.r5.large.
   - step: 2
+    task: aurora_ha
+    command: '# task:aurora_ha'
+    next_on: task_check
+    title: Make ledger-aurora a Multi-AZ deployment.
+    instruction: Modify ledger-aurora. Press Check this task when you are done; the check reads the live state.
+    expected_output: Make ledger-aurora a Multi-AZ deployment.
+  - step: 3
     task: s3_versioning
     command: '# task:s3_versioning'
     next_on: task_check
     title: Enable versioning on fixitlab-contract-store.
     instruction: Edit Bucket Versioning. Press Check this task when you are done; the check reads the live state.
     expected_output: Enable versioning on fixitlab-contract-store.
-  - step: 3
-    task: iam_missing
-    command: '# task:iam_missing'
-    next_on: task_check
-    title: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ a…
-    instruction: Add an inline policy to media-upload-role. Press Check this task when you are done; the check reads
-      the live state.
-    expected_output: Allow media-upload-role to put objects under fixitlab-media-uploads/incoming/ and nothing broader.
 tasks:
 - id: task_1
-  title: 'Aurora: ledger database accepts the whole internet, signed contracts can be overwritten and uploads fail
-    with AccessDenied'
-  description: 'Fix 3 problems: ledger database accepts the whole internet; signed contracts can be overwritten;
-    uploads fail with AccessDenied.'
-  background: 'Audit finding: the ledger database port is reachable from any address. A contract was overwritten
-    and the previous copy was gone. The media service gets AccessDenied when it uploads a photo.'
+  title: 'Aurora: the catalogue has no Aurora database, the ledger Aurora database has no standby and signed contracts
+    can be overwritten'
+  description: 'Fix 3 problems: the catalogue has no Aurora database; the ledger Aurora database has no standby;
+    signed contracts can be overwritten.'
+  background: 'The new catalogue service has no database; the design calls for Aurora PostgreSQL. A zone failure
+    would take the ledger offline: its Aurora database runs in one zone. A contract was overwritten and the previous
+    copy was gone.'
   validation:
     type: custom_script
     script: check.sh

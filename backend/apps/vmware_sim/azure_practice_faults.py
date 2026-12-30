@@ -11,9 +11,9 @@ RG = al.RG
 OFFICE = "198.51.100.0/24"
 
 
-def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None):
+def fault(key, topics, name, symptom, task, look, cause, control, target, fix, pred, keep=None, cli=()):
     def wrap(setup):
-        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix)))
+        FAULTS.append(Fault(key, tuple(topics.split()), name, symptom, task, setup, pred, keep, look, cause, control, target, tuple(fix), tuple(cli)))
         return setup
     return wrap
 
@@ -36,8 +36,9 @@ def kept_vm(name):
 @fault("vm_start", "virtual-machines resource-groups",
        "the intranet VM is deallocated", "The intranet is down: vm-intranet was deallocated at the weekend and never started.",
        "Start vm-intranet.", "Virtual machines > vm-intranet, Status.", "vm-intranet is deallocated.",
-       "Start the VM (az vm start).", "vm-intranet is Running.",
-       [("start_vm", {"vm_name": "vm-intranet"})], al.vm_running("vm-intranet"), kept_vm("vm-intranet"))
+       "Start the VM.", "vm-intranet is Running.",
+       [("start_vm", {"vm_name": "vm-intranet"})], al.vm_running("vm-intranet"), kept_vm("vm-intranet"),
+       cli=(f"az vm start -g {RG} -n vm-intranet",))
 def _(st):
     vm(st, "vm-intranet", 21, state_power="deallocated")
 
@@ -45,11 +46,12 @@ def _(st):
 @fault("vm_resize", "virtual-machines monitoring",
        "the build agent is undersized", "Builds on vm-buildagent time out: it is too small for the current workload.",
        "Resize vm-buildagent to Standard_D4s_v5.", "Virtual machines > vm-buildagent, Size.", "vm-buildagent runs on Standard_B1s.",
-       "Change the size (az vm resize).", "Size Standard_D4s_v5 and the VM still running.",
+       "Change the size.", "Size Standard_D4s_v5 and the VM still running.",
        [("resize_vm", {"vm_name": "vm-buildagent", "size": "Standard_D4s_v5"})],
        lambda s: all_of(((ops.vm_of(s, "vm-buildagent") or {}).get("size") == "Standard_D4s_v5", "vm-buildagent is not Standard_D4s_v5"),
                         ((ops.vm_of(s, "vm-buildagent") or {}).get("power_state") == "running", "vm-buildagent is not running")),
-       kept_vm("vm-buildagent"))
+       kept_vm("vm-buildagent"),
+       cli=(f"az vm resize -g {RG} -n vm-buildagent --size Standard_D4s_v5",))
 def _(st):
     vm(st, "vm-buildagent", 22, size="Standard_B1s")
 
@@ -57,10 +59,11 @@ def _(st):
 @fault("vm_billing", "virtual-machines resource-groups",
        "a stopped VM is still billed", "Cost review: vm-loadgen was shut down from the OS but compute charges continue.",
        "Deallocate vm-loadgen.", "Virtual machines > vm-loadgen, Status.", "vm-loadgen is Stopped, not Deallocated, so compute is still allocated.",
-       "Deallocate the VM (az vm deallocate).", "Power state deallocated; the VM and its disks still exist.",
+       "Deallocate the VM.", "Power state deallocated; the VM and its disks still exist.",
        [("deallocate_vm", {"vm_name": "vm-loadgen"})],
        lambda s: check((ops.vm_of(s, "vm-loadgen") or {}).get("power_state") == "deallocated", "vm-loadgen is still allocated"),
-       kept_vm("vm-loadgen"))
+       kept_vm("vm-loadgen"),
+       cli=(f"az vm deallocate -g {RG} -n vm-loadgen",))
 def _(st):
     vm(st, "vm-loadgen", 23, state_power="stopped")
 
@@ -73,10 +76,11 @@ def disk_kept(name):
 @fault("disk_grow", "managed-disks virtual-machines",
        "the ledger data disk is full", "Writes to vm-ledger fail because its data disk is out of space.",
        "Grow disk-ledger-data to at least 256 GiB.", "Disks > disk-ledger-data, Size + performance.", "disk-ledger-data is only 64 GiB.",
-       "Resize the disk (az disk update --size-gb).", "256 GiB or more, still attached to vm-ledger.",
+       "Resize the disk.", "256 GiB or more, still attached to vm-ledger.",
        [("resize_disk", {"disk_name": "disk-ledger-data", "size_gb": 256})],
        lambda s: check(int((ops.disk_of(s, "disk-ledger-data") or {}).get("size_gb") or 0) >= 256, "disk-ledger-data is still smaller than 256 GiB"),
-       lambda s: check((ops.disk_of(s, "disk-ledger-data") or {}).get("attached_to") == "vm-ledger", "disk-ledger-data was detached"))
+       lambda s: check((ops.disk_of(s, "disk-ledger-data") or {}).get("attached_to") == "vm-ledger", "disk-ledger-data was detached"),
+       cli=(f"az disk update -g {RG} -n disk-ledger-data --size-gb 256",))
 def _(st):
     v = vm(st, "vm-ledger", 24)
     al.add_disk(st, "disk-ledger-data", 64, attached_to="vm-ledger")
@@ -99,10 +103,11 @@ def _(st):
        "a leftover disk is billed", "A 1 TiB disk from a finished migration is still billed every month.",
        "Delete disk-migration-temp and keep disk-legal-hold.", "Disks, filter Unattached; compare the tags.",
        "disk-migration-temp (tag purpose=migration) is unattached; disk-legal-hold is unattached but must be retained.",
-       "Delete only the migration disk (az disk delete).", "disk-migration-temp gone, disk-legal-hold present.",
+       "Delete only the migration disk.", "disk-migration-temp gone, disk-legal-hold present.",
        [("delete_disk", {"disk_name": "disk-migration-temp"})],
        lambda s: check(not ops.disk_of(s, "disk-migration-temp"), "disk-migration-temp still exists"),
-       disk_kept("disk-legal-hold"))
+       disk_kept("disk-legal-hold"),
+       cli=(f"az disk delete -g {RG} -n disk-migration-temp --yes",))
 def _(st):
     al.add_disk(st, "disk-migration-temp", 1024, tags={"purpose": "migration"})
     al.add_disk(st, "disk-legal-hold", 128, tags={"purpose": "legal-hold"})
@@ -111,11 +116,12 @@ def _(st):
 @fault("disk_snapshot", "backup managed-disks",
        "the CRM disk has no restore point", "The CRM upgrade is tonight and there is no snapshot of its data disk.",
        "Snapshot disk-crm-data as snap-crm-preupgrade.", "Snapshots (nothing exists for disk-crm-data).", "No snapshot of disk-crm-data exists.",
-       "Create a snapshot (az snapshot create).", "Snapshot name exactly snap-crm-preupgrade, source disk-crm-data.",
+       "Create a snapshot.", "Snapshot name exactly snap-crm-preupgrade, source disk-crm-data.",
        [("snapshot_disk", {"disk_name": "disk-crm-data", "name": "snap-crm-preupgrade"})],
        lambda s: check(any(x.get("name") == "snap-crm-preupgrade" and x.get("source_disk") == "disk-crm-data" for x in s.get("snapshots") or []),
                        "there is no snapshot snap-crm-preupgrade of disk-crm-data"),
-       disk_kept("disk-crm-data"))
+       disk_kept("disk-crm-data"),
+       cli=(f"az snapshot create -g {RG} -n snap-crm-preupgrade --source disk-crm-data",))
 def _(st):
     al.add_disk(st, "disk-crm-data", 128)
 
@@ -123,12 +129,13 @@ def _(st):
 @fault("disk_restore", "backup managed-disks",
        "a deleted data disk must be restored", "The wiki data disk was deleted by mistake; only its snapshot is left.",
        "Create disk-wiki-restored from the snapshot snap-wiki-nightly.", "Snapshots > snap-wiki-nightly.",
-       "The wiki disk no longer exists; snap-wiki-nightly holds its data.", "Create a disk from the snapshot (az disk create --source).",
+       "The wiki disk no longer exists; snap-wiki-nightly holds its data.", "Create a disk from the snapshot.",
        "A disk named disk-wiki-restored sourced from snap-wiki-nightly; keep the snapshot.",
        [("create_disk", {"name": "disk-wiki-restored", "source_snapshot": "snap-wiki-nightly"})],
        lambda s: check((ops.disk_of(s, "disk-wiki-restored") or {}).get("source_snapshot") == "snap-wiki-nightly",
                        "disk-wiki-restored has not been created from snap-wiki-nightly"),
-       lambda s: check(any(x.get("name") == "snap-wiki-nightly" for x in s.get("snapshots") or []), "the snapshot was removed"))
+       lambda s: check(any(x.get("name") == "snap-wiki-nightly" for x in s.get("snapshots") or []), "the snapshot was removed"),
+       cli=(f"az disk create -g {RG} -n disk-wiki-restored --source snap-wiki-nightly",))
 def _(st):
     st["snapshots"].append({"id": "snap-wiki", "name": "snap-wiki-nightly", "source_disk": "disk-wiki", "size_gb": 64,
                             "resource_group": RG, "location": al.REGION, "created": "2026-09-30T01:00:00Z", "tags": {}})
@@ -149,12 +156,13 @@ def _decide(s, nsg, ip, port):
 @fault("nsg_ssh", "nsg virtual-machines identity",
        "SSH is open to the internet", "Defender reports SSH on the admin subnet reachable from anywhere.",
        "Limit SSH on nsg-admin to the office range.", "Network security groups > nsg-admin, Inbound rules.",
-       "The rule allow-ssh-any on nsg-admin allows 22 from any source.", "Edit allow-ssh-any (az network nsg rule update).",
+       "The rule allow-ssh-any on nsg-admin allows 22 from any source.", "Edit allow-ssh-any.",
        f"Source of allow-ssh-any is {OFFICE}.",
        [("update_nsg_rule", {"nsg_name": "nsg-admin", "name": "allow-ssh-any", "source": OFFICE})],
        lambda s: all_of((not _decide(s, "nsg-admin", "203.0.113.50", 22), "SSH is still reachable from the internet"),
                         (_decide(s, "nsg-admin", "198.51.100.9", 22), "the office can no longer SSH")),
-       lambda s: check(not _decide(s, "nsg-admin", "203.0.113.50", 3389), "nsg-admin now exposes RDP"))
+       lambda s: check(not _decide(s, "nsg-admin", "203.0.113.50", 3389), "nsg-admin now exposes RDP"),
+       cli=(f"az network nsg rule update -g {RG} --nsg-name nsg-admin -n allow-ssh-any --source-address-prefixes {OFFICE}",))
 def _(st):
     al.add_nsg(st, "nsg-admin", [al.rule("allow-ssh-any", 100, "Allow", "22")])
 
@@ -162,11 +170,12 @@ def _(st):
 @fault("nsg_https", "nsg vnet load-balancer",
        "the portal refuses HTTPS", "Users get connection timeouts on the public portal.",
        "Allow inbound TCP 443 from the internet on nsg-portal.", "Network security groups > nsg-portal, Inbound rules.",
-       "nsg-portal has no rule for 443, so DenyAllInBound drops it.", "Add an inbound rule (az network nsg rule create).",
+       "nsg-portal has no rule for 443, so DenyAllInBound drops it.", "Add an inbound rule.",
        "Allow TCP 443 from any source, priority free below 4096; do not open other ports.",
        [("add_nsg_rule", {"nsg_name": "nsg-portal", "name": "allow-https", "priority": 200, "destination_port": "443", "protocol": "TCP"})],
        lambda s: check(_decide(s, "nsg-portal", "203.0.113.50", 443), "443 is still blocked on nsg-portal"),
-       lambda s: check(not _decide(s, "nsg-portal", "203.0.113.50", 22), "nsg-portal now exposes SSH"))
+       lambda s: check(not _decide(s, "nsg-portal", "203.0.113.50", 22), "nsg-portal now exposes SSH"),
+       cli=(f"az network nsg rule create -g {RG} --nsg-name nsg-portal -n allow-https --priority 200 --destination-port-ranges 443 --protocol Tcp --access Allow --direction Inbound",))
 def _(st):
     al.add_nsg(st, "nsg-portal", [al.rule("allow-http", 100, "Allow", "80")])
 
@@ -259,11 +268,12 @@ def _(st):
 @fault("rg_new", "resource-groups",
        "the new project has no resource group", "The data platform team cannot deploy: their resource group does not exist.",
        "Create the resource group rg-dataplatform-dev in westeurope.", "Resource groups.", "rg-dataplatform-dev is missing.",
-       "Create a resource group (az group create).", "Name rg-dataplatform-dev, location westeurope.",
+       "Create a resource group.", "Name rg-dataplatform-dev, location westeurope.",
        [("create_resource_group", {"name": "rg-dataplatform-dev", "location": "westeurope"})],
        lambda s: check(any(r.get("name") == "rg-dataplatform-dev" and r.get("location") == "westeurope" for r in s.get("resource_groups") or []),
                        "rg-dataplatform-dev does not exist in westeurope"),
-       lambda s: check(any(r.get("name") == RG for r in s.get("resource_groups") or []), f"{RG} was deleted"))
+       lambda s: check(any(r.get("name") == RG for r in s.get("resource_groups") or []), f"{RG} was deleted"),
+       cli=("az group create -n rg-dataplatform-dev -l westeurope",))
 def _(st):
     pass
 
@@ -313,13 +323,14 @@ DEPLOYER = "sp-release-pipeline"
 @fault("kv_policy", "identity",
        "the pipeline cannot read its secret", "The release pipeline fails with Forbidden when it reads from kv-release.",
        "Allow sp-release-pipeline to get and list secrets in kv-release, nothing more.", "Key vaults > kv-release > Access policies.",
-       "kv-release uses vault access policies and none exists for sp-release-pipeline.", "Set an access policy (az keyvault set-policy).",
+       "kv-release uses vault access policies and none exists for sp-release-pipeline.", "Set an access policy.",
        "Secret permissions get and list only.",
        [("kv_set_policy", {"vault": "kv-release", "principal": DEPLOYER, "secret_permissions": "get,list"})],
        lambda s: check(ops.kv_access(s, "kv-release", DEPLOYER, "getSecret")["ok"], "the pipeline still cannot get the secret"),
        lambda s: check(all(set(p.get("secret_permissions") or []) <= {"get", "list"}
                            for p in (ops.kv_of(s, "kv-release") or {}).get("access_policies") or [] if p["principal"] == DEPLOYER),
-                       "the pipeline has more secret permissions than get and list"))
+                       "the pipeline has more secret permissions than get and list"),
+       cli=(f"az keyvault set-policy -n kv-release --spn {DEPLOYER} --secret-permissions get list",))
 def _(st):
     al.add_keyvault(st, "kv-release", rbac=False, secrets=["signing-key"])
 
@@ -327,10 +338,11 @@ def _(st):
 @fault("kv_secret", "identity backup",
        "an application secret is missing", "The mailer logs SecretNotFound for smtp-password in kv-mailer.",
        "Create the secret smtp-password in kv-mailer.", "Key vaults > kv-mailer > Secrets.", "kv-mailer has no secret smtp-password.",
-       "Create the secret (az keyvault secret set).", "An enabled secret named smtp-password.",
+       "Create the secret.", "An enabled secret named smtp-password.",
        [("set_secret", {"vault": "kv-mailer", "name": "smtp-password", "value": "rotate-me"})],
        lambda s: check(any(x.get("name") == "smtp-password" and x.get("enabled", True) for x in (ops.kv_of(s, "kv-mailer") or {}).get("secrets") or []),
-                       "smtp-password does not exist in kv-mailer"))
+                       "smtp-password does not exist in kv-mailer"),
+       cli=("az keyvault secret set --vault-name kv-mailer -n smtp-password --value rotate-me",))
 def _(st):
     al.add_keyvault(st, "kv-mailer", rbac=True, secrets=[])
 
@@ -343,10 +355,11 @@ def sa(s, name):
 @fault("sa_public_blob", "storage-accounts identity",
        "anonymous blob access is allowed", "Audit: stfixitscans allows containers to be made public.",
        "Disable anonymous blob access on stfixitscans.", "Storage account stfixitscans > Configuration.",
-       "Allow Blob anonymous access is enabled.", "Update the account (az storage account update).", "allow-blob-public-access false.",
+       "Allow Blob anonymous access is enabled.", "Update the account.", "allow-blob-public-access false.",
        [("update_storage", {"account": "stfixitscans", "allow_blob_public_access": False})],
        lambda s: check(sa(s, "stfixitscans").get("allow_blob_public_access") is False, "anonymous blob access is still allowed"),
-       lambda s: check(sa(s, "stfixitscans").get("public_network_access") == "Enabled", "public network access was switched off, which breaks the scanners"))
+       lambda s: check(sa(s, "stfixitscans").get("public_network_access") == "Enabled", "public network access was switched off, which breaks the scanners"),
+       cli=(f"az storage account update -g {RG} -n stfixitscans --allow-blob-public-access false",))
 def _(st):
     al.add_storage(st, "stfixitscans")["allow_blob_public_access"] = True
 
@@ -378,10 +391,11 @@ def _(st):
 @fault("sa_container", "storage-accounts backup",
        "the export container is missing", "The export job fails with ContainerNotFound.",
        "Create the private container exports in stfixitjobs.", "Storage account stfixitjobs > Containers.", "The container exports does not exist.",
-       "Create a container (az storage container create).", "Container exports with public access None.",
+       "Create a container.", "Container exports with public access None.",
        [("create_blob_container", {"account": "stfixitjobs", "name": "exports"})],
        lambda s: check(any(c.get("name") == "exports" and str(c.get("public_access")) == "None" for c in sa(s, "stfixitjobs").get("blob_containers") or []),
-                       "there is no private container exports"))
+                       "there is no private container exports"),
+       cli=("az storage container create --account-name stfixitjobs -n exports",))
 def _(st):
     al.add_storage(st, "stfixitjobs", containers=["incoming"])
 
@@ -390,14 +404,15 @@ def _(st):
 @fault("lb_rule", "load-balancer",
        "the load balancer does not forward HTTPS", "lb-shop answers on port 80 but HTTPS connections are refused.",
        "Add a load balancing rule on lb-shop from port 443 to backend port 8443.", "Load balancers > lb-shop > Load balancing rules.",
-       "lb-shop only has a rule for port 80.", "Create a load balancing rule (az network lb rule create).",
+       "lb-shop only has a rule for port 80.", "Create a load balancing rule.",
        "Frontend port 443, backend port 8443, protocol Tcp.",
        [("create_load_balancer_rule", {"lb": "lb-shop", "rule_name": "https", "frontend_port": 443, "backend_port": 8443, "protocol": "Tcp"})],
        lambda s: check(any(r.get("frontend_port") == 443 and r.get("backend_port") == 8443
                            for lb in s.get("load_balancers") or [] if lb.get("name") == "lb-shop" for r in lb.get("rules") or []),
                        "there is no rule 443 to 8443 on lb-shop"),
        lambda s: check(any(r.get("frontend_port") == 80 for lb in s.get("load_balancers") or [] if lb.get("name") == "lb-shop" for r in lb.get("rules") or []),
-                       "the HTTP rule was removed"))
+                       "the HTTP rule was removed"),
+       cli=(f"az network lb rule create -g {RG} --lb-name lb-shop -n https --frontend-port 443 --backend-port 8443 --protocol Tcp",))
 def _(st):
     st["load_balancers"].append({"id": "lb-shop", "name": "lb-shop", "resource_group": RG, "location": al.REGION, "sku": "Standard",
                                  "type": "Public", "backend_pool": [], "probes": [],
@@ -418,10 +433,11 @@ def app(s, name):
 @fault("app_https", "load-balancer monitoring",
        "a web app serves plain HTTP", "The booking app accepts unencrypted requests.",
        "Turn on HTTPS only for app-booking.", "App Services > app-booking > Configuration.", "HTTPS Only is off on app-booking.",
-       "Update the web app (az webapp update).", "HTTPS only true; the app stays running.",
+       "Update the web app.", "HTTPS only true; the app stays running.",
        [("update_web_app", {"name": "app-booking", "https_only": True})],
        lambda s: check(app(s, "app-booking").get("https_only") is True, "app-booking still accepts HTTP"),
-       lambda s: check(app(s, "app-booking").get("state") == "Running", "app-booking is not running"))
+       lambda s: check(app(s, "app-booking").get("state") == "Running", "app-booking is not running"),
+       cli=(f"az webapp update -g {RG} -n app-booking --https-only true",))
 def _(st):
     webapp(st, "app-booking", https_only=False)
 
@@ -430,10 +446,11 @@ def _(st):
        "the catalogue app uses the wrong API address", "app-catalogue shows stale prices: it still calls the retired pricing host.",
        "Set PRICING_URL of app-catalogue to https://pricing-v2.fixitlab.internal and keep LOG_LEVEL.",
        "App Services > app-catalogue > Environment variables.", "PRICING_URL points at pricing-v1.",
-       "Update the app settings (az webapp config appsettings set).", "PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.",
+       "Update the app settings.", "PRICING_URL=https://pricing-v2.fixitlab.internal; LOG_LEVEL unchanged.",
        [("set_app_settings", {"app": "app-catalogue", "settings": {"PRICING_URL": "https://pricing-v2.fixitlab.internal"}})],
        lambda s: check(ops.setting(app(s, "app-catalogue"), "PRICING_URL") == "https://pricing-v2.fixitlab.internal", "PRICING_URL is still wrong"),
-       lambda s: check(ops.setting(app(s, "app-catalogue"), "LOG_LEVEL") == "info", "LOG_LEVEL was lost"))
+       lambda s: check(ops.setting(app(s, "app-catalogue"), "LOG_LEVEL") == "info", "LOG_LEVEL was lost"),
+       cli=(f"az webapp config appsettings set -g {RG} -n app-catalogue --settings PRICING_URL=https://pricing-v2.fixitlab.internal",))
 def _(st):
     webapp(st, "app-catalogue", app_settings=[{"name": "PRICING_URL", "value": "https://pricing-v1.fixitlab.internal"},
                                              {"name": "LOG_LEVEL", "value": "info"}])
@@ -442,9 +459,10 @@ def _(st):
 @fault("app_stopped", "virtual-machines load-balancer",
        "the status page is stopped", "status.fixitlab returns 403: the web app is stopped.",
        "Get app-status running again.", "App Services > app-status, Status.", "app-status is in the Stopped state.",
-       "Start or restart the app (az webapp restart).", "State Running.",
+       "Start or restart the app.", "State Running.",
        [("restart_app", {"name": "app-status"})],
-       lambda s: check(app(s, "app-status").get("state") == "Running", "app-status is not running"))
+       lambda s: check(app(s, "app-status").get("state") == "Running", "app-status is not running"),
+       cli=(f"az webapp restart -g {RG} -n app-status",))
 def _(st):
     webapp(st, "app-status", state="Stopped")
 
