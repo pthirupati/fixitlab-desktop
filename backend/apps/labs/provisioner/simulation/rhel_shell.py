@@ -1307,13 +1307,14 @@ class RHELShell:
                             name, colon, op, word = pm.groups()
                             val = lookup(name)
                             unset = (val == "") if colon else (name not in env and name not in specials)
+                            # The word is command text (its quotes are syntax); only the variable's value is data.
                             if op in ("-", "="):
-                                val = word if unset else val
-                                if op == "=" and unset:
-                                    env[name] = word
+                                if unset and op == "=":
+                                    env[name] = word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "'\"" else word
+                                val = word if unset else put(val)
                             else:  # ${VAR:+word}: word only when VAR is set (and non-empty with the colon form)
                                 val = "" if unset else word
-                            out = bounded(out + put(val))
+                            out = bounded(out + val)
                         else:
                             out = bounded(out + put(lookup(body)))
                         i = j + 1

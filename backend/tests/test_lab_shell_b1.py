@@ -56,6 +56,11 @@ class ExpandedTextIsDataTests(SimpleTestCase):
         self.sh.run("""v='say "hi" \\o/'""")
         self.assertEqual(self.sh.run('echo "$v"').strip(), 'say "hi" \\o/')
 
+    def test_the_default_word_keeps_its_own_quoting(self):
+        self.assertEqual(self.sh.run('echo ${nothing:-"two words"}').strip(), "two words")
+        self.sh.run(': ${made:="a b"}')
+        self.assertEqual(self.sh.state.env["made"], "a b")
+
     def test_command_output_is_not_run_as_syntax(self):
         self.sh.run("printf 'x | y > z\\n' > /tmp/line")
         self.assertEqual(self.sh.run("echo $(cat /tmp/line)").strip(), "x | y > z")
