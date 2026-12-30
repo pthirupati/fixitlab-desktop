@@ -1,0 +1,69 @@
+# Change enablement and the ITIL records
+
+Everything here is a simulation: approvers are invented colleagues, shown as simulated, and nothing runs on real systems.
+
+## Where the rule applies
+
+Scored labs are company systems. Practice labs, coding labs, playgrounds, lesson consoles of their own and code or
+query technologies are the learner's sandbox and never ask.
+
+The rule is applied at the two places a learner acts: the terminal's line guard (every simulated terminal) and the
+console action route (every console). Both call `apps.itsm.change.require`. Faults and the teams that fulfil tickets
+call the engines directly and are not held, except for what a scenario declares.
+
+## Catalogue (`apps/itsm/policy.py`)
+
+| Needs an approved change | Pre-approved (runs at once, logged with the policy id) |
+|---|---|
+| reboot, reset, drain | STD-001 restart or stop one service that is not a database |
+| power off, shut down | STD-002 release through the pipeline or orchestrator |
+| patch, upgrade, firmware | STD-003 return to the previous release |
+| delete or destroy infrastructure | STD-004 add capacity |
+| firewall and security rules | STD-005 unlock an account or reset its password |
+| network configuration | |
+| access rights | |
+| production database changes | |
+| storage failover or reduction | |
+
+A scenario's `itsm_config.change_required` removes pre-approval for the classes it lists.
+
+## Flow
+
+1. The action is refused and says how to raise the change.
+2. `chg raise [--wait] actions=...` in a terminal, or Raise change in a console. Fields not given are prefilled.
+3. Risk and impact are scored from the CMDB. The service owner approves; high risk adds the change manager and CAB;
+   access and firewall changes add security. A weak plan or backout is sent back; a planned start in the month-end
+   freeze is rejected. The learner cannot approve.
+4. `chg start`, do the work, verify, `chg close CHG 'what you checked'` (`--failed` records a failed change and points
+   to the backout). `--wait` does step 3 and starts at once.
+5. Emergency changes need a live priority 1 or 2 incident and the duty manager.
+
+A change that names systems (`ci=`) does not cover another CMDB item.
+
+## Other modules
+
+- `change.require(session_id, [classes], target)` returns a refusal or None.
+- `change.raise_for_session(session_id, payload, user=...)` raises a prefilled change.
+- `change.record_event(session_id, text)` writes to the incident's audit trail.
+
+## Lab text
+
+`apps/itsm/lab_changes.json` lists the labs whose own solution needs a change; their solution, hints and walkthrough
+carry the step. Regenerate it after changing lab solutions:
+
+    python tools/verify_labs.py --all --record-changes
+    python tools/build_change_steps.py build/labverify/results.json
+
+## Design decisions
+
+- Doors, not engines: engines are also driven by faults and ticket fulfilment, which are not learner changes.
+- A company system is a scored lab. A rule that stops a Python exercise or a playground would only confuse.
+- Routine, reversible work is pre-approved, as a real company would: a normal change for every `systemctl restart`
+  would bury the learning.
+- Removing containers, pods, images, snapshots or monitoring rules is not "delete": they are disposable or housekeeping.
+- On network devices, entering configuration mode is the change.
+- Reboot and power off at a GRUB, initramfs, rescue or emergency prompt are not held: the system is already down.
+- A change covers the lab unless it names systems, so a fix on a second node is not refused.
+- One lab's change never blocks another lab, so calendar collisions between labs are not rejected.
+- The change step comes from one generated table, not from edits to every lab file.
+- Known gap: editing a configuration file, or a script that changes things, is not classified.
