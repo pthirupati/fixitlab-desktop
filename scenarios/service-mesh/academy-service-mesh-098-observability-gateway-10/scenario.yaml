@@ -1,5 +1,5 @@
-title: 'Service mesh: the staff portal route is not bound to its gateway, the QA header route never matches and
-  the orders policy rejects its real caller'
+title: 'Service mesh: the staff portal route is not bound to its gateway, the shop site returns 404 at the gateway
+  and a chaos experiment is still failing cart calls'
 slug: academy-service-mesh-098-observability-gateway-10
 technology: service-mesh
 category: Observability
@@ -23,14 +23,13 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that host.
 
-  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+  2. http://shop.example.com/ returns 404 (namespace `retail`).
 
-  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
 
-  OBJECTIVE: Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
-  with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
-  and it succeeds.
+  OBJECTIVE: Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://shop.example.com/
+  answers through the ingress gateway; All requests to cart succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -40,33 +39,31 @@ description: 'CONTEXT: 3 problems were reported against this environment.
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
 - Bind a route to a gateway
-- Debug a header match
-- Fix an identity in an authorization policy
+- Expose a host through a Gateway
+- Recognise injected faults
 initial_state: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves
   that host.
 
-  2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+  2. http://shop.example.com/ returns 404 (namespace `retail`).
 
-  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
 hints:
 - order: 1
   cost: 0
   content: Treat the 3 reports separately and inspect before changing anything. (1) istioctl analyze -n staff (2)
-    kubectl get virtualservice feed -n social -o yaml (3) kubectl get authorizationpolicy -n trade -o yaml
+    kubectl get gateway,virtualservice -n retail -o yaml (3) kubectl get virtualservice cart -n checkout -o yaml
 - order: 2
   cost: 10
   content: 'What is wrong underneath: (1) The VirtualService references a gateway name that does not exist. (2)
-    The rule matches header x_team, not x-team. (3) The allowed principal names a service account that does not
-    exist.'
+    The Gateway serves shop.example.org, not shop.example.com. (3) A fault.abort block injects HTTP 500.'
 - order: 3
   cost: 25
   content: 'How to approach each repair: (1) The gateways field of the VirtualService must name the Gateway. (2)
-    Check the exact header name in the match. (3) The principal is cluster.local/ns/<namespace>/sa/<service account>.'
+    The Gateway server must list the host the VirtualService uses. (3) Remove the fault section from the VirtualService.'
 - order: 4
   cost: 40
   content: 'What has to be true when you finish: (1) http://staff.example.com/ answers through the ingress gateway.
-    (2) Requests with header x-team: qa reach feed v2; all others reach v1. (3) Only service account sleep in trade
-    may call orders, and it succeeds.'
+    (2) http://shop.example.com/ answers through the ingress gateway. (3) All requests to cart succeed.'
 - order: 5
   cost: 60
   content: "Full solution:\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
@@ -74,40 +71,36 @@ hints:
     \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
     ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
     spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n\
-    \        host: portal\nkubectl apply -f staff.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  -\
-    \ match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n        host:\
-    \ feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion:\
-    \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host:\
-    \ feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
-    \ v2\nkubectl apply -f social.yaml\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
-    \ AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n\
-    \      app: orders\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
-    kubectl apply -f trade.yaml"
+    \        host: portal\nkubectl apply -f staff.yaml\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n\
+    \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n\
+    ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+    spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n \
+    \       host: storefront\nkubectl apply -f retail.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
+    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 solution:
   summary: "Edit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name:\
     \ staff-gw\n  namespace: staff\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n  - port:\n     \
     \ number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n---\napiVersion:\
     \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\nspec:\n  hosts:\n\
     \  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n        host: portal\n\
-    kubectl apply -f staff.yaml\nEdit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n\
-    \        x-team:\n          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n\
-    \  - route:\n    - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\n\
-    kind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name:\
-    \ v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml\n\
-    Edit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
-    \  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action:\
-    \ ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
-    kubectl apply -f trade.yaml"
+    kubectl apply -f staff.yaml\nEdit retail.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: Gateway\n\
+    metadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n    istio: ingressgateway\n  servers:\n\
+    \  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - shop.example.com\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: storefront\n  namespace: retail\n\
+    spec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n  - route:\n    - destination:\n \
+    \       host: storefront\nkubectl apply -f retail.yaml\nEdit checkout.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
+    kind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n  - cart\n  http:\n \
+    \ - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
   files_changed:
   - staff.yaml
-  - social.yaml
-  - trade.yaml
+  - retail.yaml
+  - checkout.yaml
   commands_run:
   - kubectl apply -f staff.yaml
-  - kubectl apply -f social.yaml
-  - kubectl apply -f trade.yaml
+  - kubectl apply -f retail.yaml
+  - kubectl apply -f checkout.yaml
   reference_docs: kubernetes-deep-zero-hero
 solution_explanation: "1. http://staff.example.com/ answers through the ingress gateway. Cause: The VirtualService\
   \ references a gateway name that does not exist.\nEdit staff.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
@@ -115,41 +108,37 @@ solution_explanation: "1. http://staff.example.com/ answers through the ingress 
   \  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n    hosts:\n    - staff.example.com\n\
   ---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: portal\n  namespace: staff\n\
   spec:\n  hosts:\n  - staff.example.com\n  gateways:\n  - staff-gw\n  http:\n  - route:\n    - destination:\n \
-  \       host: portal\nkubectl apply -f staff.yaml\n\n2. Requests with header x-team: qa reach feed v2; all others\
-  \ reach v1. Cause: The rule matches header x_team, not x-team.\nEdit social.yaml so that it reads:\napiVersion:\
-  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: feed\n  namespace: social\nspec:\n  hosts:\n\
-  \  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n          exact: qa\n    route:\n    - destination:\n\
-  \        host: feed\n        subset: v2\n  - route:\n    - destination:\n        host: feed\n        subset: v1\n\
-  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: feed\n  namespace: social\n\
-  spec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n   \
-  \   version: v2\nkubectl apply -f social.yaml\n\n3. Only service account sleep in trade may call orders, and it\
-  \ succeeds. Cause: The allowed principal names a service account that does not exist.\nEdit trade.yaml so that\
-  \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
-  \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  - from:\n\
-  \    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
+  \       host: portal\nkubectl apply -f staff.yaml\n\n2. http://shop.example.com/ answers through the ingress gateway.\
+  \ Cause: The Gateway serves shop.example.org, not shop.example.com.\nEdit retail.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: Gateway\nmetadata:\n  name: shop-gw\n  namespace: retail\nspec:\n  selector:\n\
+  \    istio: ingressgateway\n  servers:\n  - port:\n      number: 80\n      name: http\n      protocol: HTTP\n\
+  \    hosts:\n    - shop.example.com\n---\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: storefront\n  namespace: retail\nspec:\n  hosts:\n  - shop.example.com\n  gateways:\n  - shop-gw\n  http:\n\
+  \  - route:\n    - destination:\n        host: storefront\nkubectl apply -f retail.yaml\n\n3. All requests to\
+  \ cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it reads:\napiVersion:\
+  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\nspec:\n  hosts:\n\
+  \  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 what_you_will_learn:
 - The gateways field
-- Header-based routing
-- Principals in AuthorizationPolicy
-summary: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
-  with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
-  and it succeeds.'
+- Gateway server hosts
+- The FI response flag
+summary: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://shop.example.com/
+  answers through the ingress gateway; All requests to cart succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: the staff portal route is not bound to its gateway, the QA header route never matches and
-    the orders policy rejects its real caller'
-  description: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; Requests
-    with header x-team: qa reach feed v2; all others reach v1; Only service account sleep in trade may call orders,
-    and it succeeds.'
+  title: 'Service mesh: the staff portal route is not bound to its gateway, the shop site returns 404 at the gateway
+    and a chaos experiment is still failing cart calls'
+  description: 'Resolve every reported problem: http://staff.example.com/ answers through the ingress gateway; http://shop.example.com/
+    answers through the ingress gateway; All requests to cart succeed.'
   background: '1. http://staff.example.com/ returns 404 although Gateway `staff-gw` (namespace `staff`) serves that
     host.
 
-    2. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+    2. http://shop.example.com/ returns 404 (namespace `retail`).
 
-    3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
+    3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
   validation:
     type: custom_script
     script: check.sh

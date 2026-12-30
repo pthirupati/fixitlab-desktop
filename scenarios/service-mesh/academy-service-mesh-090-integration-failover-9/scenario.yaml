@@ -1,5 +1,5 @@
-title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and the old inventory
-  URL returns 404'
+title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests and
+  shadow traffic doubles the load on live ranking'
 slug: academy-service-mesh-090-integration-failover-9
 technology: service-mesh
 category: Cross-Technology
@@ -21,16 +21,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to
-  balance succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten
-  to /stock.
+  OBJECTIVE: Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; ranking v1 serves users and a copy of the traffic is mirrored to v2.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -39,101 +39,117 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Set a timeout that fits the backend
 - Align client and server TLS settings
-- Rewrite a request path
-initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+- Eject unhealthy endpoints
+- Mirror traffic to the right version
+initial_state: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.'
+  3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+  nothing.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
-    banking -o yaml (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3) kubectl get virtualservice
-    warehouse -n logistics -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule,peerauthentication
+    -n wallet -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get virtualservice
+    ranking -n discovery -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) The client is told to send plaintext to
-    a STRICT server. (3) The route forwards the old path unchanged.'
+  content: 'What is wrong underneath: (1) The client is told to send plaintext to a STRICT server. (2) Nothing removes
+    the unhealthy endpoint from load balancing. (3) The mirror destination is the live subset v1.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
-    (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication). (3) Add rewrite:
-    {uri: /stock} to the /inventory route.'
+  content: 'How to approach each repair: (1) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the
+    PeerAuthentication). (2) Add a DestinationRule with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent:
+    50). (3) Point mirror.subset at v2.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
-    (2) Calls to balance succeed with STRICT mTLS still enforced. (3) http://warehouse.logistics/inventory works
-    by being rewritten to /stock.'
+  content: 'What has to be true when you finish: (1) Calls to balance succeed with STRICT mTLS still enforced. (2)
+    The failing geo pod is ejected by outlier detection. (3) ranking v1 serves users and a copy of the traffic is
+    mirrored to v2.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml\
-    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
-    \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
-    \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n\
-    \  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host:\
-    \ warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
+  content: "Full solution:\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
 cross_technology: true
 solution:
-  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml so that it reads:\n\
-    apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\n\
-    spec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-    \  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\n\
-    kubectl apply -f wallet.yaml\nEdit logistics.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
-    \ VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n  hosts:\n  - warehouse\n  http:\n\
-    \  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n        host: warehouse\n\
-    \    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
+  summary: "Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit discovery.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n        host:\
+    \ ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n \
+    \     value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+    \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n\
+    \  - name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
   files_changed:
-  - banking.yaml
   - wallet.yaml
-  - logistics.yaml
+  - atlas.yaml
+  - discovery.yaml
   commands_run:
-  - kubectl apply -f banking.yaml
   - kubectl apply -f wallet.yaml
-  - kubectl apply -f logistics.yaml
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f discovery.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
-  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Calls to balance succeed with\
-  \ STRICT mTLS still enforced. Cause: The client is told to send plaintext to a STRICT server.\nEdit wallet.yaml\
-  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
-  \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-  metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
-  \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. http://warehouse.logistics/inventory works by being rewritten\
-  \ to /stock. Cause: The route forwards the old path unchanged.\nEdit logistics.yaml so that it reads:\napiVersion:\
-  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: warehouse\n  namespace: logistics\nspec:\n\
-  \  hosts:\n  - warehouse\n  http:\n  - match:\n    - uri:\n        prefix: /inventory\n    route:\n    - destination:\n\
-  \        host: warehouse\n    rewrite:\n      uri: /stock\nkubectl apply -f logistics.yaml"
+solution_explanation: "1. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to\
+  \ send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
+  \ PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n\
+  \  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n2. The\
+  \ failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy endpoint from load balancing.\n\
+  Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n\
+  \    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors:\
+  \ 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\n\
+  \n3. ranking v1 serves users and a copy of the traffic is mirrored to v2. Cause: The mirror destination is the\
+  \ live subset v1.\nEdit discovery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+  metadata:\n  name: ranking\n  namespace: discovery\nspec:\n  hosts:\n  - ranking\n  http:\n  - route:\n    - destination:\n\
+  \        host: ranking\n        subset: v1\n    mirror:\n      host: ranking\n      subset: v2\n    mirrorPercentage:\n\
+  \      value: 100\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: ranking\n\
+  \  namespace: discovery\nspec:\n  host: ranking\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+  \ name: v2\n    labels:\n      version: v2\nkubectl apply -f discovery.yaml"
 what_you_will_learn:
-- Route timeouts
 - DestinationRule tls modes
-- rewrite.uri
-summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to balance
-  succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten to /stock.'
+- outlierDetection
+- Traffic mirroring
+summary: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; ranking v1 serves users and a copy of the traffic is mirrored to v2.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and the old inventory
-    URL returns 404'
-  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls
-    to balance succeed with STRICT mTLS still enforced; http://warehouse.logistics/inventory works by being rewritten
-    to /stock.'
-  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests
+    and shadow traffic doubles the load on live ranking'
+  description: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+    geo pod is ejected by outlier detection; ranking v1 serves users and a copy of the traffic is mirrored to v2.'
+  background: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+    2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-    3. Clients still call `/inventory` on `warehouse` (namespace `logistics`), which now only serves `/stock`.'
+    3. `ranking` v1 (namespace `discovery`) receives double traffic since shadow testing of v2 started; v2 receives
+    nothing.'
   validation:
     type: custom_script
     script: check.sh

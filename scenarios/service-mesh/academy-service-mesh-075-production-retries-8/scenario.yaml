@@ -1,5 +1,4 @@
-title: 'Service mesh: stock is slow because of an injected delay, statements times out and the QA header route never
-  matches'
+title: 'Service mesh: statements times out, quotes fails every other call and profile returns 503 for its new subset'
 slug: academy-service-mesh-075-production-retries-8
 technology: service-mesh
 category: Production
@@ -21,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to stock answer in under one second; Requests to statements
-  succeed (it needs about 2 seconds); Requests with header x-team: qa reach feed v2; all others reach v1.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+  of quotes see no errors thanks to a bounded retry policy; All traffic to profile is answered by version v2 without
+  errors.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,101 +38,104 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Find the source of added latency
 - Set a timeout that fits the backend
-- Debug a header match
-initial_state: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+- Configure retries for transient errors
+- Make subset labels match pods
+initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
+  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice stock
-    -n depot -o yaml (2) kubectl get virtualservice -n banking -o yaml (3) kubectl get virtualservice feed -n social
-    -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    banking -o yaml (2) kubectl get virtualservice quotes -n broker -o yaml (3) kubectl get pods -n members --show-labels;
+    kubectl get destinationrule -n members -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) A fault.delay of 7s was left in place. (2) The route timeout is 0.5s.
-    (3) The rule matches header x_team, not x-team.'
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) Retries are set to 0 attempts. (3) Subset
+    v2 selects version=v-2, which no pod carries.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Remove the delay fault from the VirtualService. (2) Raise the route
-    timeout above the backend''s latency, for example 5s. (3) Check the exact header name in the match.'
+  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
+    (2) Add retries with attempts 3 and retryOn 5xx. (3) Compare the subset labels in the DestinationRule with the
+    pod labels.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to stock answer in under one second. (2) Requests
-    to statements succeed (it needs about 2 seconds). (3) Requests with header x-team: qa reach feed v2; all others
-    reach v1.'
+  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
+    (2) Clients of quotes see no errors thanks to a bounded retry policy. (3) All traffic to profile is answered
+    by version v2 without errors.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
-    \        host: stock\nkubectl apply -f depot.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n\
-    \  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\
-    Edit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-    \ feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n\
-    \          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n \
-    \   - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n \
-    \     version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n \
+    \ namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n\
+    \    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\
+    Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n \
+    \ name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
+    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
 solution:
-  summary: "Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n  \
-    \      host: stock\nkubectl apply -f depot.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n\
-    \  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\
-    Edit social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-    \ feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n\
-    \          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n \
-    \   - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n \
-    \     version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+    \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+    \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nEdit members.yaml so that it\
+    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+    \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n  \
+    \      subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+    \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
+    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
   files_changed:
-  - depot.yaml
   - banking.yaml
-  - social.yaml
+  - broker.yaml
+  - members.yaml
   commands_run:
-  - kubectl apply -f depot.yaml
   - kubectl apply -f banking.yaml
-  - kubectl apply -f social.yaml
+  - kubectl apply -f broker.yaml
+  - kubectl apply -f members.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to stock answer in under one second. Cause: A fault.delay of 7s was left in place.\n\
-  Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host:\
-  \ stock\nkubectl apply -f depot.yaml\n\n2. Requests to statements succeed (it needs about 2 seconds). Cause: The\
-  \ route timeout is 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n  \
-  \  - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n3. Requests with\
-  \ header x-team: qa reach feed v2; all others reach v1. Cause: The rule matches header x_team, not x-team.\nEdit\
-  \ social.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ feed\n  namespace: social\nspec:\n  hosts:\n  - feed\n  http:\n  - match:\n    - headers:\n        x-team:\n\
-  \          exact: qa\n    route:\n    - destination:\n        host: feed\n        subset: v2\n  - route:\n   \
-  \ - destination:\n        host: feed\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-  metadata:\n  name: feed\n  namespace: social\nspec:\n  host: feed\n  subsets:\n  - name: v1\n    labels:\n   \
-  \   version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f social.yaml"
+solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Clients of quotes see no errors\
+  \ thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+  \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+  \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\n3. All traffic to profile is\
+  \ answered by version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+  \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n    \
+  \    subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+  \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml"
 what_you_will_learn:
-- Delay injection
 - Route timeouts
-- Header-based routing
-summary: 'Resolve every reported problem: Requests to stock answer in under one second; Requests to statements succeed
-  (it needs about 2 seconds); Requests with header x-team: qa reach feed v2; all others reach v1.'
+- retries and retryOn
+- DestinationRule subsets
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients of
+  quotes see no errors thanks to a bounded retry policy; All traffic to profile is answered by version v2 without
+  errors.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: stock is slow because of an injected delay, statements times out and the QA header route
-    never matches'
-  description: 'Resolve every reported problem: Requests to stock answer in under one second; Requests to statements
-    succeed (it needs about 2 seconds); Requests with header x-team: qa reach feed v2; all others reach v1.'
-  background: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  title: 'Service mesh: statements times out, quotes fails every other call and profile returns 503 for its new
+    subset'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+    of quotes see no errors thanks to a bounded retry policy; All traffic to profile is answered by version v2 without
+    errors.'
+  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-    2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+    2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-    3. The QA team sends `x-team: qa` to `feed` (namespace `social`) and should see v2, but never does.'
+    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
   validation:
     type: custom_script
     script: check.sh

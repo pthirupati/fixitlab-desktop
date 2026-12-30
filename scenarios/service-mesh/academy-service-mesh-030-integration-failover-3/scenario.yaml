@@ -1,4 +1,5 @@
-title: 'Service mesh: quotes fails every other call, statements times out and avatar routes to subsets nobody defined'
+title: 'Service mesh: one bad geo pod keeps receiving requests, a DestinationRule switches TLS off for balance and
+  invoices routes to a service that does not exist'
 slug: academy-service-mesh-030-integration-failover-3
 technology: service-mesh
 category: Cross-Technology
@@ -20,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  3. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
 
-  OBJECTIVE: Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
-  to statements succeed (it needs about 2 seconds); All avatar requests are answered by v2.
+  OBJECTIVE: Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+  succeed with STRICT mTLS still enforced; Requests to invoices succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -37,102 +38,103 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Configure retries for transient errors
-- Set a timeout that fits the backend
-- Define the subsets a route uses
-initial_state: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
-  should retry.
+- Eject unhealthy endpoints
+- Align client and server TLS settings
+- Fix a route destination
+initial_state: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  3. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.'
+  3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice quotes
-    -n broker -o yaml (2) kubectl get virtualservice -n banking -o yaml (3) kubectl get destinationrule -n gallery
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl logs on the geo pods;
+    kubectl get destinationrule -n atlas (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3)
+    istioctl analyze -n accounts
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Retries are set to 0 attempts. (2) The route timeout is 0.5s. (3) No DestinationRule
-    defines subset v2.'
+  content: 'What is wrong underneath: (1) Nothing removes the unhealthy endpoint from load balancing. (2) The client
+    is told to send plaintext to a STRICT server. (3) The route destination is `invoice`, which is not a service.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add retries with attempts 3 and retryOn 5xx. (2) Raise the route timeout
-    above the backend''s latency, for example 5s. (3) Add a DestinationRule for host avatar defining subsets v1
-    and v2 by the version label.'
+  content: 'How to approach each repair: (1) Add a DestinationRule with outlierDetection (consecutive5xxErrors:
+    1, maxEjectionPercent: 50). (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication).
+    (3) The route destination must be the Kubernetes service name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Clients of quotes see no errors thanks to a bounded retry policy.
-    (2) Requests to statements succeed (it needs about 2 seconds). (3) All avatar requests are answered by v2.'
+  content: 'What has to be true when you finish: (1) The failing geo pod is ejected by outlier detection. (2) Calls
+    to balance succeed with STRICT mTLS still enforced. (3) Requests to invoices succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
-    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml"
+  content: "Full solution:\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
+    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit accounts.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n\
+    \  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml"
 cross_technology: true
 solution:
-  summary: "Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
-    \ apply -f broker.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml"
+  summary: "Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n      \
+    \  host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
+    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+    kubectl apply -f atlas.yaml\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit accounts.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n\
+    \  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml"
   files_changed:
-  - broker.yaml
-  - banking.yaml
-  - gallery.yaml
+  - atlas.yaml
+  - wallet.yaml
+  - accounts.yaml
   commands_run:
-  - kubectl apply -f broker.yaml
-  - kubectl apply -f banking.yaml
-  - kubectl apply -f gallery.yaml
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f wallet.yaml
+  - kubectl apply -f accounts.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Clients of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set\
-  \ to 0 attempts.\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-  \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
-  \ -f broker.yaml\n\n2. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
-  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n3. All avatar requests are answered\
-  \ by v2. Cause: No DestinationRule defines subset v2.\nEdit gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n\
-  \  - route:\n    - destination:\n        host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
-  kind: DestinationRule\nmetadata:\n  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  -\
-  \ name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml"
+solution_explanation: "1. The failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy\
+  \ endpoint from load balancing.\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
+  \ VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
+  \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
+  kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n\
+  \      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
+  kubectl apply -f atlas.yaml\n\n2. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client\
+  \ is told to send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n\
+  ---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\n\
+  spec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n\
+  3. Requests to invoices succeed. Cause: The route destination is `invoice`, which is not a service.\nEdit accounts.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n \
+  \ namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\n\
+  kubectl apply -f accounts.yaml"
 what_you_will_learn:
-- retries and retryOn
-- Route timeouts
-- VirtualService and DestinationRule work as a pair
-summary: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; Requests
-  to statements succeed (it needs about 2 seconds); All avatar requests are answered by v2.'
+- outlierDetection
+- DestinationRule tls modes
+- istioctl analyze
+summary: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+  succeed with STRICT mTLS still enforced; Requests to invoices succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: quotes fails every other call, statements times out and avatar routes to subsets nobody
-    defined'
-  description: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy;
-    Requests to statements succeed (it needs about 2 seconds); All avatar requests are answered by v2.'
-  background: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
-    should retry.
+  title: 'Service mesh: one bad geo pod keeps receiving requests, a DestinationRule switches TLS off for balance
+    and invoices routes to a service that does not exist'
+  description: 'Resolve every reported problem: The failing geo pod is ejected by outlier detection; Calls to balance
+    succeed with STRICT mTLS still enforced; Requests to invoices succeed.'
+  background: '1. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-    2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-    3. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.'
+    3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
   validation:
     type: custom_script
     script: check.sh

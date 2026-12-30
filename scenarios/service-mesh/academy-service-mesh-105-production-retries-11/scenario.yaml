@@ -1,5 +1,4 @@
-title: 'Service mesh: stock is slow because of an injected delay, statements times out and anyone can modify audit
-  records'
+title: 'Service mesh: statements times out, quotes fails every other call and beta users never reach search v2'
 slug: academy-service-mesh-105-production-retries-11
 technology: service-mesh
 category: Production
@@ -21,15 +20,16 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.
+  3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to stock answer in under one second; Requests to statements
-  succeed (it needs about 2 seconds); audit accepts GET only; POST and DELETE get 403.
+  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+  of quotes see no errors thanks to a bounded retry policy; Requests with header x-beta: true reach search v2; all
+  others reach v1.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,91 +38,106 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Find the source of added latency
 - Set a timeout that fits the backend
-- Write a least-privilege policy
-initial_state: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+- Configure retries for transient errors
+- Order VirtualService rules correctly
+initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-  2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-  3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
+  3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice stock
-    -n depot -o yaml (2) kubectl get virtualservice -n banking -o yaml (3) kubectl get authorizationpolicy -n records
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    banking -o yaml (2) kubectl get virtualservice quotes -n broker -o yaml (3) kubectl get virtualservice search
+    -n finder -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) A fault.delay of 7s was left in place. (2) The route timeout is 0.5s.
-    (3) No authorization policy exists.'
+  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) Retries are set to 0 attempts. (3) The
+    catch-all route comes before the header match.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Remove the delay fault from the VirtualService. (2) Raise the route
-    timeout above the backend''s latency, for example 5s. (3) Add an ALLOW AuthorizationPolicy selecting app=audit
-    whose only operation is GET (write it in records.yaml).'
+  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
+    (2) Add retries with attempts 3 and retryOn 5xx. (3) Rules are evaluated top to bottom: put the header match
+    first.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to stock answer in under one second. (2) Requests
-    to statements succeed (it needs about 2 seconds). (3) audit accepts GET only; POST and DELETE get 403.'
+  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
+    (2) Clients of quotes see no errors thanks to a bounded retry policy. (3) Requests with header x-beta: true
+    reach search v2; all others reach v1.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
-    \        host: stock\nkubectl apply -f depot.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n\
-    \  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\
-    Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
-    \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
-    \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
+    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n \
+    \ namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n\
+    \    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\
+    Edit finder.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+    \ search\n  namespace: finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n        x-beta:\n\
+    \          exact: 'true'\n    route:\n    - destination:\n        host: search\n        subset: v2\n  - route:\n\
+    \    - destination:\n        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind:\
+    \ DestinationRule\nmetadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  - name:\
+    \ v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml"
 solution:
-  summary: "Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n  \
-    \      host: stock\nkubectl apply -f depot.yaml\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n\
-    \  http:\n  - route:\n    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\
-    Edit records.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n\
-    \  name: audit-readonly\n  namespace: records\nspec:\n  selector:\n    matchLabels:\n      app: audit\n  action:\
-    \ ALLOW\n  rules:\n  - to:\n    - operation:\n        methods:\n        - GET\nkubectl apply -f records.yaml"
+  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit broker.yaml so that it reads:\n\
+    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+    \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+    \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\nEdit finder.yaml so that it\
+    \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: search\n  namespace:\
+    \ finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n        x-beta:\n          exact:\
+    \ 'true'\n    route:\n    - destination:\n        host: search\n        subset: v2\n  - route:\n    - destination:\n\
+    \        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
+    metadata:\n  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n\
+    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml"
   files_changed:
-  - depot.yaml
   - banking.yaml
-  - records.yaml
+  - broker.yaml
+  - finder.yaml
   commands_run:
-  - kubectl apply -f depot.yaml
   - kubectl apply -f banking.yaml
-  - kubectl apply -f records.yaml
+  - kubectl apply -f broker.yaml
+  - kubectl apply -f finder.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to stock answer in under one second. Cause: A fault.delay of 7s was left in place.\n\
-  Edit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n        host:\
-  \ stock\nkubectl apply -f depot.yaml\n\n2. Requests to statements succeed (it needs about 2 seconds). Cause: The\
-  \ route timeout is 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n  \
-  \  - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n3. audit accepts\
-  \ GET only; POST and DELETE get 403. Cause: No authorization policy exists.\nEdit records.yaml so that it reads:\n\
-  apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: audit-readonly\n  namespace: records\n\
-  spec:\n  selector:\n    matchLabels:\n      app: audit\n  action: ALLOW\n  rules:\n  - to:\n    - operation:\n\
-  \        methods:\n        - GET\nkubectl apply -f records.yaml"
+solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
+  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
+  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Clients of quotes see no errors\
+  \ thanks to a bounded retry policy. Cause: Retries are set to 0 attempts.\nEdit broker.yaml so that it reads:\n\
+  apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: quotes\n  namespace: broker\nspec:\n\
+  \  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n        host: quotes\n    retries:\n      attempts:\
+  \ 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply -f broker.yaml\n\n3. Requests with header x-beta:\
+  \ true reach search v2; all others reach v1. Cause: The catch-all route comes before the header match.\nEdit finder.yaml\
+  \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: search\n  namespace:\
+  \ finder\nspec:\n  hosts:\n  - search\n  http:\n  - match:\n    - headers:\n        x-beta:\n          exact:\
+  \ 'true'\n    route:\n    - destination:\n        host: search\n        subset: v2\n  - route:\n    - destination:\n\
+  \        host: search\n        subset: v1\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: search\n  namespace: finder\nspec:\n  host: search\n  subsets:\n  - name: v1\n    labels:\n      version:\
+  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f finder.yaml"
 what_you_will_learn:
-- Delay injection
 - Route timeouts
-- An ALLOW policy denies everything it does not list
-summary: 'Resolve every reported problem: Requests to stock answer in under one second; Requests to statements succeed
-  (it needs about 2 seconds); audit accepts GET only; POST and DELETE get 403.'
+- retries and retryOn
+- First matching rule wins
+summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients of
+  quotes see no errors thanks to a bounded retry policy; Requests with header x-beta: true reach search v2; all
+  others reach v1.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: stock is slow because of an injected delay, statements times out and anyone can modify audit
-    records'
-  description: 'Resolve every reported problem: Requests to stock answer in under one second; Requests to statements
-    succeed (it needs about 2 seconds); audit accepts GET only; POST and DELETE get 403.'
-  background: '1. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  title: 'Service mesh: statements times out, quotes fails every other call and beta users never reach search v2'
+  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Clients
+    of quotes see no errors thanks to a bounded retry policy; Requests with header x-beta: true reach search v2;
+    all others reach v1.'
+  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
 
-    2. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+    2. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
 
-    3. The `audit` service (namespace `records`) must be read-only for callers, yet POST and DELETE succeed.'
+    3. In namespace `finder`, requests carrying `x-beta: true` should reach search v2 but get v1.'
   validation:
     type: custom_script
     script: check.sh

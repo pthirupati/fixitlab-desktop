@@ -1,5 +1,5 @@
-title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and profile returns 503
-  for its new subset'
+title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests and
+  the orders policy rejects its real caller'
 slug: academy-service-mesh-050-integration-failover-5
 technology: service-mesh
 category: Cross-Technology
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.
 
 
-  OBJECTIVE: Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to
-  balance succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without errors.
+  OBJECTIVE: Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; Only service account sleep in trade may call orders, and it succeeds.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,107 +38,108 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Set a timeout that fits the backend
 - Align client and server TLS settings
-- Make subset labels match pods
-initial_state: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+- Eject unhealthy endpoints
+- Fix an identity in an authorization policy
+initial_state: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-  2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+  2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+  3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
-    banking -o yaml (2) kubectl get destinationrule,peerauthentication -n wallet -o yaml (3) kubectl get pods -n
-    members --show-labels; kubectl get destinationrule -n members -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule,peerauthentication
+    -n wallet -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get authorizationpolicy
+    -n trade -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) The route timeout is 0.5s. (2) The client is told to send plaintext to
-    a STRICT server. (3) Subset v2 selects version=v-2, which no pod carries.'
+  content: 'What is wrong underneath: (1) The client is told to send plaintext to a STRICT server. (2) Nothing removes
+    the unhealthy endpoint from load balancing. (3) The allowed principal names a service account that does not
+    exist.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Raise the route timeout above the backend''s latency, for example 5s.
-    (2) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the PeerAuthentication). (3) Compare the
-    subset labels in the DestinationRule with the pod labels.'
+  content: 'How to approach each repair: (1) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the
+    PeerAuthentication). (2) Add a DestinationRule with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent:
+    50). (3) The principal is cluster.local/ns/<namespace>/sa/<service account>.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Requests to statements succeed (it needs about 2 seconds).
-    (2) Calls to balance succeed with STRICT mTLS still enforced. (3) All traffic to profile is answered by version
-    v2 without errors.'
+  content: 'What has to be true when you finish: (1) Calls to balance succeed with STRICT mTLS still enforced. (2)
+    The failing geo pod is ejected by outlier detection. (3) Only service account sleep in trade may call orders,
+    and it succeeds.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n\
-    \    - destination:\n        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml\
-    \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
-    \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
-    \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-    kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
-    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
-    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
-    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
-    \ members.yaml"
+  content: "Full solution:\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit trade.yaml so that\
+    \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+    \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  -\
+    \ from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
 cross_technology: true
 solution:
-  summary: "Edit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-    \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\nEdit wallet.yaml so that it reads:\n\
-    apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\n\
-    spec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-    \  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\n\
-    kubectl apply -f wallet.yaml\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
-    \ VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
-    \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
-    kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
-    \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
-    \ members.yaml"
+  summary: "Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit trade.yaml so that\
+    \ it reads:\napiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n\
+    \  namespace: trade\nspec:\n  selector:\n    matchLabels:\n      app: orders\n  action: ALLOW\n  rules:\n  -\
+    \ from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\nkubectl apply -f trade.yaml"
   files_changed:
-  - banking.yaml
   - wallet.yaml
-  - members.yaml
+  - atlas.yaml
+  - trade.yaml
   commands_run:
-  - kubectl apply -f banking.yaml
   - kubectl apply -f wallet.yaml
-  - kubectl apply -f members.yaml
+  - kubectl apply -f atlas.yaml
+  - kubectl apply -f trade.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Requests to statements succeed (it needs about 2 seconds). Cause: The route timeout is\
-  \ 0.5s.\nEdit banking.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-  \  name: statements\n  namespace: banking\nspec:\n  hosts:\n  - statements\n  http:\n  - route:\n    - destination:\n\
-  \        host: statements\n    timeout: 5s\nkubectl apply -f banking.yaml\n\n2. Calls to balance succeed with\
-  \ STRICT mTLS still enforced. Cause: The client is told to send plaintext to a STRICT server.\nEdit wallet.yaml\
-  \ so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n  name: default\n\
-  \  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-  metadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n    tls:\n      mode:\
-  \ ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n3. All traffic to profile is answered by version v2 without errors.\
-  \ Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion:\
-  \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n\
-  \  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion:\
-  \ networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host:\
-  \ profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version:\
-  \ v2\nkubectl apply -f members.yaml"
+solution_explanation: "1. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to\
+  \ send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
+  \ PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n\
+  \  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n2. The\
+  \ failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy endpoint from load balancing.\n\
+  Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n\
+  \    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors:\
+  \ 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\n\
+  \n3. Only service account sleep in trade may call orders, and it succeeds. Cause: The allowed principal names\
+  \ a service account that does not exist.\nEdit trade.yaml so that it reads:\napiVersion: security.istio.io/v1\n\
+  kind: AuthorizationPolicy\nmetadata:\n  name: orders-callers\n  namespace: trade\nspec:\n  selector:\n    matchLabels:\n\
+  \      app: orders\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals:\n        - cluster.local/ns/trade/sa/sleep\n\
+  kubectl apply -f trade.yaml"
 what_you_will_learn:
-- Route timeouts
 - DestinationRule tls modes
-- DestinationRule subsets
-summary: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls to balance
-  succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without errors.'
+- outlierDetection
+- Principals in AuthorizationPolicy
+summary: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; Only service account sleep in trade may call orders, and it succeeds.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: statements times out, a DestinationRule switches TLS off for balance and profile returns
-    503 for its new subset'
-  description: 'Resolve every reported problem: Requests to statements succeed (it needs about 2 seconds); Calls
-    to balance succeed with STRICT mTLS still enforced; All traffic to profile is answered by version v2 without
-    errors.'
-  background: '1. `statements` (namespace `banking`) returns 504 UT. It normally takes about 2 seconds to answer.
+  title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests
+    and the orders policy rejects its real caller'
+  description: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+    geo pod is ejected by outlier detection; Only service account sleep in trade may call orders, and it succeeds.'
+  background: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
-    2. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
+    2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-    3. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.'
+    3. `sleep` in namespace `trade` gets 403 from orders. Only it should be allowed.'
   validation:
     type: custom_script
     script: check.sh

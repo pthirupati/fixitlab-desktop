@@ -1,5 +1,5 @@
-title: 'Service mesh: quotes fails every other call, one bad geo pod keeps receiving requests and stock is slow
-  because of an injected delay'
+title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests and
+  a chaos experiment is still failing cart calls'
 slug: academy-service-mesh-040-integration-failover-4
 technology: service-mesh
 category: Cross-Technology
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh should retry.
+  1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
   2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.
 
 
-  OBJECTIVE: Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; The
-  failing geo pod is ejected by outlier detection; Requests to stock answer in under one second.
+  OBJECTIVE: Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; All requests to cart succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,104 +38,104 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
-- Configure retries for transient errors
+- Align client and server TLS settings
 - Eject unhealthy endpoints
-- Find the source of added latency
-initial_state: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
-  should retry.
+- Recognise injected faults
+initial_state: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
   2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-  3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
+  3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice quotes
-    -n broker -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get virtualservice
-    stock -n depot -o yaml
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get destinationrule,peerauthentication
+    -n wallet -o yaml (2) kubectl logs on the geo pods; kubectl get destinationrule -n atlas (3) kubectl get virtualservice
+    cart -n checkout -o yaml
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Retries are set to 0 attempts. (2) Nothing removes the unhealthy endpoint
-    from load balancing. (3) A fault.delay of 7s was left in place.'
+  content: 'What is wrong underneath: (1) The client is told to send plaintext to a STRICT server. (2) Nothing removes
+    the unhealthy endpoint from load balancing. (3) A fault.abort block injects HTTP 500.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Add retries with attempts 3 and retryOn 5xx. (2) Add a DestinationRule
-    with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent: 50). (3) Remove the delay fault from the
-    VirtualService.'
+  content: 'How to approach each repair: (1) Set the DestinationRule tls mode to ISTIO_MUTUAL (do not relax the
+    PeerAuthentication). (2) Add a DestinationRule with outlierDetection (consecutive5xxErrors: 1, maxEjectionPercent:
+    50). (3) Remove the fault section from the VirtualService.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) Clients of quotes see no errors thanks to a bounded retry policy.
-    (2) The failing geo pod is ejected by outlier detection. (3) Requests to stock answer in under one second.'
+  content: 'What has to be true when you finish: (1) Calls to balance succeed with STRICT mTLS still enforced. (2)
+    The failing geo pod is ejected by outlier detection. (3) All requests to cart succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
-    \ apply -f broker.yaml\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
-    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
-    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
-    kubectl apply -f atlas.yaml\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
-    \        host: stock\nkubectl apply -f depot.yaml"
+  content: "Full solution:\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\n\
+    metadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit checkout.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+    \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
+    \ apply -f checkout.yaml"
 cross_technology: true
 solution:
-  summary: "Edit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-    \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl\
-    \ apply -f broker.yaml\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n\
-    \        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n  \
-    \    consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
-    kubectl apply -f atlas.yaml\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
-    \        host: stock\nkubectl apply -f depot.yaml"
+  summary: "Edit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata:\n\
+    \  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\napiVersion: networking.istio.io/v1\n\
+    kind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n  host: balance\n  trafficPolicy:\n\
+    \    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\nEdit atlas.yaml so that it reads:\napiVersion:\
+    \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n\
+    \  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\n\
+    apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n\
+    \  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors: 1\n      interval: 5s\n \
+    \     baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\nEdit checkout.yaml so\
+    \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace:\
+    \ checkout\nspec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl\
+    \ apply -f checkout.yaml"
   files_changed:
-  - broker.yaml
+  - wallet.yaml
   - atlas.yaml
-  - depot.yaml
+  - checkout.yaml
   commands_run:
-  - kubectl apply -f broker.yaml
+  - kubectl apply -f wallet.yaml
   - kubectl apply -f atlas.yaml
-  - kubectl apply -f depot.yaml
+  - kubectl apply -f checkout.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. Clients of quotes see no errors thanks to a bounded retry policy. Cause: Retries are set\
-  \ to 0 attempts.\nEdit broker.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: quotes\n  namespace: broker\nspec:\n  hosts:\n  - quotes\n  http:\n  - route:\n    - destination:\n\
-  \        host: quotes\n    retries:\n      attempts: 3\n      retryOn: 5xx\n      perTryTimeout: 2s\nkubectl apply\
-  \ -f broker.yaml\n\n2. The failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy\
-  \ endpoint from load balancing.\nEdit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind:\
-  \ VirtualService\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n\
-  \    - destination:\n        host: geo\n    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\n\
-  kind: DestinationRule\nmetadata:\n  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n\
-  \      consecutive5xxErrors: 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\n\
-  kubectl apply -f atlas.yaml\n\n3. Requests to stock answer in under one second. Cause: A fault.delay of 7s was\
-  \ left in place.\nEdit depot.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-  metadata:\n  name: stock\n  namespace: depot\nspec:\n  hosts:\n  - stock\n  http:\n  - route:\n    - destination:\n\
-  \        host: stock\nkubectl apply -f depot.yaml"
+solution_explanation: "1. Calls to balance succeed with STRICT mTLS still enforced. Cause: The client is told to\
+  \ send plaintext to a STRICT server.\nEdit wallet.yaml so that it reads:\napiVersion: security.istio.io/v1\nkind:\
+  \ PeerAuthentication\nmetadata:\n  name: default\n  namespace: wallet\nspec:\n  mtls:\n    mode: STRICT\n---\n\
+  apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: balance\n  namespace: wallet\nspec:\n\
+  \  host: balance\n  trafficPolicy:\n    tls:\n      mode: ISTIO_MUTUAL\nkubectl apply -f wallet.yaml\n\n2. The\
+  \ failing geo pod is ejected by outlier detection. Cause: Nothing removes the unhealthy endpoint from load balancing.\n\
+  Edit atlas.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ geo\n  namespace: atlas\nspec:\n  hosts:\n  - geo\n  http:\n  - route:\n    - destination:\n        host: geo\n\
+  \    retries:\n      attempts: 0\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+  \  name: geo\n  namespace: atlas\nspec:\n  host: geo\n  trafficPolicy:\n    outlierDetection:\n      consecutive5xxErrors:\
+  \ 1\n      interval: 5s\n      baseEjectionTime: 30s\n      maxEjectionPercent: 50\nkubectl apply -f atlas.yaml\n\
+  \n3. All requests to cart succeed. Cause: A fault.abort block injects HTTP 500.\nEdit checkout.yaml so that it\
+  \ reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: cart\n  namespace: checkout\n\
+  spec:\n  hosts:\n  - cart\n  http:\n  - route:\n    - destination:\n        host: cart\nkubectl apply -f checkout.yaml"
 what_you_will_learn:
-- retries and retryOn
+- DestinationRule tls modes
 - outlierDetection
-- Delay injection
-summary: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy; The
-  failing geo pod is ejected by outlier detection; Requests to stock answer in under one second.'
+- The FI response flag
+summary: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+  geo pod is ejected by outlier detection; All requests to cart succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: quotes fails every other call, one bad geo pod keeps receiving requests and stock is slow
-    because of an injected delay'
-  description: 'Resolve every reported problem: Clients of quotes see no errors thanks to a bounded retry policy;
-    The failing geo pod is ejected by outlier detection; Requests to stock answer in under one second.'
-  background: '1. The `quotes` backend (namespace `broker`) returns sporadic 503s and callers see them. The mesh
-    should retry.
+  title: 'Service mesh: a DestinationRule switches TLS off for balance, one bad geo pod keeps receiving requests
+    and a chaos experiment is still failing cart calls'
+  description: 'Resolve every reported problem: Calls to balance succeed with STRICT mTLS still enforced; The failing
+    geo pod is ejected by outlier detection; All requests to cart succeed.'
+  background: '1. Every call to `balance` (namespace `wallet`) returns 503 since a DestinationRule was added.
 
     2. One of the three `geo` pods (namespace `atlas`) always returns 503, so a third of requests fail.
 
-    3. Every call to `stock` (namespace `depot`) takes about 7 seconds, but the service itself is fast.'
+    3. About 40% of calls to `cart` (namespace `checkout`) fail with 500, although its pods log no errors.'
   validation:
     type: custom_script
     script: check.sh

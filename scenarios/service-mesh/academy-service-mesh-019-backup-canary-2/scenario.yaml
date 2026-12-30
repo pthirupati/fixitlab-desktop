@@ -1,4 +1,4 @@
-title: 'Service mesh: profile returns 503 for its new subset, avatar routes to subsets nobody defined and invoices
+title: 'Service mesh: the pricing canary takes too much traffic, profile returns 503 for its new subset and invoices
   routes to a service that does not exist'
 slug: academy-service-mesh-019-backup-canary-2
 technology: service-mesh
@@ -21,15 +21,15 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   SYMPTOM:
 
-  1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+  1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving half.
 
-  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
   3. Calls to `invoices` (namespace `accounts`) return 503 NR.
 
 
-  OBJECTIVE: Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All
-  avatar requests are answered by v2; Requests to invoices succeed.
+  OBJECTIVE: Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic
+  to profile is answered by version v2 without errors; Requests to invoices succeed.
 
 
   HOW IT IS GRADED: every task in the checklist must be true on the live environment, and the healthy workloads
@@ -38,104 +38,108 @@ description: 'CONTEXT: 3 problems were reported against this environment.
 
   LIMITATIONS: A model of Istio semantics, not Istio or Envoy: requests are synthetic probes and latencies are scripted.'
 objectives:
+- Control a canary with route weights
 - Make subset labels match pods
-- Define the subsets a route uses
 - Fix a route destination
-initial_state: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+initial_state: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+  half.
 
-  2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+  2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
   3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
 hints:
 - order: 1
   cost: 0
-  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get pods -n members
-    --show-labels; kubectl get destinationrule -n members -o yaml (2) kubectl get destinationrule -n gallery (3)
-    istioctl analyze -n accounts
+  content: Treat the 3 reports separately and inspect before changing anything. (1) kubectl get virtualservice -n
+    market -o yaml (2) kubectl get pods -n members --show-labels; kubectl get destinationrule -n members -o yaml
+    (3) istioctl analyze -n accounts
 - order: 2
   cost: 10
-  content: 'What is wrong underneath: (1) Subset v2 selects version=v-2, which no pod carries. (2) No DestinationRule
-    defines subset v2. (3) The route destination is `invoice`, which is not a service.'
+  content: 'What is wrong underneath: (1) The weights are 50/50. (2) Subset v2 selects version=v-2, which no pod
+    carries. (3) The route destination is `invoice`, which is not a service.'
 - order: 3
   cost: 25
-  content: 'How to approach each repair: (1) Compare the subset labels in the DestinationRule with the pod labels.
-    (2) Add a DestinationRule for host avatar defining subsets v1 and v2 by the version label. (3) The route destination
-    must be the Kubernetes service name.'
+  content: 'How to approach each repair: (1) Set the route weights to 90 and 10. (2) Compare the subset labels in
+    the DestinationRule with the pod labels. (3) The route destination must be the Kubernetes service name.'
 - order: 4
   cost: 40
-  content: 'What has to be true when you finish: (1) All traffic to profile is answered by version v2 without errors.
-    (2) All avatar requests are answered by v2. (3) Requests to invoices succeed.'
+  content: 'What has to be true when you finish: (1) pricing sends about 90% of requests to v1 and 10% to v2. (2)
+    All traffic to profile is answered by version v2 without errors. (3) Requests to invoices succeed.'
 - order: 5
   cost: 60
-  content: "Full solution:\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
-    metadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
-    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
-    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit accounts.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\n\
-    spec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply\
-    \ -f accounts.yaml"
+  content: "Full solution:\nEdit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\n\
+    metadata:\n  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit members.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n\
+    \  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host:\
+    \ profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n \
+    \ name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml"
 solution:
-  summary: "Edit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
-    \  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n\
-    \        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\n\
-    metadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n\
-    \      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit gallery.yaml\
-    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: avatar\n \
-    \ namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n        host: avatar\n\
-    \        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: avatar\n\
-    \  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  -\
-    \ name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\nEdit accounts.yaml so that it reads:\n\
-    apiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\n\
-    spec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply\
-    \ -f accounts.yaml"
+  summary: "Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n\
+    \        host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n  \
+    \      subset: v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
+    \  name: pricing\n  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\nEdit members.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n\
+    \  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host:\
+    \ profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n \
+    \ name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n     \
+    \ version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\nEdit accounts.yaml\
+    \ so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n\
+    \  namespace: accounts\nspec:\n  hosts:\n  - invoices\n  http:\n  - route:\n    - destination:\n        host:\
+    \ invoices\nkubectl apply -f accounts.yaml"
   files_changed:
+  - market.yaml
   - members.yaml
-  - gallery.yaml
   - accounts.yaml
   commands_run:
+  - kubectl apply -f market.yaml
   - kubectl apply -f members.yaml
-  - kubectl apply -f gallery.yaml
   - kubectl apply -f accounts.yaml
   reference_docs: kubernetes-deep-zero-hero
-solution_explanation: "1. All traffic to profile is answered by version v2 without errors. Cause: Subset v2 selects\
-  \ version=v-2, which no pod carries.\nEdit members.yaml so that it reads:\napiVersion: networking.istio.io/v1\n\
-  kind: VirtualService\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  hosts:\n  - profile\n  http:\n\
-  \  - route:\n    - destination:\n        host: profile\n        subset: v2\n---\napiVersion: networking.istio.io/v1\n\
-  kind: DestinationRule\nmetadata:\n  name: profile\n  namespace: members\nspec:\n  host: profile\n  subsets:\n\
-  \  - name: v1\n    labels:\n      version: v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f\
-  \ members.yaml\n\n2. All avatar requests are answered by v2. Cause: No DestinationRule defines subset v2.\nEdit\
-  \ gallery.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
-  \ avatar\n  namespace: gallery\nspec:\n  hosts:\n  - avatar\n  http:\n  - route:\n    - destination:\n       \
-  \ host: avatar\n        subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n\
-  \  name: avatar\n  namespace: gallery\nspec:\n  host: avatar\n  subsets:\n  - name: v1\n    labels:\n      version:\
-  \ v1\n  - name: v2\n    labels:\n      version: v2\nkubectl apply -f gallery.yaml\n\n3. Requests to invoices succeed.\
-  \ Cause: The route destination is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion:\
+solution_explanation: "1. pricing sends about 90% of requests to v1 and 10% to v2. Cause: The weights are 50/50.\n\
+  Edit market.yaml so that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name:\
+  \ pricing\n  namespace: market\nspec:\n  hosts:\n  - pricing\n  http:\n  - route:\n    - destination:\n      \
+  \  host: pricing\n        subset: v1\n      weight: 90\n    - destination:\n        host: pricing\n        subset:\
+  \ v2\n      weight: 10\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: pricing\n\
+  \  namespace: market\nspec:\n  host: pricing\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f market.yaml\n\n2. All traffic to profile is answered by\
+  \ version v2 without errors. Cause: Subset v2 selects version=v-2, which no pod carries.\nEdit members.yaml so\
+  \ that it reads:\napiVersion: networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: profile\n  namespace:\
+  \ members\nspec:\n  hosts:\n  - profile\n  http:\n  - route:\n    - destination:\n        host: profile\n    \
+  \    subset: v2\n---\napiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata:\n  name: profile\n\
+  \  namespace: members\nspec:\n  host: profile\n  subsets:\n  - name: v1\n    labels:\n      version: v1\n  - name:\
+  \ v2\n    labels:\n      version: v2\nkubectl apply -f members.yaml\n\n3. Requests to invoices succeed. Cause:\
+  \ The route destination is `invoice`, which is not a service.\nEdit accounts.yaml so that it reads:\napiVersion:\
   \ networking.istio.io/v1\nkind: VirtualService\nmetadata:\n  name: invoices\n  namespace: accounts\nspec:\n  hosts:\n\
   \  - invoices\n  http:\n  - route:\n    - destination:\n        host: invoices\nkubectl apply -f accounts.yaml"
 what_you_will_learn:
+- Weighted routing
 - DestinationRule subsets
-- VirtualService and DestinationRule work as a pair
 - istioctl analyze
-summary: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors; All avatar
-  requests are answered by v2; Requests to invoices succeed.'
+summary: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic to
+  profile is answered by version v2 without errors; Requests to invoices succeed.'
 consoles:
 - mesh
 graded_family: service-mesh-practice
 tasks:
 - id: task_1
-  title: 'Service mesh: profile returns 503 for its new subset, avatar routes to subsets nobody defined and invoices
+  title: 'Service mesh: the pricing canary takes too much traffic, profile returns 503 for its new subset and invoices
     routes to a service that does not exist'
-  description: 'Resolve every reported problem: All traffic to profile is answered by version v2 without errors;
-    All avatar requests are answered by v2; Requests to invoices succeed.'
-  background: '1. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
+  description: 'Resolve every reported problem: pricing sends about 90% of requests to v1 and 10% to v2; All traffic
+    to profile is answered by version v2 without errors; Requests to invoices succeed.'
+  background: '1. The `pricing` canary (namespace `market`) was meant to receive 10% of traffic; it is receiving
+    half.
 
-    2. `avatar` (namespace `gallery`) returns 503 NR since a route to its v2 subset was applied.
+    2. After routing `profile` (namespace `members`) to v2, every request fails with 503 UH.
 
     3. Calls to `invoices` (namespace `accounts`) return 503 NR.'
   validation:
