@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react'
+import LoadFailed from '../../components/LoadFailed'
 import { Link, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import {
@@ -37,12 +38,14 @@ export default function CertificationDetail() {
   const [result, setResult] = useState(null)
   const [remaining, setRemaining] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
   const autoSubmitted = useRef(false)
 
   usePageTitle(detail ? `${detail.code} Certification Prep` : 'Certification Prep')
 
   const load = useCallback(() => {
     setLoading(true)
+    setFailed(false)
     certApi
       .detail(slug)
       .then((data) => {
@@ -50,7 +53,10 @@ export default function CertificationDetail() {
         // The clock ran out while this page was closed; show what it was graded as.
         if (data?.last_result) setResult((current) => current || data.last_result)
       })
-      .catch(() => setDetail(null))
+      .catch((e) => {
+        setDetail(null)
+        setFailed(e?.response?.status !== 404)
+      })
       .finally(() => setLoading(false))
   }, [slug])
 
@@ -178,6 +184,14 @@ export default function CertificationDetail() {
           </div>
         </MarketingPageShell>
       </>
+    )
+  }
+
+  if (!detail && failed) {
+    return (
+      <MarketingPageShell title="Certification">
+        <LoadFailed what="This certification track" onRetry={load} />
+      </MarketingPageShell>
     )
   }
 

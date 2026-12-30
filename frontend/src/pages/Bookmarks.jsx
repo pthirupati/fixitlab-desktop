@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import LoadFailed from '../components/LoadFailed'
 import { Link } from 'react-router-dom'
 import { scenarioApi } from '../api/scenarios'
 import {
@@ -28,13 +29,15 @@ const DIFF_FALLBACK = 'bg-surface-800 text-surface-300 border border-surface-700
 export default function Bookmarks() {
   const [bookmarks, setBookmarks] = useState([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   const fetchBookmarks = async () => {
+    setFailed(false)
     try {
       const data = await scenarioApi.getBookmarks()
       setBookmarks(data)
     } catch {
-      toast.error('Failed to load bookmarks')
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -51,6 +54,8 @@ export default function Bookmarks() {
       toast.error('Failed to remove bookmark')
     }
   }
+
+  if (failed) return <LoadFailed what="Your bookmarks" onRetry={() => { setLoading(true); fetchBookmarks() }} />
 
   if (loading) {
     return (
