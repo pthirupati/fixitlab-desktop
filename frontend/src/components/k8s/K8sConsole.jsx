@@ -140,7 +140,7 @@ export default function K8sConsole({
       ingresses: inNs(rawCluster.ingresses), network_policies: inNs(rawCluster.network_policies), configmaps: inNs(rawCluster.configmaps),
       secrets: inNs(rawCluster.secrets), roles: inNs(rawCluster.roles), role_bindings: inNs(rawCluster.role_bindings), pvcs: inNs(rawCluster.pvcs),
       statefulsets: inNs(rawCluster.statefulsets), daemonsets: inNs(rawCluster.daemonsets), jobs: inNs(rawCluster.jobs), cronjobs: inNs(rawCluster.cronjobs),
-      hpas: inNs(rawCluster.hpas), quotas: inNs(rawCluster.quotas), limitranges: inNs(rawCluster.limitranges),
+      hpas: inNs(rawCluster.hpas), quotas: inNs(rawCluster.quotas), limitranges: inNs(rawCluster.limitranges), ray_clusters: inNs(rawCluster.ray_clusters),
       events: (rawCluster.events || []).filter((e) => !e.namespace || e.namespace === activeNs),
     }
   })()
