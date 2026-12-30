@@ -5,7 +5,8 @@ nothing here repeats the network, array or account of a graded lab.
 """
 from __future__ import annotations
 
-from .lesson_consoles_depth import WORLDS
+from .lesson_consoles import ONTAP_PROGRAMS, NetAppConsole
+from .lesson_consoles_depth import WORLDS, _World, _build
 from .lesson_consoles_more import NmapConsole, WiresharkConsole, _answer, _rows, _words
 
 
@@ -126,4 +127,17 @@ class WiresharkWorld(WiresharkConsole):
         return "usage: ws show|filter EXPRESSION|select FRAME|conversations [tcp|udp|ipv4]|follow STREAM|finding name=value ...", 2
 
 
-CONSOLES: dict = {"storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
+class NetAppWorld(_World, NetAppConsole):
+    """The ONTAP clustershell on a cluster whose volumes and faults the lesson wrote."""
+
+    programs = (*ONTAP_PROGRAMS, "cluster", "system", "network", "security", "event", "write-test", "advance-time")
+
+    def open(self):
+        _build(self, "netapp_engine")
+        self.engine.apply_action(self.sid, "login", {})
+
+    def tasks(self):
+        return []
+
+
+CONSOLES: dict = {"storage-netapp": NetAppWorld, "storage-nmap": NmapWorld, "storage-wireshark": WiresharkWorld}
