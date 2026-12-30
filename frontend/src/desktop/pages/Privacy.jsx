@@ -22,7 +22,6 @@ export default function Privacy() {
           <li>Updates and content packs you choose to install are downloaded from GitHub.</li>
           <li>If you choose to download interview voices, they come from Hugging Face.</li>
           <li>Local AI is offered at first setup and can be skipped. It downloads Ollama's server from GitHub (unless Ollama is already installed) and a model from Ollama's registry, with no account. The model then runs on this computer.</li>
-          <li>If you use Docker labs, Docker may download container images.</li>
           <li>Only if you turn on version sharing: it sends the app version and operating system (details below).</li>
         </ul>
         <p>Those services see your IP address, as any website you visit does.</p>

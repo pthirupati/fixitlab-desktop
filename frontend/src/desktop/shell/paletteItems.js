@@ -14,7 +14,7 @@ const PAGES = [
   ['Simulators', '/simulators'], ['Certifications', '/certifications', 'exam'], ['Interviews', '/interviews', 'mock'],
   ['Achievements and certificates', '/achievements'], ['Bookmarks', '/bookmarks'], ['Ticket Board', '/jira'],
   ['Company CMDB', '/cmdb'], ['Datacenters', '/datacenter-estate'], ['Notes', '/notes'], ['Notifications', '/notifications'], ['Lab History', '/lab-history', 'replay resume paused'], ['Profile and name', '/profile', 'account'],
-  ['Settings and updates', '/desktop', 'backup restore erase delete data docker ai model ollama storage downloads diagnostics'],
+  ['Settings and updates', '/desktop', 'backup restore erase delete data ai model ollama storage downloads diagnostics'],
   ['Support', '/support', 'help problem'], ['FAQ', '/faq', 'help questions'], ['About', '/about', 'version'],
   ['Terms', '/terms'], ['Privacy', '/privacy'],
 ].map(([title, to, words = '']) => ({ kind: 'Page', title, to, text: `${title} ${words}` }))

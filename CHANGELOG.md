@@ -3,7 +3,13 @@
 Notable changes to FixItLab Desktop, newest first. Versions match the git tags and the
 installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/releases).
 
-## [Unreleased]
+## [1.0.0]
+
+A desktop app in which the engine, content and interface run on your own computer, for macOS
+(Apple silicon and Intel, macOS 13 or newer), Windows and Linux.
+
+**Already have 1.1.0 to 1.4.0?** The app will not offer this version as an update. Download the installer
+and run it over your copy; your progress is kept. Back it up first from Settings.
 
 ### Local AI without an account
 - Setup installs Ollama's standalone server instead of the Ollama application, which asks people to sign in. No
@@ -13,17 +19,9 @@ installers on [GitHub Releases](https://github.com/pthirupati/fixitlab-desktop/r
   application, Settings offers to replace it; it is not removed without you.
 - On macOS, local AI needs macOS 14 or newer.
 
-## [1.0.0]
-
-A desktop app in which the engine, content and interface run on your own computer, for macOS
-(Apple silicon and Intel, macOS 13 or newer), Windows and Linux.
-
-**Already have 1.1.0 to 1.4.0?** The app will not offer this version as an update. Download the installer
-and run it over your copy; your progress is kept. Back it up first from Settings.
-
 ### Labs and learning
-- Break-fix labs with hints, solutions and automatic grading, in a built-in simulator or, where Docker is
-  available, in containers. Labs in a topic series set up and grade that topic.
+- Break-fix labs with hints, solutions and automatic grading, in a built-in simulator. Docker is not needed and no
+  longer offered. Labs in a topic series set up and grade that topic.
 - Practice labs have no clock and can be paused and resumed. Timed exams grade work done in time and show a clock.
 - Coding labs, shell-script labs, Python project labs and code playgrounds run inside a sandbox: the operating
   system's own where there is one, otherwise compiled to WebAssembly. React labs are real React with JSX and
@@ -63,3 +61,12 @@ and run it over your copy; your progress is kept. Back it up first from Settings
 - The local engine refuses requests that do not come from the app, and unknown web addresses ask before opening.
 - If you have a 0.1.x build installed, replace it: the SQL playground in 0.1.5 and earlier could read and write
   files on your computer.
+
+### Known limitations in this release
+- The installers are not signed with a paid certificate: macOS and Windows warn the first time you open them.
+- The Windows update path (silent install, then restart) has automated tests but has not been confirmed on a real
+  Windows computer, and it cannot roll back.
+- Every technology is simulated. Not all of the consoles are connected to each other; see
+  [docs/INTEGRATION.md](docs/INTEGRATION.md).
+- On macOS, learner programs have no memory limit, and files in `/tmp` are readable and writable by them.
+- Linux AppImage needs `libfuse2`; code labs are faster with `bubblewrap`.

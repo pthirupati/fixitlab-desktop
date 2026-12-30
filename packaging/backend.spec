@@ -69,8 +69,10 @@ if BUNDLE_WASM:
 
     WASM = os.path.join(ROOT, "build", "wasm")
     fetch_wasm(pathlib.Path(WASM))
-    if not os.path.exists(os.path.join(WASM, "shell.wasm")):
-        raise SystemExit("build/wasm/shell.wasm is missing: python packaging/shell-vm/build.py (needs Docker)")
+    for built, how in (("shell.wasm", "python packaging/shell-vm/build.py (needs Docker)"),
+                       ("python.wasm", "bash packaging/python-wasi/build.sh (needs Linux)")):
+        if not os.path.exists(os.path.join(WASM, built)):
+            raise SystemExit(f"build/wasm/{built} is missing: {how}")
     datas += [(WASM, "wasm")]
 
 # Third-party packages with dynamic discovery / bundled data / templates.
@@ -117,7 +119,10 @@ hiddenimports += [m for m in sys.stdlib_module_names
 # receives plain WAV (see apps/interviews/services/local_whisper.py).
 excludes = ["spacy", "thinc", "sklearn", "scipy", "pandas", "matplotlib", "googleapiclient",
             "av", "hf_xet", "sympy", "torch", "transformers",
-            "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor"]
+            "google", "psycopg2", "uvloop", "gunicorn", "tkinter", "IPython", "pytest", "setuptools._vendor",
+            # The hosted service's cloud, secrets and error-reporting clients. The app imports them only where a
+            # server is configured (desktop/tests/test_app_shell_features.py starts it without them).
+            "boto3", "botocore", "s3transfer", "paramiko", "hvac", "sentry_sdk"]
 if not BUNDLE_WASM:
     excludes.append("wasmtime")
 

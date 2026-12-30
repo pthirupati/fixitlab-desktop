@@ -178,14 +178,15 @@ Bundled by `tools/js_vendor` into `backend/apps/labs/jsrealm/*.bundle.js`, which
 
 ## Running learner code without a system sandbox
 
-On Windows and Linux installers (not macOS). Downloaded at build time by `packaging/fetch_wasm.py`, pinned and checked
-against SHA-256; unmodified.
+On Windows and Linux installers (not macOS). Pinned and checked against SHA-256, unmodified: QuickJS-ng is downloaded
+by `packaging/fetch_wasm.py`; CPython, SQLite and zlib are built from their released sources by
+`packaging/python-wasi/build.sh`.
 
 | Component | Version | License |
 |---|---|---|
 | Wasmtime and its Python package (Bytecode Alliance) | 51.0.0 | Apache-2.0 WITH LLVM-exception |
-| CPython, built for WASI by VMware's WebAssembly Language Runtimes | 3.12.0 | PSF-2.0 (`wasm/LICENSE-CPython.txt`); build scripts Apache-2.0 |
-| SQLite and zlib, linked into that build | | public domain; Zlib |
+| CPython, built for WASI | 3.12.16 | PSF-2.0 (`wasm/LICENSE-CPython.txt`) |
+| SQLite and zlib, linked into that build | 3.55.0, 1.4 | public domain; Zlib |
 | wasi-libc, linked into the WASI builds | | Apache-2.0 WITH LLVM-exception, Apache-2.0, MIT |
 | QuickJS-ng | 0.19.0 | MIT (below) |
 

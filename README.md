@@ -64,6 +64,10 @@ sandbox programs start and run more slowly, above all shell scripts (a small emu
 several seconds). There, Python and JavaScript have no threads or child processes, only part of the Node.js API is
 available, `hashlib.scrypt` is missing, and code has no network access.
 
+**Linux: the AppImage needs FUSE 2.** If it does not start and mentions `libfuse.so.2`, install `libfuse2`
+(Ubuntu 24.04 and later: `sudo apt install libfuse2t64`; Fedora: `sudo dnf install fuse-libs`; Arch:
+`sudo pacman -S fuse2`). Without it, `./FixItLab-*.AppImage --appimage-extract-and-run` also works.
+
 **Linux: bubblewrap makes code labs faster** (`sudo apt install bubblewrap`, `sudo dnf install bubblewrap` or `sudo pacman -S bubblewrap`).
 The AppImage cannot declare or install it for you. Ubuntu 23.10 and later also block the user namespaces it needs; to
 let the app use it, allow them for `bwrap` alone, then restart the app:
@@ -108,6 +112,9 @@ the release. After it is published (installer checksums are read from its `SHA25
 python3 tools/release/add_release.py 1.5.0 --notes "What is new"   # sets "app", keeps the previous one in "versions"
 make site-manifest
 ```
+To start the numbering again (1.0.0 after 1.4.0), first delete the earlier GitHub releases and their tags, then add
+`--restart-numbering`: the new release becomes the only one listed. Copies already installed with a higher number are
+not offered it; their owners download and run the installer.
 `app` is the latest release; old apps only read that. `versions` lists the earlier ones, which the update screen offers
 to anyone older than them. Do not edit `app.version` by hand: the test suite fails when a release in the changelog is
 missing from the list. To withdraw a release, remove it from the list and from that test's expectation.

@@ -260,36 +260,29 @@ class PipelineExpressionTests(SimpleTestCase):  # REL-006
 
 class SandboxProfileTests(SimpleTestCase):  # SEC-006
     @unittest.skipIf(sys.platform == "win32", "Windows has no Seatbelt profile to build")
-    def test_the_model_server_is_denied_after_loopback_is_allowed(self):
+    def test_no_network_is_allowed_at_all(self):
         from common import learner_sandbox
 
-        with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:12000"}):
-            rules = learner_sandbox.profile([sys.executable], tempfile.gettempdir())
-        self.assertNotIn('(remote ip "localhost:*")', rules)  # Seatbelt would then ignore the refusals
-        allow = rules.index('(allow network-outbound (remote tcp4 "localhost:*"))')
-        for port in (11434, 12000):
-            self.assertGreater(rules.index(f'(deny network-outbound (remote ip "localhost:{port}"))'), allow)
+        rules = learner_sandbox.profile([sys.executable], tempfile.gettempdir())
+        self.assertIn("(deny network*)", rules)
+        self.assertNotIn("(allow network", rules)
 
     @unittest.skipUnless(sys.platform == "darwin", "Seatbelt")
-    def test_sandboxed_code_cannot_connect_to_the_model_server(self):
+    def test_sandboxed_code_cannot_connect_to_a_service_on_this_machine(self):
         import socket
 
         from common import learner_sandbox
 
-        for family, host, url_host in ((socket.AF_INET, "127.0.0.1", "127.0.0.1"), (socket.AF_INET6, "::1", "[::1]")):
+        for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
             with socket.socket(family) as server, tempfile.TemporaryDirectory() as cwd:
                 server.bind((host, 0))
                 server.listen()
                 port = server.getsockname()[1]
                 code = f"import socket; socket.create_connection(({host!r}, {port}), timeout=3); print('connected')"
                 argv = ["/usr/bin/python3", "-c", code]
-                # Refused when it is the model server's port; any other local service is still reached.
-                for url, expected in ((f"http://{url_host}:{port}", False), ("http://127.0.0.1:11434", True)):
-                    with mock.patch.dict(os.environ, {"OLLAMA_URL": url}):
-                        rules = learner_sandbox.profile(argv, cwd)
-                    done = subprocess.run(["/usr/bin/sandbox-exec", "-p", rules, *argv], cwd=cwd,
-                                          capture_output=True, text=True, timeout=60)
-                    self.assertEqual("connected" in done.stdout, expected, (host, url, done.stderr))
+                done = subprocess.run(["/usr/bin/sandbox-exec", "-p", learner_sandbox.profile(argv, cwd), *argv],
+                                      cwd=cwd, capture_output=True, text=True, timeout=60)
+                self.assertNotIn("connected", done.stdout, (host, done.stderr))
 
 
 class ReleaseWorkflowTests(SimpleTestCase):  # SEC-008, SEC-009, UPD-002

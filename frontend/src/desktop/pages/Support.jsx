@@ -7,7 +7,7 @@ import { useAppVersion } from '../useAppVersion'
 import { GENERAL_EMAIL, MAIL_REQUESTS, SUPPORT_EMAIL, formatDiagnostics, requestMailto } from '../support'
 
 const TROUBLESHOOTING = [
-  ['A lab will not start', 'Choose the built-in simulator as the lab runtime in Settings & Updates. If you want container labs, check that Docker is running.'],
+  ['A lab will not start', 'Quit FixItLab, open it again and start the lab once more. If it still fails, send the diagnostics from Settings & Updates.'],
   ['A page stays on "Loading"', 'Use View, then Reload. If it still does, quit FixItLab and open it again. Your progress is stored on this computer and is kept.'],
   ['The terminal does not respond', 'Click inside the terminal first. If it shows disconnected, stop the lab and start it again.'],
   ['The interview cannot hear me', 'Allow the microphone for FixItLab in your system privacy settings, then join the round again and turn the microphone on.'],

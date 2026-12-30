@@ -369,10 +369,12 @@ class BackupsView(_LoopbackOnly):
 
 
 class ShutdownView(_LoopbackOnly):
-    """POST: the app is about to quit; stop what must not outlive it."""
+    """POST: the app is about to quit; stop what must not outlive it, then the engine itself."""
 
     def post(self, request):
-        return Response({"stopped_labs": lifecycle.shutdown_cleanup()})
+        stopped = lifecycle.shutdown_cleanup()
+        lifecycle.stop_engine_soon()
+        return Response({"stopped_labs": stopped})
 
 
 class UiStateView(_LoopbackOnly):

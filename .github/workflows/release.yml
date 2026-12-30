@@ -75,6 +75,13 @@ jobs:
           pip-audit --require-hashes -r backend/requirements-lock.txt --ignore-vuln CVE-2026-137940 \
             --ignore-vuln CVE-2026-116579 --ignore-vuln PYSEC-2026-3552 \
             --ignore-vuln PYSEC-2026-3553 --ignore-vuln PYSEC-2026-3554
+      - name: Licences of everything this system ships
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          bin="$RUNNER_TEMP/venv/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/venv/Scripts"
+          "$bin/python" -m pip install --require-hashes -r backend/requirements-lock.txt
+          "$bin/python" tools/release/check_licenses.py
       - name: Interface (npm)
         working-directory: frontend
         run: npm audit --audit-level=high
@@ -217,6 +224,26 @@ jobs:
           assert ran[:3] == (True, 0, 'hi\n'), ran
           print('sandbox ok')
           " | grep "sandbox ok"
+      - name: Every screen of the packaged engine opens
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          export FIXITLAB_DATA_DIR="$RUNNER_TEMP/fxl-walk"
+          exe=build/backend-dist/fixitlab-backend/fixitlab-backend
+          [ -f "$exe" ] || exe="$exe.exe"
+          "$exe" > "$RUNNER_TEMP/walk.log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true' EXIT
+          for i in $(seq 1 150); do
+            port=$(sed -n 's/.*FIXITLAB_READY port=\([0-9]*\).*/\1/p' "$RUNNER_TEMP/walk.log" | head -1)
+            [ -n "$port" ] && break; sleep 2
+          done
+          [ -n "$port" ] || { cat "$RUNNER_TEMP/walk.log"; exit 1; }
+          cd tests/e2e/desktop
+          npm install --no-save --no-package-lock @playwright/test@1.55.1
+          if [ "$RUNNER_OS" = Linux ]; then npx playwright install --with-deps chromium; else npx playwright install chromium; fi
+          BASE_URL="http://127.0.0.1:$port" npx playwright test -c playwright.config.js crawl.spec.js aws.spec.js \
+            || { tail -100 "$RUNNER_TEMP/walk.log"; exit 1; }
       # From the environment that was actually frozen, not a second resolution elsewhere.
       - name: Bill of materials for this engine
         shell: bash
@@ -236,6 +263,12 @@ jobs:
         run: |
           npm ci
           npm run ${{ matrix.script }}
+      - name: The built app starts
+        timeout-minutes: 15
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y libfuse2 xvfb; fi
+          python tools/smoke_packaged.py desktop-app/dist
       # What was built, recorded by the run itself: signing refuses a release asset that differs.
       - name: Record installer digests
         shell: bash

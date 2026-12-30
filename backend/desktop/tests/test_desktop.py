@@ -31,23 +31,18 @@ class DesktopBase(TestCase):
 
 
 class RecommendTests(TestCase):
-    def test_high_ram_with_docker(self):
-        r = recommend(16.0, True)
-        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("docker", "gemma3:4b"))
+    def test_docker_is_never_recommended(self):
+        for ram in (16.0, 6.0, 3.0, None):
+            self.assertEqual(recommend(ram)["lab_runtime"], "simulation", ram)
+
+    def test_model_follows_memory(self):
+        r = recommend(16.0)
+        self.assertEqual(r["ollama_model"], "gemma3:4b")
         self.assertIn("Gemma Terms of Use", r["ollama_reason"])
-        self.assertEqual(recommend(7.7, False)["ollama_model"], "gemma3:4b")
-
-    def test_low_ram_prefers_simulation_even_with_docker(self):
-        r = recommend(6.0, True)
-        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("simulation", "qwen2.5:1.5b"))
-
-    def test_tiny_machine_gets_no_llm(self):
-        r = recommend(3.0, False)
-        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("simulation", ""))
-
-    def test_unknown_ram_is_safe(self):
-        r = recommend(None, False)
-        self.assertEqual((r["lab_runtime"], r["ollama_model"]), ("simulation", ""))
+        self.assertEqual(recommend(7.7)["ollama_model"], "gemma3:4b")
+        self.assertEqual(recommend(6.0)["ollama_model"], "qwen2.5:1.5b")
+        for ram in (3.0, None):
+            self.assertEqual(recommend(ram)["ollama_model"], "")
 
 
 class ConfigStoreTests(DesktopBase):
@@ -129,17 +124,20 @@ class RuntimeTests(DesktopBase):
         with mock.patch("desktop.system_probe._docker", side_effect=AssertionError("probed")):
             self.assertEqual(runtime.resolve_lab_runtime(), "simulation")
 
-    def test_auto_follows_docker_availability(self):
+    def test_a_saved_docker_or_auto_choice_means_the_simulator(self):
+        for choice in ("auto", "docker"):
+            config_store.save({"lab_runtime": choice})
+            with mock.patch("desktop.system_probe._docker", side_effect=AssertionError("probed")):
+                self.assertEqual(runtime.resolve_lab_runtime(), "simulation")
+
+    @override_settings(LAB_RUNTIME="docker")
+    def test_a_developer_can_still_ask_for_docker(self):
         with mock.patch("desktop.system_probe._docker", return_value={"running": True}):
             self.assertEqual(runtime.resolve_lab_runtime(), "docker")
         runtime.reset_cache()
         with mock.patch("desktop.system_probe._docker", return_value={"running": False}):
             self.assertEqual(runtime.resolve_lab_runtime(), "simulation")
-
-    def test_explicit_docker_without_engine_falls_back(self):
-        config_store.save({"lab_runtime": "docker"})
-        with mock.patch("desktop.system_probe._docker", return_value={"running": False}):
-            self.assertEqual(runtime.resolve_lab_runtime(), "simulation")
+        runtime.reset_cache()
 
     @override_settings(DESKTOP_MODE=True, LAB_RUNTIME="simulation")
     def test_factory_routes_docker_requests_to_simulation(self):

@@ -5,10 +5,10 @@ limits alone would let such a program (a pasted snippet, or script injected into
 the app's own window) read SSH keys, change documents or send data away. On
 macOS the child is therefore started under the system's Seatbelt sandbox:
 
-* no network except this machine (labs may bind/connect on localhost). Seatbelt
-  cannot carve one port out of that, so the app's own port is reachable; it is
-  protected by the per-launch token, which this profile keeps unreadable;
-* no writes outside the temporary folders;
+* no network at all, this machine included: programs cannot listen (Seatbelt cannot limit that to the
+  loopback interface), so all a localhost connection could reach is other people's services and the app;
+* no writes outside the working folder and /tmp; of the user's own temporary folder, where other applications
+  keep private files, only the working folder and what ``mktemp`` makes there can be used;
 * no reads under /Users or /Volumes, apart from the interpreters and PATH folders;
 * no asking another process to act for it: no system services beyond user and
   group lookup (so no LaunchServices, Apple events, preferences, launchd jobs,
@@ -36,11 +36,11 @@ import functools
 import logging
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.parse
 from pathlib import Path
 
 from django.conf import settings
@@ -100,33 +100,28 @@ def _holds_home(path: str, home: str) -> bool:
     return path == "/" or (home + "/").startswith(path + "/")
 
 
-def _model_server_ports() -> list[int]:
-    try:
-        configured = urllib.parse.urlparse(os.environ.get("OLLAMA_URL", "")).port
-    except ValueError:
-        configured = None
-    return sorted({11434, configured or 11434})
-
-
 def profile(argv: list[str], cwd: str) -> str:
     # Never re-open the whole home folder (or a parent of it) because a runtime sits directly in it.
     home = os.path.realpath(str(Path.home()))
-    readable = sorted({r for p in [*_runtime_dirs(argv), cwd, tempfile.gettempdir()] if p
+    readable = sorted({r for p in [*_runtime_dirs(argv), cwd] if p
                        for r in [os.path.realpath(p)] if not _holds_home(r, home)})
-    writable = sorted({os.path.realpath(p) for p in (cwd, tempfile.gettempdir(), "/tmp", _user_temp_dir()) if p})
+    writable = sorted({os.path.realpath(p) for p in (cwd, "/tmp")})
+    private = sorted({os.path.realpath(p) for p in (tempfile.gettempdir(), _user_temp_dir()) if p} - {"/private/tmp"})
+    # What `mktemp` and `mktemp -d` make: BSD mktemp uses the user's temporary folder whatever TMPDIR says.
+    scratch = " ".join(f'(regex #"^{re.escape(p)}/tmp\\.")' for p in private)
     services = " ".join(f"(global-name {_quote(name)})" for name in _SERVICES)
     rules = [
         "(version 1)",
         "(allow default)",
         "(deny network*)",
-        # Named by protocol: Seatbelt ignores the port refusals below beside an allow for "ip localhost:*".
-        *(f'(allow network-outbound (remote {kind} "localhost:*"))' for kind in ("tcp4", "tcp6", "udp4", "udp6")),
-        # The local AI model server can delete and download models for anyone who reaches it. Later rules win.
-        *(f'(deny network-outbound (remote ip "localhost:{port}"))' for port in _model_server_ports()),
         "(deny file-write*)",
         f'(allow file-write* {_subpaths(writable)} (literal "/dev/null") (literal "/dev/tty") (regex #"^/dev/fd/"))',
         f'(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath {_quote(home)}))',
+        # Later rules win: the user's temporary folder is closed, then the working folder opened again.
+        *([f"(deny file-read-data file-write* {_subpaths(private)})",
+           f"(allow file-read-data file-write* {scratch})"] if private else []),
         f"(allow file-read-data {_subpaths(readable)})",
+        f"(allow file-write* {_subpaths([os.path.realpath(cwd)])})",
         # Anything that has another, unsandboxed process do the work.
         "(deny lsopen)",
         "(deny appleevent-send)",
@@ -362,4 +357,5 @@ def wrap(argv: list[str], cwd: str, max_processes: int = 0, seconds: int = 30) -
         if max_processes and _per_sandbox_process_limit():
             argv = ["/usr/bin/prlimit", f"--nproc={max_processes}", "--", *argv]
         return bwrap_argv(argv, cwd)
-    return [_SANDBOX_EXEC, "-p", profile(argv, cwd), *argv]
+    # Temporary files go in the working folder: the rest of the user's temporary folder is closed to the program.
+    return [_SANDBOX_EXEC, "-p", profile(argv, cwd), "/usr/bin/env", f"TMPDIR={os.path.realpath(cwd)}", *argv]
