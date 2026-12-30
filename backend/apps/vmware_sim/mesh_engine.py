@@ -68,6 +68,15 @@ def drop_session(session_id: str) -> None:
     cfglab.drop(PREFIX, str(session_id))
 
 
+def _resources(entry: dict) -> list[dict]:
+    from . import fabric_k8s
+
+    return fabric_k8s.resources("mesh", entry)
+
+
+sim_store.register(PREFIX, prefix=f"{PREFIX}_session", ttl=cfglab.SESSION_TTL, resources=_resources)
+
+
 # ------------------------------------------------------------------------------------------------ views
 
 def _obj_summary(o: dict) -> str:

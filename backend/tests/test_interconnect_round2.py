@@ -199,7 +199,6 @@ class RemainingPlatformCellTests(GuestCase):
         shell._host_ips = {other["privateIp"]: other["name"]}
         shell.run(f"echo '{other['privateIp']} {other['name']}' >> /etc/hosts")
         shell.run(f"ssh root@{other['name']}")
-        if shell.state.hostname != other["name"]:
-            self.skipTest("the cloud firewall keeps this pair apart")
+        self.assertEqual(shell.state.hostname, other["name"])
         self.act("aws", "reboot_instance", {"instance_id": other["id"]})
         self.assertIn("closed by remote host", shell.run("uptime"))

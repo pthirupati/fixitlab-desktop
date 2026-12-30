@@ -111,6 +111,8 @@ def build(lab) -> dict:
         "guided_mode": {"authored": True, "enabled": True, "steps": guided_steps(lab.tasks)},
         "limitations": [clean(x) for x in lab.limits],
     }
+    d["solution_explanation"] = "\n".join([clean(lab.solution.split(" Commands: ")[0]), "", "Commands:",
+                                          *d["solution"]["commands_run"]])
     if lab.slug.startswith("lx-virt-"):
         add_walkthrough(d, lab)
     if lab.slug in CHANGE_CONTROLLED:
