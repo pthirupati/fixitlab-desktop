@@ -5,6 +5,7 @@ from ._kit import write
 from .rest_dev_data import _lines
 from .rest_dev_kit import edit, finding, has, lab, sh
 from .rest_dev_soc import _record
+from .track_kit import after
 
 _PS = "PeopleSoft"
 
@@ -111,7 +112,8 @@ LESSONS = (
         [sh("user", "What does the user have?", "Show jsmith's roles.", "grep ^jsmith user_roles.csv", "HR_VIEW and PAY_ADMIN."),
          sh("page", "What grants the page?", "Find the payroll page.", "grep PAY_RATES role_pages.csv", "PAY_ADMIN."),
          edit("remove", "Remove the extra role", "Delete jsmith's PAY_ADMIN row only.",
-              finding("user_roles.csv", r"^jsmith,HR_VIEW$", r"^apatel,PAY_ADMIN$", need=(r"grep\s+PAY_RATES", "the page search"), why="Remove only jsmith,PAY_ADMIN."),
+              after(has("user_roles.csv", r"^jsmith,HR_VIEW$", r"^apatel,PAY_ADMIN$", why="Remove only jsmith,PAY_ADMIN.", lacks=(r"^jsmith,PAY_ADMIN$",)),
+                    (r"grep\s+PAY_RATES", "the page search")),
               "sed -i '/^jsmith,PAY_ADMIN$/d' user_roles.csv", "Match the whole line."),
          sh("review", "Review", "List the payroll administrators.", "grep PAY_ADMIN user_roles.csv", "apatel only.")],
         ("Where are page grants defined?", "In permission lists attached to roles", ["On each user", "In the browser", "In the web profile"], "Roles carry permission lists."),
