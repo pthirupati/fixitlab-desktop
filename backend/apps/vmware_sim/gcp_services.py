@@ -616,7 +616,7 @@ def _df_describe(c: Call):
 
 @_cmd("dataflow jobs run", "gcs-location! region! parameters", "job_name", write=True)
 def _df_run(c: Call):
-    name = _name_ok(c.arg("job_name"), "job")
+    name = _name_ok(c.arg("job_name"), "job", r"[a-z]([-a-z0-9]{0,1022}[a-z0-9])?")
     _gcs(c, c.get("gcs-location"))
     if any(r["name"] == name and r["state"] in ("Running", "Draining") for r in _in_region(c, "dataflow_jobs")):
         raise Refused(f"ALREADY_EXISTS: there is already an active job named {name}")
