@@ -36,6 +36,7 @@ const navItems = [
   { path: '/notifications', icon: History, label: 'Notifications' },
   { path: '/jira', icon: Ticket, label: 'Ticket Board' },
   { path: '/cmdb', icon: Boxes, label: 'Company CMDB' },
+  { path: '/datacenter-estate', icon: Monitor, label: 'Datacenters' },
   { path: '/lab-history', icon: History, label: 'History' },
   { path: '/profile', icon: User, label: 'Profile' },
   { path: '/desktop', icon: Wrench, label: 'Settings & Updates' },
